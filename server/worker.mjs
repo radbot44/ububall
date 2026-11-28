@@ -189,6 +189,24 @@ export class MintRegistry extends DurableObject {
       next: rows.length > COLLECTION_PAGE ? rows[COLLECTION_PAGE - 1].serial : null
     };
   }
+  async lineup(owner, serials) {
+    const inflight = this.signingOwners.get(owner);
+    if (inflight) await inflight;
+    if (!Array.isArray(serials) || serials.length !== 3 || new Set(serials).size !== 3 ||
+        serials.some(serial => typeof serial !== 'string' || !/^[0-9]{12}$/.test(serial))) {
+      return { error: 'Provide three different ubu serials.', status: 400 };
+    }
+    const ubus = [];
+    for (const serial of serials) {
+      // Point lookup on the unique serial index stays O(1) per slot instead of scanning issued_owner.
+      const row = this.mint.exec(
+        'SELECT serial, certificate FROM issued WHERE serial=? AND owner=? AND certificate IS NOT NULL',
+        serial, owner
+      )[0];
+      if (row) ubus.push({ serial: row.serial, certificate: row.certificate });
+    }
+    return { ubus, complete: ubus.length === serials.length };
+  }
   favorite(owner, data) {
     if (data && typeof data === 'object' && !Array.isArray(data) &&
         Object.keys(data).length === 2 && typeof data.serial === 'string' && /^[0-9]{12}$/.test(data.serial) &&
@@ -456,6 +474,17 @@ export default {
       const config = configuration(env);
       const registry = env.MINT.get(env.MINT.idFromName(config.mint));
       if (path === '/api/ubus' && request.method === 'GET') {
+        const hasSerials = url.searchParams.has('serials');
+        const hasAfter = url.searchParams.has('after');
+        if (hasSerials && hasAfter) return reply({ error: 'Cannot combine serials and after parameters.' }, 400);
+        if (hasSerials) {
+          const allSerials = url.searchParams.getAll('serials');
+          if (allSerials.length !== 1) return reply({ error: 'Provide three different ubu serials.' }, 400);
+          const raw = allSerials[0] || '';
+          const serials = raw ? raw.split(',') : [];
+          const result = await registry.lineup(session.owner, serials);
+          return reply(result, result.status || 200);
+        }
         const result = await registry.collection(session.owner, url.searchParams.get('after') || '');
         return reply(result, result.status || 200);
       }

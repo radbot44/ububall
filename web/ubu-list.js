@@ -312,6 +312,44 @@
     return loading;
   }
   function add(item) { touchedSerials.add(item.serial); items.set(item.serial, item); changed(); }
+  // Checks ownership of exactly three canonical serials without refreshing or mutating the collection cache.
+  async function verifyTeam(serials) {
+    if (!Array.isArray(serials) || serials.length !== 3 || new Set(serials).size !== 3 ||
+        serials.some(serial => typeof serial !== 'string' || !/^[0-9]{12}$/.test(serial))) {
+      return { complete: false, items: [], stale: false };
+    }
+    const epoch = accountEpoch;
+    const f = root.ubuPlatform?.fetch || fetch;
+    const response = await f('/api/ubus?serials=' + serials.map(encodeURIComponent).join(','));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || 'Could not check your ubus.');
+      error.status = response.status;
+      throw error;
+    }
+    if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
+    const rows = Array.isArray(data.ubus) ? data.ubus : [];
+    const bySerial = new Map();
+    for (const row of rows) {
+      if (row && typeof row.serial === 'string' && typeof row.certificate === 'string' && row.certificate) {
+        bySerial.set(row.serial, row);
+      }
+    }
+    if (!serials.every(serial => bySerial.has(serial))) {
+      return { complete: false, items: [], stale: false };
+    }
+    const resolved = await Promise.all(serials.map(async serial => {
+      const row = bySerial.get(serial);
+      const old = items.get(serial);
+      if (old && old.model && old.certificate === row.certificate) return old;
+      const result = await ubuFile.read(row.certificate, { allowUnsigned: false, resolveKey: trustedKey });
+      if (result.certificate.serial !== serial) throw new Error('Certificate serial mismatch.');
+      const model = ubu.decode(ubu.fromCode(result.dna));
+      return { serial, certificate: row.certificate, result, model, issuedAt: result.certificate.issuedAt };
+    }));
+    if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
+    return { complete: true, items: resolved, stale: false };
+  }
   async function post(path, data) {
     const session = root.getUbuSession?.() || await request('/api/session');
     if (!session?.csrf) throw new Error('Sign in with Discord first.');
@@ -716,7 +754,7 @@
   }
 
   root.ubuList = Object.assign(api, {
-    config, trustedKey, load, add, setFavorite, teams, saveTeams, heartIcon, tileMain, describeTile, draggable, mount,
+    config, trustedKey, load, verifyTeam, add, setFavorite, teams, saveTeams, heartIcon, tileMain, describeTile, draggable, mount,
     get: serial => items.get(serial), items: () => [...items.values()], loading: () => Boolean(loading)
   });
 })(globalThis);

@@ -113,7 +113,13 @@
       </div>
     </div>
     <div class="home-actions">
-      <button id="home-play" class="primary" type="button"><span id="home-play-label">Quick play</span><small id="quick-play-setup">Standard · Easy · Guest team</small><small id="quick-play-signin">No sign-in needed</small></button>
+      <div class="quick-play-group">
+        <button id="home-play" class="primary" type="button"><span id="home-play-label">Quick play</span><small id="quick-play-setup">Standard · Easy · Guest team</small><small id="quick-play-signin">No sign-in needed</small></button>
+        <div id="quick-play-status-bar" class="quick-play-status">
+          <p id="quick-play-status" role="status" aria-live="polite"></p>
+          <button id="quick-play-retry" class="quiet" type="button" hidden>Retry</button>
+        </div>
+      </div>
       <div class="match-action-pair">
         <button id="home-new-match" type="button">New match</button>
         <button id="home-end-match" type="button" hidden>End match</button>

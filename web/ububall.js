@@ -2180,15 +2180,21 @@
   // Saved teams belong to the signed-in account. A team saves only when every position holds
   // one of the player's own ubus (guest ubus change every visit). A null super means the
   // ubu's default.
-  const signedIn = () => Boolean(window.getUbuSession?.()?.owner);
-  const teamSlotsOf = team => team.every(e => e && ubuList.get(e.key)?.model) ? team.map(e => ({ serial: e.key, super: e.equippedSuper?.id ?? null })) : null;
+  const currentOwner = () => window.getUbuSession?.()?.owner || null;
+  const signedIn = () => Boolean(currentOwner());
+  const isOwnedEntry = entry => Boolean(entry && (ubuList.get(entry.key)?.model || (entry.ownedOwner && entry.ownedOwner === currentOwner())));
+  const teamSlotsOf = team => team.every(isOwnedEntry) ? team.map(e => ({ serial: e.key, super: e.equippedSuper?.id ?? null })) : null;
   const sameSlots = (a, b) => Boolean(a && b) && a.every((s, i) => s.serial === b[i].serial && s.super === b[i].super);
-  function restoreTeam(slots) {
+  const defaultUbuLookup = serial => ubuList.get(serial);
+  function restoreTeam(slots, lookup = defaultUbuLookup, { ownedOwner = null } = {}) {
     const missing = [];
     const team = slots.map(slot => {
-      const item = ubuList.get(slot.serial);
+      const item = lookup(slot.serial);
       if (!item?.model) { missing.push(ubuList.serialLabel(slot.serial)); return null; }
-      const entry = entryFor(item);
+      const base = lookup === defaultUbuLookup
+        ? entryFor(item)
+        : { model: item.model, dna: item.result.dna, label: ubuList.serialLabel(item.serial), key: item.serial };
+      const entry = ownedOwner ? { ...base, ownedOwner } : base;
       return slot.super !== null && item.model.supers.some(s => s % 8 === slot.super)
         ? { ...entry, equippedSuper: resolveEquippedSuper({ model: item.model, equippedSuper: P.SUPERS[slot.super] }) } : entry;
     });
@@ -2299,6 +2305,7 @@
     }
   }
   window.addEventListener('ubu:session', async event => {
+    cancelQuickPlay();
     savedTeams = null; teamIndex = -1; updateTeamBar(); updateHome();
     if (event.detail?.owner) try { await adoptAccountTeam(); } catch {}
     if (sheetOpen()) {
@@ -2458,6 +2465,7 @@
     }
   });
   function openSetup(step, purpose = 'cpu', mode = cpuMode, level = cpuLevel, team = roster) {
+    setQuickPlayStatus('');
     setupFor = purpose; resetSetupSlots();
     for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(mode, rule);
     modeSummary();
@@ -2596,8 +2604,9 @@
     cpuLevel = level;
     lastCpuSetup = {
       mode, level,
-      team: draft.map(({ key, dna, label, equippedSuper }) => ({
-        key, dna: !ubuList.get(key)?.model ? dna : undefined, label, equippedSuper: equippedSuper ? { id: equippedSuper.id } : null
+      team: draft.map(entry => ({
+        key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, label: entry.label,
+        equippedSuper: entry.equippedSuper ? { id: entry.equippedSuper.id } : null
       }))
     };
     try { localStorage.setItem(quickPlayKey, JSON.stringify(lastCpuSetup)); } catch {}
@@ -2672,31 +2681,104 @@
     } finally { button.disabled = false; }
   }
   $('pause-restart').onclick = $('home-new-match').onclick = openNewMatch;
-  $('home-play').onclick = async () => {
-    if (online?.active || matchInProgress()) { enterMatch(); return; }
-    if (!await ownTeamReady()) return;
-    const saved = lastCpuSetup;
-    if (!saved) { startCpuMatch(roster, 'standard', 'easy'); return; }
-    const button = $('home-play');
+  let quickPlayInFlight = false, quickPlayAttempt = 0;
+  function setQuickPlayStatus(text = '', { retry = false } = {}) {
+    const bar = $('quick-play-status-bar'), status = $('quick-play-status'), retryBtn = $('quick-play-retry');
+    if (!bar || !status || !retryBtn) return;
+    status.textContent = text;
+    retryBtn.hidden = !retry;
+    bar.classList.toggle('has-status', Boolean(text || retry));
+  }
+  function cancelQuickPlay() {
+    quickPlayAttempt++;
+    if (quickPlayInFlight) {
+      quickPlayInFlight = false;
+      if ($('home-play')) $('home-play').disabled = false;
+      if ($('quick-play-retry')) $('quick-play-retry').disabled = false;
+    }
+    setQuickPlayStatus('');
+  }
+  async function runQuickPlay() {
+    if (online?.active || matchInProgress()) { cancelQuickPlay(); enterMatch(); return; }
+    if (quickPlayInFlight) return;
+    const button = $('home-play'), retryBtn = $('quick-play-retry');
+    const attempt = ++quickPlayAttempt;
+    const startOwner = currentOwner();
+    const stillValid = () => attempt === quickPlayAttempt && currentOwner() === startOwner &&
+      !online?.active && !matchInProgress() && location.pathname === '/' && !sheetOpen();
+    quickPlayInFlight = true;
     button.disabled = true;
+    if (retryBtn) retryBtn.disabled = true;
+    setQuickPlayStatus('');
     try {
+      if (!await ownTeamReady() || !stillValid()) return;
+      const saved = lastCpuSetup;
+      if (!saved) { startCpuMatch(roster, 'standard', 'easy'); return; }
       const inlineSetup = saved.team.some(entry => Boolean(entry.dna) || entry.key?.startsWith('guest-') || entry.key?.startsWith('replay-') || entry.key?.startsWith('custom-'));
       const guestSetup = saved.team.every(entry => Boolean(entry.key?.startsWith('guest-')));
-      if (!inlineSetup && signedIn()) await ubuList.load({ refresh: true });
-      const canQuickPlay = saved.level !== 'ballistic' || await checkBallistic(saved.mode);
-      if (online?.active || matchInProgress() || location.pathname !== '/' || sheetOpen()) return;
+      if (!inlineSetup && signedIn()) {
+        setQuickPlayStatus('Checking your last team…');
+        let verified, canQuickPlay;
+        try {
+          [verified, canQuickPlay] = await Promise.all([
+            ubuList.verifyTeam(saved.team.map(entry => entry.key)),
+            saved.level === 'ballistic' ? checkBallistic(saved.mode).catch(() => false) : true
+          ]);
+        } catch (error) {
+          if (!stillValid()) return;
+          const message = error?.status === 401
+            ? 'Sign in with Discord again to check your last team.'
+            : 'Could not check your last team. Check your connection and retry.';
+          setQuickPlayStatus(message, { retry: true });
+          return;
+        }
+        if (!stillValid() || verified.stale) return;
+        if (!verified.complete) {
+          setQuickPlayStatus('');
+          openSetup('team', 'cpu', saved.mode, saved.level);
+          $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
+          return;
+        }
+        const bySerial = new Map(verified.items.map(item => [item.serial, item]));
+        const slots = saved.team.map(entry => ({ serial: entry.key, super: entry.equippedSuper?.id ?? null }));
+        const { team } = restoreTeam(slots, serial => bySerial.get(serial), { ownedOwner: startOwner });
+        if (team.some(entry => !entry)) {
+          setQuickPlayStatus('');
+          openSetup('team', 'cpu', saved.mode, saved.level);
+          $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
+          return;
+        }
+        setQuickPlayStatus('');
+        if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team); return; }
+        startCpuMatch(team, saved.mode, saved.level);
+        return;
+      }
+      const canQuickPlay = saved.level !== 'ballistic' || await checkBallistic(saved.mode).catch(() => false);
+      if (!stillValid()) return;
       const team = guestSetup && signedIn() ? roster : saved.team.map(entry => entry.dna ? restoreEntry(entry)
         : signedIn() ? restoreTeam([{ serial: entry.key, super: entry.equippedSuper?.id ?? null }]).team[0] : null);
-      if (team.some(entry => !entry)) throw new Error('Last team unavailable');
+      if (team.some(entry => !entry)) {
+        openSetup('team', 'cpu', saved.mode, saved.level);
+        $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
+        return;
+      }
       if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team); return; }
       startCpuMatch(team, saved.mode, saved.level);
     } catch {
-      if (location.pathname === '/' && !online?.active && !matchInProgress() && !sheetOpen()) {
-        openSetup('team', 'cpu', saved.mode, saved.level);
+      if (stillValid()) {
+        openSetup('team', 'cpu', lastCpuSetup?.mode, lastCpuSetup?.level);
         $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
       }
-    } finally { button.disabled = false; }
-  };
+    } finally {
+      if (attempt === quickPlayAttempt) {
+        quickPlayInFlight = false;
+        button.disabled = false;
+        if (retryBtn) retryBtn.disabled = false;
+      }
+    }
+  }
+  $('home-play').onclick = runQuickPlay;
+  if ($('quick-play-retry')) $('quick-play-retry').onclick = runQuickPlay;
   $('demo-play').onclick = () => $('home-play').click();
   window.addEventListener('popstate', () => {
     if (location.pathname !== '/') return;
@@ -2734,11 +2816,14 @@
       updateHome();
       online?.contextChanged?.();
       if (!matchInProgress() && !online?.active && isHomeShot()) startDemo();
-    } else if (shot !== event.detail) {
-      leavePlayOverlays();
-      setShot(event.detail);
-      void exitOwnedFullscreen();
-      castTo(true);
+    } else {
+      cancelQuickPlay();
+      if (shot !== event.detail) {
+        leavePlayOverlays();
+        setShot(event.detail);
+        void exitOwnedFullscreen();
+        castTo(true);
+      }
     }
   });
   online = ububallOnline(onlineCallbacks);

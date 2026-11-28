@@ -164,6 +164,44 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await fetch('/api/ubus?after=000000999999', { headers })).status, 400);
     assert.equal((await fetch('/api/ubus?after=not-a-serial', { headers })).status, 400);
 
+    // Bounded 3-serial lineup check: preserves slot order, verifies signed ownership, and hides unowned/missing/pending rows.
+    const requested = [serials[2], serials[0], serials[1]];
+    const lineupRes = await fetch('/api/ubus?serials=' + requested.join(','), { headers });
+    assert.equal(lineupRes.status, 200);
+    assert.equal(lineupRes.headers.get('Cache-Control'), 'no-store');
+    const lineup = await lineupRes.json();
+    assert.equal(lineup.complete, true);
+    assert.deepEqual(lineup.ubus.map(row => row.serial), requested);
+    for (const row of lineup.ubus) {
+      assert.equal(Object.hasOwn(row, 'favorite'), false);
+      const verified = await file.read(row.certificate, { allowUnsigned: false, resolveKey: () => keys.publicKey });
+      assert.equal(verified.certificate.serial, row.serial);
+    }
+    const missingRes = await fetch(`/api/ubus?serials=${requested[0]},000000999999,${requested[2]}`, { headers });
+    assert.equal(missingRes.status, 200);
+    const missingLineup = await missingRes.json();
+    assert.equal(missingLineup.complete, false);
+    assert.deepEqual(missingLineup.ubus.map(row => row.serial), [requested[0], requested[2]]);
+    assert.equal((await fetch(`/api/ubus?serials=${requested.join(',')}`)).status, 401);
+    assert.equal((await fetch(`/api/ubus?serials=${requested.slice(0, 2).join(',')}`, { headers })).status, 400);
+    assert.equal((await fetch(`/api/ubus?serials=${requested[0]},${requested[0]},${requested[1]}`, { headers })).status, 400);
+    assert.equal((await fetch(`/api/ubus?serials=${requested[0]},not-a-serial,${requested[1]}`, { headers })).status, 400);
+    assert.equal((await fetch(`/api/ubus?serials=${requested.join(',')}&after=${middle}`, { headers })).status, 400);
+    assert.equal((await fetch(`/api/ubus?serials=${requested.join(',')}&serials=${requested.join(',')}`, { headers })).status, 400);
+
+    const storage = await server.getWorker().getDurableObjectStorage('MINT', { name: env.MINT_ID });
+    const pendingCert = (await storage.exec('SELECT certificate FROM issued WHERE serial=?', requested[1]))[0].certificate;
+    await storage.exec('UPDATE issued SET certificate=NULL WHERE serial=?', requested[1]);
+    try {
+      const pendingRes = await fetch('/api/ubus?serials=' + requested.join(','), { headers });
+      assert.equal(pendingRes.status, 200);
+      const pendingLineup = await pendingRes.json();
+      assert.equal(pendingLineup.complete, false);
+      assert.deepEqual(pendingLineup.ubus.map(row => row.serial), [requested[0], requested[2]]);
+    } finally {
+      await storage.exec('UPDATE issued SET certificate=? WHERE serial=?', pendingCert, requested[1]);
+    }
+
     const favorite = (data, h = headers) => fetch('/api/favorites', {
       method: 'POST', headers: h, body: JSON.stringify(data)
     });
@@ -183,6 +221,8 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const outsider = { ...headers, Cookie: other.cookie, 'X-Ubu-CSRF': other.csrf };
     assert.equal((await favorite({ serial: target, favorite: false }, outsider)).status, 404);
     assert.equal((await fetch('/api/ubus', { headers: outsider })).status, 200);
+    const outsiderLineup = await (await fetch('/api/ubus?serials=' + requested.join(','), { headers: outsider })).json();
+    assert.deepEqual(outsiderLineup, { ubus: [], complete: false });
     assert.equal((await favorite({ serial: target, favorite: false }, { ...headers, 'X-Ubu-CSRF': 'wrong' })).status, 403);
     assert.equal((await favorite({ serials: [target, 'not-a-serial'] })).status, 400);
     const teams = { teams: [{ name: 'First', slots: serials.slice(0, 3).map(serial => ({ serial, super: null })) }], last: null };
