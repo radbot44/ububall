@@ -1850,10 +1850,12 @@
         : null;
       const dpr = Math.min(devicePixelRatio || 1, 2), width = Math.round(canvas.clientWidth * dpr), height = Math.round(canvas.clientHeight * dpr);
       if (!width || !height) {
-        if (settling) requestPaint();
-        if (finish) {
-          if (progress < 1) requestPaint();
-          else { const done = finish; finish = null; done(); }
+        if (!finish) {
+          aimX = aimY = pointer = pointerY = 0;
+        } else if (progress < 1) {
+          requestPaint();
+        } else {
+          const done = finish; finish = null; done();
         }
         return;
       }

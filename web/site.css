@@ -433,7 +433,7 @@ html.booting body { visibility: hidden; }
 .pack-option.charged .candy-pack:not(:disabled):is(:hover, :focus-visible) {
   filter: drop-shadow(0 .75rem 1.625rem color-mix(in srgb, #0066FF calc(35% + var(--charge-stage, 1) * 12%), transparent));
 }
-.pack-choices.choosing .pack-option:not(.selected) { pointer-events: none; }
+.pack-choices.choosing .pack-option:not(.selected) { display: none; pointer-events: none; }
 .pack-choices.choosing .pack-option::after, .pack-choices.choosing .pack-sparkle { display: none; }
 /* Opened ubus stand under spotlights across the ice: dark silhouettes until revealed, full ubus off
    to the side while stepping through cards, and tucked away while their own card is front and centre. */

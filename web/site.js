@@ -11,7 +11,8 @@
   let config = { ready: false }, session = null, current = null, busy = false, picking = false;
   let packScene = null, offer = null, pendingSignupOpen = false, fadeNextChoices = false;
   let outOfPacks = false, dealFailed = false, collectionFailed = false;
-  let pack = null, packKey = '', pendingKey = '', revealIndex = 0, revealOpen = false, revealSeq = 0, lastSwipeAt = -1e9;
+  let pack = null, packKey = '', pendingKey = '', revealIndex = 0, revealOpen = false, revealSeq = 0, choiceSeq = 0, lastSwipeAt = -1e9;
+  const choiceExitCleanups = new Set();
   let coinLandTimer = 0;
   const clearCoinTimer = () => { if (coinLandTimer) { clearTimeout(coinLandTimer); coinLandTimer = 0; } };
 
@@ -1878,11 +1879,49 @@
     const link = document.createElement('a'); link.href = url; link.download = filename;
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  function cancelChoiceExitWatchers() {
+    ++choiceSeq;
+    for (const stop of choiceExitCleanups) stop();
+    choiceExitCleanups.clear();
+  }
+  function resetChoiceCards() {
+    cancelChoiceExitWatchers();
+    for (const view of choiceViews) {
+      view.card.hidden = false;
+      view.card.classList.remove('selected', 'swiped-left', 'swiped-right');
+    }
+  }
+  function hideExitedChoice(view, seq) {
+    if (motionOff()) {
+      view.card.hidden = true;
+      return;
+    }
+    let timer = 0;
+    const stop = () => {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      view.card.removeEventListener('transitionend', onTransitionDone);
+      view.card.removeEventListener('transitioncancel', onTransitionDone);
+      choiceExitCleanups.delete(stop);
+    };
+    const finish = () => {
+      stop();
+      if (seq !== choiceSeq || view.card.classList.contains('selected')) return;
+      view.card.hidden = true;
+    };
+    const onTransitionDone = event => {
+      if (event.target === view.card && event.propertyName === 'opacity') finish();
+    };
+    choiceExitCleanups.add(stop);
+    view.card.addEventListener('transitionend', onTransitionDone);
+    view.card.addEventListener('transitioncancel', onTransitionDone);
+    timer = setTimeout(finish, 440);
+  }
   // Packs sit under individual spotlights on the dark ice; after finishing a pack, new packs fade in.
   function showChoices(data) {
     offer = data;
     $('pack-choices').hidden = false;
     $('pack-choices').classList.remove('choosing');
+    resetChoiceCards();
     $('pack-title').textContent = 'Choose your pack';
     $('pack-subtitle').textContent = 'Pick a pack to crack open!';
     const still = motionOff();
@@ -1893,7 +1932,6 @@
     })));
     choiceViews.forEach((view, i) => {
       const option = data.choices[i], charge = packChargeOf(option);
-      view.card.classList.remove('selected', 'swiped-left', 'swiped-right');
       view.scene?.setHints(option.type, option.hints, charge);
       const hasSpecial = option.hints.some(h => h.textured);
       view.card.classList.toggle('special', hasSpecial);
@@ -1974,9 +2012,16 @@
     const option = offer.choices[index], selection = { request: offer.request, choice: option.choice };
     busy = true; picking = true; updatePackButton();
     // Swipe the unchosen packs off the rink while the chosen pack and its spotlight glide to centre ice.
+    cancelChoiceExitWatchers();
+    const seq = choiceSeq;
     choiceViews.forEach((view, i) => {
-      if (i === index) view.card.classList.add('selected');
-      else view.card.classList.add(i < index ? 'swiped-left' : 'swiped-right');
+      if (i === index) {
+        view.card.hidden = false;
+        view.card.classList.add('selected');
+      } else {
+        view.card.classList.add(i < index ? 'swiped-left' : 'swiped-right');
+        hideExitedChoice(view, seq);
+      }
     });
     const charge = packChargeOf(option);
     mintLights.setSpots([{ id: 'pack-' + index, x: 50, y: 50, r: packSpotRadius(option, 19), alpha: 1, color: packSpotColor(option) }]);
@@ -2002,7 +2047,7 @@
       var emergeFrom = capturePackEmergence(packScene, choiceViews[index].button.querySelector('canvas'), pack.items.length);
       $('pack-choices').hidden = true;
       $('pack-choices').classList.remove('choosing');
-      choiceViews.forEach(v => v.card.classList.remove('selected', 'swiped-left', 'swiped-right'));
+      resetChoiceCards();
       revealIndex = 0;
       status('');
       opened = true;
@@ -2011,7 +2056,7 @@
       // second choice automatically. A committed selection is recovered by request.
       offer = null; $('pack-choices').hidden = true;
       $('pack-choices').classList.remove('choosing');
-      choiceViews.forEach(v => v.card.classList.remove('selected', 'swiped-left', 'swiped-right'));
+      resetChoiceCards();
       status(error.message + ' Try again to recover your pack.');
     } finally {
       picking = false;
@@ -2093,10 +2138,8 @@
     closeRevealImmediate();
     if ($('viewer')?.open) $('viewer').close();
     packScene?.reset();
-    for (const view of choiceViews) {
-      view.scene?.reset();
-      view.card.classList.remove('selected', 'swiped-left', 'swiped-right');
-    }
+    resetChoiceCards();
+    for (const view of choiceViews) view.scene?.reset();
     packScene = null;
     pack = null;
     offer = null;
