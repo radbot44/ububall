@@ -146,6 +146,7 @@
     const getStatsClient = () => (statsClient ??= (makeStatsWorker ? createStatsClient(makeStatsWorker) : null));
     let activeStatsContext = null;
     let activeReplayJob = null;
+    let renderedReplayLog = null;
     const deletedReplays = [];
     const sessionReplays = [];
     let nextSessionReplayId = -1;
@@ -229,11 +230,84 @@
       if (log) renderGameLog(ctx);
     }
 
+    const REPLAY_PORTRAIT_SIZE = 48;
+
+    function toBlobUrl(dataUrl, mime, objectUrls) {
+      if (typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function' || typeof atob !== 'function') return null;
+      const comma = dataUrl.indexOf(',');
+      if (comma < 0) return null;
+      try {
+        const bin = atob(dataUrl.slice(comma + 1));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        objectUrls.push(url);
+        return url;
+      } catch {
+        return null;
+      }
+    }
+
+    function getReplayPortraits(th, fieldView, skaters) {
+      if (th.portraits?.urls) return th.portraits.urls;
+      const objectUrls = [];
+      const urls = fieldView.entries.slice(0, 6).map((entry, idx) => {
+        const sprite = skaters?.[idx]?.querySelector?.('canvas');
+        if (sprite && fieldView.entries[idx] === entry) {
+          try {
+            let dataUrl = null;
+            const small = document.createElement?.('canvas');
+            const ctx2d = small?.getContext?.('2d');
+            if (ctx2d) {
+              small.width = small.height = REPLAY_PORTRAIT_SIZE;
+              ctx2d.drawImage(sprite, 0, 0, REPLAY_PORTRAIT_SIZE, REPLAY_PORTRAIT_SIZE);
+              dataUrl = small.toDataURL('image/png');
+            } else {
+              dataUrl = sprite.toDataURL('image/png');
+            }
+            return toBlobUrl(dataUrl, 'image/png', objectUrls) || dataUrl;
+          } catch {}
+        }
+        const svg = new XMLSerializer().serializeToString(ubuRender(entry.model, 'stats-portrait'));
+        if (typeof Blob === 'function' && typeof URL?.createObjectURL === 'function') {
+          try {
+            const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+            objectUrls.push(url);
+            return url;
+          } catch {}
+        }
+        return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+      });
+      th.portraits = { urls, objectUrls };
+      return urls;
+    }
+
+    function releaseReplayPortraits(th) {
+      const cached = th?.portraits;
+      if (!cached) return;
+      th.portraits = null;
+      if (typeof URL?.revokeObjectURL === 'function') {
+        for (const url of cached.objectUrls || []) {
+          try { URL.revokeObjectURL(url); } catch {}
+        }
+      }
+    }
+
     function renderGameLog(ctx) {
-      const { events, rounds, trails, seat } = getStatsForContext(ctx);
-      const { names } = ctx;
+      const stats = getStatsForContext(ctx);
+      const isReplay = ctx.type === 'replay';
+      if (isReplay) {
+        if (renderedReplayLog && renderedReplayLog.theater === ctx.theater && renderedReplayLog.stats === stats) {
+          renderedReplayLog.attach(ctx);
+          return;
+        }
+      } else {
+        renderedReplayLog = null;
+      }
+      let currentCtx = ctx;
+      const { events, rounds, trails, seat } = stats;
       const fieldView = getFieldView(), skaters = getSkaters();
-      const roundName = round => round.team === null ? 'Unscored' : `${names[round.team]} #${round.score}`;
+      const roundName = round => round.team === null ? 'Unscored' : `${currentCtx.names[round.team]} #${round.score}`;
       const filters = $('stats-rounds');
       filters.replaceChildren();
       for (const [index, label] of ['ALL', ...rounds.map(roundName)].entries()) {
@@ -242,7 +316,7 @@
         button.textContent = label;
         const team = rounds[index - 1]?.team;
         if (team != null) button.dataset.team = team;
-        button.onclick = () => { ctx.round = index - 1; updateLog(); };
+        button.onclick = () => { currentCtx.round = index - 1; updateLog(); };
         filters.append(button);
       }
       const map = $('stats-map'), detail = $('stats-map-detail'), log = $('stats-events');
@@ -253,14 +327,16 @@
       const colors = getThemeColors();
       const { home, away, text } = colors;
       const rows = new Map();
-      const portraits = ctx.portraits ??= fieldView.entries.slice(0, 6).map((entry, idx) => {
-        const sprite = skaters?.[idx]?.querySelector?.('canvas');
-        if (sprite && fieldView.entries[idx] === entry) {
-          try { return sprite.toDataURL('image/png'); } catch {}
-        }
-        const svg = new XMLSerializer().serializeToString(ubuRender(entry.model, 'stats-portrait'));
-        return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-      });
+      const portraits = isReplay
+        ? getReplayPortraits(currentCtx.theater, fieldView, skaters)
+        : (currentCtx.portraits ??= fieldView.entries.slice(0, 6).map((entry, idx) => {
+          const sprite = skaters?.[idx]?.querySelector?.('canvas');
+          if (sprite && fieldView.entries[idx] === entry) {
+            try { return sprite.toDataURL('image/png'); } catch {}
+          }
+          const svg = new XMLSerializer().serializeToString(ubuRender(entry.model, 'stats-portrait'));
+          return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+        }));
       function pill(index) {
         const player = document.createElement('span'), image = document.createElement('img');
         player.className = 'stats-player';
@@ -271,8 +347,9 @@
         return player;
       }
       let visible, shown, hovered = null, preview = [], marked = [];
-      ctx.pinned ??= [];
-      const active = event => ctx.round == null || ctx.round < 0 || event.round === ctx.round;
+      let renderedRound = null, renderedHighlights = null, hasRenderedRows = false;
+      currentCtx.pinned ??= [];
+      const active = event => currentCtx.round == null || currentCtx.round < 0 || event.round === currentCtx.round;
       const radius = event => event.type === 'Goal' ? 11 : STATS_MAJOR.has(event.type) ? 8 : 4;
       function drawMap() {
         const currentColors = getThemeColors();
@@ -280,12 +357,12 @@
         g.clearRect(0, 0, map.width, map.height);
         g.translate(0, -mapTop);
         drawRinkSurface(g, currentColors);
-        if (marked.length || ctx.ballTrail || ctx.ubuTrails) {
+        if (marked.length || currentCtx.ballTrail || currentCtx.ubuTrails) {
           g.save();
           if (seat) g.transform(-1, 0, 0, -1, map.width, P.rink.top + P.rink.bottom);
           g.lineCap = g.lineJoin = 'round';
           for (let i = 0; i < 7; i++) {
-            if (i === 6 ? !ctx.ballTrail : !ctx.ubuTrails) continue;
+            if (i === 6 ? !currentCtx.ballTrail : !currentCtx.ubuTrails) continue;
             g.strokeStyle = i === 6 ? text : ((i < 3) !== Boolean(seat) ? home : away);
             g.globalAlpha = i === 6 ? 0.8 : 0.45;
             g.lineWidth = i === 6 ? 3 : 2;
@@ -348,30 +425,39 @@
       }
       function updateMarks() {
         for (const event of marked) rows.get(event)?.classList.remove('highlighted');
-        marked = [...new Set([...ctx.pinned, ...preview])];
+        marked = [...new Set([...currentCtx.pinned, ...preview])];
         for (const event of marked) rows.get(event)?.classList.add('highlighted');
         drawMap();
       }
       function pin(events) {
-        const same = events.length === ctx.pinned.length && events.every((event, i) => event === ctx.pinned[i]);
-        ctx.pinned = same ? [] : events;
+        const same = events.length === currentCtx.pinned.length && events.every((event, i) => event === currentCtx.pinned[i]);
+        currentCtx.pinned = same ? [] : events;
         updateMarks();
       }
       function updateLog() {
-        [...filters.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i - 1 === (ctx.round ?? -1))));
-        highlights.setAttribute('aria-pressed', String(Boolean(ctx.highlights)));
-        highlights.textContent = ctx.highlights ? 'Highlights only' : 'All events';
-        shown = ctx.highlights ? events.filter(event => STATS_MAJOR.has(event.type)) : events;
-        visible = shown.filter(active);
-        ctx.pinned = ctx.pinned.filter(event => visible.includes(event));
+        const nextRound = currentCtx.round ?? -1;
+        const nextHighlights = Boolean(currentCtx.highlights);
+        [...filters.children].forEach((button, i) => button.setAttribute('aria-pressed', String(i - 1 === nextRound)));
+        highlights.setAttribute('aria-pressed', String(nextHighlights));
+        highlights.textContent = nextHighlights ? 'Highlights only' : 'All events';
+        const reuseRows = isReplay && hasRenderedRows && renderedRound === nextRound && renderedHighlights === nextHighlights;
+        if (!reuseRows) {
+          shown = nextHighlights ? events.filter(event => STATS_MAJOR.has(event.type)) : events;
+          visible = shown.filter(active);
+        }
+        currentCtx.pinned = currentCtx.pinned.filter(event => visible.includes(event));
         preview = [];
         hovered = null;
         detail.textContent = 'Hover to preview. Click to pin or unpin.';
+        if (reuseRows) {
+          updateMarks();
+          return;
+        }
         rows.clear();
         const content = document.createDocumentFragment();
         if (!visible.length) {
           const empty = document.createElement('p');
-          empty.textContent = ctx.type === 'pause' && !events.length ? 'Events appear here after the first completed turn.' : 'No events in this selection.';
+          empty.textContent = currentCtx.type === 'pause' && !events.length ? 'Events appear here after the first completed turn.' : 'No events in this selection.';
           content.append(empty);
         }
         let currentRound = -1, list;
@@ -384,7 +470,7 @@
             list.className = 'stats-events';
             content.append(heading, list);
           }
-          const row = document.createElement('li'), time = document.createElement(ctx.theater ? 'button' : 'span');
+          const row = document.createElement('li'), time = document.createElement(currentCtx.theater ? 'button' : 'span');
           row.classList.toggle('major', STATS_MAJOR.has(event.type));
           row.tabIndex = 0;
           const markRow = () => { preview = [event]; updateMarks(); };
@@ -408,10 +494,10 @@
           };
           time.className = 'stats-event-time';
           time.textContent = statsEventTime(event, P.DT);
-          if (ctx.theater) {
+          if (currentCtx.theater) {
             time.type = 'button';
             time.onclick = () => {
-              const th = ctx.theater;
+              const th = currentCtx.theater;
               $('stats-dialog').close();
               th.paused = true;
               seekReplay(event.tick, th, event.turnIndex);
@@ -420,14 +506,22 @@
           const entry = document.createElement('span');
           entry.className = 'stats-event-entry';
           entry.append(statsEventLabel(event), event.actor === null ? document.createElement('span') : pill(event.actor));
-          if (event.actor === null) entry.lastChild.textContent = names[event.team];
+          if (event.actor === null) entry.lastChild.textContent = currentCtx.names[event.team];
           if (event.target != null) entry.append(gameUi.icon('arrow-narrow-right'), pill(event.target));
           row.append(time, entry);
           rows.set(event, row);
           list.append(row);
         }
-        log.replaceChildren(content);
-        log.scrollTop = 0;
+        if (isReplay) {
+          if (log.childElementCount) log.scrollTop = 0;
+          log.replaceChildren(content);
+        } else {
+          log.replaceChildren(content);
+          log.scrollTop = 0;
+        }
+        renderedRound = nextRound;
+        renderedHighlights = nextHighlights;
+        hasRenderedRows = true;
         updateMarks();
       }
       function inspectMark(pointer) {
@@ -445,7 +539,7 @@
           preview = closest ? visible.filter(event =>
             Math.hypot(event.x - closest.x, event.y - closest.y) <= radius(event) + radius(closest)
           ) : [];
-          detail.textContent = preview.length ? preview.map(event => `${statsEventText(event, names)} · ${statsEventTime(event, P.DT)}`).join('\n') : 'Hover to preview. Click to pin or unpin.';
+          detail.textContent = preview.length ? preview.map(event => `${statsEventText(event, currentCtx.names)} · ${statsEventTime(event, P.DT)}`).join('\n') : 'Hover to preview. Click to pin or unpin.';
           if (pointer.type === 'click') {
             pin(preview);
             const row = rows.get(preview[0]);
@@ -466,21 +560,46 @@
         updateMarks();
         detail.textContent = 'Hover to preview. Click to pin or unpin.';
       };
-      highlights.onclick = () => { ctx.highlights = !ctx.highlights; updateLog(); };
+      highlights.onclick = () => { currentCtx.highlights = !currentCtx.highlights; updateLog(); };
+      const syncTrailControls = [];
       for (const [id, key, label] of [['stats-ball-trail', 'ballTrail', 'ball trail'], ['stats-ubu-trails', 'ubuTrails', 'ubu trails']]) {
         const button = $(id);
         const update = () => {
-          button.setAttribute('aria-pressed', String(Boolean(ctx[key])));
-          button.textContent = `${ctx[key] ? 'Hide' : 'Show'} ${label}`;
+          button.setAttribute('aria-pressed', String(Boolean(currentCtx[key])));
+          button.textContent = `${currentCtx[key] ? 'Hide' : 'Show'} ${label}`;
         };
+        syncTrailControls.push(update);
         update();
         button.onclick = () => {
-          ctx[key] = !ctx[key];
+          currentCtx[key] = !currentCtx[key];
           update();
           drawMap();
         };
       }
       updateLog();
+      if (isReplay) {
+        let lastAttachedCtx = currentCtx;
+        renderedReplayLog = {
+          theater: currentCtx.theater,
+          stats,
+          attach(nextCtx) {
+            if (nextCtx === lastAttachedCtx) return;
+            currentCtx = nextCtx;
+            currentCtx.pinned ??= [];
+            lastAttachedCtx = nextCtx;
+            for (const update of syncTrailControls) update();
+            const willReuse = hasRenderedRows && renderedRound === (currentCtx.round ?? -1) && renderedHighlights === Boolean(currentCtx.highlights);
+            updateLog();
+            if (willReuse) {
+              const resetScroll = () => {
+                if (activeStatsContext === nextCtx && !$('stats-log')?.hidden) log.scrollTop = 0;
+              };
+              if (typeof scheduleRaf === 'function') scheduleRaf(resetScroll);
+              else resetScroll();
+            }
+          }
+        };
+      }
     }
 
     const isStatsPending = ctx => Boolean(ctx && ctx.type === 'replay' && !ctx.theater?.stats);
@@ -536,6 +655,13 @@
         th.statsJob.cancelled = true;
         th.statsJob = null;
       }
+      if (renderedReplayLog && (!th || renderedReplayLog.theater === th)) {
+        releaseReplayPortraits(renderedReplayLog.theater);
+        renderedReplayLog = null;
+        $('stats-events')?.replaceChildren?.();
+        $('stats-rounds')?.replaceChildren?.();
+      }
+      if (th) releaseReplayPortraits(th);
       if (activeStatsContext?.type === 'replay' && (!th || activeStatsContext.theater === th)) {
         activeStatsContext = null;
         clearStatsStatus();
