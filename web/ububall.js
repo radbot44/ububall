@@ -309,7 +309,12 @@
     get goalReplayDelayMs() { return goalReplayDelayMs; }, set goalReplayDelayMs(v) { goalReplayDelayMs = v; },
     get postGoal() { return postGoal; }, set postGoal(v) { postGoal = v; },
     get authoritativeBodies() { return authoritativeBodies; }, set authoritativeBodies(v) { authoritativeBodies = v; },
-    get theater() { return theater; }, set theater(v) { theater = v; },
+    get theater() { return theater; },
+    set theater(v) {
+      const prev = theater;
+      theater = v;
+      if (prev && prev !== v && typeof statsController !== 'undefined') statsController.cancelReplayStats(prev);
+    },
     get activePlayback() { return typeof activePlayback !== 'undefined' ? activePlayback : null; }, set activePlayback(v) { activePlayback = v; },
     get recording() { return recording; }, set recording(v) { recording = v; },
     get recordingOnline() { return recordingOnline; }, set recordingOnline(v) { recordingOnline = v; },

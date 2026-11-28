@@ -469,6 +469,14 @@ SOFTWARE.
       </div>
     </div>
     <p id="stats-honours" class="summary-honours"></p>
+    <section id="stats-status" class="stats-status" role="status" aria-live="polite" hidden>
+      <span id="stats-spinner" class="online-spinner" aria-hidden="true"></span>
+      <p id="stats-status-message">Calculating replay stats…</p>
+      <div id="stats-status-actions" class="stats-status-actions" hidden>
+        <button id="stats-retry" class="primary" type="button">Retry</button>
+        <button id="stats-fallback" type="button">Calculate here</button>
+      </div>
+    </section>
     <section id="stats-box" aria-labelledby="stats-box-tab">
     <div id="stats-table" class="stats-table"></div>
     <div class="stats-more-details">

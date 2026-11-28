@@ -29,6 +29,69 @@
       `ububall-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`;
   }
 
+  // Reusable lazy worker client for ububallReplay.stats(replay).
+  // Keeps one warm idle worker between requests and terminates on cancel, error, or dispose.
+  function createStatsClient(makeWorker = () => new Worker('ububall-stats-worker.js')) {
+    const noop = () => {};
+    let idle = null, active = null, nextId = 0, disposed = false;
+    const dropIdle = () => {
+      if (!idle) return;
+      const w = idle; idle = null;
+      w.onmessage = w.onerror = w.onmessageerror = noop;
+      w.terminate();
+    };
+    const cancelActive = () => {
+      if (active) active.cancel();
+    };
+    return {
+      cancel() { cancelActive(); },
+      dispose() { disposed = true; cancelActive(); dropIdle(); },
+      compute(replay) {
+        cancelActive();
+        const id = ++nextId;
+        return new Promise((resolve, reject) => {
+          let worker = null, done = false;
+          const finish = (ok, value, keep = false) => {
+            if (done) return;
+            done = true;
+            if (active?.id === id) active = null;
+            const reuse = keep && !disposed && Boolean(worker);
+            if (worker) {
+              worker.onmessage = worker.onmessageerror = noop;
+              worker.onerror = reuse ? () => { if (idle === worker) dropIdle(); } : noop;
+            }
+            if (reuse) {
+              if (idle && idle !== worker) dropIdle();
+              idle = worker;
+            } else {
+              worker?.terminate?.();
+            }
+            if (ok) resolve(value);
+            else reject(value);
+          };
+          active = {
+            id,
+            cancel: () => finish(false, Object.assign(new Error('Cancelled'), { cancelled: true }), false)
+          };
+          try {
+            worker = idle || makeWorker();
+            if (worker === idle) idle = null;
+            worker.onmessage = ({ data }) => {
+              if (data?.id !== id) return;
+              if (data.stats) finish(true, data.stats, true);
+              else finish(false, new Error(data.error || 'Could not calculate stats.'), false);
+            };
+            worker.onerror = () => finish(false, new Error('Could not calculate stats in background worker.'), false);
+            worker.onmessageerror = () => finish(false, new Error('Could not read stats from background worker.'), false);
+            worker.postMessage({ id, replay });
+          } catch (error) {
+            finish(false, error instanceof Error ? error : new Error(String(error)), false);
+          }
+        });
+      }
+    };
+  }
+
   function createStatsController(deps = {}) {
     const s = deps.state || deps.session || null;
     const pres = deps.presenter || null;
@@ -75,7 +138,14 @@
     const closeSummary = deps.closeSummary ?? act.closeSummary;
     const newMatch = deps.newMatch ?? act.newMatch;
     const exitMatchMode = deps.exitMatchMode ?? act.exitMatchMode;
+    const WorkerCtor = deps.Worker !== undefined ? deps.Worker : root.Worker;
+    const scheduleRaf = deps.requestAnimationFrame ?? root.requestAnimationFrame;
+    const scheduleTimeout = deps.setTimeout ?? root.setTimeout;
+    const makeStatsWorker = deps.makeStatsWorker ?? (typeof WorkerCtor === 'function' ? () => new WorkerCtor('ububall-stats-worker.js') : null);
+    let statsClient = deps.statsClient ?? null;
+    const getStatsClient = () => (statsClient ??= (makeStatsWorker ? createStatsClient(makeStatsWorker) : null));
     let activeStatsContext = null;
+    let activeReplayJob = null;
     const deletedReplays = [];
     const sessionReplays = [];
     let nextSessionReplayId = -1;
@@ -89,8 +159,7 @@
       wrap.classList.toggle('can-scroll-right', overflow > 2 && (wrap.scrollLeft || 0) < overflow - 2);
     }
 
-    function replayStats({ replay, seat }) {
-      const s = ububallReplay.stats(replay);
+    function transformReplayStats(s, seat) {
       s.seat = seat;
       for (const key of ['goals', 'assists', 'shots', 'saves', 'bigSaves', 'checks', 'touches', 'passes', 'topShot', 'skated', 'cards']) {
         s[key] = onlineOrder(s[key], seat);
@@ -108,6 +177,10 @@
         }
       }
       return s;
+    }
+
+    function replayStats({ replay, seat }) {
+      return transformReplayStats(ububallReplay.stats(replay), seat);
     }
 
     function updateStatsRinkWidth() {
@@ -410,9 +483,133 @@
       updateLog();
     }
 
+    const isStatsPending = ctx => Boolean(ctx && ctx.type === 'replay' && !ctx.theater?.stats);
+
+    function afterPaint(fn) {
+      if (typeof scheduleRaf === 'function') {
+        scheduleRaf(() => scheduleTimeout(fn, 0));
+      } else {
+        scheduleTimeout(fn, 0);
+      }
+    }
+
+    function setStatsTabsDisabled(disabled) {
+      if ($('stats-box-tab')) $('stats-box-tab').disabled = disabled;
+      if ($('stats-log-tab')) $('stats-log-tab').disabled = disabled;
+    }
+
+    function clearStatsStatus() {
+      $('stats-dialog')?.removeAttribute?.('aria-busy');
+      if ($('stats-status')) $('stats-status').hidden = true;
+      if ($('stats-spinner')) $('stats-spinner').hidden = true;
+      if ($('stats-status-actions')) $('stats-status-actions').hidden = true;
+      setStatsTabsDisabled(false);
+    }
+
+    function showStatsStatus(ctx, { message, busy = false, canRetry = false, showActions = false }) {
+      activeStatsContext = ctx;
+      updateStatsRinkWidth();
+      $('stats-title').textContent = 'Game stats';
+      $('stats-watch-replay').hidden = true;
+      $('stats-honours').textContent = '';
+      $('stats-honours').hidden = true;
+      $('stats-box').hidden = true;
+      $('stats-log').hidden = true;
+      setStatsTabsDisabled(true);
+      const dialog = $('stats-dialog');
+      if (busy) dialog?.setAttribute?.('aria-busy', 'true');
+      else dialog?.removeAttribute?.('aria-busy');
+      if ($('stats-status')) $('stats-status').hidden = false;
+      if ($('stats-spinner')) $('stats-spinner').hidden = !busy;
+      if ($('stats-status-message')) $('stats-status-message').textContent = message;
+      if ($('stats-status-actions')) $('stats-status-actions').hidden = !showActions;
+      if ($('stats-retry')) $('stats-retry').hidden = !canRetry;
+    }
+
+    function cancelReplayStats(th = null) {
+      if (activeReplayJob && (!th || activeReplayJob.theater === th)) {
+        activeReplayJob.cancelled = true;
+        if (activeReplayJob.theater.statsJob === activeReplayJob) activeReplayJob.theater.statsJob = null;
+        activeReplayJob = null;
+        statsClient?.cancel();
+      } else if (th?.statsJob) {
+        th.statsJob.cancelled = true;
+        th.statsJob = null;
+      }
+      if (activeStatsContext?.type === 'replay' && (!th || activeStatsContext.theater === th)) {
+        activeStatsContext = null;
+        clearStatsStatus();
+        if ($('stats-dialog')?.open) $('stats-dialog').close();
+      }
+    }
+
+    function completeReplayStats(th, job, rawStats) {
+      if (job.cancelled || getTheater() !== th || th.statsJob !== job) return;
+      th.statsJob = null;
+      if (activeReplayJob === job) activeReplayJob = null;
+      th.stats = transformReplayStats(rawStats, th.seat);
+      if (activeStatsContext?.type === 'replay' && activeStatsContext.theater === th && $('stats-dialog')?.open) {
+        renderStats(activeStatsContext);
+        syncStatsTableScroll();
+      }
+    }
+
+    function failReplayStats(th, job, error) {
+      if (job.cancelled || error?.cancelled || getTheater() !== th || th.statsJob !== job) return;
+      th.statsJob = null;
+      if (activeReplayJob === job) activeReplayJob = null;
+      if (activeStatsContext?.type === 'replay' && activeStatsContext.theater === th && $('stats-dialog')?.open) {
+        showStatsStatus(activeStatsContext, {
+          message: 'Could not calculate replay stats in the background. You can retry or calculate them here.',
+          busy: false,
+          canRetry: Boolean(getStatsClient()),
+          showActions: true
+        });
+      }
+    }
+
+    function startReplayStatsSync(th, ctx) {
+      if (activeReplayJob && activeReplayJob.theater !== th) cancelReplayStats(activeReplayJob.theater);
+      if (th.statsJob) {
+        th.statsJob.cancelled = true;
+        if (activeReplayJob === th.statsJob) { activeReplayJob = null; statsClient?.cancel(); }
+        th.statsJob = null;
+      }
+      const job = { theater: th, cancelled: false, mode: 'sync' };
+      th.statsJob = job;
+      activeReplayJob = job;
+      showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
+      afterPaint(() => {
+        if (job.cancelled || getTheater() !== th || th.statsJob !== job) return;
+        try {
+          completeReplayStats(th, job, ububallReplay.stats(th.replay));
+        } catch (error) {
+          failReplayStats(th, job, error);
+        }
+      });
+    }
+
+    function startReplayStatsWorker(th, ctx) {
+      if (activeReplayJob && activeReplayJob.theater !== th) cancelReplayStats(activeReplayJob.theater);
+      const client = getStatsClient();
+      if (!client) {
+        startReplayStatsSync(th, ctx);
+        return;
+      }
+      const job = { theater: th, cancelled: false, mode: 'worker' };
+      th.statsJob = job;
+      activeReplayJob = job;
+      showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
+      client.compute(th.replay).then(
+        rawStats => completeReplayStats(th, job, rawStats),
+        error => failReplayStats(th, job, error)
+      );
+    }
+
     function renderStats(ctx = activeStatsContext) {
       if (!ctx) return;
       activeStatsContext = ctx;
+      clearStatsStatus();
       updateStatsRinkWidth();
 
       const s = getStatsForContext(ctx);
@@ -530,11 +727,23 @@
         th.paused = true;
         th.steps = 0;
         updateReplayBar();
-        renderStats({ type: 'replay', theater: th });
-      } else {
-        const replay = type === 'pause' && getPhase() !== 'over' ? getRecording() : getLastCompletedReplay();
-        renderStats({ type, replay });
+        const ctx = { type: 'replay', theater: th };
+        if (th.stats) {
+          renderStats(ctx);
+          if (!$('stats-dialog').open) $('stats-dialog').showModal();
+          syncStatsTableScroll();
+          return;
+        }
+        if (th.statsJob && !th.statsJob.cancelled) {
+          showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
+        } else {
+          startReplayStatsWorker(th, ctx);
+        }
+        if (!$('stats-dialog').open) $('stats-dialog').showModal();
+        return;
       }
+      const replay = type === 'pause' && getPhase() !== 'over' ? getRecording() : getLastCompletedReplay();
+      renderStats({ type, replay });
       if (!$('stats-dialog').open) $('stats-dialog').showModal();
       syncStatsTableScroll();
     }
@@ -700,10 +909,22 @@
     }
 
     function bindEvents() {
-      $('stats-box-tab').onclick = () => { if (activeStatsContext) { activeStatsContext.tab = 'box'; showStatsTab(activeStatsContext); } };
-      $('stats-log-tab').onclick = () => { if (activeStatsContext) { activeStatsContext.tab = 'log'; showStatsTab(activeStatsContext); } };
+      $('stats-box-tab').onclick = () => { if (activeStatsContext && !isStatsPending(activeStatsContext)) { activeStatsContext.tab = 'box'; showStatsTab(activeStatsContext); } };
+      $('stats-log-tab').onclick = () => { if (activeStatsContext && !isStatsPending(activeStatsContext)) { activeStatsContext.tab = 'log'; showStatsTab(activeStatsContext); } };
       $('replay-stats').onclick = openStats;
       $('stats-close').onclick = () => $('stats-dialog').close();
+      if ($('stats-retry')) $('stats-retry').onclick = () => {
+        const th = getTheater();
+        if (!th || activeStatsContext?.type !== 'replay' || activeStatsContext.theater !== th) return;
+        if (th.stats) { renderStats(activeStatsContext); syncStatsTableScroll(); return; }
+        startReplayStatsWorker(th, activeStatsContext);
+      };
+      if ($('stats-fallback')) $('stats-fallback').onclick = () => {
+        const th = getTheater();
+        if (!th || activeStatsContext?.type !== 'replay' || activeStatsContext.theater !== th) return;
+        if (th.stats) { renderStats(activeStatsContext); syncStatsTableScroll(); return; }
+        startReplayStatsSync(th, activeStatsContext);
+      };
       $('stats-watch-replay').onclick = async () => {
         const id = await getLastSaved();
         if (id) {
@@ -789,6 +1010,8 @@
 
     return {
       replayStats,
+      transformReplayStats,
+      cancelReplayStats,
       updateStatsRinkWidth,
       getStatsForContext,
       showStatsTab,
@@ -810,6 +1033,7 @@
     statsEventLabel,
     statsEventTime,
     replayFileName,
+    createStatsClient,
     createStatsController
   };
 

@@ -2123,8 +2123,19 @@ body[data-shot="replay"] .stadium-actions > :not(.replay-bar), body[data-shot="r
   color: var(--text);
 }
 .stats-dialog:not([open]) { display: none; }
-.stats-dialog > :not(#stats-box, #stats-log) { flex-shrink: 0; }
-#stats-box, #stats-log { flex: 1; min-height: 0; }
+.stats-dialog > :not(#stats-box, #stats-log, #stats-status) { flex-shrink: 0; }
+#stats-box, #stats-log, #stats-status { flex: 1; min-height: 0; }
+.stats-status:not([hidden]) {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .75rem;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+.stats-status p { margin: 0; max-width: 28rem; }
+.stats-status-actions:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 #stats-box { overflow: auto; }
 #stats-log { display: flex; flex-direction: column; }
 #stats-log > :not(#stats-events) { flex-shrink: 0; }
