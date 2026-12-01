@@ -18,7 +18,7 @@ const STANDARD_WORLD = Object.freeze({
 const WORLD_KEYS = ['width', 'height', 'corner', 'goals', 'ballFriction', 'ubuFriction'];
 
 function worldKey(spec) {
-  return [spec.width, spec.height, spec.corner, ...spec.goals.flatMap(g => [g.width, g.offset, g.depth, g.crease]), spec.ballFriction, spec.ubuFriction].join();
+  return [spec.width, spec.height, spec.corner, ...spec.goals.flatMap(g => [g.width, g.offset, g.depth, g.crease]), spec.ballFriction, spec.ubuFriction, JSON.stringify(spec.tuning ?? {})].join();
 }
 // Rink coordinates keep the top-left corner of the ice at (60, 60) for every size.
 function geometry(spec) {
@@ -34,13 +34,13 @@ function geometry(spec) {
   return Object.freeze({ left, right, top, bottom, corner: spec.corner, cx, cy, goals, standard, frame });
 }
 function build(spec) {
-  const world = Object.freeze({ ...spec, key: worldKey(spec), rink: geometry(spec) });
+  const world = Object.freeze({ ...spec, tuning: Object.freeze({ ...spec.tuning }), key: worldKey(spec), rink: geometry(spec) });
   const C = constants.build(world);
   const X = buildCollide(C);
   const S = buildStep(C, X);
   const T = buildTurn(C, X, S);
   return Object.freeze({
-    VERSION: C.VERSION, world, rink: C.rink, DT: C.DT, BASE_LAUNCH_SPEED: C.BASE_LAUNCH_SPEED, IMPULSE: C.IMPULSE, SKATER_CURVE: C.SKATER_CURVE,
+    VERSION: C.VERSION, world, option: C.option, superEnabled: C.superEnabled, rink: C.rink, DT: C.DT, BASE_LAUNCH_SPEED: C.BASE_LAUNCH_SPEED, IMPULSE: C.IMPULSE, SKATER_CURVE: C.SKATER_CURVE,
     BASE_MAX_SPIN: C.BASE_MAX_SPIN, SPIN_DECAY: C.SPIN_DECAY, SETTLED_SPIN_DECAY: C.SETTLED_SPIN_DECAY, AIR_DRAG: C.AIR_DRAG,
     STRIKE_GAIN: C.STRIKE_GAIN, CLOSE_SPIN_GAIN: C.CLOSE_SPIN_GAIN, STRIKE_POWER: C.STRIKE_POWER, STRIKE_MIN_SPEED: C.STRIKE_MIN_SPEED,
     SPIN_STRIKE_MIN_OMEGA: C.SPIN_STRIKE_MIN_OMEGA, SURFACES: C.SURFACES, SUPERS: C.SUPERS, DAZE: C.DAZE, SIZE: C.SIZE,
@@ -48,7 +48,7 @@ function build(spec) {
     BOARD_SPRING: C.BOARD_SPRING, TAPE_TO_TAPE: C.TAPE_TO_TAPE, PACK_DRAFT: C.PACK_DRAFT, SUPER: C.SUPER, HEAT: C.HEAT,
     FIRE_TICKS: C.FIRE_TICKS, IRON_COOLDOWN_TICKS: C.IRON_COOLDOWN_TICKS, SNAP: C.SNAP, RIM: C.RIM, TAILGATE: C.TAILGATE, HIP_CLIP: C.HIP_CLIP,
     tailgateFactor: C.tailgateFactor, carveDriveBoost: C.carveDriveBoost, ballOnFire: C.ballOnFire, ballCurveFactor: C.ballCurveFactor,
-    holder: C.holder, dazeSlow: C.dazeSlow, multiplier: C.multiplier, launchSpeed: C.launchSpeed, colossusProgress: C.colossusProgress,
+    holder: C.holder, ballHitRadius: C.ballHitRadius, dazeSlow: C.dazeSlow, multiplier: C.multiplier, launchSpeed: C.launchSpeed, colossusProgress: C.colossusProgress,
     syncEffectiveStats: C.syncEffectiveStats, applyStats: C.applyStats, applyDoubledGuard: X.applyDoubledGuard,
     spawn: C.spawn, makeUbu: C.makeUbu, makeBall: C.makeBall, setStriker: C.setStriker, clearStriker: C.clearStriker, clearHeat: C.clearHeat,
     kickoff: C.kickoff, endSuper: X.endSuper, superMastery: C.superMastery, step: S.step, stepPostGoal: T.stepPostGoal,
@@ -59,12 +59,14 @@ function build(spec) {
 }
 const worlds = new Map();
 function forWorld(spec) {
-  if (!spec || typeof spec !== 'object' || Object.keys(spec).length !== WORLD_KEYS.length || !WORLD_KEYS.every(k => k in spec) ||
+  if (!spec || typeof spec !== 'object' || !WORLD_KEYS.every(k => k in spec) ||
+      Object.keys(spec).some(key => key !== 'tuning' && !WORLD_KEYS.includes(key)) ||
       !Array.isArray(spec.goals) || spec.goals.length !== 2) throw new Error('Invalid physics world.');
   const key = worldKey(spec);
   let physics = worlds.get(key);
   if (!physics) {
     physics = build({ ...spec, goals: spec.goals.map(g => ({ width: g.width, offset: g.offset, depth: g.depth, crease: g.crease })) });
+    if (worlds.size >= 64) worlds.delete(worlds.keys().next().value);
     worlds.set(key, physics);
   }
   return physics;

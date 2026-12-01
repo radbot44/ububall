@@ -2,7 +2,7 @@
 // One 240 Hz tick of one world's physics (constants.js `build`).
 module.exports = function build(C, X) {
   const {
-    rink, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, clearStriker, emitCollide, getResolved, holder
+    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, clearStriker, emitCollide, getResolved, holder
   } = C;
   const { walls, triggerShockwave, triggerIronShockwave, endSuper, collide } = X;
   const LG = rink.goals[0], RG = rink.goals[1];
@@ -148,14 +148,17 @@ module.exports = function build(C, X) {
       if (ball.onFire) {
         if (checkSustain && share <= HEAT.sustain) { ball.onFire = false; ball.fireTicks = 0; }
       } else {
-        if (share > HEAT.fire) ball.fireTicks = Math.min(FIRE_TICKS, (ball.fireTicks || 0) + 1);
+        if (fireEnabled && share > HEAT.fire) ball.fireTicks = Math.min(FIRE_TICKS, (ball.fireTicks || 0) + 1);
         else if (share <= HEAT.sustain) ball.fireTicks = 0;
-        if (ball.fireTicks >= FIRE_TICKS && speed > HEAT.fire * BASE_LAUNCH_SPEED) ball.onFire = true;
+        if (fireEnabled && ball.fireTicks >= FIRE_TICKS && speed > HEAT.fire * BASE_LAUNCH_SPEED) ball.onFire = true;
       }
     }
   }
 
-  function integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, drafts) {
+  const fireEnabled = option('mechanics.fire.enabled', true);
+  const draftEnabled = option('mechanics.drafting.enabled', true);
+  const strikeSpinCap = option('contact.strikeSpinCap', 24);
+  function integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts) {
     for (let i = 0; i < skaterEnd; i++) {
       const b = bodies[i];
       if (!std7 && b === ball) {
@@ -167,7 +170,7 @@ module.exports = function build(C, X) {
             b.vx = vx * cos - b.vy * sin; b.vy = vx * sin + b.vy * cos;
           }
           b.rotation += b.omega * dt;
-          b.omega = Math.sign(b.omega) * Math.max(0, Math.abs(b.omega) - spinDecay * dt);
+          b.omega = Math.sign(b.omega) * Math.max(0, Math.abs(b.omega) - ballSpinDecay * dt);
         }
         if (b.vx !== 0 || b.vy !== 0) { b.x += b.vx * dt; b.y += b.vy * dt; }
         continue;
@@ -199,7 +202,7 @@ module.exports = function build(C, X) {
           ball.vx = vx * cos - ball.vy * sin; ball.vy = vx * sin + ball.vy * cos;
         }
         ball.rotation += ball.omega * dt;
-        ball.omega = Math.sign(ball.omega) * Math.max(0, Math.abs(ball.omega) - spinDecay * dt);
+        ball.omega = Math.sign(ball.omega) * Math.max(0, Math.abs(ball.omega) - ballSpinDecay * dt);
       }
       if (ball.vx !== 0 || ball.vy !== 0) {
         ball.x += ball.vx * dt; ball.y += ball.vy * dt;
@@ -278,7 +281,7 @@ module.exports = function build(C, X) {
           if (std7) {
             for (let i = 0; i < skaterEnd; i++) {
               const s = bodies[i], r = s.radius, rc = s.reach || r, m = r >= rc ? r : rc;
-              hit[i] = m >= 18 ? m : 18;
+              hit[i] = m;
             }
           } else {
             for (let i = 0; i < count; i++) hit[i] = ballHitRadius(bodies[i]);
@@ -350,7 +353,7 @@ module.exports = function build(C, X) {
             ball.openingShot = false;
             ball.x = ball0.x + sumDx; ball.y = ball0.y + sumDy;
             ball.vx = ball0.vx + sumDvx; ball.vy = ball0.vy + sumDvy;
-            ball.omega = Math.max(-24, Math.min(24, ball0.omega + sumDomega));
+            ball.omega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, ball0.omega + sumDomega));
             if (!energySource) {
               let skaterKEAfter = 0;
               for (const idx of multi) skaterKEAfter += bodyKE(bodies[idx]);
@@ -395,7 +398,7 @@ module.exports = function build(C, X) {
         if (std7) {
           for (let i = 0; i < skaterEnd; i++) {
             const s = bodies[i], r = s.radius, rc = s.reach || r, m = r >= rc ? r : rc;
-            hit[i] = m >= 18 ? m : 18;
+            hit[i] = m;
           }
         } else {
           for (let i = 0; i < count; i++) hit[i] = ballHitRadius(bodies[i]);
@@ -597,7 +600,7 @@ module.exports = function build(C, X) {
 
     if (host && ++ball.stuckTicks >= (host.superHoldTicks || SUPER.holdTicks)) { endSuper(host, bodies); host = null; }
 
-    let spinDecay = SPIN_DECAY;
+    let spinDecay = SPIN_DECAY, ballSpinDecay = BALL_SPIN_DECAY;
     if (!hasMagnet) {
       let allSlow = true;
       for (let j = 0; j < skaterEnd; j++) {
@@ -606,7 +609,7 @@ module.exports = function build(C, X) {
         if (o.vx * o.vx + o.vy * o.vy >= 4) { allSlow = false; break; }
       }
       if (allSlow && ball && ball.vx * ball.vx + ball.vy * ball.vy >= 4) allSlow = false;
-      if (allSlow) spinDecay = SETTLED_SPIN_DECAY;
+      if (allSlow) spinDecay = ballSpinDecay = SETTLED_SPIN_DECAY;
     }
 
     let drafts = null;
@@ -632,7 +635,7 @@ module.exports = function build(C, X) {
           drafts = spareDrafts && spareDrafts.length >= count ? spareDrafts : new Float64Array(count);
           spareDrafts = null;
           for (let i = 0; i < skaterEnd; i++) {
-            drafts[i] = scratchV2[i] >= TAILGATE_MIN_FOLLOW2 ? skaterDraftAt(bodies, skaterEnd, i, bodies[i]) : 0;
+            drafts[i] = draftEnabled && scratchV2[i] >= TAILGATE_MIN_FOLLOW2 ? skaterDraftAt(bodies, skaterEnd, i, bodies[i]) : 0;
           }
         }
       } else {
@@ -662,9 +665,9 @@ module.exports = function build(C, X) {
     if (std7) {
       for (let i = 0; i < skaterEnd; i++) {
         const s = bodies[i], r = s.radius, rc = s.reach || r, m = r >= rc ? r : rc;
-        hit[i] = m >= 18 ? m : 18;
+        hit[i] = m;
       }
-      hit[skaterEnd] = ball.radius >= 18 ? ball.radius : 18;
+      hit[skaterEnd] = ball.radius;
     } else {
       for (let i = 0; i < count; i++) hit[i] = ballHitRadius(bodies[i]);
     }
@@ -688,7 +691,7 @@ module.exports = function build(C, X) {
       if (ball) preBallPace = ball.pace || 0;
     }
 
-    integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, drafts);
+    integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts);
 
     let goal = null;
     const stepMode = doAdaptive
@@ -703,7 +706,7 @@ module.exports = function build(C, X) {
       const subDt = dt / SUBSTEPS;
       const resAtTickStart = getResolved();
       for (let sub = 0; sub < SUBSTEPS; sub++) {
-        integrateMotionAndFriction(bodies, subDt, std7, ball, skaterEnd, host, spinDecay, drafts);
+        integrateMotionAndFriction(bodies, subDt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts);
         if (ball && ball.onFire && getResolved() === resAtTickStart && goal === null) {
           if (ball.pace / BASE_LAUNCH_SPEED <= HEAT.sustain) { ball.onFire = false; ball.fireTicks = 0; }
         }

@@ -14,9 +14,9 @@
   // Body fields a snapshot keeps, in file order: everything a turn's simulation reads or writes.
   const NUMBERS = ['x', 'y', 'vx', 'vy', 'omega', 'rotation', 'radius', 'mass', 'friction', 'grip', 'maxSpin', 'team', 'slot', 'curveFactor',
     'sizeMult', 'baseMass', 'baseRadius', 'baseFriction', 'baseReach', 'baseStrength', 'baseStability', 'baseBounciness', 'impulse', 'curveMult', 'bounciness', 'power', 'reach', 'strength', 'stability', 'synergyMult', 'chemistryMult',
-    'meter', 'meterTick', 'daze', 'spinStrike', 'launchSpin', 'superTicks', 'superHoldTicks', 'superBonusTicks', 'superBonusRefund', 'stuckTicks', 'fireTicks', 'ironCooldownTicks', 'pace', 'strikerPower', 'strikerSynergy', 'strikerTeam', 'strikerSlot'];
+    'meter', 'meterTick', 'daze', 'spinStrike', 'launchSpin', 'superTicks', 'superHoldTicks', 'penaltyTurns', 'stunTurns', 'superBonusTicks', 'superBonusRefund', 'stuckTicks', 'fireTicks', 'ironCooldownTicks', 'pace', 'strikerPower', 'strikerSynergy', 'strikerTeam', 'strikerSlot'];
   const POSITIVE = new Set(['radius', 'mass', 'maxSpin', 'sizeMult', 'baseMass', 'baseRadius', 'baseReach', 'baseStrength', 'baseStability', 'baseBounciness', 'impulse', 'curveMult', 'bounciness', 'power', 'reach', 'strength', 'stability', 'synergyMult', 'chemistryMult', 'strikerPower', 'strikerSynergy']);
-  const NONNEGATIVE = new Set(['friction', 'baseFriction', 'grip', 'curveFactor', 'meter', 'daze', 'spinStrike', 'superTicks', 'superHoldTicks', 'superBonusTicks', 'superBonusRefund', 'stuckTicks', 'fireTicks', 'ironCooldownTicks', 'pace']);
+  const NONNEGATIVE = new Set(['friction', 'baseFriction', 'grip', 'curveFactor', 'meter', 'daze', 'spinStrike', 'superTicks', 'superHoldTicks', 'penaltyTurns', 'stunTurns', 'superBonusTicks', 'superBonusRefund', 'stuckTicks', 'fireTicks', 'ironCooldownTicks', 'pace']);
   const FLAGS = ['superArm', 'guarding', 'ironGuard', 'usedSuperThisTurn', 'superHit', 'superRefunded', 'openingShot', 'shockwaveFired', 'carded', 'stunned', 'stunnedNext', 'onFire', 'holding'];
   const BODY = [...NUMBERS, ...FLAGS, 'superActive', 'equippedSuper', 'stickOffset'];
   const REQUIRED = ['x', 'y', 'vx', 'vy', 'omega', 'radius', 'mass', 'team'];
@@ -90,11 +90,22 @@
       ubus: replay.ubus.map(u => ({ dna: unnamed(u.dna), super: u.super })) };
   }
   // A turn starting from `bodies` (before P.startTurn) with all six moves. `scores` and `fouls` are as the turn begins.
-  function addTurn(replay, { turn, scores, fouls, bodies, plans }) {
+  function addTurn(replay, { turn, scores, fouls, bodies, plans, clock, overtime }) {
+    const last = replay.turns.at(-1);
+    const progress = M.victoryActive(replay.rules) ? {
+      clock: clock ?? (last ? last.progress.clock + last.ticks : 0),
+      overtime: overtime ?? (last ? endOfTurn(replay.rules, last).outcome.overtime : null)
+    } : null;
     const entry = { turn, scores: [...scores], fouls: { crease: [...fouls.crease], corner: fouls.corner, cornerTurns: fouls.cornerTurns },
-      bodies: snapshot(bodies), plans: plans.map(plan), ticks: 0, goal: null, cards: [], saves: [], stops: [] };
+      ...(progress ? { progress } : {}), bodies: snapshot(bodies), plans: plans.map(plan), ticks: 0, goal: null, cards: [], saves: [], stops: [] };
     replay.turns.push(entry);
     return entry;
+  }
+  function endOfTurn(rules, t) {
+    const scores = t.scores.map((score, team) => score + (t.goal?.team === team ? 1 : 0));
+    const clock = (t.progress?.clock ?? 0) + t.ticks;
+    const outcome = M.victory(rules, scores, clock, t.turn, t.progress?.overtime, t.goal?.team ?? null);
+    return { scores, clock, outcome };
   }
   // Total ticks, and where each turn starts in them.
   function timeline(replay) {
@@ -108,28 +119,29 @@
   const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   function exact(v, keys) { if (!object(v) || Object.keys(v).length !== keys.length || keys.some(k => !Object.hasOwn(v, k))) fail(); }
-  function validNumber(key, v) {
+  function validNumber(key, v, W) {
     if (!Number.isFinite(v)) return false;
     if (POSITIVE.has(key)) {
       if (v <= 0) return false;
-      if ((key === 'radius' || key === 'baseRadius') && v > 60) return false;
+      if ((key === 'radius' || key === 'baseRadius') && v > 75) return false;
       if ((key === 'mass' || key === 'baseMass') && v > 20) return false;
     } else if (NONNEGATIVE.has(key)) {
       if (v < 0) return false;
       if (key === 'meter' && v > 100) return false;
+      if ((key === 'penaltyTurns' || key === 'stunTurns') && !int(v, 1, 12)) return false;
       if ((key === 'superTicks' || key === 'superHoldTicks') && (!Number.isInteger(v) || v > 2400)) return false;
-      if (key === 'fireTicks' && (!Number.isInteger(v) || v > P.FIRE_TICKS)) return false;
-      if (key === 'ironCooldownTicks' && (!Number.isInteger(v) || v > P.IRON_COOLDOWN_TICKS)) return false;
+      if (key === 'fireTicks' && (!Number.isInteger(v) || v > W.FIRE_TICKS)) return false;
+      if (key === 'ironCooldownTicks' && (!Number.isInteger(v) || v > W.IRON_COOLDOWN_TICKS)) return false;
     }
     return true;
   }
-  function body(b, i, layout) {
+  function body(b, i, layout, W) {
     if (!object(b) || Object.keys(b).some(k => !BODY.includes(k)) || REQUIRED.some(k => !Object.hasOwn(b, k))) fail();
     const out = {};
     for (const key of BODY) {
       if (!Object.hasOwn(b, key)) continue;
       const v = b[key];
-      if (NUMBERS.includes(key) ? !validNumber(key, v) : FLAGS.includes(key) ? typeof v !== 'boolean'
+      if (NUMBERS.includes(key) ? !validNumber(key, v, W) : FLAGS.includes(key) ? typeof v !== 'boolean'
         : key === 'superActive' ? v !== null && !P.SUPERS.some(s => s.key === v)
         : key === 'equippedSuper' ? v !== null && !int(v, 0, P.SUPERS.length - 1)
         : key === 'stickOffset' ? v !== null && (exact(v, ['x', 'y']), !Number.isFinite(v.x) || !Number.isFinite(v.y))
@@ -151,16 +163,24 @@
         typeof p.superArm !== 'boolean' || typeof p.guard !== 'boolean') fail();
     return plan(p);
   }
-  function turn(t, rules, layout) {
-    exact(t, ['turn', 'scores', 'fouls', 'bodies', 'plans', 'ticks', 'goal', 'cards', 'saves', 'stops']);
+  function turn(t, rules, layout, W) {
+    const advanced = M.victoryActive(rules);
+    exact(t, ['turn', 'scores', 'fouls', ...(advanced ? ['progress'] : []), 'bodies', 'plans', 'ticks', 'goal', 'cards', 'saves', 'stops']);
+    if (advanced) {
+      exact(t.progress, ['clock', 'overtime']);
+      if (!int(t.progress.clock, 0, 2880 * 1e6) || ![null, 'sudden-death', 'margin'].includes(t.progress.overtime)) fail();
+      const v = rules.settings.victory;
+      if (t.progress.overtime !== null && (t.progress.overtime !== v.tiebreak ||
+          !((v.time != null && t.progress.clock >= v.time) || (v.turns != null && t.turn > v.turns)))) fail();
+    }
     const f = t.fouls, skaters = layout.skaters;
     const index = v => v === null || int(v, 0, skaters - 1);
     exact(f, ['crease', 'corner', 'cornerTurns']);
-    if (!int(t.turn, 1, 1e6) || !Array.isArray(t.scores) || t.scores.length !== 2 || !t.scores.every(s => int(s, 0, M.goalsToWin(rules) - 1)) ||
+    if (!int(t.turn, 1, 1e6) || !Array.isArray(t.scores) || t.scores.length !== 2 || !t.scores.every(s => int(s, 0, advanced ? 1e6 : M.goalsToWin(rules) - 1)) ||
         !Array.isArray(f.crease) || f.crease.length !== 2 || !f.crease.every(c => typeof c === 'boolean') ||
-        !(f.corner === null || int(f.corner, 0, 3)) || !int(f.cornerTurns, 0, M.FOULS.stallTurns) ||
+        !(f.corner === null || int(f.corner, 0, 3)) || !int(f.cornerTurns, 0, W.option('mechanics.corner.stallTurns', M.FOULS.stallTurns)) ||
         !Array.isArray(t.bodies) || t.bodies.length !== layout.total || !Array.isArray(t.plans) || t.plans.length !== skaters ||
-        !int(t.ticks, 1, M.turnTicks(rules)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, skaters - 1)) || new Set(t.cards).size !== t.cards.length) fail();
+        !int(t.ticks, 1, M.liveTurnTicks(rules, t.progress?.clock, t.progress?.overtime)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, skaters - 1)) || new Set(t.cards).size !== t.cards.length) fail();
     let goal = null;
     if (t.goal !== null) {
       exact(t.goal, ['team', 'label', 'scorer', 'assist']);
@@ -174,9 +194,10 @@
     if (!Array.isArray(t.saves) || !t.saves.every((s, i) => (exact(s, ['tick', 'index', 'own', 'iron']), at(t.saves, i) && int(s.index, 0, skaters - 1) &&
         typeof s.own === 'boolean' && typeof s.iron === 'boolean')) ||
         !Array.isArray(t.stops) || !t.stops.every((s, i) => (exact(s, ['tick', 'ms']), at(t.stops, i) && int(s.ms, 1, 1000)))) fail();
-    const bodies = t.bodies.map((b, i) => body(b, i, layout));
+    const bodies = t.bodies.map((b, i) => body(b, i, layout, W));
     if (bodies.filter(b => b.holding).length > 1) fail();
     return { turn: t.turn, scores: [...t.scores], fouls: { crease: [...f.crease], corner: f.corner, cornerTurns: f.cornerTurns },
+      ...(advanced ? { progress: { clock: t.progress.clock, overtime: t.progress.overtime } } : {}),
       bodies, plans: t.plans.map(move), ticks: t.ticks, goal, cards: [...t.cards],
       saves: t.saves.map(s => ({ tick: s.tick, index: s.index, own: s.own, iron: s.iron })), stops: t.stops.map(s => ({ tick: s.tick, ms: s.ms })) };
   }
@@ -191,7 +212,7 @@
     exact(r, ['type', 'format', 'physics', legacy ? 'mode' : 'rules', 'seat', 'title', 'clip', 'anonymous', 'names', 'ubus', 'recorded', 'final', 'turns']);
     if (legacy && !M.MODES.includes(r.mode)) fail();
     let rules;
-    try { rules = legacy ? Rules.builtIn(r.mode) : (r.rules?.defaults < Rules.DEFAULTS ? Rules.resolve(r.rules) : M.checkRules(r.rules)); } catch { fail(); }
+    try { rules = legacy ? Rules.resolve({ defaults: 2, settings: Rules.BUILT_INS.find(b => b.id === r.mode).settings }) : (r.rules?.defaults < Rules.DEFAULTS ? Rules.resolve(r.rules) : M.checkRules(r.rules)); } catch { fail(); }
     const layout = Rules.rosterLayout(rules);
     if (!int(r.seat, 0, 1) || !int(r.recorded, 0, 8.64e15) || typeof r.clip !== 'boolean' || typeof r.anonymous !== 'boolean' ||
         !(r.title === null || (typeof r.title === 'string' && r.title.length <= MAX_TITLE && r.title.trim() === r.title && r.title)) ||
@@ -215,18 +236,31 @@
       }
       return { dna: u.dna, super: u.super };
     });
-    const turns = r.turns.map(t => turn(t, rules, layout));
+    const W = M.physics(P, rules);
+    const turns = r.turns.map(t => turn(t, rules, layout, W));
+    const advanced = M.victoryActive(rules);
+    if (advanced) for (let i = 1; i < turns.length; i++) {
+      const last = turns[i - 1], current = turns[i], end = endOfTurn(rules, last);
+      if (end.outcome.ended || current.turn !== last.turn + 1 || current.progress.clock !== end.clock ||
+          current.progress.overtime !== end.outcome.overtime || current.scores.some((score, team) => score !== end.scores[team])) fail();
+    }
     let final = null;
     if (r.final !== null) {
       if (r.clip) fail();
       exact(r.final, ['scores', 'winner']);
-      const goals = M.goalsToWin(rules);
-      if (!Array.isArray(r.final.scores) || r.final.scores.length !== 2 || !r.final.scores.every(s => int(s, 0, goals)) || !int(r.final.winner, 0, 1)) fail();
-      const w = r.final.winner, last = turns[turns.length - 1];
-      if (r.final.scores[w] !== goals || r.final.scores[1 - w] >= goals || !last.goal || last.goal.team !== w ||
-          last.scores[0] + (last.goal.team === 0 ? 1 : 0) !== r.final.scores[0] ||
-          last.scores[1] + (last.goal.team === 1 ? 1 : 0) !== r.final.scores[1]) fail();
-      final = { scores: [...r.final.scores], winner: w };
+      const last = turns.at(-1);
+      const end = endOfTurn(rules, last);
+      if (advanced) {
+        if (!end.outcome.ended || r.final.winner !== end.outcome.winner || !Array.isArray(r.final.scores) ||
+            r.final.scores.length !== 2 || r.final.scores.some((score, team) => score !== end.scores[team])) fail();
+      } else {
+        const goals = M.goalsToWin(rules);
+        if (!Array.isArray(r.final.scores) || r.final.scores.length !== 2 || !r.final.scores.every(s => int(s, 0, goals)) || !int(r.final.winner, 0, 1)) fail();
+        const w = r.final.winner;
+        if (r.final.scores[w] !== goals || end.outcome.winner !== w || !last.goal || last.goal.team !== w ||
+            r.final.scores.some((score, team) => score !== end.scores[team])) fail();
+      }
+      final = { scores: [...r.final.scores], winner: r.final.winner };
     }
     return { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, rules: plainRules(rules), seat: r.seat, title: r.title, clip: r.clip, anonymous: r.anonymous, names: [...r.names], ubus,
       recorded: r.recorded, final, turns };
@@ -385,7 +419,7 @@
         unscored = false;
       }
       const corner = M.cornerOf(W, ball.x, ball.y);
-      const faceoff = corner !== null && corner === fouls.corner && fouls.cornerTurns >= M.FOULS.stallTurns;
+      const faceoff = corner !== null && corner === fouls.corner && fouls.cornerTurns >= W.option('mechanics.corner.stallTurns', M.FOULS.stallTurns) && W.option('mechanics.corner.enabled', true);
       if (t.goal || faceoff) {
         play = M.newPlay({}, skaters);
         origins.fill(null);
@@ -410,6 +444,6 @@
     out.events.sort((a, b) => a.tick - b.tick);
     return out;
   }
-  const api = { FORMAT, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, anonymize, addTurn, timeline, canonical, write, read, stats };
+  const api = { FORMAT, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
   if (node) module.exports = api; else root.ububallReplay = api;
 })(globalThis);

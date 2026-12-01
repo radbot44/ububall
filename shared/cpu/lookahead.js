@@ -245,7 +245,9 @@ module.exports = function build(K) {
           const ourPlays = buildTurn2Portfolio(sNode, team, cap, nodeNN);
           const oppPlays = buildTurn2Portfolio(sNode, 1 - team, cap, nodeNN);
           const nOur = ourPlays.length, nOpp = oppPlays.length;
-          const canDecS2 = !pulse && !sNode.fouls?.crease?.[0] && !sNode.fouls?.crease?.[1] && sNode.fouls?.corner === null;
+          const advancedVictory = M.victoryActive(sNode.rules);
+          const nodeTicks = M.liveTurnTicks(sNode.rules, sNode.clock, sNode.overtime);
+          const canDecS2 = !advancedVictory && !pulse && !sNode.fouls?.crease?.[0] && !sNode.fouls?.crease?.[1] && sNode.fouls?.corner === null;
           let bestRowVal = -Infinity;
           let bestSaddleState = null;
 
@@ -263,7 +265,7 @@ module.exports = function build(K) {
                 return false;
               } : null;
               const res2 = M.resolveTurn(P, sNode, mAll, {
-                effects: false, fastSearch: true, fastTick: true, ticks: t2Horizon,
+                effects: false, fastSearch: true, fastTick: true, ticks: pulse ? nodeTicks : t2Horizon,
                 decided: checkDec2, watch: watch2, preservePartial: !pulse
               });
               simulations++;
@@ -271,12 +273,14 @@ module.exports = function build(K) {
               const tDone2 = res2.replay.ticks;
               ticks += tDone2;
               const eb2 = res2.state.bodies;
-              const partial2 = !pulse && !hitDec2 && res2.replay.goal === null && tDone2 < fullTurnTicks && !P.settled(eb2);
-              const v = evaluateBodies(eb2, res2.state.fouls, team, res2.replay.goal, weights, 0, null, false, tmw, partial2, pulse, nodeNN);
+              const partial2 = !pulse && !hitDec2 && res2.replay.goal === null && tDone2 < nodeTicks && !P.settled(eb2);
+              const v = advancedVictory && res2.state.phase === 'over'
+                ? weights.goal * (res2.state.winner === null ? 0 : res2.state.winner === team ? 1 : -1)
+                : evaluateBodies(eb2, res2.state.fouls, team, res2.replay.goal, weights, 0, null, false, tmw, partial2, pulse, nodeNN);
               sumB += v;
               if (v < minB) {
                 minB = v;
-                worstStateRow = res2.replay.goal === null ? res2.state : null;
+                worstStateRow = res2.state.phase !== 'over' && res2.replay.goal === null ? res2.state : null;
               }
 
               if (b + 1 < nOpp && bestRowVal > -Infinity) {
@@ -328,6 +332,7 @@ module.exports = function build(K) {
             bridgeGoal = s2.scores[team] > state.scores[team] ? team : (1 - team);
           }
 
+          if (M.victoryActive(s2.rules) && s2.phase === 'over') return { blended: rawV1, delta: 0 };
           if (bridgeGoal !== null) {
             const settledGoalVal = bridgeGoal === team ? weights.goal : -weights.goal;
             return { blended: settledGoalVal, delta: settledGoalVal - rawV1 };

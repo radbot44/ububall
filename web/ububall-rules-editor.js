@@ -13,11 +13,11 @@
       return node;
     };
     let version = Rules.DEFAULTS, settings = structuredClone(Rules.defaults()), name = null, linked = true;
-    let dragSpot = null;
-    const rows = new Map(), groupNotes = new Map();
+    let dragSpot = null, advanced = false;
+    const rows = new Map(), groupNotes = new Map(), groups = new Map();
 
     const isGoalEnd = (f, end) => f.group === 'Goals' && f.end === end;
-    const get = key => { let v = settings; for (const p of Rules.FIELD[key].path) v = v[p]; return v; };
+    const get = key => Rules.get(settings, key);
     const set = (key, value) => {
       const path = Rules.FIELD[key].path;
       let at = settings;
@@ -32,10 +32,11 @@
       }
     };
     const standard = key => Rules.get(Rules.defaults(version), key);
-    const shown = (f, v) => f.show ? Math.round(v * f.show.scale * 100) / 100 : v;
-    const stored = (f, v) => f.show ? Math.round(v / f.show.scale) : Math.round(v);
-    const clamp = (f, v) => Math.min(f.max, Math.max(f.min, Math.round((v - f.min) / (f.step || 1)) * (f.step || 1) + f.min));
-    const applies = f => !f.when || Object.entries(f.when).every(([k, v]) => get(k) === v);
+    const shown = (f, v) => f.show ? Number((v * f.show.scale).toFixed(6)) : v;
+    const integral = f => f.kind === 'int' || ['ticks', 'ubus', 'turns'].includes(f.unit);
+    const stored = (f, v) => integral(f) ? Math.round(v / (f.show?.scale ?? 1)) : v;
+    const clamp = (f, v) => Math.min(f.max, Math.max(f.min, v));
+    const applies = f => (!f.requires || get(f.requires) != null) && (!f.when || Object.entries(f.when).every(([k, v]) => get(k) === v));
     const label = f => (linked && isGoalEnd(f, 'left') ? f.label.replace('Left goal', 'Goal') : f.label);
 
     // Start from a built-in ruleset; import and export rules files; reset everything.
@@ -62,6 +63,68 @@
       el('button', { type: 'button', className: 'quiet', textContent: 'Export rules', onclick: () => exportFile() }),
       el('button', { type: 'button', className: 'quiet', textContent: 'Reset all', onclick: () => load(Rules.resolve({ defaults: version }), null) }),
       fileInput);
+    const presetsKey = 'ububall-local-rules';
+    function readPresets() {
+      try {
+        const files = JSON.parse(root.localStorage.getItem(presetsKey) || '[]');
+        return Array.isArray(files) ? files.filter(file => typeof file === 'string') : [];
+      } catch { return []; }
+    }
+    let saved = readPresets();
+    function writePresets(next) {
+      try {
+        root.localStorage.setItem(presetsKey, JSON.stringify(next));
+        saved = next;
+        renderPresets();
+        return true;
+      } catch {
+        status.textContent = 'Could not save presets on this device.';
+        return false;
+      }
+    }
+    const presetList = el('div', { className: 'rules-saved-list' });
+    const savedButton = el('button', { type: 'button', className: 'quiet', textContent: 'Local presets' });
+    const savedPanel = el('div', { className: 'game-panel rules-saved-panel' }, presetList);
+    savedPanel.setAttribute('popover', 'auto');
+    root.gameUi.dropdown(savedButton, savedPanel, { prepare: () => { saved = readPresets(); renderPresets(); } });
+    const saveButton = el('button', { type: 'button', textContent: 'Save preset', onclick: async () => {
+      const rules = current();
+      if (!rules) { status.textContent = 'Fix the rules before saving them.'; return; }
+      const answer = await root.gameUi.ask({ title: 'Save preset', input: { label: 'Preset name', value: name || '', maxLength: Rules.MAX_NAME } });
+      if (!answer) return;
+      const file = Rules.toFile(rules, answer), preset = Rules.fromFile(file);
+      if (writePresets([...saved, file])) { name = preset.name; status.textContent = `Saved ${name}.`; }
+    } });
+    function renderPresets() {
+      presetList.replaceChildren();
+      saved.forEach((file, index) => {
+        let preset;
+        try { preset = Rules.fromFile(file); } catch { return; }
+        const caption = preset.name || 'Custom game';
+        const loadButton = el('button', { type: 'button', textContent: caption, onclick: () => {
+          savedPanel.hidePopover(); load(preset.rules, preset.name); status.textContent = `Loaded ${caption}.`;
+        } });
+        const rename = el('button', { type: 'button', className: 'quiet', textContent: 'Rename', ariaLabel: `Rename ${caption}`, onclick: async () => {
+          savedPanel.hidePopover();
+          const answer = await root.gameUi.ask({ title: 'Rename preset', input: { label: 'Preset name', value: caption, maxLength: Rules.MAX_NAME } });
+          if (!answer) return;
+          const next = [...saved];
+          next[index] = Rules.toFile(preset.rules, answer);
+          if (writePresets(next)) status.textContent = `Renamed ${caption}.`;
+        } });
+        const remove = el('button', { type: 'button', className: 'quiet', textContent: 'Delete', ariaLabel: `Delete ${caption}`, onclick: async () => {
+          savedPanel.hidePopover();
+          if (await root.gameUi.confirm({ title: 'Delete preset', message: caption, confirmLabel: 'Delete', danger: true }) &&
+              writePresets(saved.filter((_, i) => i !== index))) status.textContent = `Deleted ${caption}.`;
+        } });
+        presetList.append(el('div', { className: 'rules-saved-item' }, loadButton, rename, remove));
+      });
+      if (!presetList.childElementCount) presetList.textContent = 'No saved presets.';
+    }
+    const modeButtons = ['Basic', 'Advanced'].map((label, i) => el('button', {
+      type: 'button', className: 'rules-choice', textContent: label, onclick: () => { advanced = Boolean(i); refresh(); }
+    }));
+    const views = el('div', { className: 'rules-choices', role: 'group', ariaLabel: 'Rules view' }, ...modeButtons);
     const preview = el('canvas', { className: 'rules-preview', width: 600, height: 360 });
     preview.setAttribute('aria-label', 'Rink preview. Drag any ubu spot to customize its kickoff position.');
     const previewHint = el('p', { className: 'rules-note rules-preview-hint', textContent: 'Drag any ubu on the preview to set custom kickoff spots.' });
@@ -72,12 +135,16 @@
     } });
     const fields = el('div', { className: 'rules-fields' });
 
-    let lastGroup = null, groupBox = null;
     for (const f of Rules.FIELDS) {
-      if (f.group !== lastGroup) {
-        lastGroup = f.group;
+      let groupBox = groups.get(f.group);
+      if (!groupBox) {
         const head = el('h3', { textContent: f.group });
-        groupBox = el('section', { className: 'rules-group' }, head);
+        const resetGroup = el('button', { type: 'button', className: 'quiet', textContent: 'Reset group', ariaLabel: `Reset ${f.group}`, onclick: () => {
+          for (const field of Rules.FIELDS) if (field.group === f.group) set(field.key, standard(field.key));
+          refresh();
+        } });
+        groupBox = el('section', { className: 'rules-group' }, el('div', { className: 'rules-group-head' }, head, resetGroup));
+        groups.set(f.group, groupBox);
         if (f.group === 'Goals') {
           groupBox.append(el('p', { className: 'rules-note', textContent: 'You defend the left goal; the CPU or your opponent the right one.' }),
             el('label', { className: 'rules-link' }, linkBox, el('span', { textContent: 'Same goal at both ends' })));
@@ -92,7 +159,7 @@
       }
       groupBox.append(row(f));
     }
-    host.replaceChildren(presetBar, tools, status, preview, previewHint, fields);
+    host.replaceChildren(presetBar, el('div', { className: 'rules-tools' }, savedButton, saveButton, savedPanel), tools, views, status, preview, previewHint, fields);
 
     function currentRadii() {
       return typeof getRadii === 'function' ? getRadii(settings) : null;
@@ -106,7 +173,7 @@
       const teamRadii = radii ? radii[team] : null;
       const rink = Rules.rinkGeometry(settings);
       if (Array.isArray(manual) && manual.length === count) return manual.map(p => ({ x: p.x, y: p.y }));
-      return Rules.formationSpots(rink, team, count, null, teamRadii) || [];
+      return Rules.formationSpots(rink, team, count, null, teamRadii, { ballRadius: settings.ball.radius }) || [];
     }
 
     function previewFrame() {
@@ -158,7 +225,7 @@
       const pt = previewPoint(event);
       if (!pt) return;
       const side = dragSpot.team === 0 ? 'left' : 'right';
-      const clamped = Rules.clampFormationSpot(pt.rink, dragSpot.team, pt.x, pt.y, dragSpot.radius);
+      const clamped = Rules.clampFormationSpot(pt.rink, dragSpot.team, pt.x, pt.y, dragSpot.radius, 0, settings.ball.radius);
       settings.roster[side].formation[dragSpot.slot] = { x: Math.round(clamped.x * 2) / 2, y: Math.round(clamped.y * 2) / 2 };
       refresh();
     });
@@ -174,14 +241,18 @@
     preview.addEventListener('lostpointercapture', () => { if (dragSpot) { dragSpot = null; preview.classList.remove('dragging'); refresh(); } });
 
     function row(f) {
-      const name = el('span', { className: 'rules-label' });
+      const name = el('span');
+      const help = el('button', { type: 'button', className: 'icon-button rules-help' }, root.gameUi.icon('info-circle'));
+      root.gameUi.helpTooltip(help, f.help);
+      const caption = el('div', { className: 'rules-label' }, name, help);
       const reset = el('button', { type: 'button', className: 'icon-button rules-reset', ariaLabel: `Reset ${f.label}`, title: 'Reset to standard' });
       reset.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-arrow-back-up"/></svg>';
       reset.onclick = () => { set(f.key, standard(f.key)); refresh(); };
-      const line = el('div', { className: 'rules-row' }, name);
-      const r = { f, line, name, reset };
+      const line = el('div', { className: 'rules-row' }, caption);
+      line.dataset.rule = f.key;
+      const r = { f, line, name, help, reset };
       if (f.kind === 'bool') {
-        r.toggle = el('input', { type: 'checkbox', className: 'rules-toggle', onchange: () => { set(f.key, r.toggle.checked); refresh(); } });
+        r.toggle = el('input', { type: 'checkbox', ariaLabel: f.label, className: 'rules-toggle', onchange: () => { set(f.key, r.toggle.checked); refresh(); } });
         line.append(el('label', { className: 'rules-switch' }, r.toggle, el('span', { textContent: 'On' })));
       } else if (f.kind === 'choice') {
         r.choices = f.choices.map(c => el('button', { type: 'button', className: 'rules-choice', textContent: f.choiceLabels?.[c] ?? c,
@@ -200,20 +271,21 @@
         r.formationBtns = [autoBtn, customBtn];
         line.append(el('div', { className: 'rules-choices', role: 'group' }, autoBtn, customBtn));
       } else {
-        const scale = f.show?.scale ?? 1, step = (f.step || 1) * scale;
+        const scale = f.show?.scale ?? 1;
+        const step = integral(f) ? (f.step || 1) * scale : 'any';
         r.slider = el('input', { type: 'range', className: 'game-slider', min: f.min * scale, max: f.max * scale, step });
         r.number = el('input', { type: 'number', className: 'rules-number', min: f.min * scale, max: f.max * scale, step });
-        const take = input => { const v = Number(input.value); if (Number.isFinite(v)) { set(f.key, clamp(f, stored(f, v))); refresh(); } };
+        const take = input => { if (input.value === '') return; const v = Number(input.value); if (Number.isFinite(v)) { set(f.key, clamp(f, stored(f, v))); refresh(input === r.number); } };
         r.slider.oninput = () => take(r.slider);
         r.number.oninput = () => {
           if (r.number.value === '') return;
           const v = Number(r.number.value);
           if (Number.isFinite(v) && v >= f.min * scale && v <= f.max * scale) take(r.number);
         };
-        r.number.onchange = () => take(r.number);
+        r.number.onchange = () => { take(r.number); refresh(); };
         const unit = el('span', { className: 'rules-unit', textContent: f.show?.unit ?? f.unit ?? '' });
         if (f.nullable) {
-          r.off = el('input', { type: 'checkbox', onchange: () => { set(f.key, r.off.checked ? null : f.onValue ?? f.min); refresh(); } });
+          r.off = el('input', { type: 'checkbox', ariaLabel: `${f.label} ${f.nullLabel}`, onchange: () => { set(f.key, r.off.checked ? null : f.onValue ?? f.min); refresh(); } });
           line.append(el('label', { className: 'rules-switch' }, r.off, el('span', { textContent: f.nullLabel })));
         }
         line.append(r.slider, r.number, unit);
@@ -223,14 +295,16 @@
       return line;
     }
 
-    function refresh() {
+    function refresh(editingNumber = false) {
+      modeButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(Boolean(i) === advanced)));
       const radii = currentRadii();
       const found = Rules.problems(settings, radii ? { radii } : undefined), bad = new Set(found.flatMap(p => p.keys));
       for (const [key, r] of rows) {
         const f = r.f, v = get(key), std = standard(key);
         const isSame = Rules.sameValue ? Rules.sameValue(v, std) : v === std;
         r.name.textContent = label(f);
-        r.line.hidden = !applies(f) || (linked && isGoalEnd(f, 'right'));
+        r.help.setAttribute('aria-label', `About ${label(f)}`);
+        r.line.hidden = (!advanced && !f.basic) || !applies(f) || (linked && isGoalEnd(f, 'right'));
         r.line.classList.toggle('changed', !isSame);
         r.line.classList.toggle('invalid', bad.has(key));
         r.reset.disabled = isSame;
@@ -248,13 +322,15 @@
           if (r.off) r.off.checked = off;
           r.slider.disabled = r.number.disabled = off;
           if (!off) {
-            r.slider.value = shown(f, v); r.number.value = shown(f, v);
+            r.slider.value = shown(f, v);
+            if (!editingNumber || doc.activeElement !== r.number) r.number.value = shown(f, v);
             r.slider.style.setProperty('--fill-pct', `${(v - f.min) / (f.max - f.min) * 100}%`);
           }
         }
       }
       for (const [group, note] of groupNotes) {
         const messages = found.filter(p => Rules.FIELD[p.keys[0]].group === group).map(p => p.message);
+        groups.get(group).hidden = ![...rows.values()].some(r => r.f.group === group && !r.line.hidden);
         note.textContent = messages.join(' ');
         note.hidden = !messages.length;
       }
@@ -273,8 +349,8 @@
       try { return Rules.resolve({ defaults: version, settings }); } catch { return null; }
     }
     function load(rules, ruleName = null) {
-      version = rules.defaults;
-      settings = structuredClone(rules.settings);
+      version = Rules.DEFAULTS;
+      settings = structuredClone(Rules.resolve({ defaults: version, settings: rules.settings }).settings);
       name = ruleName;
       dragSpot = null;
       linked = Rules.FIELDS.filter(f => isGoalEnd(f, 'left')).every(f => get(f.key) === get(f.key.replace('goals.left.', 'goals.right.')));

@@ -29,6 +29,7 @@ module.exports = function build(K) {
 
   // Legal single-goalie crease pocket: 1 defender in the crease never triggers M.camping unless warned or joined by a 2nd defender.
   function canOccupyCrease(state, team, keepIdx) {
+    if (!P.option('mechanics.crease.enabled', true)) return true;
     if (state.fouls?.crease?.[team]) return false;
     const tr = teamRange(state.bodies, team);
     const ownStart = tr.start, oppStart = tr.oppStart;
@@ -39,7 +40,7 @@ module.exports = function build(K) {
       const op = state.bodies[oppStart + i];
       if (!op.carded && (team ? op.x > azLine : op.x < azLine)) oppAZ++;
     }
-    const allowance = oppAZ > 1 ? oppAZ : 1;
+    const allowance = Math.max(oppAZ, P.option('mechanics.crease.allowance', 1));
     let othersNearCrease = 0;
     for (let i = 0; i < tr.count; i++) {
       if (i === keepIdx) continue;

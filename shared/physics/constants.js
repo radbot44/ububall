@@ -6,48 +6,57 @@ const VERSION = 31;
 // The physics of one world (rink, goals and ice, from ububall-physics.js `world`). Every match
 // builds its own, so matches with different rules never share mutable state.
 function build(world) {
+  const option = (key, fallback) => world.tuning[key] ?? fallback;
+  const group = (prefix, defaults) => Object.freeze(Object.fromEntries(
+    Object.entries(defaults).map(([key, value]) => [key, option(`${prefix}.${key}`, value)])));
+  const superEnabled = key => Boolean(key) && option(`supers.${key}.enabled`, true);
+  const baseUbuRadius = option('ubu.radius', 25), baseUbuMass = option('ubu.mass', 3);
+  const baseUbuGrip = option('ubu.grip', .3);
+  const ballRadius = option('ball.radius', 18);
+  const statsStrength = option('stats.strength', 100) / 100;
   const rink = world.rink, BALL_FRICTION = world.ballFriction, UBU_FRICTION = world.ubuFriction;
-  const UBU_BASE_FRICTION = 150 * UBU_FRICTION;
+  const UBU_BASE_FRICTION = option('ubu.traction', 150) * UBU_FRICTION;
   const SPAN_X = (rink.right - rink.left) / 880, SPAN_Y = (rink.bottom - rink.top) / 480;
-  const DT = 1 / 240, SUBSTEPS = 16, BASE_LAUNCH_SPEED = 720;
-  const IRON_COOLDOWN_TICKS = 48; // ~200 ms at 240 Hz DT: cooldown after an Iron Save
-  const IMPULSE = 3 * BASE_LAUNCH_SPEED;
-  const SKATER_CURVE = .06, BALL_CURVE = .06, BURNING_BALL_CURVE = .08;
-  const AIR_DRAG = .00015; // Quadratic drag on the ball, strongest on fast shots; ubus have none.
-  const BASE_MAX_SPIN = 20;
-  const SPIN_DECAY = 5, SETTLED_SPIN_DECAY = 30; // Rad/s of spin every body loses each second (faster once linear motion settles).
-  const STRIKE_GAIN = 1, CLOSE_SPIN_GAIN = 2; // Spin strike multiplier from range and at point blank.
-  const STRIKE_POWER = .5; // Point-blank strike's extra ball speed, as a share of the ubu's speed.
-  const SPIN_STRIKE_MIN_OMEGA = 10; // Rad/s required at contact to upgrade a point-blank strike into a Spin Strike.
-  const GUARD_BRAKE = .25; // Share of velocity and spin a guarding ubu keeps when its turn starts.
+  const DT = 1 / 240, SUBSTEPS = 16, BASE_LAUNCH_SPEED = option('ubu.launch', 720);
+  const IRON_COOLDOWN_TICKS = option('mechanics.iron.cooldown', 48); // ~200 ms at 240 Hz DT: cooldown after an Iron Save
+  const IMPULSE = baseUbuMass * BASE_LAUNCH_SPEED;
+  const SKATER_CURVE = option('ubu.curve', .06), BALL_CURVE = option('ball.curve', .06), BURNING_BALL_CURVE = option('mechanics.fire.curve', .08);
+  const AIR_DRAG = option('ball.drag', .00015); // Quadratic drag on the ball, strongest on fast shots; ubus have none.
+  const BASE_MAX_SPIN = option('ubu.maxSpin', 20);
+  const SPIN_DECAY = option('ubu.spinDecay', 5), BALL_SPIN_DECAY = option('ball.spinDecay', 5), SETTLED_SPIN_DECAY = option('ubu.settledSpinDecay', 30); // Rad/s of spin every body loses each second (faster once linear motion settles).
+  const STRIKE_GAIN = option('contact.strikeGain', 1), CLOSE_SPIN_GAIN = option('contact.closeSpinGain', 2); // Spin strike multiplier from range and at point blank.
+  const STRIKE_POWER = option('contact.strikePower', .5); // Point-blank strike's extra ball speed, as a share of the ubu's speed.
+  const SPIN_STRIKE_MIN_OMEGA = option('contact.spinStrikeOmega', 10); // Rad/s required at contact to upgrade a point-blank strike into a Spin Strike.
+  const GUARD_BRAKE = option('mechanics.guard.brake', .25); // Share of velocity and spin a guarding ubu keeps when its turn starts.
   const SURFACES = Object.freeze({
-    wall: { restitution: .82, ubuRestitutionCap: .95, gripScale: 1, spinKeep: .5, meteorBank: true },
-    post: { restitution: .96, ubuRestitutionCap: 1, gripScale: 1.45, spinKeep: 1, meteorBank: true },
-    net: { restitution: .60, ubuRestitutionCap: .95, gripScale: 1, spinKeep: .5, meteorBank: false },
+    wall: group('surfaces.wall', { restitution: .82, ubuRestitutionCap: .95, gripScale: 1, spinKeep: .5, meteorBank: true }),
+    post: group('surfaces.post', { restitution: .96, ubuRestitutionCap: 1, gripScale: 1.45, spinKeep: 1, meteorBank: true }),
+    net: group('surfaces.net', { restitution: .60, ubuRestitutionCap: .95, gripScale: 1, spinKeep: .5, meteorBank: false }),
   });
   // Size trade-offs (tuning): as powers of the size multiplier, small ubus launch faster, curve and
   // re-steer more and strike spin harder; big ubus lose more speed off the boards.
-  const SIZE = Object.freeze({ launch: -.16, agility: -.45, strike: -.5, boards: -.4 });
+  const SIZE = group('balance.size', { launch: -.16, agility: -.45, strike: -.5, boards: -.4 });
   // Stat-balance mechanics (v28): Ice Bite, Carve Drive, True Glide, Tempered Shot, Sweet Spot,
   // Wide Stance, Board Spring, Tape-to-Tape, and Pack Draft.
-  const ICE_BITE = Object.freeze({ impulseExp: .55, gripLaunchExp: .18, gripCutExp: .35 });
-  const CARVE_DRIVE = Object.freeze({ boost: .20, threshold: 1 });
-  const TRUE_GLIDE = Object.freeze({ involuntaryCurve: .55 });
-  const TEMPERED_SHOT = Object.freeze({ powerExp: .75, firePowerExp: .5 });
-  const SWEET_SPOT = Object.freeze({ pokeTipMin: .86 });
-  const BOARD_SPRING = Object.freeze({ wallUbuRestitution: .66, rimRedirect: .45 });
-  const TAPE_TO_TAPE = Object.freeze({ snapExp: .75, minPassSpeed: 140 });
-  const PACK_DRAFT = Object.freeze({ exp: .5, maxCut: .65 });
+  const ICE_BITE = group('balance.iceBite', { impulseExp: .55, gripLaunchExp: .18, gripCutExp: .35 });
+  const CARVE_DRIVE = group('balance.carveDrive', { boost: .20, threshold: 1 });
+  const TRUE_GLIDE = group('balance.trueGlide', { involuntaryCurve: .55 });
+  const TEMPERED_SHOT = group('balance.temperedShot', { powerExp: .75, firePowerExp: .5 });
+  const SWEET_SPOT = group('balance.sweetSpot', { pokeTipMin: .86 });
+  const BOARD_SPRING = group('balance.boardSpring', { wallUbuRestitution: .66, rimRedirect: .45 });
+  const TAPE_TO_TAPE = Object.freeze({ snapExp: option('mechanics.passing.snapExp', .75), minPassSpeed: option('mechanics.passing.minCreditSpeed', 140) });
+  const PACK_DRAFT = group('mechanics.drafting', { exp: .5, maxCut: .65 });
   // Heat and fire tuning, as shares of BASE_LAUNCH_SPEED.
-  const HEAT = Object.freeze({ orange: 540 / BASE_LAUNCH_SPEED, red: 720 / BASE_LAUNCH_SPEED, redHot: 800 / BASE_LAUNCH_SPEED, fire: 840 / BASE_LAUNCH_SPEED, sustain: .70 });
-  const FIRE_TICKS = 60;
-  const IRON_KEEP = .1;
-  const HOT_DRIVE = Object.freeze({ min: 60, max: 140 });
-  const SNAP = Object.freeze({ minPassSpeed: 180, minDrive: 140, redirect: .35, heatTicks: 30 });
-  const STRIKE_MIN_SPEED = SNAP.minPassSpeed;
-  const RIM = Object.freeze({ maxNormal: 190, minTangent: 150, bounceScale: .35, spinKeep: .92, checkGrip: 1.25 });
-  const TAILGATE = Object.freeze({ minLeadSpeed: 240, minSpeed: 110, maxGap: 95, minAlign: .80, frictionCut: .40 });
-  const HIP_CLIP = Object.freeze({ minRelSpeed: 210, glanceRatio: 1.05, gripBoost: .55 });
+  const HEAT = Object.freeze({ orange: option('mechanics.fire.orange', .75), red: option('mechanics.fire.red', 1),
+    redHot: option('mechanics.fire.redHot', 800 / 720), fire: option('mechanics.fire.threshold', 840 / 720), sustain: option('mechanics.fire.sustain', .70) });
+  const FIRE_TICKS = option('mechanics.fire.ticks', 60);
+  const IRON_KEEP = option('mechanics.iron.ballKeep', .1);
+  const HOT_DRIVE = Object.freeze({ min: option('mechanics.fire.driveMin', 60), max: option('mechanics.fire.driveMax', 140) });
+  const SNAP = group('mechanics.passing', { minPassSpeed: 180, minDrive: 140, redirect: .35, heatTicks: 30 });
+  const STRIKE_MIN_SPEED = option('contact.strikeSpeed', 180);
+  const RIM = group('mechanics.rim', { maxNormal: 190, minTangent: 150, bounceScale: .35, spinKeep: .92, checkGrip: 1.25 });
+  const TAILGATE = group('mechanics.drafting', { minLeadSpeed: 240, minSpeed: 110, maxGap: 95, minAlign: .80, frictionCut: .40 });
+  const HIP_CLIP = group('mechanics.checks', { minRelSpeed: 210, glanceRatio: 1.05, gripBoost: .55 });
 
   const TAILGATE_MIN_LEAD2 = TAILGATE.minLeadSpeed * TAILGATE.minLeadSpeed - 1e-6;
   const TAILGATE_MIN_FOLLOW2 = TAILGATE.minSpeed * TAILGATE.minSpeed - 1e-6;
@@ -113,7 +122,7 @@ function build(world) {
   }
 
   function tailgateFactor(bodies, b) {
-    if (!b || b.team < 0 || b.carded || !Array.isArray(bodies)) return 0;
+    if (!option('mechanics.drafting.enabled', true) || !b || b.team < 0 || b.carded || !Array.isArray(bodies)) return 0;
     const speed2 = b.vx * b.vx + b.vy * b.vy;
     if (speed2 < TAILGATE_MIN_FOLLOW2) return 0;
     let speed = 0;
@@ -157,7 +166,7 @@ function build(world) {
   }
 
   function ballOnFire(ball) {
-    return Boolean(ball?.onFire);
+    return option('mechanics.fire.enabled', true) && Boolean(ball?.onFire);
   }
   function ballCurveFactor(ball, burning = ballOnFire(ball)) {
     return (burning ? BURNING_BALL_CURVE : BALL_CURVE) * (ball.curveMult ?? 1);
@@ -167,23 +176,33 @@ function build(world) {
     const after = Math.hypot(ball.vx, ball.vy);
     if (after < before) ball.pace = (ball.pace || 0) * after / before;
   }
-  const DAZE = Object.freeze({ speed: 250, scale: 2850, hit: .2, free: .15, max: .4 });
+  const DAZE = group('mechanics.daze', { speed: 250, scale: 2850, hit: .2, free: .15, max: .4 });
   function daze(body, knock) {
-    if (body.superActive !== 'stalwart' && knock > DAZE.speed) body.daze = Math.min(DAZE.max, (body.daze || 0) + Math.min(DAZE.hit, (knock - DAZE.speed) / DAZE.scale / (body.stability || 1)));
+    if (option('mechanics.daze.enabled', true) && body.superActive !== 'stalwart' && knock > DAZE.speed) body.daze = Math.min(DAZE.max, (body.daze || 0) + Math.min(DAZE.hit, (knock - DAZE.speed) / DAZE.scale / (body.stability || 1)));
   }
   function dazeSlow(body) {
     const d = body.daze || 0;
-    return d <= DAZE.free ? 0 : (d - DAZE.free) / (DAZE.max - DAZE.free) * DAZE.max;
+    return !option('mechanics.daze.enabled', true) || d <= DAZE.free ? 0 : (d - DAZE.free) / (DAZE.max - DAZE.free) * DAZE.max;
   }
-  const SUPER = Object.freeze({ ticks: 720, holdTicks: 480, carryFriction: 1.5, magnetRadius: 190, magnetPull: 1000,
-    shockRadius: 170, shockForce: 1100, shockTeammate: .4, shockRepel: 550, cannonball: 1,
-    colossusRadius: 25 * 1.5 * 1.5, colossusMass: 3 * Math.sqrt(1.5) * 1.5, colossusGrowTicks: 40, colossusLaunch: 0.75,
-    stalwartLaunch: 0.5, stalwartFriction: 3.0, whiffRefund: 25 });
+  const SUPER = Object.freeze({
+    ticks: 720, whiffRefund: 25,
+    duration: key => Math.min(1920, Math.max(1, Math.round(option(`supers.${key}.ticks`, 720) * option('supers.meter.durationScale', 1)))),
+    refund: key => option(`supers.${key}.refund`, 25) * option('supers.meter.refundScale', 1),
+    holdTicks: option('supers.sticky.holdTicks', 480), carryFriction: option('supers.sticky.friction', 1.5),
+    magnetRadius: option('supers.magnet.radius', 190), magnetPull: option('supers.magnet.pull', 1000),
+    shockRadius: option('supers.shockwave.radius', 170), shockForce: option('supers.shockwave.force', 1100),
+    shockTeammate: option('mechanics.iron.blastTeammate', .4), shockRepel: option('supers.shockwave.repel', 550),
+    cannonball: option('supers.cannonball.impulse', 1),
+    colossusRadius: option('supers.colossus.radius', 25 * 1.5 * 1.5), colossusMass: option('supers.colossus.mass', 3 * Math.sqrt(1.5) * 1.5),
+    colossusGrowTicks: option('supers.colossus.growTicks', 40), colossusLaunch: option('supers.colossus.launch', .75),
+    stalwartLaunch: option('supers.stalwart.launch', .5), stalwartFriction: option('supers.stalwart.friction', 3)
+  });
+  const masteryTicks = b => Math.round((b.equippedSuper?.bonusTicks ?? b.superBonusTicks ?? 0) * option('supers.meter.masteryDuration', 1));
   function ballHitRadius(body) {
-    if (body.team < 0) return body.radius >= 18 ? body.radius : 18;
+    if (body.team < 0) return body.radius;
     const r = body.radius, rc = body.reach || r;
     const m = r >= rc ? r : rc;
-    return m >= 18 ? m : 18;
+    return m;
   }
   const SUPERS = Object.freeze([
     { id: 0, key: 'stalwart', name: 'Stalwart', desc: 'Slide to an unmovable anchor, immune to dazes, checks, blasts and goal camping.', icon: 'assets/00_stalwart.png' },
@@ -211,7 +230,7 @@ function build(world) {
   }
   function multiplier(raw) {
     if (!Number.isInteger(raw) || raw < 0 || raw > 255) throw new RangeError('Stat must be an integer from 0 to 255.');
-    return MULT_TABLE[raw];
+    return statsStrength === 1 ? MULT_TABLE[raw] : MULT_TABLE[raw] ** statsStrength;
   }
 
   function carveDriveBoost(body, spin = 0) {
@@ -226,12 +245,12 @@ function build(world) {
     const superScale = isColossus ? SUPER.colossusLaunch
       : (body.superActive === 'stalwart' ? SUPER.stalwartLaunch
       : (body.baseMass || body.mass) / body.mass);
-    return (body.impulse || IMPULSE) / 3 * superScale * (body.sizeMult || 1) ** SIZE.launch * (1 - dazeSlow(body));
+    return (body.impulse || IMPULSE) / baseUbuMass * superScale * (body.sizeMult || 1) ** SIZE.launch * (1 - dazeSlow(body));
   }
   function colossusProgress(b) {
     if (b.superActive !== 'colossus') return 0;
     if (!b.superTicks) return 1;
-    const totalTicks = SUPER.ticks + (b.equippedSuper?.bonusTicks ?? b.superBonusTicks ?? 0);
+    const totalTicks = SUPER.duration('colossus') + masteryTicks(b);
     const elapsed = Math.max(0, totalTicks - b.superTicks);
     return Math.min(1, elapsed / SUPER.colossusGrowTicks);
   }
@@ -249,13 +268,13 @@ function build(world) {
     }
 
     if (b.guarding) {
-      const mult = b.ironGuard ? 1.5 : 1.25;
-      const guardCap = Math.max(37.5, baseR * mult);
+      const mult = b.ironGuard ? option('mechanics.iron.boost', 1.5) : option('mechanics.guard.boost', 1.25);
+      const guardCap = Math.max(option('mechanics.guard.reachCap', 37.5), baseR * mult);
       b.reach = Math.max(b.radius, Math.min(guardCap, (b.baseReach || b.radius) * mult));
-      b.friction = Math.min((b.ironGuard ? 270 : 225) * UBU_FRICTION, (b.baseFriction || UBU_BASE_FRICTION) * mult);
-      b.strength = Math.min(b.ironGuard ? 2.0 : 1.5, (b.baseStrength || 1) * mult);
-      b.stability = Math.min(b.ironGuard ? 2.0 : 1.5, (b.baseStability || 1) * mult);
-      b.bounciness = b.ironGuard ? Math.max(0.4, (b.baseBounciness || 1) * 0.5) : Math.max(2 / 3, (b.baseBounciness || 1) * 0.75);
+      b.friction = Math.min((b.ironGuard ? option('mechanics.iron.frictionCap', 270) : option('mechanics.guard.frictionCap', 225)) * UBU_FRICTION, (b.baseFriction ?? UBU_BASE_FRICTION) * mult);
+      b.strength = Math.min(b.ironGuard ? option('mechanics.iron.statCap', 2) : option('mechanics.guard.statCap', 1.5), (b.baseStrength || 1) * mult);
+      b.stability = Math.min(b.ironGuard ? option('mechanics.iron.statCap', 2) : option('mechanics.guard.statCap', 1.5), (b.baseStability || 1) * mult);
+      b.bounciness = b.ironGuard ? Math.max(option('mechanics.iron.bounceFloor', .4), (b.baseBounciness || 1) * option('mechanics.iron.bounce', .5)) : Math.max(option('mechanics.guard.bounceFloor', 2 / 3), (b.baseBounciness || 1) * option('mechanics.guard.bounce', .75));
     } else {
       b.reach = b.baseReach ?? b.radius;
       b.friction = b.baseFriction ?? UBU_BASE_FRICTION;
@@ -266,18 +285,18 @@ function build(world) {
   }
   function applyStats(body, raw = {}) {
     body.sizeMult = multiplier(raw.size ?? 127);
-    body.baseMass = 3 * Math.sqrt(multiplier(raw.mass ?? 127));
-    body.baseRadius = 25 * body.sizeMult;
-    body.baseFriction = UBU_BASE_FRICTION * multiplier(raw.traction ?? 127) ** .7;
+    body.baseMass = baseUbuMass * Math.sqrt(multiplier(raw.mass ?? 127));
+    body.baseRadius = baseUbuRadius * body.sizeMult;
+    body.baseFriction = UBU_BASE_FRICTION * multiplier(raw.traction ?? 127) ** option('ubu.tractionExponent', .7);
     body.maxSpin = BASE_MAX_SPIN * multiplier(raw.spin ?? 127);
     const gripMult = multiplier(raw.grip ?? 127);
-    body.grip = .3 * gripMult;
+    body.grip = baseUbuGrip * gripMult;
     body.impulse = IMPULSE * multiplier(raw.impulse ?? 127) ** ICE_BITE.impulseExp * gripMult ** ICE_BITE.gripLaunchExp;
     body.curveMult = multiplier(raw.curve ?? 127);
     body.curveFactor = SKATER_CURVE * body.curveMult * body.sizeMult ** SIZE.agility;
     body.baseBounciness = multiplier(raw.bounciness ?? 127);
     body.power = multiplier(raw.power ?? 127) ** TEMPERED_SHOT.powerExp;
-    body.baseReach = Math.max(body.baseRadius, 25 * multiplier(raw.reach ?? 127), 18);
+    body.baseReach = Math.max(body.baseRadius, baseUbuRadius * multiplier(raw.reach ?? 127), Math.min(18, baseUbuRadius));
     body.baseStrength = multiplier(raw.strength ?? 127);
     body.baseStability = multiplier(raw.stability ?? 127);
     body.synergyMult = multiplier(raw.synergy ?? 127);
@@ -296,9 +315,9 @@ function build(world) {
       x, y, vx: 0, vy: 0, omega: 0, rotation: 0,
       team, slot,
       sizeMult: 1,
-      radius: 25, mass: 3, friction: UBU_BASE_FRICTION, reach: 25, strength: 1, stability: 1, bounciness: 1,
-      baseRadius: 25, baseMass: 3, baseFriction: UBU_BASE_FRICTION, baseReach: 25, baseStrength: 1, baseStability: 1, baseBounciness: 1,
-      grip: .3, maxSpin: BASE_MAX_SPIN, impulse: IMPULSE, curveMult: 1, curveFactor: SKATER_CURVE, power: 1,
+      radius: baseUbuRadius, mass: baseUbuMass, friction: UBU_BASE_FRICTION, reach: baseUbuRadius, strength: 1, stability: 1, bounciness: 1,
+      baseRadius: baseUbuRadius, baseMass: baseUbuMass, baseFriction: UBU_BASE_FRICTION, baseReach: baseUbuRadius, baseStrength: 1, baseStability: 1, baseBounciness: 1,
+      grip: baseUbuGrip, maxSpin: BASE_MAX_SPIN, impulse: IMPULSE, curveMult: 1, curveFactor: SKATER_CURVE, power: 1,
       synergyMult: 1, chemistryMult: 1,
       meter: 0, daze: 0, spinStrike: 0, launchSpin: 0,
       superTicks: 0, superHoldTicks: 0, superBonusTicks: 0, superBonusRefund: 0, ironCooldownTicks: 0,
@@ -312,7 +331,7 @@ function build(world) {
     return {
       x: rink.cx, y: rink.cy, vx: 0, vy: 0, omega: 0, rotation: 0,
       team: -1,
-      radius: 18, mass: 1, friction: BALL_FRICTION, grip: .3, maxSpin: 8, curveMult: 1,
+      radius: ballRadius, mass: option('ball.mass', 1), friction: BALL_FRICTION, grip: option('ball.grip', .3), maxSpin: 8, curveMult: 1,
       fireTicks: 0, onFire: false, pace: 0,
       strikerPower: 1, strikerSynergy: 1, strikerTeam: -1, strikerSlot: -1,
       openingShot: false, stuckTicks: 0, stickOffset: null
@@ -387,7 +406,7 @@ function build(world) {
   }
 
   return {
-    VERSION, world, rink, DT, SUBSTEPS, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, IMPULSE, SKATER_CURVE, BALL_CURVE, BURNING_BALL_CURVE, AIR_DRAG, BASE_MAX_SPIN, SPIN_DECAY, SETTLED_SPIN_DECAY, STRIKE_GAIN, CLOSE_SPIN_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, GUARD_BRAKE, SURFACES, SIZE, ICE_BITE, CARVE_DRIVE, TRUE_GLIDE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, PACK_DRAFT, HEAT, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, TAILGATE, HIP_CLIP, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, TAILGATE_SPAN, PACK_MAX_FACTOR, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, DAZE, daze, dazeSlow, SUPER, ballHitRadius, SUPERS, superMastery, MULT_TABLE, multiplier, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, applyStats, spawn, makeUbu, makeBall, setStriker, clearStriker, clearHeat, contactEvent, emitCollide, kickoff, bumpResolved, getResolved, holder
+    VERSION, world, option, superEnabled, masteryTicks, rink, DT, SUBSTEPS, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, IMPULSE, SKATER_CURVE, BALL_CURVE, BURNING_BALL_CURVE, AIR_DRAG, BASE_MAX_SPIN, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, STRIKE_GAIN, CLOSE_SPIN_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, GUARD_BRAKE, SURFACES, SIZE, ICE_BITE, CARVE_DRIVE, TRUE_GLIDE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, PACK_DRAFT, HEAT, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, TAILGATE, HIP_CLIP, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, TAILGATE_SPAN, PACK_MAX_FACTOR, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, DAZE, daze, dazeSlow, SUPER, ballHitRadius, SUPERS, superMastery, MULT_TABLE, multiplier, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, applyStats, spawn, makeUbu, makeBall, setStriker, clearStriker, clearHeat, contactEvent, emitCollide, kickoff, bumpResolved, getResolved, holder
   };
 }
 

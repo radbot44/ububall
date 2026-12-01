@@ -2,7 +2,7 @@
 'use strict';
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
-  const { HOLD, GUARD, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, SHOT_DRIVE, behindBall, getIntent, teamRange, roles
+  const { P, M, HOLD, GUARD, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, SHOT_DRIVE, behindBall, getIntent, teamRange, roles
   } = K;
   const { aim, strike, goalStrike } = K;
   const { shotConePoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture, stickyCarryMove } = K;
@@ -45,7 +45,7 @@ module.exports = function build(K) {
       if (threatInfo.shotDanger && threatInfo.oppStrikerIdx >= 0 && !threatInfo.incoming) {
         const si = threatInfo.oppStrikerIdx;
         const sb = state.bodies[oppStart + si];
-        const sSup = !classic && sb.meter >= 100 && sb.equippedSuper ? sb.equippedSuper.key?.toLowerCase() : null;
+        const sSup = !classic && M.superAvailable(P, sb) && sb.equippedSuper ? sb.equippedSuper.key?.toLowerCase() : null;
         const armS = (sSup === 'cannonball' || sSup === 'sticky' || sSup === 'ghost') ? sSup : null;
         let shotMv;
         if (!oppAp.open && bankInfo && bankInfo.clear && (!armS || armS === 'cannonball')) {
@@ -67,7 +67,7 @@ module.exports = function build(K) {
         threatInfo.distToOwnGoal < 580 && (threatInfo.oppFirstToBall || threatInfo.distToOwnGoal < 440)) {
       const si = threatInfo.oppStrikerIdx;
       const sb = state.bodies[oppStart + si];
-      const sSup = !classic && sb.meter >= 100 && sb.equippedSuper ? sb.equippedSuper.key?.toLowerCase() : null;
+      const sSup = !classic && M.superAvailable(P, sb) && sb.equippedSuper ? sb.equippedSuper.key?.toLowerCase() : null;
       const armS = (sSup === 'cannonball' || sSup === 'ghost') ? sSup : null;
       let altShot;
       if (bankInfo && (!oppAp.open || (bankInfo.clear && Math.abs(ball.y - TG.mid) > 48))) {
@@ -93,7 +93,7 @@ module.exports = function build(K) {
     for (let k = 0; k < oppCount; k++) {
       const b = state.bodies[oppStart + k];
       if (b.stunned) { blitz[k] = HOLD; continue; }
-      const oppSup = !classic && b.meter >= 100 && b.equippedSuper ? b.equippedSuper.key?.toLowerCase() : null;
+      const oppSup = !classic && M.superAvailable(P, b) && b.equippedSuper ? b.equippedSuper.key?.toLowerCase() : null;
       if (oppJobs[k] === 'defend') {
         const armD = (oppSup === 'stalwart' || oppSup === 'colossus') ? oppSup : null;
         const mv = aim(b, oppCone.x, oppCone.y, 0, armD, 0);
@@ -132,7 +132,7 @@ module.exports = function build(K) {
         if (b.stunned) {
           attack[k] = HOLD;
         } else {
-          const oppSuper = !classic && b.meter >= 100 && b.equippedSuper ? b.equippedSuper.key?.toLowerCase() : null;
+          const oppSuper = !classic && M.superAvailable(P, b) && b.equippedSuper ? b.equippedSuper.key?.toLowerCase() : null;
           const armAtk = oppSuper === 'cannonball' || oppSuper === 'colossus' || oppSuper === 'sticky' || oppSuper === 'ghost' || oppSuper === 'magnet';
           if (b.holding) {
             attack[k] = stickyCarryMove(b, ball, oppGoal, threatInfo.shotDanger ? oppAp.y : TG.mid, null, 0);
@@ -175,9 +175,9 @@ module.exports = function build(K) {
   function sanitizePredictedMove(body, mv, classic) {
     if (!body || body.stunned) return HOLD;
     if (!mv) return HOLD;
-    const guard = Boolean(mv.guard);
+    const guard = P.option('mechanics.guard.enabled', true) && Boolean(mv.guard);
     const power = guard ? 0 : Math.max(0, Math.min(1, Number(mv.power) || 0));
-    const hasSuper = !classic && (body.meter ?? 0) >= 100 && Boolean(body.equippedSuper);
+    const hasSuper = !classic && M.superAvailable(P, body);
     return {
       angle: Number.isFinite(mv.angle) ? mv.angle : 0,
       power,

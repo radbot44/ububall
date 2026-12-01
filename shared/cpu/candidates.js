@@ -10,6 +10,17 @@ module.exports = function build(K) {
   const { aim, strike, goalStrike } = K;
   const { shotConePoint, canOccupyCrease, goalPocketPoint, bestBankTargetY, timedGoalieIntercept, guardCoversSegment, assessOpponentThreat, scanGoalAperture, stickyCarryMove, rimAroundMove } = K;
 
+  const checks = P.option('mechanics.checks.enabled', true);
+  const passing = P.option('mechanics.passing.enabled', true);
+  const drafting = P.option('mechanics.drafting.enabled', true);
+  const guardEnabled = P.option('mechanics.guard.enabled', true);
+  const allowed = move => {
+    const intent = getIntent(move);
+    return (checks || intent !== 'check' || move.superArm) &&
+      (passing || (intent !== 'pass' && intent !== 'receive')) &&
+      (drafting || intent !== 'draft') && (guardEnabled || intent !== 'guard' || move.superArm);
+  };
+
   function singleMoveBasin(m) {
     if (m.guard) return m.superArm ? 'Gs' : 'G';
     if (!m.power || m.power < 0.02) return 'H';
@@ -44,7 +55,7 @@ module.exports = function build(K) {
     const pointBlank = isPointBlank(body, ball);
     const dBall = Math.hypot(body.x - ball.x, body.y - ball.y);
     const launchGap = dBall - contactRadius(body) - (ball.radius || 18);
-    const hasSuper = M.supersOn(state.rules) && body.meter >= 100 && Boolean(body.equippedSuper);
+    const hasSuper = M.supersOn(state.rules) && M.superAvailable(P, body) && Boolean(body.equippedSuper);
     const sKey = body.equippedSuper?.key?.toLowerCase() || null;
     const opponents = state.bodies.slice(tr.oppStart, tr.oppStart + tr.oppCount);
     const nOpp = opponents.length;
@@ -404,7 +415,7 @@ module.exports = function build(K) {
       if (out[h]) seenBasins.add(singleMoveBasin(out[h]));
     }
     const pushUnique = mv => {
-      if (!mv) return;
+      if (!mv || !allowed(mv)) return;
       const bk = singleMoveBasin(mv);
       if (seenBasins.has(bk)) return;
       seenBasins.add(bk);
@@ -472,7 +483,7 @@ module.exports = function build(K) {
 
     const superOf = idx => {
       const b = ownBodies[idx];
-      return (!classic && !b.stunned && b.meter >= 100 && b.equippedSuper) ? b.equippedSuper.key?.toLowerCase() : null;
+      return (!classic && !b.stunned && M.superAvailable(P, b) && b.equippedSuper) ? b.equippedSuper.key?.toLowerCase() : null;
     };
     const otherActive = (a, b) => {
       let best = -1, bestD = Infinity;
@@ -876,7 +887,7 @@ module.exports = function build(K) {
       }
     }
 
-    return plays;
+    return plays.filter(play => play.every(allowed));
   }
 
   function wobble(moves, sign) {

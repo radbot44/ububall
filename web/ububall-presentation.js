@@ -3204,7 +3204,7 @@
       const view = getView(), key = predictionKey();
       const t0 = bench?.rec ? clockNow() : 0;
       if (predictionCache?.key !== key) {
-        const data = P.predictTurn(view.bodies, getPlans());
+        const data = P.predictTurn(view.bodies, getPlans(), deps.getPredictionTickLimit?.());
         predictionCache = { key, data, fouls: predictFouls(data) };
       }
       const t1 = bench?.rec ? clockNow() : 0;
@@ -5410,7 +5410,7 @@
         const key = predictionKey();
         const t0 = bench?.rec ? clockNow() : 0;
         if (predictionCache?.key !== key) {
-          const data = P.predictTurn(view.bodies, getPlans());
+          const data = P.predictTurn(view.bodies, getPlans(), deps.getPredictionTickLimit?.());
           predictionCache = { key, data, fouls: predictFouls(data) };
         }
         const t1 = bench?.rec ? clockNow() : 0;
