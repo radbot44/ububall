@@ -6,7 +6,7 @@ module.exports = function build(K) {
   const { P, M } = K;
 
   const HOLD = Object.freeze({ angle: 0, power: 0, spin: 0, superArm: false, guard: false });
-  const GUARD = Object.freeze({ ...HOLD, guard: true });
+  const GUARD = P.option('mechanics.guard.enabled', true) ? Object.freeze({ ...HOLD, guard: true }) : HOLD;
   const LEVEL_LABELS = Object.freeze({
     easy: 'Easy',
     medium: 'Medium',

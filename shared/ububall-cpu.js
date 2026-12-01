@@ -15,7 +15,7 @@ const nnStore = { model: null };
 // The world seen from its other end: the same rink with its goals swapped.
 function mirrored(physics) {
   const w = physics.world;
-  return physics.forWorld({ width: w.width, height: w.height, corner: w.corner, goals: [w.goals[1], w.goals[0]], ballFriction: w.ballFriction, ubuFriction: w.ubuFriction });
+  return physics.forWorld({ width: w.width, height: w.height, corner: w.corner, goals: [w.goals[1], w.goals[0]], ballFriction: w.ballFriction, ubuFriction: w.ubuFriction, tuning: w.tuning });
 }
 function build(physics) {
   const K = { P: physics, M, nnStore, mirror: () => forWorld(mirrored(physics)) };
@@ -36,7 +36,7 @@ function build(physics) {
     syncSlidesFromBodies: K.syncSlidesFromBodies, strikeAccess: K.strikeAccess, coneCover: K.coneCover, physics
   });
 }
-const cpus = new Map();
+const cpus = new WeakMap();
 function forWorld(physics) {
   let cpu = cpus.get(physics);
   if (!cpu) { cpu = build(physics); cpus.set(physics, cpu); }

@@ -495,12 +495,13 @@
         return false;
       }
       // The match's winning goal: once its call clears, the winner is called before the replay goes on.
-      if (winningTurn(t, ububallMatch.goalsToWin(th.rules)) && !th.crowned) {
+      if (th.index === th.replay.turns.length - 1 && th.replay.final?.winner != null && !th.crowned) {
         th.crowned = true; th.steps = 0; th.holdUntil = clockNow() + WIN_SECONDS * 1000;
-        const team = th.seat ? 1 - t.goal.team : t.goal.team;
+        const winner = th.replay.final.winner;
+        const team = th.seat ? 1 - winner : winner;
         const name = (th.names || [$('home-label').textContent, $('opponent-label').textContent])[team];
         // A comeback from 3 or more down, or a shutout, as at full time.
-        const deficit = Math.max(...th.replay.turns.map(r => r.scores[1 - t.goal.team] - r.scores[t.goal.team]));
+        const deficit = Math.max(...th.replay.turns.map(r => r.scores[1 - winner] - r.scores[winner]));
         celebrate(team, ububallMatch.ballOf(fieldView.bodies), name === 'You' ? 'YOU WIN!' : `${name.toUpperCase().slice(0, 16)} WINS!`);
         if (fieldEffects.goalCall) {
           fieldEffects.goalCall.name = [`${th.scores[0]}–${th.scores[1]}`, deficit >= 3 && 'Comeback from 3 down!', !th.scores[1 - team] && 'Shutout!'].filter(Boolean).join(' · ');
@@ -619,12 +620,22 @@
       if (fieldBadges && (!fieldBadges.width || fieldBadges.width > 0)) v.drawImage(fieldBadges, x, y, width, height);
     }
 
+    function progressLabels(session) {
+      if (!ububallMatch.victoryActive(session.rules)) return [];
+      const t = session.replay.turns[session.index];
+      if (!t?.progress) return [];
+      const done = session.tick >= t.ticks, final = done && session.index === session.replay.turns.length - 1 ? session.replay.final : null;
+      const overtime = done ? ububallReplay.endOfTurn(session.rules, t).outcome.overtime : t.progress.overtime;
+      return ububallMatch.victoryLabels(session.rules, session.scores, t.progress.clock + session.tick,
+        t.turn - (done ? 0 : 1), overtime, final);
+    }
     function ensureScorebug(session) {
       const themeColors = getThemeColors();
       const width = session.videoSpec?.width || VIDEO.width;
       const k = width / 1920;
       const { names, scores: frameScores, turn: frameTurn, scorebug } = session;
-      const key = `${width}|${names}|${frameScores}|${frameTurn}`;
+      const progress = progressLabels(session).join(' · ');
+      const key = `${width}|${names}|${frameScores}|${frameTurn}|${progress}`;
       if (scorebug?.key !== key) {
         const { home, away, text, surface } = themeColors, cx = 960;
         const bodyFont = getComputedStyle(document.body)?.fontFamily || 'sans-serif';
@@ -645,7 +656,7 @@
           b.fillText(String(frameScores[team]), team ? left + 40 : left + 320, 40);
         }
         b.fillStyle = text; b.textAlign = 'center'; b.font = `700 23px ${font}`;
-        b.fillText(`T${frameTurn}  REPLAY`, cx + 460, 40);
+        b.fillText(progress || `T${frameTurn}  REPLAY`, cx + 460, 40, 330);
         session.scorebug = { key, font, layer, rev: (scorebug?.rev || 0) + 1 };
       }
       if (session.videoFrame) {
@@ -751,7 +762,7 @@
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
             (t.goal ? Math.ceil(2.5 * vid.fps) + 1 : 0) +
-            (winningTurn(t, ububallMatch.goalsToWin(session.rules)) ? Math.ceil(WIN_SECONDS * vid.fps) + 1 : 0), 0);
+            (t === session.replay.turns.at(-1) && session.replay.final?.winner != null ? Math.ceil(WIN_SECONDS * vid.fps) + 1 : 0), 0);
           const maxFrames = 5 * 60 * vid.fps;
           if (frameBudget > maxFrames) {
             status.textContent = 'This replay is too long to export as an MP4 (5 minutes maximum). Export a single round or turn instead.';
@@ -940,7 +951,8 @@
       } finally {
         fieldView.field = null; setCardShot(false); fieldView.anonymous = prevAnon; fieldView.portrait = portrait; markLayoutDirty(); draw();
       }
-      const bugLeft = 160 * k, bugWidth = 680 * k, middle = 110, side = (bugWidth - middle) / 2;
+      const progress = progressLabels(th);
+      const bugLeft = 160 * k, bugWidth = 680 * k, middle = progress.length ? 210 : 110, side = (bugWidth - middle) / 2;
       g.textBaseline = 'middle';
       g.save(); g.beginPath(); g.roundRect(bugLeft, 36, bugWidth, 90, 18); g.clip();
       for (const team of [0, 1]) {
@@ -956,7 +968,17 @@
         g.fillText(name, team ? left + side - 18 : left + 18, 82, room);
       }
       g.fillStyle = surface; g.fillRect(bugLeft + side, 36, middle, 90);
-      g.fillStyle = text; g.textAlign = 'center'; g.font = `800 28px ${font}`; g.fillText(`T${cardTurn}`, CARD.width / 2, 82);
+      g.fillStyle = text; g.textAlign = 'center'; g.font = `800 28px ${font}`;
+      if (!progress.length) g.fillText(`T${cardTurn}`, CARD.width / 2, 82);
+      else if (progress.length === 1) {
+        g.fillText(`T${cardTurn}`, CARD.width / 2, 65);
+        g.font = `700 20px ${font}`;
+        g.fillText(progress[0], CARD.width / 2, 97, middle - 16);
+      } else {
+        g.font = `700 19px ${font}`;
+        g.fillText(`T${cardTurn} · ${progress[0]}`, CARD.width / 2, 64, middle - 16);
+        g.fillText(progress.slice(1).join(' · '), CARD.width / 2, 97, middle - 16);
+      }
       g.restore();
       g.textBaseline = 'alphabetic'; g.textAlign = 'center'; g.fillStyle = text; g.font = `700 34px 'Uburoom Sans', ${font}`;
       g.fillText(CARD.cta, CARD.width / 2, fieldBottom + 60);
@@ -1031,6 +1053,7 @@
         turn: t.turn,
         fouls: nextFouls,
         roundTurns: th.index - roundStart,
+        progress: t.progress,
         recording: nextRecording
       });
       buildTeam(); resetPlans(); saveActiveMatch?.(); say('Playing from the replay. Plan your launches.'); draw();

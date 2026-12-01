@@ -48,6 +48,7 @@
   let videoClock = null, videoAudio = null, cardShot = false;
   fieldView.field = null;
   const clockNow = () => videoClock ?? activePlayback?.clock ?? performance.now();
+  let matchOvertime = null;
   let matchTicks = 0; // Simulated ticks played locally, for meter cooldowns.
   let online = null, onlineRoster = '', onlineTurn = 0, onlineReplay = null, onlineDisconnected = false, onlinePhase = '';
   const cpuClient = createCPUClient();
@@ -360,6 +361,7 @@
     get videoClock() { return videoClock; }, set videoClock(v) { videoClock = v; },
     get videoAudio() { return videoAudio; }, set videoAudio(v) { videoAudio = v; },
     get cardShot() { return cardShot; }, set cardShot(v) { cardShot = v; },
+    get matchOvertime() { return matchOvertime; }, set matchOvertime(v) { matchOvertime = v; },
     get matchTicks() { return matchTicks; }, set matchTicks(v) { matchTicks = v; },
     get online() { return online; }, set online(v) { online = v; },
     get onlineReplay() { return onlineReplay; }, set onlineReplay(v) { onlineReplay = v; },
@@ -659,6 +661,10 @@
     ububallReplay,
     state,
     guideShown: (key, g) => guideShown(key, g),
+    getPredictionTickLimit: () => {
+      const rules = fieldView.rules, cap = rules.settings.victory.time;
+      return cap == null || matchOvertime ? undefined : Math.max(0, cap - matchTicks);
+    },
     isReducedMotion: () => reducedMotion.matches,
     clockNow: () => clockNow(),
     gameAudio: () => gameAudio(),
@@ -1165,7 +1171,7 @@
         const cell = $(team ? 'away-score' : 'home-score').parentElement;
         restartClassAnimation(cell, 'scored');
       }
-      if (scores[team] === 4 && shownScores[team] === 3 && phase !== 'over') bugTab(`Match point · ${sideName(team)}`, { team, colour: true });
+      if (!ububallMatch.victoryActive(fieldView.rules) && scores[team] === ububallMatch.goalsToWin(fieldView.rules) - 1 && shownScores[team] < scores[team] && phase !== 'over') bugTab(`Match point · ${sideName(team)}`, { team, colour: true });
       shownScores[team] = scores[team];
       $(team ? 'away-score' : 'home-score').textContent = scores[team];
     }
@@ -1202,7 +1208,8 @@
     $('launch-label').textContent = isGoal ? 'Next kickoff' : phase === 'over' ? 'New match' : phase === 'play' ? 'In motion…' : phase === 'cpu-wait' ? 'CPU planning…' : 'Launch team';
     const selPlan = plans[selected];
     const hasResettablePlan = Boolean(selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
-    $('shot-guard').disabled = !knobEditable(selected);
+    const guardEnabled = fieldView.rules.settings.mechanics?.guard.enabled !== false;
+    $('shot-guard').disabled = !guardEnabled || !knobEditable(selected);
     $('shot-reset').disabled = !knobEditable(selected) || !hasResettablePlan;
     $('shot-guard').setAttribute('aria-pressed', String(planning && Boolean(plans[selected]?.guard)));
     const actions = { aimed: 0, guarding: 0, idle: 0 };
@@ -1222,7 +1229,7 @@
       const aimed = canAct && (plan.power > 0 || plan.spin || body.superArm);
       actions[guarded ? 'guarding' : aimed ? 'aimed' : 'idle']++;
       const shield = button.querySelector('.card-guard');
-      shield.disabled = !knobEditable(i);
+      shield.disabled = !guardEnabled || !knobEditable(i);
       shield.setAttribute('aria-pressed', String(Boolean(guarded)));
       const small = button.querySelector('small');
       if (small) {
@@ -1275,15 +1282,15 @@
       }
       const panel = $(`super-panel-${i}`);
       panel?.classList.toggle('armed', Boolean(b.superArm));
-      panel?.classList.toggle('ready', !b.superArm && b.meter >= 100);
-      const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : b.meter >= 100 ? 'Ready' : `${Math.round(b.meter || 0)}%`;
+      panel?.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b));
+      const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b) ? 'Ready' : `${Math.round(b.meter || 0)}%`;
       if (pctNode) pctNode.textContent = statusText;
       const pill = $(`portrait-pill-${i}`);
       if (pill) {
         const meterVal = Math.max(0, Math.min(100, b.meter || 0));
         pill.style.setProperty('--meter', `${meterVal.toFixed(1)}%`);
         pill.classList.toggle('selected', isHome && i === selected);
-        pill.classList.toggle('ready', !b.superArm && b.meter >= 100);
+        pill.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b));
         pill.classList.toggle('armed', Boolean(b.superArm));
         pill.classList.toggle('carded', Boolean(b.carded));
         pill.classList.toggle('stunned', Boolean(b.stunned));
@@ -1337,7 +1344,7 @@
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
       const sName = s.displayName || s.name;
-      if (!superHintSeen && !demo && !theater && !classicMode() && planning && curB.meter >= 100 && !curB.superArm && knobEditable(selected)) {
+      if (!superHintSeen && !demo && !theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB) && !curB.superArm && knobEditable(selected)) {
         superHintSeen = true;
         superHintFor = curB;
         try { localStorage.setItem('ububall-super-hint', 'seen'); } catch {}
@@ -1352,7 +1359,7 @@
         const masteryBonus = s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)}s duration, +${s.bonusRefund}% refund)` : '';
         hudSuperIcon.dataset.tip = `${sName}: ${s.desc}${masteryBonus}`;
       }
-      const canArm = planning && (curB.meter >= 100) && knobEditable(selected);
+      const canArm = planning && (ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB)) && knobEditable(selected);
       hudSuperBtn.disabled = !canArm;
       hudSuperBtn.setAttribute('aria-pressed', String(Boolean(curB.superArm)));
       hudSuperBtn.classList.toggle('armed', Boolean(curB.superArm));
@@ -1363,7 +1370,7 @@
           hudSuperText.textContent = 'Stunned';
         } else if (curB.superArm) {
           hudSuperText.textContent = 'Armed';
-        } else if (curB.meter >= 100) {
+        } else if (ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB)) {
           hudSuperText.textContent = `Arm ${s.name}`;
         } else {
           hudSuperText.textContent = `${s.name} ${Math.floor(curB.meter || 0)}%`;
@@ -2029,7 +2036,7 @@
     const turnPlans = [...userPlans, ...cpuPlans];
     fieldView.bodies.slice(0, layout.counts[0]).forEach(b => { b.superArm = false; });
     recordSegment(simBodies, turnPlans); beginGuide(simBodies, turnPlans, 0);
-    if (recording) ububallReplay.addTurn(recording, { turn, scores, fouls, bodies: simBodies, plans: turnPlans });
+    if (recording) ububallReplay.addTurn(recording, { turn, scores, fouls, bodies: simBodies, plans: turnPlans, clock: matchTicks, overtime: matchOvertime });
     saveActiveMatch({ bodies: simBodies, turnPlans });
     ububallMatch.physics(P, fieldView.rules).startTurn(simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(simBodies, 0);
@@ -2074,6 +2081,7 @@
     }
   }
   function toggleGuard(i) {
+    if (fieldView.rules.settings.mechanics?.guard.enabled === false) return;
     if (!knobEditable(i)) return;
     const nextGuard = !plans[i].guard;
     plans[i] = { ...plans[i], guard: nextGuard };
@@ -2173,9 +2181,10 @@
     if (!rules) return [];
     const L = ububallMatch.rosterLayout(rules);
     const equal = ububallMatch.equalStats(rules);
-    const radiusOf = e => equal ? ububallRules.UBU_RADIUS : ububallRules.UBU_RADIUS * P.multiplier(e?.model?.stats?.size ?? 127);
+    const W = ububallMatch.physics(P, rules), baseRadius = W.option('ubu.radius', ububallRules.UBU_RADIUS);
+    const radiusOf = e => equal ? baseRadius : baseRadius * W.multiplier(e?.model?.stats?.size ?? 127);
     const r0 = Array.from({ length: L.counts[0] }, (_, i) => radiusOf(team?.[i]));
-    const r1 = Array.from({ length: L.counts[1] }, () => ububallRules.UBU_RADIUS);
+    const r1 = Array.from({ length: L.counts[1] }, (_, i) => radiusOf(setupOpponents?.[i]));
     return ububallRules.problems(rules.settings, { radii: [r0, r1] });
   }
   const superBonus = s => s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)} s, +${s.bonusRefund}% meter refund)` : '';
@@ -2628,12 +2637,14 @@
   const chosenMode = () => ububallMatch.RULES.filter(rule => $('rule-' + rule).checked).join('-') || 'standard';
   // Custom (CPU matches only) replaces the three rules with the rules editor.
   const customToggle = $('rule-custom'), customBox = $('custom-rules');
+  let setupOpponents = null;
   const customOn = () => setupFor === 'cpu' && customToggle.checked;
   const editorRadii = s => {
-    const equal = s?.stats?.mode === 'equal';
-    const radiusOf = e => equal ? ububallRules.UBU_RADIUS : ububallRules.UBU_RADIUS * P.multiplier(e?.model?.stats?.size ?? 127);
+    const equal = s?.stats?.mode === 'equal', baseRadius = s.ubu?.radius ?? ububallRules.UBU_RADIUS;
+    const strength = (s.stats.strength ?? 100) / 100;
+    const radiusOf = e => equal ? baseRadius : baseRadius * P.multiplier(e?.model?.stats?.size ?? 127) ** strength;
     const r0 = Array.from({ length: s.roster.left.count }, (_, i) => radiusOf(draft?.[i] ?? (fixedTeam() ? guestPool[i] : null)));
-    const r1 = Array.from({ length: s.roster.right.count }, () => ububallRules.UBU_RADIUS);
+    const r1 = Array.from({ length: s.roster.right.count }, (_, i) => radiusOf(setupOpponents?.[i]));
     return [r0, r1];
   };
   let syncingSetupLineup = false;
@@ -2691,7 +2702,7 @@
     const drag = meta?.dragSpot ?? null;
     const badKeys = meta?.badKeys ?? null;
     // Draw centre ball
-    g.beginPath(); g.arc(k.cx, k.cy, 18, 0, Math.PI * 2);
+    g.beginPath(); g.arc(k.cx, k.cy, W.option('ball.radius', 18), 0, Math.PI * 2);
     g.fillStyle = '#ffffff'; g.fill();
     for (const team of [0, 1]) {
       const side = team === 0 ? 'left' : 'right';
@@ -2700,7 +2711,7 @@
       const teamRadii = radii ? radii[team] : null;
       const spots = (Array.isArray(manual) && manual.length === count)
         ? manual
-        : (ububallRules.formationSpots(k, team, count, null, teamRadii) || []);
+        : (ububallRules.formationSpots(k, team, count, null, teamRadii, { ballRadius: W.option('ball.radius', 18) }) || []);
       const teamInvalid = Boolean(badKeys?.has(`roster.${side}.formation`) || badKeys?.has(`roster.${side}.count`));
       for (let i = 0; i < spots.length; i++) {
         const sp = spots[i];
@@ -2730,7 +2741,7 @@
   cpuLevels.addEventListener('change', () => { preferBallistic = ballisticRadio.checked; });
 
   // Ballistic's models know only the standard 3v3 roster, rink, goals and ice, in timed (Pulse) or settled turns.
-  const neuralWorld = rules => Boolean(rules) && P.forWorld(ububallRules.world(rules)) === P && ububallRules.rosterLayout(rules).standard;
+  const neuralWorld = rules => Boolean(rules) && P.forWorld(ububallRules.world(rules)) === P && ububallRules.rosterLayout(rules).standard && !ububallMatch.victoryActive(rules);
   function hasBallisticWeights(rules) {
     return Boolean(rules) && neuralWorld(rules) && availableModels.has(ububallMatch.timedTurns(rules));
   }
@@ -2762,6 +2773,7 @@
   function openSetup(step, purpose = 'cpu', mode = cpuMode, level = cpuLevel, team = roster, rules = purpose === 'cpu' ? cpuRules : null) {
     setQuickPlayStatus('');
     setupFor = purpose; resetSetupSlots();
+    setupOpponents = purpose === 'cpu' ? starterEntries('cpu', 'CPU ubu', ububallRules.MAX_TEAM_SIZE) : null;
     for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(mode, rule);
     customToggle.checked = Boolean(rules) && purpose === 'cpu';
     customBox.hidden = !customToggle.checked;
@@ -2900,10 +2912,10 @@
       if (isSetupShot()) handoffToMatch = true;
       closeSheet();
       $('pause-menu').close();
-      startCpuMatch(team, mode, level, customOn() ? rules : null);
+      startCpuMatch(team, mode, level, customOn() ? rules : null, customOn() ? setupOpponents : null);
     } finally { button.disabled = false; }
   }
-  function startCpuMatch(team, mode, level, rules = null) {
+  function startCpuMatch(team, mode, level, rules = null, opponents = null) {
     clearReplayViewer();
     stopDemo();
     draft = team.map((entry, idx) => ({ ...entry, key: entry.key || `custom-${idx}`, label: entry.label || 'Custom ubu' }));
@@ -2920,7 +2932,7 @@
       }))
     };
     try { localStorage.setItem(quickPlayKey, JSON.stringify(lastCpuSetup)); } catch {}
-    newMatch(true);
+    newMatch(true, draft, { opponents });
     enterMatch();
     online?.contextChanged();
     if (!firstTurnSeen) {
@@ -2940,7 +2952,7 @@
   if (hudSuperBtn) {
     hudSuperBtn.onclick = () => {
       const b = fieldView.bodies[selected];
-      if (!classicMode() && b && b.meter >= 100 && knobEditable(selected)) {
+      if (!classicMode() && b && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b) && knobEditable(selected)) {
         b.superArm = !b.superArm;
         dirtyPrediction();
         sync(); draw();

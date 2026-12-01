@@ -23,7 +23,7 @@ module.exports = function build(K) {
     const skaterCount = M.skaterEndOf(input.bodies);
     for (let i = 0; i < skaterCount; i++) {
       const b = input.bodies[i];
-      if (b.superArm) needCopy = true;
+      if (b.superArm || (b.equippedSuper && !P.superEnabled(b.equippedSuper.key))) needCopy = true;
       if (Number.isFinite(b.meterTick) && b.meterTick > maxMeterTick) maxMeterTick = b.meterTick;
     }
     let bodies = input.bodies;
@@ -33,7 +33,7 @@ module.exports = function build(K) {
         const s = input.bodies[i];
         const copyB = { ...s };
         if ('superArm' in copyB) copyB.superArm = false;
-        if (classic) {
+        if (classic || (s.equippedSuper && !P.superEnabled(s.equippedSuper.key))) {
           copyB.meter = 0;
           copyB.equippedSuper = null;
           if ('superKey' in copyB) copyB.superKey = null;
@@ -54,6 +54,7 @@ module.exports = function build(K) {
       turn: input.turn,
       roundTurns: input.roundTurns || 0,
       clock,
+      overtime: input.overtime,
       fouls: input.fouls
     };
   }
@@ -101,7 +102,7 @@ module.exports = function build(K) {
 
     if (level === 'ballistic' && settings.nn !== true) throw new Error('Ballistic requires hybrid neural search.');
     const layout = M.rosterLayout(input.rules);
-    const nnModel = layout.standard ? getModel(settings) : null;
+    const nnModel = layout.standard && !M.victoryActive(input.rules) ? getModel(settings) : null;
     if (level === 'ballistic' && !nnModel) return plan(input, team, { ...config, level: 'god', nn: false });
 
     const started = performance.now(), random = randomSource(config.seed ?? 1);
@@ -145,7 +146,11 @@ module.exports = function build(K) {
     };
     const agg = avgTrait('aggression'), cre = avgTrait('creativity'), tmw = avgTrait('teamwork'), clu = avgTrait('clutch');
     const deficit = Math.max(0, (state.scores?.[1 - team] ?? 0) - (state.scores?.[team] ?? 0));
-    const matchPt = (state.scores?.[1 - team] ?? 0) >= 4;
+    const advancedVictory = M.victoryActive(state.rules);
+    const goals = M.goalsToWin(state.rules);
+    const matchPt = !advancedVictory && goals === 5 ? state.scores[1 - team] >= 4 : state.overtime || (goals !== null &&
+      M.victory(state.rules, team ? [state.scores[0] + 1, state.scores[1]] : [state.scores[0], state.scores[1] + 1], 0, 0).winner === 1 - team) ||
+      (advancedVictory && state.rules.settings.victory.turns === state.turn);
     const pressure = Math.min(1, deficit * 0.25 + (matchPt ? 0.4 : 0));
     const surge = pressure * (clu - 0.5) * 2;
     const style = { agg, cre, tmw, surge, dir: team ? -1 : 1 };
@@ -163,7 +168,7 @@ module.exports = function build(K) {
     const OG = GOALS[team], AG = GOALS[1 - team];
     const step4Threat = assessOpponentThreat(state, team, classic);
     const pulse = M.timedTurns(state.rules);
-    const fullTurnTicks = M.turnTicks(state.rules);
+    const fullTurnTicks = M.liveTurnTicks(state.rules, state.clock, state.overtime);
     if (settings.nn === 'only') {
       if (!nnModel) throw new Error('Neural weights are required for nn: "only" mode.');
       syncSlidesFromBodies(state.bodies);
@@ -269,7 +274,7 @@ module.exports = function build(K) {
     }
     const respCount = responses.length;
 
-    const canDecide = !pulse && !state.fouls?.crease?.[team] && !state.fouls?.crease?.[1 - team] && state.fouls?.corner === null;
+    const canDecide = !advancedVictory && !pulse && !state.fouls?.crease?.[team] && !state.fouls?.crease?.[1 - team] && state.fouls?.corner === null;
 
     function runRollout(moves, response, evalOpp = false) {
       let toucher = null, touches = 0, boards = 0;
@@ -311,10 +316,12 @@ module.exports = function build(K) {
       const endBall = endBodies[tr.ball];
       const goal = result.replay.goal;
       const speedShare = goal === null ? 0 : Math.max(0, 1 - ticksDone / fullTurnTicks);
-      const val = evaluateBodies(endBodies, result.state.fouls, team, goal, weights, comp, toucher, multiTeamTouch, tmw, partial, pulse, nnCtx)
+      const terminal = advancedVictory && result.state.phase === 'over';
+      const outcome = side => result.state.winner === null ? 0 : result.state.winner === side ? 1 : -1;
+      const val = terminal ? weights.goal * outcome(team) : evaluateBodies(endBodies, result.state.fouls, team, goal, weights, comp, toucher, multiTeamTouch, tmw, partial, pulse, nnCtx)
         + (goal === team ? weights.goal * 0.0006 * speedShare : 0);
       const valOpp = evalOpp
-        ? evaluateBodies(endBodies, result.state.fouls, 1 - team, goal, rawWeights, comp, toucher, false, 0.5, partial, pulse, nnCtx)
+        ? terminal ? rawWeights.goal * outcome(1 - team) : evaluateBodies(endBodies, result.state.fouls, 1 - team, goal, rawWeights, comp, toucher, false, 0.5, partial, pulse, nnCtx)
           + (goal === 1 - team ? rawWeights.goal * 0.0006 * speedShare : 0)
         : 0;
       return {
@@ -732,8 +739,8 @@ module.exports = function build(K) {
           next[i].angle = 0;
           next[i].power = 0;
           next[i].spin = 0;
-          next[i].guard = true;
-          next[i].superArm = Boolean(!classic && sk.meter >= 100 && sk.equippedSuper?.key?.toLowerCase() === 'stalwart');
+          next[i].guard = GUARD.guard;
+          next[i].superArm = Boolean(!classic && M.superAvailable(P, sk) && sk.equippedSuper?.key?.toLowerCase() === 'stalwart');
           continue;
         }
         if (next[i].guard) {
@@ -755,7 +762,7 @@ module.exports = function build(K) {
           const preferTop = blockedY > AG.mid + 8 ? true : (blockedY < AG.mid - 8 ? false : random() < 0.5);
           const targetY = preferTop ? AG.top + 18 + random() * 32 : AG.bottom - 18 - random() * 32;
           const spinChoice = random() < 0.30 ? 0 : (random() < 0.5 ? 1 : -1) * (0.65 + random() * 0.35);
-          const hasS = !classic && sk.meter >= 100 && sk.equippedSuper;
+          const hasS = !classic && M.superAvailable(P, sk) && sk.equippedSuper;
           const sKey = hasS ? sk.equippedSuper.key?.toLowerCase() : null;
           const useArm = hasS && (sKey === 'cannonball' || sKey === 'ghost' || sKey === 'sticky') ? sKey : null;
           const gs = goalStrike(sk, ballBody, atkGoalX, targetY, useArm, spinChoice, SHOT_DRIVE, random() < 0.22 ? (ballBody.y <= RINK_CY ? -1 : 1) : 0);
@@ -774,7 +781,7 @@ module.exports = function build(K) {
         if (next[i].power > 0) {
           const spinSpan = fineGear ? 0.20 : (0.35 + 0.35 * creativityOf(sk));
           next[i].spin = Math.max(-1, Math.min(1, next[i].spin + (random() - 0.5) * spinSpan));
-          if (!classic && sk.meter >= 100 && sk.equippedSuper && random() < 0.16) {
+          if (!classic && M.superAvailable(P, sk) && sk.equippedSuper && random() < 0.16) {
             next[i].superArm = !next[i].superArm;
           }
         } else {

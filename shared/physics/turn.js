@@ -2,7 +2,7 @@
 // Launches, settling and turn prediction for one world's physics (constants.js `build`).
 module.exports = function build(C, X, S) {
   const {
-    DT, STRIKE_GAIN, CLOSE_SPIN_GAIN, GUARD_BRAKE, SIZE, ICE_BITE, ballOnFire, daze, SUPER, ballHitRadius, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, clearStriker, clearHeat
+    DT, option, superEnabled, masteryTicks, STRIKE_GAIN, CLOSE_SPIN_GAIN, GUARD_BRAKE, SIZE, ICE_BITE, ballOnFire, daze, SUPER, ballHitRadius, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, clearStriker, clearHeat
   } = C;
   const { walls, endSuper } = X;
   const { step } = S;
@@ -51,7 +51,7 @@ module.exports = function build(C, X, S) {
         b.vx += dx * scale; b.vy += dy * scale;
         b.omega = Math.max(-b.maxSpin, Math.min(b.maxSpin, b.omega + spinInput * b.maxSpin));
         b.launchSpin = spinInput !== 0 ? b.omega : (b.launchSpin && b.omega * b.launchSpin > 0 ? b.omega : 0);
-        b.spinStrike = STRIKE_GAIN;
+        b.spinStrike = option('mechanics.spinStrike.enabled', true) ? STRIKE_GAIN : 0;
         if (reportLaunch) {
           const dvx = b.vx - preVx, dvy = b.vy - preVy;
           let didCut = false;
@@ -87,7 +87,7 @@ module.exports = function build(C, X, S) {
         if (!b.spinStrike) continue;
         anySpinStrike = true;
         const gap = Math.max(0, Math.hypot(b.x - ball.x, b.y - ball.y) - ballHitRadius(b) - ball.radius);
-        const proximity = Math.max(0, 1 - gap / (4 * ball.radius));
+        const proximity = Math.max(0, 1 - gap / (option('contact.strikeRange', 4) * ball.radius));
         b.spinStrike += (CLOSE_SPIN_GAIN - STRIKE_GAIN) * proximity * proximity * (3 - 2 * proximity);
       }
       ball.openingShot = anySpinStrike;
@@ -182,16 +182,16 @@ module.exports = function build(C, X, S) {
       if (b.team < 0) continue;
       if (b.stunned && b.superActive) endSuper(b, bodies);
       const pl = plans[i];
-      b.guarding = Boolean(pl?.guard) && !b.stunned;
+      b.guarding = option('mechanics.guard.enabled', true) && Boolean(pl?.guard) && !b.stunned;
       b.ironGuard = false;
       b.ironCooldownTicks = 0;
       b.usedSuperThisTurn = Boolean(b.superActive);
-      if (!b.stunned && (b.superArm || pl?.superArm) && b.meter >= 100) {
+      if (!b.stunned && (b.superArm || pl?.superArm) && b.meter >= option('supers.meter.threshold', 100) && superEnabled(b.equippedSuper?.key)) {
         b.usedSuperThisTurn = true;
-        b.meter = 0;
+        b.meter = Math.max(0, b.meter - option('supers.meter.spent', b.meter));
         b.superActive = b.equippedSuper.key;
-        const bonusTicks = b.equippedSuper?.bonusTicks ?? b.superBonusTicks ?? 0;
-        b.superTicks = SUPER.ticks + bonusTicks;
+        const bonusTicks = masteryTicks(b);
+        b.superTicks = SUPER.duration(b.superActive) + bonusTicks;
         b.superHoldTicks = SUPER.holdTicks + bonusTicks;
         if (b.superArm !== undefined) b.superArm = false;
         b.superHit = false;
@@ -209,7 +209,8 @@ module.exports = function build(C, X, S) {
     }
   }
   const PREDICTION_TICKS = 480;
-  function predictTurn(bodies, plans) {
+  function predictTurn(bodies, plans, maxTicks = PREDICTION_TICKS) {
+    const horizon = Math.min(PREDICTION_TICKS, maxTicks);
     const sim = bodies.map(b => ({
       ...b,
       stickOffset: b.stickOffset ? { x: b.stickOffset.x, y: b.stickOffset.y } : b.stickOffset,
@@ -245,7 +246,7 @@ module.exports = function build(C, X, S) {
       const ubu = a === ball ? b : b === ball ? a : null, index = ubu ? sim.indexOf(ubu) : -1;
       if (ubu?.guarding && !guards.has(index) && (plow || iron || (ballOnFire(ball) && preStepBallSpeed > 50))) guards.set(index, !plow);
     };
-    for (let tick = 1; tick <= PREDICTION_TICKS; tick++) {
+    for (let tick = 1; tick <= horizon; tick++) {
       hitThisTick.clear();
       for (let i = 0; i < hitPoints.length; i++) hitPoints[i] = null;
       ticks = tick;
@@ -270,7 +271,7 @@ module.exports = function build(C, X, S) {
         }
       }
       if (ball && !burning && ballOnFire(ball)) { burning = true; ignition = { x: ball.x, y: ball.y, tick, team: ball.strikerTeam }; }
-      const done = settled(sim, goal !== null) || tick === PREDICTION_TICKS;
+      const done = settled(sim, goal !== null) || tick === horizon;
       if (tick % 4 === 0 || done || hitThisTick.size > 0) {
         sim.forEach((b, i) => {
           if (goal !== null && b === ball) return;
@@ -289,7 +290,7 @@ module.exports = function build(C, X, S) {
       }
       if (done) break;
     }
-    return { paths, impacts, stops: sim.map((b, index) => ({ index, x: b.x, y: b.y, stopped: b.vx * b.vx + b.vy * b.vy < 4 })), ticks, goal, horizon: PREDICTION_TICKS,
+    return { paths, impacts, stops: sim.map((b, index) => ({ index, x: b.x, y: b.y, stopped: b.vx * b.vx + b.vy * b.vy < 4 })), ticks, goal, horizon,
       guards: [...guards].map(([index, held]) => ({ index, held })), ignition, goalTargets, goalTick };
   }
 

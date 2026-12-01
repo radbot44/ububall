@@ -653,7 +653,7 @@
     function showStatsStatus(ctx, { message, busy = false, canRetry = false, showActions = false }) {
       activeStatsContext = ctx;
       updateStatsRinkWidth();
-      $('stats-title').textContent = 'Game stats';
+      $('stats-title').textContent = ctx.theater?.replay?.final?.winner === null ? 'Game stats · Draw' : 'Game stats';
       $('stats-watch-replay').hidden = true;
       $('stats-honours').textContent = '';
       $('stats-honours').hidden = true;
@@ -770,13 +770,16 @@
       ctx.names = names;
       showStatsTab(ctx);
 
-      $('stats-title').textContent = 'Game stats';
+      const replayFinal = ctx.theater?.replay?.final;
+      const matchDraw = replayFinal ? replayFinal.winner === null : isGame &&
+        (online?.active ? online.state.game?.phase === 'over' && online.state.winner === null : getPhase() === 'over' && scores[0] === scores[1]);
+      $('stats-title').textContent = matchDraw ? 'Game stats · Draw' : 'Game stats';
       $('stats-watch-replay').hidden = !isGame || online?.active;
 
       const honoursEl = $('stats-honours');
       if (isGame && (!online?.active || online.state.game.winner != null)) {
         const { tally: t, scores: sc } = viewTally();
-        const w = sc[0] > sc[1] ? 0 : 1;
+        const w = sc[0] === sc[1] ? null : sc[0] > sc[1] ? 0 : 1;
         const h = ububallMatch.honours(t, sc, w);
         honoursEl.textContent = [h.comeback && 'Comeback from 3 down!', h.shutout && 'Shutout!'].filter(Boolean).join(' ');
         honoursEl.hidden = !honoursEl.textContent;
@@ -797,6 +800,17 @@
         winner = scores[0] > scores[1] ? 0 : scores[1] > scores[0] ? 1 : null;
       }
 
+      if (ububallMatch.victoryActive(fieldView.rules)) {
+        const replay = ctx.theater?.replay, turn = ctx.theater ? replay?.turns[ctx.theater.index] : null;
+        const game = online?.active ? online.state.game : null, live = deps.state ?? deps.session;
+        const elapsed = turn ? (turn.progress?.clock ?? 0) + ctx.theater.tick : game?.clock ?? live?.matchTicks ?? 0;
+        const count = turn ? turn.turn - (ctx.theater.tick < turn.ticks ? 1 : 0) : game ? game.turn - 1 : Math.max(0, (live?.turn ?? 1) - (getPhase() === 'over' || getPhase() === 'goal' ? 0 : 1));
+        const status = ububallMatch.victoryLabels(fieldView.rules, scores, elapsed, count,
+          turn?.progress?.overtime ?? game?.overtime ?? live?.matchOvertime,
+          replayFinal ?? (getPhase() === 'over' ? { winner } : null));
+        honoursEl.textContent = [...status, honoursEl.textContent].filter(Boolean).join(' · ');
+        honoursEl.hidden = !honoursEl.textContent;
+      }
       const mvp = matchMvp(s);
 
       const table = document.createElement('table'), head = table.createTHead().insertRow();
@@ -1013,6 +1027,7 @@
         e.clip ? 'Clip' : e.rulesName ?? ububallMatch.modeName(e.mode),
         new Date(e.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
         `${e.turns} turn${e.turns === 1 ? '' : 's'}`,
+        e.draw && 'Draw',
         !e.clip && !e.final && 'Unfinished',
         e.ephemeral && 'Session only'
       ].filter(Boolean).join(' · ');

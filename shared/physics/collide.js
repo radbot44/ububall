@@ -2,8 +2,16 @@
 // Wall, post, net and body contacts for one world's physics (constants.js `build`).
 module.exports = function build(C) {
   const {
-    rink, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, STRIKE_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, SURFACES, SIZE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, HIP_CLIP, bodyKE, ballOnFire, countSlowing, DAZE, daze, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearHeat, emitCollide, bumpResolved, holder
+    rink, option, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, STRIKE_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, SURFACES, SIZE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, HIP_CLIP, bodyKE, ballOnFire, countSlowing, DAZE, daze, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearHeat, emitCollide, bumpResolved, holder
   } = C;
+  const ironFriendlySpeed = option('mechanics.iron.friendlySpeed', 175);
+  const strikeSpinCap = option('contact.strikeSpinCap', 24);
+  const knockoutTurns = option('supers.knockout.stunTurns', 1);
+  const contactBounce = option('contact.bounce', .88);
+  const ballBounce = Math.min(1, contactBounce * option('ball.bounce', 1));
+  const rimEnabled = option('mechanics.rim.enabled', true), fireEnabled = option('mechanics.fire.enabled', true);
+  const passing = option('mechanics.passing.enabled', true), checks = option('mechanics.checks.enabled', true);
+  const iron = option('mechanics.iron.enabled', true), spinTransfer = option('contact.spinTransfer', 1);
   const LG = rink.goals[0], RG = rink.goals[1], STD_RINK = rink.standard;
 
   function reflect(b, nx, ny, penetration, wallType = 'wall', onWall = null, isCorner = false, hostCarrier = null) {
@@ -17,7 +25,7 @@ module.exports = function build(C) {
       const preSpeed = isMeteor ? Math.hypot(b.vx, b.vy) : 0;
       const tx = -ny, ty = nx;
       const vt = b.vx * tx + b.vy * ty;
-      const cornerSkater = isCorner && b.team >= 0;
+      const cornerSkater = rimEnabled && isCorner && b.team >= 0;
       const rimmed = cornerSkater && velocity <= RIM.maxNormal && Math.abs(vt) >= RIM.minTangent && b.omega * vt < 0;
       const counterRim = cornerSkater && b.omega * vt > 0;
       if (!rimmed) {
@@ -175,8 +183,8 @@ module.exports = function build(C) {
     if (typeof onShockwave === 'function') onShockwave(source, radius);
   }
   function triggerIronShockwave(source, bodies, onShockwave) {
-    const radius = SUPER.shockRadius * 0.5;
-    const force = 400;
+    const radius = option('mechanics.iron.blastRadius', 85);
+    const force = option('mechanics.iron.blastForce', 400);
     const limit = bodies.length > 0 && bodies[bodies.length - 1].team === -1 ? bodies.length - 1 : bodies.length;
     for (let i = 0; i < limit; i++) {
       const b = bodies[i];
@@ -193,7 +201,7 @@ module.exports = function build(C) {
     if (typeof onShockwave === 'function') onShockwave(source, radius, 'iron');
   }
   function applyDoubledGuard(b) {
-    if (!b.guarding) return;
+    if (!iron || !b.guarding) return;
     b.ironGuard = true;
     syncEffectiveStats(b);
   }
@@ -205,8 +213,8 @@ module.exports = function build(C) {
     }
     if ((b.superActive || b.usedSuperThisTurn) && !b.superRefunded) {
       b.superRefunded = true;
-      const bonusRefund = b.equippedSuper?.bonusRefund ?? b.superBonusRefund ?? 0;
-      const whiff = !b.superHit ? SUPER.whiffRefund : 0;
+      const bonusRefund = (b.equippedSuper?.bonusRefund ?? b.superBonusRefund ?? 0) * option('supers.meter.masteryRefund', 1);
+      const whiff = !b.superHit ? SUPER.refund(b.superActive ?? b.equippedSuper?.key) : 0;
       const refund = bonusRefund + whiff;
       if (refund > 0) b.meter = Math.min(100, (b.meter || 0) + refund);
     }
@@ -215,6 +223,7 @@ module.exports = function build(C) {
   }
   function collide(a, b, onCollide = null, allBodies = null, onShockwave = null, onSuper = null, deferIronBlast = false) {
     const isBall = a.team === -1 || b.team === -1;
+    const restitution = isBall ? ballBounce : contactBounce;
     if (!isBall && (a.carded || b.carded)) return;
     if (isBall && ((a.team !== -1 && a.carded) || (b.team !== -1 && b.carded))) return;
     if (!isBall && a.team !== b.team && (a.superActive === 'ghost' || b.superActive === 'ghost')) return;
@@ -248,7 +257,7 @@ module.exports = function build(C) {
           if (invP > 0) { player.x -= sign * preNx * corr * invP; player.y -= sign * preNy * corr * invP; }
           if (invC > 0) { carrier.x += sign * preNx * corr * invC; carrier.y += sign * preNy * corr * invC; }
           if (preClosing < 0) {
-            const j = -(1 + .88) * preClosing / invSum;
+            const j = -(1 + restitution) * preClosing / invSum;
             if (invP > 0) { player.vx -= sign * j * preNx * invP; player.vy -= sign * j * preNy * invP; }
             if (invC > 0) { carrier.vx += sign * j * preNx * invC; carrier.vy += sign * j * preNy * invC; }
             emitCollide(onCollide, pIsA ? player : carrier, pIsA ? carrier : player, -preClosing, j);
@@ -302,12 +311,11 @@ module.exports = function build(C) {
     if (!isBall && a.team !== b.team && closing < 0) {
       if (a.superActive === 'knockout' || a.superActive === 'stalwart' || a.superActive === 'colossus') a.superHit = true;
       if (b.superActive === 'knockout' || b.superActive === 'stalwart' || b.superActive === 'colossus') b.superHit = true;
-      if (a.superActive === 'knockout') { b.stunnedNext = true; a.superActive = null; onSuper?.('knockout', 'impact', a, b); knockoutChecker = a; }
-      if (b.superActive === 'knockout') { a.stunnedNext = true; b.superActive = null; onSuper?.('knockout', 'impact', b, a); knockoutChecker = knockoutChecker || b; }
+      if (a.superActive === 'knockout') { b.stunnedNext = true; if (knockoutTurns > 1) b.stunTurns = knockoutTurns; a.superActive = null; onSuper?.('knockout', 'impact', a, b); knockoutChecker = a; }
+      if (b.superActive === 'knockout') { a.stunnedNext = true; if (knockoutTurns > 1) a.stunTurns = knockoutTurns; b.superActive = null; onSuper?.('knockout', 'impact', b, a); knockoutChecker = knockoutChecker || b; }
       if (a.superActive === 'sticky' && a.holding) endSuper(a, allBodies);
       if (b.superActive === 'sticky' && b.holding) endSuper(b, allBodies);
     }
-    const restitution = .88;
     let fireWin = -1, ironSave = false;
 
     if (isBall && player.superActive === 'sticky') {
@@ -343,12 +351,12 @@ module.exports = function build(C) {
       const isFire = hot;
       const ballSpeed = Math.hypot(ball.vx, ball.vy);
       const isTeammate = ball.strikerTeam !== undefined && ball.strikerTeam >= 0 && ball.strikerTeam === player.team;
-      const isFriendlyPass = isTeammate && !isFire && (ballSpeed >= 175 || (ball.pace || 0) >= 175);
+      const isFriendlyPass = passing && isTeammate && !isFire && (ballSpeed >= ironFriendlySpeed || (ball.pace || 0) >= ironFriendlySpeed);
       if ((isFire || isFriendlyPass) && player.superActive !== 'cannonball' && closing < 0) {
         const pbx = ball.x - player.x, pby = ball.y - player.y;
         const pbDist = Math.hypot(pbx, pby) || 1;
         const pnx = pbx / pbDist, pny = pby / pbDist;
-        if (ballSpeed > 50) {
+        if (ballSpeed > option('mechanics.fire.minImpactSpeed', 50)) {
           const bux = ball.vx / ballSpeed, buy = ball.vy / ballSpeed;
           const delta = Math.max(0, -(bux * pnx + buy * pny));
 
@@ -358,17 +366,17 @@ module.exports = function build(C) {
           } else {
             const normMass = (player.baseMass || player.mass) / 3;
             const baseStab = player.baseStability ?? player.stability ?? 1;
-            const guardMult = player.guarding ? (player.ironGuard ? 4.0 : 2.0) : 1.0;
+            const guardMult = player.guarding ? (player.ironGuard ? option('mechanics.iron.fireResistance', 4) : option('mechanics.guard.fireResistance', 2)) : 1.0;
             const colossusMult = player.superActive === 'colossus' ? Math.max(1, player.mass / (player.baseMass || player.mass)) : 1.0;
             R = normMass * baseStab * (1 + delta * delta) * guardMult * colossusMult;
           }
 
           const strikerPow = (ball.strikerPower || 1) ** TEMPERED_SHOT.firePowerExp;
-          const E = (ballSpeed / BASE_LAUNCH_SPEED) * strikerPow * 2.8;
+          const E = (ballSpeed / BASE_LAUNCH_SPEED) * strikerPow * option('mechanics.fire.strength', 2.8);
 
           if (isFire && E > R) {
             fireWin = R / E;
-          } else if (player.guarding && (!player.ironCooldownTicks || player.ironCooldownTicks <= 0) && (isFriendlyPass || E <= R)) {
+          } else if (iron && player.guarding && (!player.ironCooldownTicks || player.ironCooldownTicks <= 0) && (isFriendlyPass || E <= R)) {
             const opposing = ball.strikerTeam !== undefined && ball.strikerTeam >= 0 && ball.strikerTeam !== player.team;
             if (opposing) {
               ball.onFire = false;
@@ -388,7 +396,7 @@ module.exports = function build(C) {
     const stalwartB = b.team >= 0 && b.superActive === 'stalwart';
     const anchorA = stalwartA && a.vx === 0 && a.vy === 0;
     const anchorB = stalwartB && b.vx === 0 && b.vy === 0;
-    const fireW = fireWin >= 0 ? Math.min(1, (1 - fireWin) * 4) : 0;
+    const fireW = fireWin >= 0 ? Math.min(1, (1 - fireWin) * option('mechanics.fire.plowBlend', 4)) : 0;
     const rawInvA = fireWin >= 0 && a.team === -1 ? 1 / (a.mass * (1 - fireW) + (b.mass / fireWin) * fireW) : 1 / a.mass;
     const rawInvB = fireWin >= 0 && b.team === -1 ? 1 / (b.mass * (1 - fireW) + (a.mass / fireWin) * fireW) : 1 / b.mass;
     const invA = anchorA ? 0 : rawInvA;
@@ -427,7 +435,7 @@ module.exports = function build(C) {
 
     let impulseA = baseImpulse, impulseB = baseImpulse, sweetMult = 1, pokeFrac = 0;
     if (isBall) {
-      const bodyCoreDist = Math.max(player.radius, 25) + ball.radius;
+      const bodyCoreDist = Math.max(player.radius, option('ubu.radius', 25)) + ball.radius;
       const maxReachDist = ballHitRadius(player) + ball.radius;
       pokeFrac = d > bodyCoreDist ? Math.min(1, (d - bodyCoreDist) / Math.max(1, maxReachDist - bodyCoreDist)) : 0;
       sweetMult = 1 - (1 - SWEET_SPOT.pokeTipMin) * pokeFrac;
@@ -473,9 +481,9 @@ module.exports = function build(C) {
     const knockB = !isBall ? Math.abs(impulseB * invB) : 0;
     if (!isBall && a.team !== b.team) {
       const driveA = normalA, driveB = -normalB;
-      if (!checker) {
-        if (driveB > driveA && knockA > DAZE.speed && !stalwartA) checker = b;
-        else if (driveA > driveB && knockB > DAZE.speed && !stalwartB) checker = a;
+      if (!checker && checks) {
+        if (driveB > driveA && knockA > option('mechanics.checks.minKnock', option('mechanics.daze.speed', DAZE.speed)) && !stalwartA) checker = b;
+        else if (driveA > driveB && knockB > option('mechanics.checks.minKnock', option('mechanics.daze.speed', DAZE.speed)) && !stalwartB) checker = a;
       }
       if (driveB >= driveA) daze(a, knockA);
       if (driveA >= driveB) daze(b, knockB);
@@ -489,7 +497,7 @@ module.exports = function build(C) {
     const spinA = !stalwartA, spinB = !stalwartB;
     const rvt = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty;
     const relSpeed = Math.hypot(preRvx, preRvy);
-    const hipClip = !isBall && a.team !== b.team && closing < 0 &&
+    const hipClip = checks && !isBall && a.team !== b.team && closing < 0 &&
       relSpeed >= HIP_CLIP.minRelSpeed && Math.abs(rvt) >= Math.abs(closing) * HIP_CLIP.glanceRatio;
     const slip = rvt - a.omega * a.radius - b.omega * b.radius;
     const gripPair = Math.sqrt(a.grip * b.grip);
@@ -505,16 +513,16 @@ module.exports = function build(C) {
       a.vx -= tangent * tx * frictionA; a.vy -= tangent * ty * frictionA;
       if (spinA) {
         let dOmegaA = -2 * tangent * frictionA / a.radius;
-        if (hipClip && Math.abs(a.omega + dOmegaA) > Math.abs(a.omega)) dOmegaA /= Math.max(1, a.stability || 1);
-        a.omega += dOmegaA;
+        if (hipClip && Math.abs(a.omega + dOmegaA) > Math.abs(a.omega)) dOmegaA /= Math.max(1, a.stability || 1) ** option('mechanics.checks.wideStance', 1);
+        a.omega += dOmegaA * spinTransfer;
       }
     }
     if (frictionB > 0) {
       b.vx += tangent * tx * frictionB; b.vy += tangent * ty * frictionB;
       if (spinB) {
         let dOmegaB = -2 * tangent * frictionB / b.radius;
-        if (hipClip && Math.abs(b.omega + dOmegaB) > Math.abs(b.omega)) dOmegaB /= Math.max(1, b.stability || 1);
-        b.omega += dOmegaB;
+        if (hipClip && Math.abs(b.omega + dOmegaB) > Math.abs(b.omega)) dOmegaB /= Math.max(1, b.stability || 1) ** option('mechanics.checks.wideStance', 1);
+        b.omega += dOmegaB * spinTransfer;
       }
     }
 
@@ -522,7 +530,7 @@ module.exports = function build(C) {
     const pSlot = player ? (player.slot ?? -1) : -1;
     const prevStrikerTeam = isBall ? ball.strikerTeam : -1;
     const prevStrikerSlot = isBall ? (ball.strikerSlot ?? -1) : -1;
-    if (isBall && closing < 0 && fireWin < 0 && !ironSave && !hot &&
+    if (passing && isBall && closing < 0 && fireWin < 0 && !ironSave && !hot &&
         player.superActive !== 'sticky' && !player.guarding && !crowdedBall &&
         ball.strikerTeam === player.team && ball.strikerSlot !== undefined &&
         ball.strikerSlot >= 0 && pSlot >= 0 && ball.strikerSlot !== pSlot &&
@@ -539,7 +547,7 @@ module.exports = function build(C) {
       let availTransKE = Math.max(0, pairKEBefore - (playerTransKE + playerRotKE) - ballRotKEAfter);
       const desiredTransKE = .5 * ball.mass * targetBallSpeed * targetBallSpeed;
       if (desiredTransKE > availTransKE && playerTransKE > 0 && player.superActive !== 'stalwart') {
-        const transferKE = Math.min(desiredTransKE - availTransKE, playerTransKE * .45);
+        const transferKE = Math.min(desiredTransKE - availTransKE, playerTransKE * option('mechanics.passing.snapEnergy', .45));
         const pScale = Math.sqrt(Math.max(0, playerTransKE - transferKE) / playerTransKE);
         player.vx *= pScale;
         player.vy *= pScale;
@@ -561,8 +569,8 @@ module.exports = function build(C) {
       ball.vx += cannonImpulse * nx / ball.mass;
       ball.vy += cannonImpulse * ny / ball.mass;
       cannon.superActive = null;
-      ball.fireTicks = FIRE_TICKS;
-      ball.onFire = true;
+      ball.fireTicks = fireEnabled ? FIRE_TICKS : 0;
+      ball.onFire = fireEnabled;
       setStriker(ball, cannon);
       onSuper?.('cannonball', 'impact', cannon, ball);
     } else if (isBall && closing < 0 && fireWin < 0) {
@@ -574,7 +582,7 @@ module.exports = function build(C) {
 
     let struck = false, spinStruck = false;
     if (closeSpin) {
-      ball.omega = Math.max(-24, Math.min(24, ball.omega + closeSpin));
+      ball.omega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, ball.omega + closeSpin));
     }
     if (strikeBoost > 0) {
       const away = ball === b ? 1 : -1;
@@ -600,7 +608,7 @@ module.exports = function build(C) {
       }
     }
 
-    const passerSlot = (isBall && closing < 0 && fireWin < 0 && !ironSave && !player.guarding &&
+    const passerSlot = (passing && isBall && closing < 0 && fireWin < 0 && !ironSave && !player.guarding &&
       prevStrikerTeam === player.team && prevStrikerSlot >= 0 && pSlot >= 0 && prevStrikerSlot !== pSlot &&
       preBallSpeed >= TAPE_TO_TAPE.minPassSpeed) ? prevStrikerSlot : -1;
     const graze = relSpeed > 1e-3 ? Math.min(1, Math.abs(rvt) / relSpeed) : 0;

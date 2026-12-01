@@ -10,6 +10,7 @@ module.exports = function build(K) {
   const CORNER_R = RINK.corner ?? 100;
   const BALL_CURVE_COLD = P?.ballCurveFactor ? P.ballCurveFactor({ curveMult: 1 }, false) : 0.06;
   const BALL_CURVE_FIRE = P?.ballCurveFactor ? P.ballCurveFactor({ curveMult: 1 }, true) : 0.08;
+  const CONTACT_REST = Math.min(1, P.option('contact.bounce', .88) * P.option('ball.bounce', 1));
   const WALL_REST = P?.SURFACES?.wall?.restitution ?? 0.82;
   const WALL_SPIN_KEEP = P?.SURFACES?.wall?.spinKeep ?? 0.5;
   const POKE_TIP_MIN = P?.SWEET_SPOT?.pokeTipMin ?? 0.86;
@@ -207,7 +208,7 @@ module.exports = function build(K) {
     const effRadius = superKey === 'colossus' && body.superActive !== 'colossus'
       ? Math.max(body.baseRadius ?? body.radius, P.SUPER.colossusRadius)
       : body.radius;
-    const contact = Math.max(effRadius, body.reach || effRadius, 18) + ball.radius - 1;
+    const contact = Math.max(effRadius, body.reach || effRadius) + ball.radius - 1;
     const clampedSpin = spin ? Math.max(-1, Math.min(1, spin)) : 0;
     const effDrive = drive !== null ? drive : (clampedSpin ? 1200 : 260);
 
@@ -250,7 +251,7 @@ module.exports = function build(K) {
       ux = nux; uy = nuy;
     }
 
-    const hitR = P.ballHitRadius ? P.ballHitRadius(body) : Math.max(effRadius, body.reach || effRadius, 18);
+    const hitR = Math.max(effRadius, body.reach || effRadius);
     const launchGap = Math.hypot(ball.x - body.x, ball.y - body.y) - hitR - ball.radius;
     const prox = launchGap < 4 * ball.radius ? Math.max(0, Math.min(1, 1 - launchGap / (4 * ball.radius))) : 0;
     const approxCx = leadX - ux * contact, approxCy = leadY - uy * contact;
@@ -272,7 +273,7 @@ module.exports = function build(K) {
       const clampedSkew = Math.max(-1.05, Math.min(1.05, wrapSignedAngle(approachSkew + arc.endTheta - arc.chordAngle)));
       const vn = Math.max(40, vImp * Math.cos(clampedSkew)), vt = vImp * Math.sin(clampedSkew);
       const mP = body.mass || 3, mB = ball.mass || 1, invSum = 1 / mP + 1 / mB;
-      const rest = 0.88;
+      const rest = CONTACT_REST;
       const baseImp = (1 + rest) * vn / invSum;
       const elasticCap = (2 * mP / (mP + mB)) * vn;
       const dvnB = Math.min(elasticCap, (baseImp * (body.power || 1)) / mB);
@@ -312,7 +313,7 @@ module.exports = function build(K) {
     const isStalwart = superKey === 'stalwart' || body.superActive === 'stalwart';
     const effR = isColossus ? Math.max(body.baseRadius ?? body.radius, P.SUPER.colossusRadius) : body.radius;
     const effM = isColossus ? Math.max(body.baseMass ?? body.mass, P.SUPER.colossusMass) : (body.mass || 3);
-    const hitR = Math.max(effR, body.reach || effR, 18);
+    const hitR = Math.max(effR, body.reach || effR);
     const ballR = ball.radius || 18;
     const contactR = hitR + ballR;
     const contactR2 = contactR * contactR;
@@ -416,8 +417,8 @@ module.exports = function build(K) {
     const invA = isStalwart && svx === 0 && svy === 0 ? 0 : 1 / effM;
     const invB = 1 / mB;
     const invSum = invA + invB;
-    const baseImp = -(1 + 0.88) * closing / invSum;
-    const bodyCoreDist = Math.max(effR, 25) + ballR;
+    const baseImp = -(1 + CONTACT_REST) * closing / invSum;
+    const bodyCoreDist = Math.max(effR, P.option('ubu.radius', 25)) + ballR;
     const pokeFrac = d > bodyCoreDist ? Math.min(1, (d - bodyCoreDist) / Math.max(1, contactR - bodyCoreDist)) : 0;
     const sweetMult = 1 - (1 - POKE_TIP_MIN) * pokeFrac;
 

@@ -4,24 +4,63 @@
   // FORMAT is the rules file layout. DEFAULTS names the standard value of every setting: bump it
   // when a setting is added or its standard value changes, recording the new value against the new
   // version so older rules keep resolving to what they meant.
-  const FORMAT = 1, DEFAULTS = 2;
+  const FORMAT = 1, DEFAULTS = 3;
   const MAX_FILE_LENGTH = 16384, MAX_NAME = 60;
   const MIN_TEAM_SIZE = 1, MAX_TEAM_SIZE = 8;
   const BALL_RADIUS = 18, UBU_RADIUS = 25, EPS = 1e-6;
+
+  const number = (key, group, label, unit, value, min, max, extra = {}) => ({
+    key, group, label, unit, kind: 'number', standard: { 3: value }, min, max,
+    ...extra
+  });
+  const toggle = (key, group, label, extra = {}) => ({
+    key, group, label, kind: 'bool', standard: { 3: true }, ...extra
+  });
+  const tuningFields = (prefix, group, values, when) => values.map(([key, label, unit, value, min, max, help]) =>
+    number(`${prefix}.${key}`, group, label, unit, value, min, max, { when, help }));
+  const tickDisplay = { unit: 's', scale: 1 / 240 };
+  const victoryGroup = 'Clock and victory';
+  const superEffects = {
+    stalwart: 'Lets an ubu dig in and resist hits.',
+    knockout: 'Lets an ubu stun the next opponent it hits.',
+    sticky: 'Lets an ubu grab and carry the ball.',
+    cannonball: 'Lets an ubu blast the ball away on contact.',
+    magnet: 'Lets an ubu pull a nearby ball toward itself.',
+    colossus: 'Lets an ubu grow bigger and heavier.',
+    shockwave: 'Lets an ubu blast nearby opponents away.',
+    ghost: 'Lets an ubu pass through opponents.'
+  };
+  const superTuning = [
+    [['launch', 'Launch speed multiplier', '×', .5, 0, 2, "How fast an ubu can launch while this super is active."], ['friction', 'Friction multiplier', '×', 3, 0, 8, "How quickly Stalwart slows down and digs in."]],
+    [['stunTurns', 'Stun duration', 'turns', 1, 1, 12, "How many turns the hit opponent sits out."]],
+    [['holdTicks', 'Carry duration', 'ticks', 480, 1, 1920, "How long Sticky can hold the ball after grabbing it."], ['friction', 'Carrier friction multiplier', '×', 1.5, 0, 8, "How quickly Sticky slows down while carrying the ball."]],
+    [['impulse', 'Extra collision impulse', '×', 1, 0, 4, "How much extra force Cannonball adds when it hits the ball."]],
+    [['radius', 'Pull radius', 'px', 190, 1, 600, "How close the ball must be before Magnet starts pulling it."], ['pull', 'Pull acceleration', 'px/s²', 1000, 0, 4000, "How strongly Magnet pulls the ball."]],
+    [['radius', 'Grown radius', 'px', 56.25, 1, 60, "How big Colossus can grow."], ['mass', 'Grown mass', 'mass', 3 * Math.sqrt(1.5) * 1.5, .25, 20, "How heavy Colossus gets once fully grown."],
+      ['growTicks', 'Growth duration', 'ticks', 40, 1, 240, "How long Colossus takes to reach full size."], ['launch', 'Launch speed multiplier', '×', .75, 0, 2, "How fast an ubu can launch while this super is active."]],
+    [['radius', 'Trigger and blast radius', 'px', 170, 1, 500, "How close an opponent needs to get to trigger Shockwave, and how far the blast reaches."], ['force', 'Blast impulse', 'mass·px/s', 1100, 0, 4000, "How hard the first Shockwave pushes opponents away."], ['repel', 'Repel acceleration', 'px/s²', 550, 0, 3000, "How strongly Shockwave keeps pushing nearby opponents after the first blast."]],
+    []
+  ];
 
   // Every setting, in editor order. `standard` maps a defaults version to the value from that
   // version on. `when` names the setting value that makes this one apply. For editors: `show` is
   // the unit and scale a value is shown in, `onValue` the value a nullable setting takes when
   // switched on, and `end` / `team` name the goal a setting belongs to and the team defending it.
   const FIELDS = Object.freeze([
-    { key: 'victory.goals', group: 'Clock and victory', label: 'Goals to win', unit: 'goals', kind: 'int', min: 1, max: 25, basic: true,
-      standard: { 1: 5 }, help: 'The first team to this many goals wins.' },
+    { key: 'victory.goals', group: 'Clock and victory', label: 'Goals to win', unit: 'goals', kind: 'int', min: 1, max: 25, basic: true, nullable: true, nullSince: 3, nullLabel: 'Off', onValue: 5,
+      standard: { 1: 5 }, help: 'Reach the target with the required lead.' },
+    number('victory.time', victoryGroup, 'Match clock', 'ticks', null, 1, 864000, { help: "How much live play the match gets. The clock pauses while you plan.", kind: 'int', nullable: true, nullLabel: 'Off', onValue: 72000, show: tickDisplay, basic: true }),
+    number('victory.turns', victoryGroup, 'Turn limit', 'turns', null, 1, 5000, { help: "How many launches both teams get before the score decides the match.", kind: 'int', nullable: true, nullLabel: 'Off', onValue: 30, basic: true }),
+    number('victory.margin', victoryGroup, 'Winning margin', 'goals', 1, 1, 5, { help: "How many goals ahead a team must be to win by reaching the goal target.", kind: 'int', basic: true }),
+    { ...toggle('victory.deuce', victoryGroup, 'Deuce / Advantage', { help: "When both teams are one goal short of the target, a team needs at least a two-goal lead to win.", basic: true, requires: 'victory.goals' }), standard: { 3: false } },
+    { key: 'victory.tiebreak', group: victoryGroup, label: 'Tied at the cap', help: 'What happens if the score is tied when time or turns run out.', kind: 'choice', basic: true,
+      choices: ['sudden-death', 'draw', 'margin'], choiceLabels: { 'sudden-death': 'Sudden death', draw: 'Draw', margin: 'Play to margin' }, standard: { 3: 'sudden-death' } },
     { key: 'planning.milliseconds', group: 'Clock and victory', label: 'Planning clock', unit: 'ms', kind: 'int', min: 1000, max: 600000, step: 500, nullable: true, nullLabel: 'Untimed', onValue: 30000, show: { unit: 's', scale: 1 / 1000 }, basic: true,
       standard: { 1: null }, help: 'Time each player has to plan a turn. CPUs are not timed.' },
     { key: 'turn.end', group: 'Clock and victory', label: 'Turn ends', kind: 'choice', choices: ['settle', 'time'], choiceLabels: { settle: 'When the ice settles', time: 'After a set time' }, basic: true,
-      standard: { 1: 'settle' }, help: 'A timed turn stops after its simulation time and carries all motion into the next turn.' },
+      standard: { 1: 'settle' }, help: 'Let the ball and ubus come to rest, or pause after a set time and pick up their movement next turn.' },
     { key: 'turn.ticks', group: 'Clock and victory', label: 'Simulation time', unit: 'ticks', kind: 'int', min: 24, max: 2880, step: 24, when: { 'turn.end': 'time' }, show: { unit: 's', scale: 1 / 240 }, basic: true,
-      standard: { 1: 240 }, help: 'Simulated time per turn, in 1/240 s ticks.' },
+      standard: { 1: 240 }, help: 'How long the ball and ubus can move before you plan the next turn.' },
     { key: 'stats.mode', group: 'Collectible stats', label: 'Stats', kind: 'choice', choices: ['dna', 'equal'], choiceLabels: { dna: 'From DNA', equal: 'Equalized' }, basic: true,
       standard: { 1: 'dna' }, help: 'Equalized plays every ubu with standard stats, keeping looks and voices.' },
     { key: 'supers.enabled', group: 'Supers', label: 'Supers', kind: 'bool', basic: true,
@@ -32,7 +71,7 @@
         { key: `roster.${end}.count`, group: 'Rosters and kickoff', end, team, label: `${where} ubus`, unit: 'ubus', kind: 'int', min: MIN_TEAM_SIZE, max: MAX_TEAM_SIZE, step: 1, basic: true,
           standard: { 1: 3 }, help: `Number of ubus fielded by the ${end} team.` },
         { key: `roster.${end}.formation`, group: 'Rosters and kickoff', end, team, label: `${where} formation`, kind: 'formation', nullable: true, nullLabel: 'Automatic', basic: true,
-          standard: { 1: null }, help: `Kickoff spots in rink coordinates for the ${end} team, or automatic.` }
+          standard: { 1: null }, help: `Choose where the ${end} team starts, or let the game place them.` }
       ];
     }),
     { key: 'rink.width', group: 'Rink', label: 'Width', unit: 'px', kind: 'int', min: 440, max: 1760, step: 10, basic: true,
@@ -40,24 +79,167 @@
     { key: 'rink.height', group: 'Rink', label: 'Height', unit: 'px', kind: 'int', min: 240, max: 960, step: 10, basic: true,
       standard: { 1: 480 }, help: 'Playable width between the side boards.' },
     { key: 'rink.corner', group: 'Rink', label: 'Corner radius', unit: 'px', kind: 'int', min: 0, max: 480, step: 5, basic: true,
-      standard: { 1: 100 }, help: 'Radius of the rounded corners.' },
+      standard: { 1: 100 }, help: 'Higher values round off more of each corner.' },
     ...['left', 'right'].flatMap((end, team) => {
       const where = `${end[0].toUpperCase()}${end.slice(1)} goal`;
       return [
         { key: `goals.${end}.width`, group: 'Goals', end, team, label: `${where} opening`, unit: 'px', kind: 'int', min: 40, max: 960, step: 2, basic: true,
           standard: { 1: 140 }, help: 'Distance between the posts.' },
         { key: `goals.${end}.offset`, group: 'Goals', end, team, label: `${where} position`, unit: 'px', kind: 'int', min: -480, max: 480, step: 2, basic: true,
-          standard: { 1: 0 }, help: 'How far the goal sits from the middle of its end boards; positive is toward the bottom.' },
+          standard: { 1: 0 }, help: 'Moves the goal up or down along the end boards. Higher values move it down.' },
         { key: `goals.${end}.depth`, group: 'Goals', end, team, label: `${where} depth`, unit: 'px', kind: 'int', min: 20, max: 120, step: 1,
           standard: { 1: 38 }, help: 'Depth of the net behind the goal line.' },
         { key: `goals.${end}.crease`, group: 'Goals', end, team, label: `${where} crease`, unit: 'px', kind: 'int', min: 40, max: 300, step: 2,
-          standard: { 1: 80 }, help: 'Radius of the crease in front of the goal, where defenders may not camp.' }
+          standard: { 1: 80 }, help: 'Sets the size of the area in front of the goal where the crease rule applies.' }
       ];
     }),
-    { key: 'ice.ballFriction', group: 'Ball and ice', label: 'Ball friction', unit: 'px/s²', kind: 'int', min: 0, max: 400, step: 5, basic: true,
+    { key: 'ice.ballFriction', group: 'Ball and ice', label: 'Ball friction', unit: 'px/sÂ²', kind: 'int', min: 0, max: 400, step: 5, basic: true,
       standard: { 1: 85 }, help: 'How quickly the ice slows the ball.' },
     { key: 'ice.ubuFriction', group: 'Ball and ice', label: 'Ubu friction', unit: '%', kind: 'int', min: 25, max: 400, step: 5, basic: true,
-      standard: { 1: 100 }, help: 'How quickly the ice slows ubus, as a share of the standard game.' }
+      standard: { 1: 100 }, help: 'Higher values make ubus slow down and stop sooner.' },
+    number('stats.strength', 'Collectible stats', 'Stat difference strength', '%', 100, 0, 150, { help: "How much each ubu’s own stats affect play. At zero, they all play with the same stats.", when: { 'stats.mode': 'dna' } }),
+    ...tuningFields('ball', 'Ball and ice', [
+      ['radius', 'Ball radius', 'px', 18, 4, 32, "How big the ball is. A smaller ball fits through tighter gaps."], ['mass', 'Ball mass', 'mass', 1, .25, 6, "How heavy the ball is. A heavier ball is harder to knock away."],
+      ['grip', 'Ball grip', '×', .3, 0, 1, "How much friction the ball has when it rubs against an ubu or the boards."], ['bounce', 'Ball contact restitution multiplier', '×', 1, 0, 1.5, "How bouncy collisions with the ball are."],
+      ['drag', 'Quadratic ball drag', '1/px', .00015, 0, .001, "How quickly fast shots lose speed as they travel."], ['curve', 'Ball curve coefficient', '×', .06, 0, .25, "How sharply the ball bends when it spins."],
+      ['spinDecay', 'Ball spin deceleration', 'rad/s²', 5, 0, 40, "How quickly the ball stops spinning."]
+    ]),
+    ...tuningFields('ubu', 'Ubu movement', [
+      ['radius', 'Base ubu radius', 'px', 25, 12, 39, "How big an ubu starts out before its own stats are applied."], ['mass', 'Base ubu mass', 'mass', 3, .5, 15, "How heavy an ubu starts out before its own stats are applied."],
+      ['launch', 'Launch speed', 'px/s', 720, 120, 1800, "How fast an ubu can launch before its own stats are applied."], ['traction', 'Base ice friction', 'px/s²', 150, 0, 400, "How much the ice slows a sliding ubu."],
+      ['tractionExponent', 'Traction stat exponent', '×', .7, 0, 2, "How strongly an ubu’s Traction stat changes how quickly it slows down."], ['grip', 'Base grip', '×', .3, .01, 1, "How much an ubu grips during contact with the ball, another ubu, or the boards."],
+      ['maxSpin', 'Maximum launch spin', 'rad/s', 20, 1, 60, "How fast an ubu can spin when launched."], ['spinDecay', 'Spin deceleration', 'rad/s²', 5, 0, 40, "How quickly an ubu loses spin."],
+      ['settledSpinDecay', 'Settled ice spin deceleration', 'rad/s²', 30, 0, 100, "How quickly remaining spin fades once the ball and ubus are barely moving."],
+      ['curve', 'Ubu curve coefficient', '×', .06, 0, .25, "How sharply an ubu curves while sliding and spinning."]
+    ]),
+    ...tuningFields('contact', 'Contact', [
+      ['bounce', 'Body restitution', '×', .88, 0, 1, "How much two bodies bounce apart when they collide."], ['spinTransfer', 'Contact spin transfer', '×', 1, 0, 2, "How much a collision changes each body’s spin."],
+      ['strikePower', 'Close strike extra speed', '×', .5, 0, 2, "How much extra ball speed a close-range strike can add."], ['strikeGain', 'Launch strike gain', '×', 1, 0, 4, "How much spin a launched ubu can put on the ball when it hits."],
+      ['closeSpinGain', 'Point-blank strike gain', '×', 2, 0, 6, "How much stronger the strike can be when the ubu starts right next to the ball."], ['strikeRange', 'Close strike range in ball radii', '×', 4, .5, 12, "How far from the ball an ubu can start and still get the close-strike boost."],
+      ['strikeSpeed', 'Close strike minimum speed', 'px/s', 180, 0, 1000, "How fast an ubu must be moving to give the ball an extra burst of speed."],
+      ['spinStrikeOmega', 'Spin strike minimum spin', 'rad/s', 10, 0, 60, "How fast the ubu needs to spin for a close hit to count as a Spin Strike."],
+      ['strikeSpinCap', 'Ball spin limit after a strike', 'rad/s', 24, 1, 80, "The fastest a strike can make the ball spin."]
+    ]),
+    ...['wall', 'post', 'net'].flatMap((surface, i) => [
+      ...tuningFields(`surfaces.${surface}`, 'Boards, posts and net', [
+        ['restitution', `${surface} restitution`, '×', [.82, .96, .60][i], 0, 1, `How much speed the ball keeps when it bounces off the ${surface}.`],
+        ['ubuRestitutionCap', `${surface} ubu restitution cap`, '×', [.95, 1, .95][i], 0, 1, `Limits how hard an ubu can bounce off the ${surface}.`],
+        ['gripScale', `${surface} grip multiplier`, '×', [1, 1.45, 1][i], 0, 3, `How much the ${surface} grabs a body sliding or spinning against it.`],
+        ['spinKeep', `${surface} spin retention`, '×', [.5, 1, .5][i], 0, 1, `How much spin stays after a bounce off the ${surface}.`]
+      ]),
+      { ...toggle(`surfaces.${surface}.meteorBank`, 'Boards, posts and net', `${surface} preserves fireball speed`), standard: { 3: i !== 2 }, help: `Lets a fireball keep its speed when it bounces off the ${surface}.` }
+    ]),
+    number('supers.meter.spent', 'Supers', 'Meter spent on activation', '%', null, 0, 100, { help: "How much of the meter is spent when you use a super.", nullable: true, nullLabel: 'All', onValue: 100, when: { 'supers.enabled': true } }),
+    number('supers.meter.starting', 'Supers', 'Starting meter override', '%', null, 0, 100, { help: "How much super meter each ubu starts with. From rating uses its own rating.", nullable: true, nullLabel: 'From rating', onValue: 0, when: { 'supers.enabled': true } }),
+    ...tuningFields('supers.meter', 'Supers', [
+      ['threshold', 'Activation threshold', '%', 100, 1, 100, "How full the meter needs to be before you can use a super."],
+      ['rate', 'Meter gain multiplier', '×', .85, 0, 5, "How quickly everyone earns super meter."], ['ball', 'Ball contact gain', '%', 8, 0, 100, "How much meter an ubu can earn for hitting the ball."],
+      ['check', 'Check gain', '%', 4, 0, 100, "How much meter an ubu can earn for hitting an opponent."], ['conceded', 'Conceding gain', '%', 6, 0, 100, "How much meter the defending team gets after letting in a goal."],
+      ['ace', 'Ace gain', '%', 10, 0, 100, "How much meter the scorer gets for a goal on the first launch after kickoff."], ['save', 'Save gain', '%', 6, 0, 100, "How much meter an ubu earns for saving a shot."],
+      ['assist', 'Assist gain', '%', 4, 0, 100, "How much meter an ubu earns for setting up a goal."], ['pass', 'Pass gain', '%', 4, 0, 100, "How much meter the receiver earns from a completed pass."],
+      ['teammate', 'Shared gain', '×', .28, 0, 1, "How much meter teammates pick up when an ubu earns meter."], ['passerShare', 'Passer share of pass gain', '×', .5, 0, 1, "How much of the pass reward also goes to the ubu who sent it."], ['minSpeed', 'Contact minimum speed', 'px/s', 60, 0, 1000, "How hard a hit needs to be to earn meter."],
+      ['cooldownTicks', 'Contact gain cooldown', 'ticks', 360, 0, 2400, "How long an ubu waits before another hit can earn meter."],
+      ['durationScale', 'Super duration multiplier', '×', 1, .1, 2, "Makes all supers last longer or wear off sooner."], ['refundScale', 'Super refund multiplier', '×', 1, 0, 4, "Changes how much meter supers return when they end."],
+      ['masteryDuration', 'Mastery duration multiplier', '×', 1, 0, 1, "Changes the extra time a super gets from mastery."],
+      ['masteryRefund', 'Mastery refund multiplier', '×', 1, 0, 4, "Changes the extra meter a super gives back from mastery."]
+    ], { 'supers.enabled': true }),
+    ...Object.entries(superEffects).flatMap(([key, help], i) => {
+      const group = key[0].toUpperCase() + key.slice(1);
+      const prefix = `supers.${key}`;
+      return [
+        toggle(`${prefix}.enabled`, group, `Enable ${group}`, { when: { 'supers.enabled': true }, help }),
+        ...tuningFields(prefix, group, [
+          ['ticks', 'Active duration', 'ticks', 720, 1, 1920, "How long this super can stay active."], ['refund', 'Missed super refund', '%', 25, 0, 100, "How much meter you get back when the super ends without connecting."], ...superTuning[i]
+        ], { 'supers.enabled': true, [`${prefix}.enabled`]: true })
+      ];
+    }),
+    ...[
+      ['guard', 'Lets an ubu brace for a hit instead of launching.', 'Guard and Iron saves', [
+        ['brake', 'Guard motion retained at launch', '×', .25, 0, 1, "How much slide and spin an ubu keeps when it switches to Guard."], ['boost', 'Guard stat multiplier', '×', 1.25, 1, 2, "How much Guard boosts an ubu’s reach, grip on the ice, and ability to take a hit."],
+        ['reachCap', 'Guard reach cap floor', 'px', 37.5, 1, 60, "Keeps the reach limit from being too low for small ubus on Guard."], ['frictionCap', 'Guard friction cap', 'px/s²', 225, 1, 900, "Limits how quickly a guarding ubu can slow down on the ice."],
+        ['statCap', 'Guard strength and stability cap', '×', 1.5, 1, 4, "Caps how much Guard can improve hitting power and resistance to hits."], ['bounceFloor', 'Guard minimum bounce', '×', 2 / 3, 0, 1, "Sets the least an ubu can bounce when guarding."],
+        ['bounce', 'Guard bounce scale', '×', .75, 0, 1, "Changes how much an ubu bounces while guarding."], ['fireResistance', 'Guard fire resistance', '×', 2, 0, 10, "How well a guarding ubu stands up to a fireball."]
+      ]],
+      ['iron', "Lets a guarding ubu stop a fireball or a fast friendly pass with an Iron Save.", 'Guard and Iron saves', [
+        ['boost', 'Iron Guard stat multiplier', '×', 1.5, 1, 3, "How much stronger an ubu’s Guard gets after an Iron Save."], ['cooldown', 'Iron save cooldown', 'ticks', 48, 0, 2400, "How long an ubu waits before it can make another Iron Save."],
+        ['frictionCap', 'Iron Guard friction cap', 'px/s²', 270, 1, 900, "Limits how quickly an ubu in Iron Guard can slow down."], ['statCap', 'Iron strength and stability cap', '×', 2, 1, 5, "Caps hitting power and resistance to hits after an Iron Save."],
+        ['bounceFloor', 'Iron minimum bounce', '×', .4, 0, 1, "Sets the least an ubu can bounce while in Iron Guard."], ['bounce', 'Iron bounce scale', '×', .5, 0, 1, "Changes how much an ubu bounces while in Iron Guard."],
+        ['ballKeep', 'Motion retained after an Iron Save', '×', .1, 0, 1, "How much movement and spin the ball and the saver keep after the stop."], ['fireResistance', 'Iron Guard fire resistance', '×', 4, 0, 10, "How well an ubu in Iron Guard stands up to another fireball."],
+        ['blastRadius', 'Iron blast radius', 'px', 85, 0, 300, "How far the burst from an Iron Save reaches."], ['blastForce', 'Iron blast impulse', 'mass·px/s', 400, 0, 2000, "How hard an Iron Save pushes nearby ubus away."],
+        ['blastTeammate', 'Teammate share of Iron blast', '×', .4, 0, 1, "How much of the Iron Save’s push teammates feel."], ['friendlySpeed', 'Iron save friendly pass speed', 'px/s', 175, 0, 1500, "How fast a teammate’s pass has to be to trigger an Iron Save."]
+      ]],
+      ['fire', "Lets fast shots catch fire and hit harder.", 'Fire and heat', [
+        ['orange', 'Orange heat speed', '× launch', .75, 0, 3, "How fast the ball has to move before it glows orange."], ['red', 'Red heat speed', '× launch', 1, 0, 3, "How fast the ball has to move before it glows red."],
+        ['redHot', 'High heat speed', '× launch', 800 / 720, 0, 3, "How fast the ball has to move to reach the hottest glow before ignition."], ['threshold', 'Fire activation speed', '× launch', 840 / 720, .1, 4, "How fast the ball needs to move to start catching fire."],
+        ['sustain', 'Sustaining fire speed', '× launch', .70, 0, 3, "How fast a fireball needs to keep moving to stay lit."], ['ticks', 'Ignition delay', 'ticks', 60, 1, 480, "How long a shot must stay fast enough to catch fire."],
+        ['curve', 'Fireball curve coefficient', '×', .08, 0, .25, "How sharply a spinning fireball curves."], ['driveMin', 'Minimum hot drive speed', 'px/s', 60, 0, 1000, "How fast an ubu must move into a fireball to help it keep its speed."],
+        ['driveMax', 'Full hot drive speed', 'px/s', 140, 1, 1500, "How fast an ubu must move into a fireball to give it the full drive boost."],
+        ['strength', 'Fireball impact strength', '×', 2.8, 0, 8, "How easily a fireball can power through an ubu."], ['minImpactSpeed', 'Fire and Iron impact speed threshold', 'px/s', 50, 0, 800, "Below this ball speed, contact can’t trigger a fireball plow or an Iron Save."],
+        ['plowBlend', 'Plow effective mass blend', '×', 4, 0, 10, "How much a fireball acts like a heavier ball when it barrels through an ubu."]
+      ]],
+      ['drafting', "Lets an ubu glide farther by following close behind another ubu.", 'Drafting', [
+        ['minLeadSpeed', 'Leader minimum speed', 'px/s', 240, 0, 1500, "How fast the front ubu has to move for another ubu to draft behind it."], ['minSpeed', 'Follower minimum speed', 'px/s', 110, 0, 1500, "How fast the following ubu has to move to start drafting."],
+        ['maxGap', 'Drafting gap', 'px', 95, 1, 400, "How far behind another ubu you can be and still draft."], ['minAlign', 'Minimum alignment cosine', '×', .8, 0, .99, "How straight you need to follow the ubu ahead. Higher values demand closer alignment."],
+        ['frictionCut', 'Friction reduction', '×', .4, .01, .99, "How much more freely an ubu glides while drafting."], ['exp', 'Pack Draft stat exponent', '×', .5, 0, 2, "How strongly teammate stats affect the extra glide from drafting together."],
+        ['maxCut', 'Maximum Pack Draft reduction', '×', .65, 0, .99, "Caps how much drafting behind a teammate reduces friction."]
+      ]],
+      ['daze', "Lets hard hits slow an ubu’s next launch.", 'Daze and checks', [
+        ['speed', 'Minimum knock speed', 'px/s', 250, 0, 1500, "How hard a hit must be to daze an ubu."], ['scale', 'Daze per knock speed divisor', 'px/s', 2850, 100, 10000, "How quickly daze builds from hard hits. Higher values make each hit daze less."],
+        ['hit', 'Maximum daze per hit', '×', .2, 0, .9, "Caps the daze a single hit can cause."], ['free', 'Daze without speed loss', '×', .15, 0, .9, "How much daze an ubu can take before its next launch slows down."], ['max', 'Maximum daze', '×', .4, .01, .95, "Caps how much daze can build up before an ubu launches again."]
+      ]],
+      ['passing', "Lets teammates earn pass credit and turn a quick pass into a Snap shot.", 'Passing and Snap', [
+        ['minPassSpeed', 'Snap incoming speed', 'px/s', 180, 0, 1500, "How fast a pass must be moving to set up a Snap shot."], ['minDrive', 'Snap drive speed', 'px/s', 140, 0, 1500, "How fast the receiver must move into the pass to turn it into a Snap shot."],
+        ['redirect', 'Snap redirect strength', '×', .35, 0, 2, "How much extra speed a Snap shot can add to a pass."], ['heatTicks', 'Snap heat bonus', 'ticks', 30, 0, 480, "How much a Snap shot speeds up the ball catching fire."],
+        ['snapExp', 'Tape-to-Tape stat exponent', '×', .75, 0, 2, "How strongly the passer’s and receiver’s stats affect a Snap shot."], ['minCreditSpeed', 'Pass credit minimum speed', 'px/s', 140, 0, 1500, "How fast the ball must be moving for a pass to count."],
+        ['snapEnergy', 'Maximum skater energy share transferred on Snap', '×', .45, 0, 1, "Caps how much speed the receiver can give up to boost a Snap shot."]
+      ]],
+      ['checks', "Turns on check credit and extra grip for glancing hits.", 'Daze and checks', [
+        ['minRelSpeed', 'Hip clip minimum relative speed', 'px/s', 210, 0, 1500, "How hard two opponents must meet for a glancing hit to count as a Hip Clip."],
+        ['glanceRatio', 'Hip clip tangent to normal speed ratio', '×', 1.05, 0, 3, "How glancing a hit needs to be to count as a Hip Clip."], ['gripBoost', 'Hip clip grip bonus', '×', .55, 0, 3, "How much extra grip a glancing Hip Clip gets."],
+        ['minKnock', 'Check credit minimum knock', 'px/s', 250, 0, 1500, "How hard an ubu must knock an opponent away to get credit for a check."], ['wideStance', 'Wide Stance stat exponent', '×', 1, 0, 2, "How strongly Stability helps an ubu resist spin from a glancing check."]
+      ]],
+      ['rim', "Lets ubus use spin to slide around rounded corners.", 'Rim moves', [
+        ['maxNormal', 'Rim maximum normal speed', 'px/s', 190, 0, 1500, "How hard an ubu can hit the corner head-on and still ride along it."], ['minTangent', 'Rim minimum tangent speed', 'px/s', 150, 0, 1500, "How fast an ubu must slide along the corner to ride it."],
+        ['bounceScale', 'Rim bounce scale', '×', .35, 0, 1, "How much an ubu bounces away from the boards during a rim move."], ['spinKeep', 'Rim spin retention', '×', .92, 0, 1, "How much an ubu keeps spinning as it rides a corner."],
+        ['checkGrip', 'Counter-rim grip multiplier', '×', 1.25, 0, 3, "How much the boards grab an ubu spinning against the direction of its slide."]
+      ]],
+      ['crease', "Penalizes defenders who crowd their own goal for too long.", 'Crease and corner fouls', [
+        ['allowance', 'Defenders allowed in own crease', 'ubus', 1, 0, 8, "The usual number of defenders allowed in front of their goal. Nearby attackers can raise it."], ['penaltyTurns', 'Crease penalty duration', 'turns', 1, 1, 12, "How many turns a defender sits out after a crease penalty."],
+        ['attackZone', 'Attacker allowance zone depth', 'px', 120, 0, 300, "How close attackers must be to the goal to allow extra defenders in the crease."]
+      ]],
+      ['corner', "Calls a faceoff when the ball stays in the same corner too long.", 'Crease and corner fouls', [
+        ['stallTurns', 'Turns allowed in one corner', 'turns', 2, 1, 25, "How many turns the ball can stay in one corner before a faceoff is called."], ['exit', 'Corner escape allowance', 'px', 45, 0, 200, "How far the ball has to leave the corner before the warning clears."],
+        ['penaltyTurns', 'Corner penalty duration', 'turns', 1, 1, 12, "How many turns an ubu sits out for a corner penalty."]
+      ]]
+    ].flatMap(([key, help, group, values]) => [
+      toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key}`, { help }),
+      ...tuningFields(`mechanics.${key}`, group, values, { [`mechanics.${key}.enabled`]: true })
+    ]),
+    ...tuningFields('mechanics.saves', 'Guard and Iron saves', [
+      ['range', 'Save credit range from goal', 'px', 300, 1, 900, "How close a stop needs to be to the goal to count as a save."], ['ticks', 'Save flight horizon', 'ticks', 240, 1, 720, "How far ahead the game looks to decide whether a stopped shot would have gone in."]
+    ]),
+    toggle('mechanics.spinStrike.enabled', 'Contact', 'Enable spin strikes', {
+      help: 'Lets a spinning ubu put extra spin or speed on the ball when it strikes.'
+    }),
+    ...tuningFields('balance.size', 'Stat balance', [
+      ['launch', 'Size launch exponent', '×', -.16, -2, 2, "How much size affects launch speed. Lower values favor smaller ubus."], ['agility', 'Size agility exponent', '×', -.45, -2, 2, "How much size affects steering and turning. Lower values favor smaller ubus."],
+      ['strike', 'Size strike exponent', '×', -.5, -2, 2, "How much size affects close-range strikes. Lower values favor smaller ubus."], ['boards', 'Size board bounce exponent', '×', -.4, -2, 2, "How much size affects bounce off the boards. Lower values favor smaller ubus."]
+    ]),
+    ...tuningFields('balance.iceBite', 'Stat balance', [
+      ['impulseExp', 'Impulse stat exponent', '×', .55, 0, 2, "How strongly the Impulse stat affects launch speed."], ['gripLaunchExp', 'Grip launch exponent', '×', .18, 0, 2, "How strongly Grip affects launch speed."],
+      ['gripCutExp', 'Grip re-steer exponent', '×', .35, 0, 2, "How much Grip helps an ubu change direction when it launches while already sliding."]
+    ]),
+    ...tuningFields('balance.carveDrive', 'Stat balance', [
+      ['boost', 'Carve Drive launch boost', '×', .20, 0, 2, "How much extra launch speed an ubu can get from a strong spinning launch."], ['threshold', 'Carve Drive stat threshold', '×', 1, 0, 3, "How good an ubu’s spin and curve stats must be to earn the Carve Drive boost."]
+    ]),
+    ...tuningFields('balance.trueGlide', 'Stat balance', [['involuntaryCurve', 'Involuntary curve share', '×', .55, 0, 1, "How much an ubu curves from spin it picked up without aiming for it."]]),
+    ...tuningFields('balance.temperedShot', 'Stat balance', [
+      ['powerExp', 'Shot power exponent', '×', .75, 0, 2, "How strongly the Power stat affects ordinary shots."], ['firePowerExp', 'Fire shot power exponent', '×', .5, 0, 2, "How strongly the shooter’s Power stat affects a fireball’s impact."]
+    ]),
+    ...tuningFields('balance.sweetSpot', 'Stat balance', [['pokeTipMin', 'Tip contact minimum strength', '×', .86, 0, 1, "The least power a hit made with the outer tip of an ubu’s reach can have."]]),
+    ...tuningFields('balance.boardSpring', 'Stat balance', [
+      ['wallUbuRestitution', 'Ubu board restitution', '×', .66, 0, 1, "How strongly ubus bounce off the side and end boards."], ['rimRedirect', 'Rim energy redirect', '×', .45, 0, 1, "How much speed from a corner bounce is redirected along the boards."]
+    ])
   ].map(f => Object.freeze({ ...f, path: Object.freeze(f.key.split('.')) })));
   const FIELD = Object.freeze(Object.fromEntries(FIELDS.map(f => [f.key, f])));
   const GROUPS = Object.freeze([...new Set(FIELDS.map(f => f.group))]);
@@ -302,17 +484,26 @@
     return null;
   }
 
-  function formationSpots(rink, team, count = 3, manualFormation = null, radii = null) {
+  function formationSpots(rink, team, count = 3, manualFormation = null, radii = null, options) {
     if (Array.isArray(manualFormation) && manualFormation.length === count) {
       return manualFormation.map(p => ({ x: p.x, y: p.y }));
     }
-    return autoFormation(rink, team, count, radii);
+    return autoFormation(rink, team, count, radii, options);
   }
 
   // Combinations no single range can refuse, each naming the settings involved, so an editor can
   // explain the problem at those controls.
   function problems(settings, { radii = null } = {}) {
     const out = [], r = settings.rink, half = r.height / 2;
+    const ballRadius = settings.ball?.radius ?? BALL_RADIUS, ubuRadius = settings.ubu?.radius ?? UBU_RADIUS;
+    const v = settings.victory;
+    if (v.goals === null && v.time == null && v.turns == null) {
+      out.push({ keys: ['victory.goals', 'victory.time', 'victory.turns'], message: 'Enable at least one way for the match to end.' });
+    }
+    const mechanics = settings.mechanics;
+    if (mechanics?.fire.enabled && mechanics.fire.driveMin >= mechanics?.fire.driveMax) out.push({
+      keys: ['mechanics.fire.driveMin', 'mechanics.fire.driveMax'], message: 'Full hot drive speed must exceed the minimum.'
+    });
     const cornersBad = r.corner * 2 > r.width || r.corner * 2 > r.height;
     if (cornersBad) out.push({ keys: ['rink.corner', 'rink.width', 'rink.height'], message: 'The corners are too big for the rink.' });
     for (const end of ['left', 'right']) {
@@ -320,24 +511,24 @@
       if (Math.abs(g.offset) + g.width / 2 > half - r.corner) {
         out.push({ keys: [`goals.${end}.width`, `goals.${end}.offset`, 'rink.height', 'rink.corner'], message: `${name} must sit on the straight end boards: narrow it, move it toward the middle, or make the corners smaller.` });
       }
-      if (g.width < 2 * BALL_RADIUS + 4) out.push({ keys: [`goals.${end}.width`], message: `${name} is too narrow for the ball.` });
+      if (g.width < 2 * ballRadius + 4) out.push({ keys: [`goals.${end}.width`, 'ball.radius'], message: `${name} is too narrow for the ball.` });
       if (g.crease > r.width / 2 - 40) out.push({ keys: [`goals.${end}.crease`, 'rink.width'], message: `${name}'s crease reaches the middle of the rink.` });
     }
     if (!cornersBad && settings.roster) {
       const rink = rinkGeometry(settings);
       for (const [team, end] of [[0, 'left'], [1, 'right']]) {
-        const side = settings.roster[end], teamRadii = radii ? radii[team] : null;
+        const side = settings.roster[end], teamRadii = radii ? radii[team] : Array(side.count).fill(ubuRadius);
         const label = end === 'left' ? 'The left team' : 'The right team';
         if (side.formation !== null) {
           if (side.formation.length !== side.count) {
             out.push({ keys: [`roster.${end}.formation`, `roster.${end}.count`], message: `${label} formation must place ${side.count} ${side.count === 1 ? 'ubu' : 'ubus'}.` });
           } else {
-            const check = validateFormation(rink, team, side.count, side.formation, teamRadii);
+            const check = validateFormation(rink, team, side.count, side.formation, teamRadii, { ballRadius });
             if (!check.ok) {
               out.push({ keys: [`roster.${end}.formation`, `roster.${end}.count`, 'rink.width', 'rink.height', 'rink.corner'], message: `${label} formation is not legal: ${check.problems[0].reason}` });
             }
           }
-        } else if (!autoFormation(rink, team, side.count, teamRadii)) {
+        } else if (!autoFormation(rink, team, side.count, teamRadii, { ballRadius })) {
           out.push({ keys: [`roster.${end}.count`, 'rink.width', 'rink.height', 'rink.corner'], message: `${label} (${side.count} ${side.count === 1 ? 'ubu' : 'ubus'}) cannot fit legally in its half of this rink.` });
         }
       }
@@ -373,20 +564,21 @@
     checkVersion(version);
     if (!defaultsCache.has(version)) {
       const settings = {};
-      for (const f of FIELDS) put(settings, f.path, standardValue(f, version));
+      for (const f of FIELDS) if (available(f, version)) put(settings, f.path, standardValue(f, version));
       defaultsCache.set(version, freezeDeep(settings));
     }
     return defaultsCache.get(version);
   }
-  function validValue(f, v) {
-    if (v === null) return Boolean(f.nullable);
+  function available(f, version) { return Object.keys(f.standard).some(v => +v <= version); }
+  function validValue(f, v, version) {
+    if (v === null) return Boolean(f.nullable) && version >= (f.nullSince ?? 1);
     if (f.kind === 'bool') return typeof v === 'boolean';
     if (f.kind === 'choice') return f.choices.includes(v);
     if (f.kind === 'formation') {
       if (!Array.isArray(v) || v.length < MIN_TEAM_SIZE || v.length > MAX_TEAM_SIZE) return false;
       return v.every(p => isRecord(p) && Object.keys(p).length === 2 && Number.isFinite(p.x) && Number.isFinite(p.y));
     }
-    return Number.isInteger(v) && v >= f.min && v <= f.max;
+    return (f.kind === 'int' || f.unit === 'ticks' || f.unit === 'ubus' || f.unit === 'turns' ? Number.isInteger(v) : Number.isFinite(v)) && v >= f.min && v <= f.max;
   }
   function normalizeValue(f, v) {
     if (f.kind === 'formation' && Array.isArray(v)) {
@@ -410,7 +602,7 @@
     for (const k of Object.keys(values)) {
       const key = prefix ? `${prefix}.${k}` : k;
       if (BRANCHES.has(key)) checkKeys(values[k], key);
-      else if (!FIELD[key]) fail();
+      else if (!Object.hasOwn(FIELD, key)) fail();
     }
   }
   function given(settings, path) {
@@ -424,8 +616,9 @@
     const out = {};
     for (const f of FIELDS) {
       const value = given(settings, f.path);
+      if (!available(f, version)) { if (value !== undefined) fail(); continue; }
       const v = value === undefined ? standardValue(f, version) : value;
-      if (!validValue(f, v)) fail(`${f.label} is out of range.`);
+      if (!validValue(f, v, version)) fail(`${f.label} is out of range.`);
       put(out, f.path, normalizeValue(f, v));
     }
     const found = problems(out);
@@ -436,7 +629,10 @@
   function world(rules) {
     const s = rules.settings, end = g => ({ width: g.width, offset: g.offset, depth: g.depth, crease: g.crease });
     return { width: s.rink.width, height: s.rink.height, corner: s.rink.corner, goals: [end(s.goals.left), end(s.goals.right)],
-      ballFriction: s.ice.ballFriction, ubuFriction: s.ice.ubuFriction / 100 };
+      ballFriction: s.ice.ballFriction, ubuFriction: s.ice.ubuFriction / 100,
+      tuning: Object.fromEntries(FIELDS.filter(f => /^(ball|ubu|contact|surfaces|mechanics|balance|supers|stats)\./.test(f.key) &&
+        !['supers.enabled', 'stats.mode'].includes(f.key) && get(s, f.key) !== undefined && get(s, f.key) !== standardValue(f, DEFAULTS))
+        .map(f => [f.key, get(s, f.key)])) };
   }
 
   // Built-in rulesets: stable ids, display names and their changes from the standard game.
@@ -473,7 +669,13 @@
     return out;
   }
   // Whether two rulesets play the same game, whatever defaults version each was written against.
-  function same(a, b) { return FIELDS.every(f => sameValue(get(a.settings, f.key), get(b.settings, f.key))); }
+  function same(a, b) {
+    const effective = (rules, f) => {
+      const value = get(rules.settings, f.key);
+      return value === undefined ? standardValue(f, DEFAULTS) : value;
+    };
+    return FIELDS.every(f => sameValue(effective(a, f), effective(b, f)));
+  }
 
   // Standalone rules file: UTF-8 JSON with the complete effective settings, so it plays the same
   // after built-ins or defaults change.

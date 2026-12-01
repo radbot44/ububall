@@ -434,3 +434,137 @@ test('variable-roster replays (1v8, 8v1, 8v8) round-trip, anonymize, clip, compu
     assert.equal(rotRules.settings.goals.left.offset, -48);
   }
 });
+
+test('victory counts settled ticks, counts the buzzer tick, and resolves capped ties', async () => {
+  const settings = { victory: { goals: null, time: 1, tiebreak: 'draw' }, supers: { enabled: false } };
+  const rules = Rules.resolve({ settings });
+  const make = (x, vx) => {
+    const bodies = M.kickoff(P, rules);
+    Object.assign(bodies[6], { x, vx });
+    return { rules, bodies, scores: [0, 0], version: M.VERSION, turn: 1, fouls: M.newFouls() };
+  };
+  const moves = M.idlePlans(6);
+  const buzzer = M.resolveTurn(P, make(957, 500), moves);
+  assert.deepEqual([buzzer.replay.ticks, buzzer.replay.goal, buzzer.state.winner, buzzer.state.phase], [1, 0, 0, 'over']);
+  const late = make(956, 400);
+  const draw = M.resolveTurn(P, late, moves);
+  assert.deepEqual([draw.replay.ticks, draw.replay.goal, draw.state.winner, draw.state.phase], [1, null, null, 'over']);
+
+  const { ubus } = setup(4, 'classic');
+  const replay = R.create({ rules, names: ['Left', 'Right'], ubus });
+  R.addTurn(replay, { ...late, plans: moves }).ticks = draw.replay.ticks;
+  replay.final = { scores: draw.state.scores, winner: draw.state.winner };
+  assert.deepEqual((await R.read(await R.write(replay))).final, { scores: [0, 0], winner: null });
+  assert.equal((await R.read(await R.write(R.clip(replay, 0, 0)))).final, null);
+  assert.equal((await R.read(await R.write({ ...replay, final: null }))).final, null);
+
+  const capped = Rules.resolve({ settings: { victory: { goals: 5, time: 100, turns: 2 } } });
+  let state = { ...make(500, 0), rules: capped };
+  state = M.resolveTurn(P, state, moves).state;
+  assert.deepEqual([state.clock, state.turn, state.phase], [1, 2, 'plan']);
+  state = M.resolveTurn(P, state, moves).state;
+  assert.deepEqual([state.clock, state.turn, state.phase, state.overtime], [2, 3, 'plan', 'sudden-death']);
+  Object.assign(state.bodies[6], { x: 957, vx: 500 });
+  state = M.resolveTurn(P, state, moves).state;
+  assert.deepEqual([state.winner, state.phase, state.scores], [0, 'over', [1, 0]]);
+});
+
+test('score targets enforce a lead, and margin overtime lifts both caps', () => {
+  const play = (rules, scores, clock = 0, turns = 0, overtime = null) => {
+    const outcome = M.victory(rules, scores, clock, turns, overtime);
+    return [outcome.ended, outcome.winner, outcome.overtime, outcome.deuce, outcome.leadNeeded];
+  };
+  const rules = Rules.resolve({ settings: { victory: { goals: 5, deuce: true, turns: 20, tiebreak: 'margin' } } });
+  assert.deepEqual(play(rules, [5, 3]), [true, 0, null, false, 0]);
+  assert.deepEqual(play(rules, [4, 4]), [false, null, null, true, 2]);
+  assert.deepEqual(play(rules, [5, 4]), [false, null, null, true, 1]);
+  assert.deepEqual(play(rules, [5, 5]), [false, null, null, true, 2]);
+  assert.deepEqual(play(rules, [6, 4]), [true, 0, null, true, 0]);
+  assert.deepEqual(play(rules, [4, 3], 0, 20), [true, 0, null, false, 0]);
+  assert.deepEqual(play(rules, [2, 2], 0, 20), [false, null, 'margin', false, 0]);
+  assert.deepEqual(play(rules, [3, 2], 0, 21, 'margin'), [false, null, 'margin', false, 1]);
+  assert.deepEqual(play(rules, [4, 2], 0, 22, 'margin'), [true, 0, 'margin', false, 0]);
+  const lead = Rules.resolve({ settings: { victory: { goals: 5, margin: 3 } } });
+  assert.deepEqual(play(lead, [5, 3]), [false, null, null, false, 1]);
+  assert.deepEqual(play(lead, [6, 3]), [true, 0, null, false, 0]);
+});
+
+test('custom contact geometry and per-world tuning survive an extreme-roster replay', async () => {
+  const rules = Rules.resolve({ settings: {
+    rink: { width: 1760, height: 960 }, roster: { left: { count: 8 }, right: { count: 8 } },
+    ball: { radius: 4, drag: 0 }, ice: { ballFriction: 0 }, ubu: { radius: 39, launch: 1800, traction: 0 },
+    contact: { bounce: 1 }, supers: { enabled: false, ghost: { enabled: false } },
+    mechanics: { guard: { enabled: false }, corner: { enabled: false } }, turn: { end: 'time', ticks: 48 }
+  } });
+  const W = M.physics(P, rules), bodies = M.kickoff(P, rules), ball = bodies[16];
+  assert.equal(W.ballHitRadius(ball), 4);
+  assert.equal(P.ballHitRadius(P.makeBall()), 18);
+  assert.equal(bodies[0].radius, 39);
+  assert.equal(W.launchSpeed(bodies[0]), 1800);
+  assert.equal(W.superEnabled('ghost'), false);
+  assert.equal(P.superEnabled('ghost'), true);
+  const moves = M.idlePlans(16);
+  Object.assign(bodies[0], { x: 400, y: 400 });
+  Object.assign(ball, { x: 445, y: 400 });
+  Object.assign(moves[0], { power: 1, guard: true });
+  let touched = false;
+  const state = { version: M.VERSION, rules, bodies, scores: [0, 0], turn: 1, fouls: M.newFouls() };
+  const run = M.resolveTurn(P, state, moves, { watch: { collide: e => { touched ||= e.b.team === -1; } } });
+  assert.ok(touched);
+  const { ubus } = setup(7, 'classic');
+  const replay = R.create({ rules, names: ['Left', 'Right'], ubus: [...ubus, ...ubus, ...ubus].slice(0, 16) });
+  R.addTurn(replay, { ...state, plans: moves }).ticks = run.replay.ticks;
+  const back = await R.read(await R.write(replay));
+  const sim = R.restore(back.turns[0].bodies, W);
+  W.startTurn(sim, back.turns[0].plans);
+  for (let i = 0; i < run.replay.ticks; i++) W.step(sim);
+  W.stop(sim, true);
+  assert.deepEqual(R.snapshot(sim).map(b => [b.x, b.y, b.vx, b.vy]), R.snapshot(run.state.bodies).map(b => [b.x, b.y, b.vx, b.vy]));
+});
+
+test('custom super durations and independent foul penalties use their own world', () => {
+  const rules = Rules.resolve({ settings: {
+    mechanics: { crease: { enabled: false }, corner: { stallTurns: 1, penaltyTurns: 2 } },
+    supers: { meter: { threshold: 40 }, ghost: { ticks: 10 }, magnet: { enabled: false } }
+  } });
+  const W = M.physics(P, rules);
+  const bodies = M.kickoff(P, rules);
+  const ghost = bodies[0];
+  ghost.equippedSuper = { ...P.SUPERS[7], bonusTicks: 120 };
+  ghost.meter = 40;
+  const moves = M.idlePlans(6);
+  moves[0].superArm = true;
+  W.startTurn(bodies, moves);
+  assert.equal(ghost.superActive, 'ghost');
+  assert.equal(ghost.superTicks, 130);
+  assert.equal(ghost.meter, 0);
+  bodies[1].equippedSuper = P.SUPERS[4];
+  bodies[1].meter = 100;
+  assert.equal(M.superAvailable(W, bodies[1]), false);
+
+  const fouls = M.newFouls(), scores = [0, 0];
+  Object.assign(bodies[0], { x: 125, y: 125 });
+  Object.assign(bodies[1], { x: 115, y: 290 });
+  Object.assign(bodies[2], { x: 115, y: 320 });
+  Object.assign(bodies[6], { x: 125, y: 125 });
+  M.finishTurn(W, bodies, [], scores, null, rules, {}, fouls);
+  assert.deepEqual(fouls.crease, [false, false]);
+  assert.equal(fouls.cornerTurns, 1);
+  M.finishTurn(W, bodies, [], scores, null, rules, {}, fouls);
+  assert.deepEqual(fouls.cards, [0]);
+  assert.equal(ghost.penaltyTurns, 2);
+  M.finishTurn(W, bodies, [], scores, null, rules, {}, fouls);
+  assert.equal(ghost.carded, true);
+  M.finishTurn(W, bodies, [], scores, null, rules, {}, fouls);
+  assert.equal(ghost.carded, false);
+
+  const independent = Rules.resolve({ settings: { mechanics: {
+    crease: { allowance: 0 }, corner: { enabled: false }
+  } } });
+  const other = M.physics(P, independent), otherBodies = M.kickoff(P, independent), otherFouls = M.newFouls();
+  Object.assign(otherBodies[0], { x: 115, y: 290 });
+  Object.assign(otherBodies[6], { x: 125, y: 125 });
+  M.finishTurn(other, otherBodies, [], scores, null, independent, {}, otherFouls);
+  assert.deepEqual(otherFouls.crease, [true, false]);
+  assert.equal(otherFouls.corner, null);
+});

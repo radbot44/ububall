@@ -218,7 +218,7 @@
   let tip = null, tipFor = null, pressTimer = 0, hideTimer = 0, swallowTimer = 0, pressed = null, swallow = false;
   function showTip(target) {
     if (!target?.dataset.tip) return;
-    tip ||= document.body.appendChild(el('div', { className: 'game-tip', popover: 'manual' }));
+    tip ||= document.body.appendChild(el('div', { className: 'game-tip', popover: 'manual', role: 'tooltip' }));
     clearTimeout(hideTimer);
     tip.textContent = target.dataset.tip; tipFor = target;
     if (tip.matches(':popover-open')) tip.hidePopover();
@@ -232,6 +232,17 @@
   function hideTip(delay = 0) {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => { if (tip?.matches(':popover-open')) tip.hidePopover(); tipFor = null; }, delay);
+  }
+  function helpTooltip(button, description) {
+    button.dataset.tip = description;
+    button.setAttribute('aria-description', description);
+    button.addEventListener('click', () => showTip(button));
+    button.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || tipFor !== button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      hideTip();
+    });
   }
   const tipTarget = event => event.target.closest?.('[data-tip]');
   addEventListener('pointerover', event => { const t = tipTarget(event); if (event.pointerType === 'mouse' && t && t !== tipFor) showTip(t); });
@@ -273,7 +284,7 @@
   addEventListener('contextmenu', event => { if (swallow || tipTarget(event)) event.preventDefault(); }, true);
   for (const type of ['scroll', 'resize']) addEventListener(type, () => { if (tipFor) hideTip(); }, true);
 
-  root.gameUi = { ICONS: {}, icon, fillIcons, dropdown, place, confirm, ask, blocking, select, errorMessage, scale: () => uiScale, updateScale };
+  root.gameUi = { ICONS: {}, icon, fillIcons, dropdown, place, confirm, ask, blocking, select, errorMessage, helpTooltip, scale: () => uiScale, updateScale };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => fillIcons());
   else fillIcons();
 })(globalThis);

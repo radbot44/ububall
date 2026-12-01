@@ -87,7 +87,7 @@ module.exports = function build(K) {
       if (b.stunned) { out[idx] = { angle: 0, power: 0, spin: 0, superArm: false, guard: false }; continue; }
       const { agg, cre, tmw, surge } = traits[idx];
       const sKey = b.equippedSuper?.key || b.superKey;
-      const canSuper = Boolean(sKey) && (b.meter ?? 0) >= 100 && !b.stunned;
+      const canSuper = P.superEnabled(sKey) && (b.meter ?? 0) >= P.option('supers.meter.threshold', 100) && !b.stunned;
       const reachR = contactRadius(b);
       const contactDist = reachR + ball.radius - 2;
       const dBall = Math.hypot(b.x - ball.x, b.y - ball.y);
@@ -254,7 +254,7 @@ module.exports = function build(K) {
         angle -= avgOmega * curveF * estT * 0.5;
       }
 
-      if (!power) out[idx] = { angle: 0, power: 0, spin: 0, superArm: Boolean(superArm), guard: true };
+      if (!power) out[idx] = { angle: 0, power: 0, spin: 0, superArm: Boolean(superArm), guard: P.option('mechanics.guard.enabled', true) };
       else out[idx] = { angle, power, spin: Math.max(-1, Math.min(1, spin)), superArm: Boolean(superArm), guard: false };
     }
     return out;
