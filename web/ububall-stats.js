@@ -531,7 +531,9 @@
         const hitRadius = 12 * map.width / rect.width;
         let closest = null, distance = hitRadius;
         for (const event of visible) {
-          const gap = Math.hypot(event.x - x, event.y - y);
+          const dx = event.x - x;
+          if (Math.abs(dx) > distance) continue;
+          const gap = Math.hypot(dx, event.y - y);
           if (gap <= distance) { closest = event; distance = gap; }
         }
         if (closest !== hovered || pointer.type === 'click') {
