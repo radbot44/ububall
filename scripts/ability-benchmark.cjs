@@ -24,6 +24,7 @@ const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
+const Rules = require('../shared/ububall-rules.js');
 const C = require('../shared/ububall-cpu.js');
 
 const STATS = Object.freeze([
@@ -146,7 +147,7 @@ function playSingleMatch({ teams, contexts, mode, seed, swapped, cpuConfig, maxT
     const raw = teamOrder[sideIdx][slotIdx];
     const ctx = ctxOrder[sideIdx][slotIdx];
     stats.push(raw);
-    M.applyStats(P, b, raw, mode);
+    M.applyStats(P, b, raw, Rules.builtIn(mode));
     b.openingShot = false;
     b.meter = ctx.meter;
     b.meterTick = -Infinity;
@@ -159,7 +160,7 @@ function playSingleMatch({ teams, contexts, mode, seed, swapped, cpuConfig, maxT
 
   let state = {
     version: M.VERSION,
-    mode,
+    rules: Rules.builtIn(mode),
     bodies,
     stats,
     scores: [0, 0],

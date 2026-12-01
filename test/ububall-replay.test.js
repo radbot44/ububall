@@ -5,6 +5,7 @@ const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const U = require('../shared/ubu.js');
 const R = require('../shared/ububall-replay.js');
+const Rules = require('../shared/ububall-rules.js');
 
 function seededRandom(seed = 1) {
   let value = seed >>> 0;
@@ -48,7 +49,7 @@ function setup(seed, mode) {
   for (const b of bodies.slice(0, 6)) {
     const dna = Uint8Array.from({ length: 128 }, () => Math.floor(random() * 256)), model = U.decode(dna);
     const classic = M.rule(mode, 'classic'), raw = classic ? {} : model.stats;
-    stats.push(raw); M.applyStats(P, b, raw, mode);
+    stats.push(raw); M.applyStats(P, b, raw, Rules.builtIn(mode));
     const mastery = classic ? null : P.superMastery(model.supers, model.supers[0] % 8);
     b.equippedSuper = classic ? null : { ...P.SUPERS[model.supers[0] % 8], ...mastery };
     b.superBonusTicks = mastery?.bonusTicks || 0;
@@ -57,13 +58,13 @@ function setup(seed, mode) {
     b.meter = classic ? 0 : 100;
     ubus.push({ dna: U.toCode(dna), super: b.equippedSuper?.id ?? null });
   }
-  return { state: { version: M.VERSION, mode, bodies, stats, scores: [0, 0], turn: 1, phase: 'plan', winner: null }, ubus };
+  return { state: { version: M.VERSION, rules: Rules.builtIn(mode), bodies, stats, scores: [0, 0], turn: 1, phase: 'plan', winner: null }, ubus };
 }
 // Plays CPU turns, recording each as a match does, and returns the replay with each turn's
 // end-of-play field as the live loop left it (before the turn's end rules).
 function record(seed, mode, turns, each = null) {
   let { state, ubus } = setup(seed, mode);
-  const replay = R.create({ mode, names: ['Left', 'Right'], ubus }), ends = [];
+  const replay = R.create({ rules: Rules.builtIn(mode), names: ['Left', 'Right'], ubus }), ends = [];
   for (let n = 0; n < turns && state.winner === null; n++) {
     if (state.phase === 'goal') {
       const spots = P.kickoff();
@@ -80,7 +81,7 @@ function record(seed, mode, turns, each = null) {
     const live = structuredClone(state.bodies), play = M.newPlay();
     P.startTurn(live, plans);
     let ticks = 0;
-    for (let tick = 1; tick <= M.turnTicks(mode); tick++) {
+    for (let tick = 1; tick <= M.turnTicks(Rules.builtIn(mode)); tick++) {
       ticks = tick;
       if (M.playTick(P, live, play, {}, null, false).goal !== null || P.settled(live)) break;
     }
@@ -96,7 +97,7 @@ function record(seed, mode, turns, each = null) {
   return { replay, ends };
 }
 function replayTurn(t) {
-  const sim = R.restore(t.bodies);
+  const sim = R.restore(t.bodies, P);
   P.startTurn(sim, t.plans);
   for (let tick = 0; tick < t.ticks; tick++) P.step(sim, P.DT);
   return R.snapshot(sim);
@@ -120,9 +121,9 @@ test('a saved replay re-simulates every turn exactly, through the .ububall file'
 const still = { angle: 0, power: 0, spin: 0, superArm: false, guard: false };
 function field(mode, place) {
   const bodies = P.kickoff();
-  bodies.slice(0, 6).forEach(b => { M.applyStats(P, b, {}, mode); b.meter = 0; });
+  bodies.slice(0, 6).forEach(b => { M.applyStats(P, b, {}, Rules.builtIn(mode)); b.meter = 0; });
   for (const [i, at] of Object.entries(place)) Object.assign(bodies[i], at);
-  return { version: M.VERSION, mode, bodies, stats: [], scores: [0, 0], turn: 1, phase: 'plan', winner: null };
+  return { version: M.VERSION, rules: Rules.builtIn(mode), bodies, stats: [], scores: [0, 0], turn: 1, phase: 'plan', winner: null };
 }
 const armed = (state, key) => Object.assign(state.bodies[0], { equippedSuper: { ...P.SUPERS.find(s => s.key === key) }, meter: 100 });
 
@@ -173,6 +174,76 @@ test('the physics fingerprint matches P.VERSION', () => {
   assert.equal(print, FINGERPRINTS[P.VERSION], `Physics changed: bump VERSION in shared/ububall-physics.js and record ${print} for it.`);
 });
 
+// Every mode played through the match engine to its end: scores, meters, supers, fouls, clock and
+// the victory call. Locks how each mode's rules play out while modes become built-in rulesets.
+function matchPrint(mode, seed, turns) {
+  let { state } = setup(seed, mode);
+  const log = [];
+  for (let n = 0; n < turns && state.winner === null; n++) {
+    if (state.phase === 'goal') {
+      const spots = P.kickoff();
+      state.bodies.forEach((b, i) => Object.assign(b, { x: spots[i].x, y: spots[i].y, vx: 0, vy: 0, omega: 0 }));
+    }
+    const moves = seededPlans(state, Math.imul(seed + 3, 2654435761) + n * 89);
+    moves.forEach((m, i) => { m.superArm = !M.rule(mode, 'classic') && state.bodies[i].meter >= 100 && !state.bodies[i].stunned && i % 2 === 0; });
+    // Shove the ball toward alternating goals so matches reach their victory call.
+    if (n % 3 === 2) Object.assign(state.bodies[6], { x: n % 2 ? 900 : 100, y: 300, vx: n % 2 ? 600 : -600, vy: 0 });
+    const result = M.resolveTurn(P, state, moves, { effects: false });
+    state = result.state;
+    log.push({ ticks: result.replay.ticks, goal: result.replay.goal, label: result.replay.label, scores: state.scores, winner: state.winner,
+      phase: state.phase, clock: state.clock, roundTurns: state.roundTurns, fouls: state.fouls, stats: state.stats, bodies: state.bodies });
+  }
+  return { print: createHash('sha256').update(JSON.stringify(log)).digest('hex').slice(0, 16), winner: state.winner, turns: log.length };
+}
+// Recorded at physics v31 before modes became rulesets. Blitz only sets a planning deadline, so it
+// plays as the mode without it.
+const MODE_PRINTS = {
+  standard: '11b0740370ddbaa4', classic: '721b9e47410890ec', pulse: 'b08a2c1285b3d20f', 'classic-pulse': 'e1737f6cd1c60fe0',
+  blitz: '11b0740370ddbaa4', 'classic-blitz': '721b9e47410890ec', 'pulse-blitz': 'b08a2c1285b3d20f', 'classic-pulse-blitz': 'e1737f6cd1c60fe0'
+};
+test('every mode plays its matches as recorded, through to the winner', () => {
+  const got = {};
+  for (const mode of M.MODES) {
+    const { print, winner } = matchPrint(mode, 21, 120);
+    assert.notEqual(winner, null, `${mode} reaches a winner`);
+    got[mode] = print;
+  }
+  assert.deepEqual(got, MODE_PRINTS);
+});
+
+test('a custom-rules replay carries its rules and re-simulates exactly on their rink', async () => {
+  const rules = Rules.resolve({ settings: { victory: { goals: 2 }, rink: { width: 1100, height: 560, corner: 80 },
+    goals: { left: { width: 120, offset: 110, depth: 38, crease: 70 }, right: { width: 180, offset: -40, depth: 50, crease: 90 } },
+    ice: { ballFriction: 60, ubuFriction: 80 } } });
+  const W = M.physics(P, rules);
+  assert.notEqual(W, P);
+  let state = { version: M.VERSION, rules, bodies: W.kickoff(), stats: [], scores: [0, 0], turn: 1, phase: 'plan', winner: null };
+  state.bodies.slice(0, 6).forEach(b => M.applyStats(W, b, {}, rules));
+  const replay = R.create({ rules, names: ['Left', 'Right'], ubus: Array.from({ length: 6 }, () => ({ dna: U.toCode(new Uint8Array(128)), super: 0 })) });
+  const ends = [];
+  for (let n = 0; n < 6 && state.winner === null; n++) {
+    if (state.phase === 'goal') W.kickoff().forEach((s, i) => Object.assign(state.bodies[i], { x: s.x, y: s.y, vx: 0, vy: 0, omega: 0 }));
+    const moves = seededPlans(state, 31 + n);
+    const entry = R.addTurn(replay, { turn: state.turn, scores: state.scores, fouls: state.fouls || M.newFouls(), bodies: state.bodies, plans: moves });
+    const result = M.resolveTurn(P, state, moves, { effects: false });
+    const live = R.restore(entry.bodies, W);
+    W.startTurn(live, entry.plans);
+    for (let t = 0; t < result.replay.ticks; t++) W.step(live, W.DT);
+    entry.ticks = result.replay.ticks; ends.push(R.snapshot(live));
+    if (result.replay.goal !== null) entry.goal = { team: result.replay.goal, label: result.replay.label, scorer: result.replay.scorer, assist: result.replay.assist };
+    entry.cards = [...result.state.fouls.cards];
+    state = result.state;
+  }
+  const back = await R.read(await R.write(replay));
+  assert.ok(Rules.same(back.rules, rules));
+  back.turns.forEach((t, i) => {
+    const sim = R.restore(t.bodies, M.physics(P, back.rules));
+    M.physics(P, back.rules).startTurn(sim, t.plans);
+    for (let k = 0; k < t.ticks; k++) M.physics(P, back.rules).step(sim, P.DT);
+    assert.equal(JSON.stringify(R.snapshot(sim)), JSON.stringify(ends[i]), `custom turn ${i + 1}`);
+  });
+});
+
 // Online state crosses JSON (the server's storage and every client update), so no turn may play out
 // differently from a JSON copy of its state: no references, Sets or other values JSON cannot keep.
 test('every scripted turn plays the same from a JSON copy of its state', () => {
@@ -210,7 +281,7 @@ test('replays refuse other versions, invalid bounds, forged finals, leaky anonym
     r => { r.turns[0].bodies[0].friction = -1; },
     r => { r.turns[0].bodies[6].curveMult = 0; },
     r => { r.turns[0].bodies[0].daze = -0.1; },
-    r => { r.turns[0].ticks = M.turnTicks('pulse') + 1; },
+    r => { r.turns[0].ticks = M.turnTicks(Rules.builtIn('pulse')) + 1; },
     r => { r.final = { scores: [5, 0], winner: 1 }; },
     r => { r.final = { scores: [2, 2], winner: 0 }; }
   ]) {

@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const P = require('../shared/ububall-physics.js');
 const ububallMatch = require('../shared/ububall-match.js');
+const ububallRules = require('../shared/ububall-rules.js');
 const ububallReplay = require('../shared/ububall-replay.js');
 const ubu = require('../shared/ubu.js');
 const ububallPresentation = require('../web/ububall-presentation.js');
@@ -32,7 +33,7 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
     dna: i === 3 ? masteredDna : ubu.toCode(ubu.randomDNA()),
     super: i === 3 ? masteredSuperId : (i % 8)
   }));
-  const rec = ububallReplay.create({ mode: 'standard', seat: 1, names: ['Host', 'Challenger'], ubus });
+  const rec = ububallReplay.create({ rules: ububallRules.builtIn('standard'), seat: 1, names: ['Host', 'Challenger'], ubus });
   const initialSim = P.kickoff();
   initialSim[0].x = 210; initialSim[0].y = 190; initialSim[0].meter = 25;
   initialSim[3].x = 770; initialSim[3].y = 420; initialSim[3].meter = 65; initialSim[3].stunnedNext = true; initialSim[3].carded = true;

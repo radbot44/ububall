@@ -276,7 +276,6 @@
         replay,
         file,
         seat,
-        mode: replay.mode || (fieldView?.mode ?? 'standard'),
         ...ububallReplay.timeline(replay),
         speed,
         paused,
@@ -336,7 +335,7 @@
       return withPlaybackContext(th, () => {
         const t = th.replay.turns[k];
         const replayFx = getReplayFx();
-        th.index = k; th.tick = 0; th.called = th.crowned = false; th.sim = ububallReplay.restore(t.bodies);
+        th.index = k; th.tick = 0; th.called = th.crowned = false; th.sim = ububallReplay.restore(t.bodies, ububallMatch.physics(P, th.replay.rules));
         th.fouls = { ...ububallMatch.newFouls(), ...structuredClone(t.fouls) };
         th.scores = th.seat ? [...t.scores].reverse() : [...t.scores];
         th.turn = t.turn;
@@ -514,9 +513,10 @@
       bumpCpuGeneration(); videoLogo();
       const fieldView = getFieldView();
       const seat = replay.seat, names = seat ? [...replay.names].reverse() : replay.names;
-      fieldView.mode = replay.mode;
+      fieldView.rules = replay.rules;
+      fieldView.mode = ububallMatch.builtInId(replay.rules);
       document.body.classList.toggle('classic-match', classicMode());
-      showMode(fieldView.mode);
+      showMode(fieldView.rules);
       fieldView.entries = onlineOrder(replay.ubus, seat).map((u, i) => replayEntry(u, i, Boolean(replay.anonymous)));
       const nextStats = fieldView.entries.map(entry => classicMode() ? normalStats() : { ...entry.model.stats });
       $('home-label').textContent = names[0];
@@ -958,7 +958,7 @@
       if (!th || isExporting()) return;
       const fieldView = getFieldView();
       const t = th.replay.turns[th.index], [roundStart] = ububallReplay.roundRange(th.replay, th.index), entries = fieldView.entries;
-      const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies), th.seat));
+      const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies, ububallMatch.physics(P, th.replay.rules)), th.seat));
       field.forEach((b, i) => {
         delete b.meterTick;
         if (i < 6) {
@@ -981,7 +981,7 @@
       const nextScores = th.seat ? [...t.scores].reverse() : [...t.scores];
       const nextFouls = viewFouls({ ...ububallMatch.newFouls(), ...structuredClone(t.fouls) }, th.seat);
       const nextRecording = ububallReplay.create({
-        mode: fieldView.mode,
+        rules: fieldView.rules,
         names: ['You', 'CPU'],
         ubus: field.slice(0, 6).map((b, i) => ({ dna: entries[i].dna, super: b.equippedSuper?.id ?? null }))
       });

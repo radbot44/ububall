@@ -17,7 +17,7 @@ const webFiles = [
   'favicon.svg', 'favicon.ico', 'apple-touch-icon.png'
 ];
 const sharedFiles = [
-  'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js'
+  'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js'
 ];
 const optionalAssets = ['ububall-net-standard.bin', 'ububall-net-pulse.bin', 'ububall-net.bin']
   .filter(name => existsSync(join(root, 'web', 'assets', name)));

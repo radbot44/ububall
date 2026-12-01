@@ -1,15 +1,18 @@
 /* Shared match rules; callers supply authenticated, server-derived roster data. */
 (function(root) {
   'use strict';
-  const VERSION = 5;
+  const Rules = typeof module === 'object' && module.exports ? require('./ububall-rules.js') : root.ububallRules;
+  const VERSION = 6;
   // Classic, Pulse and Blitz are independent rules, joined in this order; 'standard' has none.
+  // Each mode is the built-in ruleset of the same id (shared/ububall-rules.js), which the match plays.
   const RULES = ['classic', 'pulse', 'blitz'];
   const MODES = Array.from({ length: 8 }, (_, n) => RULES.filter((r, i) => n >> i & 1).join('-') || 'standard');
   const RULE_BIT = { classic: 1, pulse: 2, blitz: 4 };
   const MODE_MASK = Object.create(null);
   MODES.forEach((m, n) => { MODE_MASK[m] = n; });
 
-  const BLITZ_MILLISECONDS = 5000, TURN_TICKS = 2880, PULSE_TICKS = 240;
+  // Longest a turn that ends when the ice settles may simulate.
+  const TURN_TICKS = 2880;
   const GOAL_REPLAY_DELAY = 1600, GOAL_REPLAY_HOLD = 1200;
   // Goal replays run in real time, then ease to half speed over the last second before the goal.
   function replaySpeed(ticksLeft) { return .5 + .5 * Math.min(1, Math.max(0, (ticksLeft - 72) / 168)); }
@@ -45,13 +48,45 @@
   }
   // "Standard ububall" with no rules on, otherwise the rules in play: "Pulse + Blitz".
   function modeName(mode) {
-    return RULES.filter(r => rule(mode, r)).map(r => r[0].toUpperCase() + r.slice(1)).join(' + ') || 'Standard ububall';
+    if (MODE_MASK[mode] === undefined) throw new Error('Invalid mode.');
+    return Rules.BUILT_INS.find(b => b.id === mode).name;
   }
-  function planningMilliseconds(mode) { return rule(mode, 'blitz') ? BLITZ_MILLISECONDS : null; }
-  // Pulse turns stop after one second of simulation instead of waiting for the field to settle.
-  function turnTicks(mode) { return rule(mode, 'pulse') ? PULSE_TICKS : TURN_TICKS; }
-  function applyStats(P, body, raw, mode) {
-    P.applyStats(body, rule(mode, 'classic') ? {} : raw);
+  // A match carries its complete effective rules (shared/ububall-rules.js) as `state.rules`.
+  // The built-in ruleset they equal, if any, names them.
+  function rulesName(rules) {
+    const match = Rules.BUILT_INS.find(b => Rules.same(Rules.builtIn(b.id), rules));
+    return match ? match.name : 'Custom rules';
+  }
+  function builtInId(rules) {
+    return Rules.BUILT_INS.find(b => Rules.same(Rules.builtIn(b.id), rules))?.id ?? null;
+  }
+  // Refuses rules that are incomplete, out of range or unplayable; each rules object is checked once.
+  const checkedRules = new WeakSet();
+  function checkRules(rules) {
+    if (rules && typeof rules === 'object' && checkedRules.has(rules)) return rules;
+    let resolved;
+    try { resolved = Rules.resolve(rules); } catch { throw new Error('Unsupported match rules.'); }
+    if (resolved.defaults !== rules.defaults || !Rules.same(resolved, rules)) throw new Error('Unsupported match rules.');
+    checkedRules.add(rules);
+    return rules;
+  }
+  // The physics of the rules' rink, goals and ice. `P` is any physics instance.
+  const worldOf = new WeakMap();
+  function physics(P, rules) {
+    let world = worldOf.get(rules);
+    if (!world) { world = P.forWorld(Rules.world(rules)); worldOf.set(rules, world); }
+    return world;
+  }
+  function planningMilliseconds(rules) { return rules.settings.planning.milliseconds; }
+  // Timed turns (Pulse) stop after their simulation time instead of waiting for the field to settle,
+  // and carry their motion into the next turn.
+  function timedTurns(rules) { return rules.settings.turn.end === 'time'; }
+  function turnTicks(rules) { const t = rules.settings.turn; return t.end === 'time' ? t.ticks : TURN_TICKS; }
+  function supersOn(rules) { return rules.settings.supers.enabled; }
+  function equalStats(rules) { return rules.settings.stats.mode === 'equal'; }
+  function goalsToWin(rules) { return rules.settings.victory.goals; }
+  function applyStats(P, body, raw, rules) {
+    P.applyStats(body, equalStats(rules) ? {} : raw);
   }
   const METER = Object.freeze({ ball: 8, check: 4, conceded: 6, ace: 10, save: 6, assist: 4, pass: 4, teammate: .28, rate: .85, minSpeed: 60, cooldownTicks: 360 });
   const SUPER_STAT_TABLE = new Float64Array(256);
@@ -167,7 +202,7 @@
     if (touched.size !== 1 || !ball || P.holder(before)) return [];
     const [i] = touched, team = before[i].team, mouth = team ? P.rink.right : P.rink.left;
     if (team < 0 || (team ? ball.vx <= 0 : ball.vx >= 0)) return [];
-    if (Math.hypot(ball.x - mouth, ball.y - (P.rink.goalTop + P.rink.goalBottom) / 2) > SAVE.range) return [];
+    if (Math.hypot(ball.x - mouth, ball.y - P.rink.goals[team].mid) > SAVE.range) return [];
     const speed = Math.hypot(ball.vx, ball.vy), horizon = SAVE.ticks * P.DT;
     const turn = Math.abs(ball.omega || 0) * P.ballCurveFactor(ball, true) * horizon;
     const horizontalReach = horizon * (Math.abs(ball.vx) + speed * Math.min(1, turn));
@@ -349,7 +384,7 @@
     if (body === t.ball && type === 'wall') {
       t.play.banked = true;
     } else if (body === t.ball && type === 'post') {
-      t.postSide = body.x > 500 ? 0 : 1;
+      t.postSide = body.x > t.P.rink.cx ? 0 : 1;
       t.postX = body.x; t.postY = body.y;
       if (velocity >= 300) t.postRing = true;
     } else if (body !== t.ball && body.team >= 0) {
@@ -409,7 +444,7 @@
     if (t.wallBumped.size) t.wallBumped.clear();
     if (t.checked.length) t.checked.length = 0;
     if (t.deferredPasses.length) t.deferredPasses.length = 0;
-    t.bodies = bodies; t.play = play; t.ball = ball; t.fx = fx; t.tally = tally;
+    t.P = P; t.bodies = bodies; t.play = play; t.ball = ball; t.fx = fx; t.tally = tally;
     t.cannon = false; t.fireHit = false; t.snapped = false; t.struck = false; t.spinStruck = false; t.postRing = false; t.postSide = -1; t.postX = 0; t.postY = 0;
     t.incomingCredit = null; t.passSender = -1; t.stickyGrab = -1; t.ironSaver = -1; t.magnetTeam = -1; t.passMask = 0; t.ballCheckMask = 0;
     t.preBallX = ball ? ball.x : 0; t.preBallY = ball ? ball.y : 0;
@@ -686,13 +721,13 @@
     return { goal, saves: tickSaves, struck, snapped, stop, big };
   }
   const REBOUND_TICKS = 240;
-  function callGoal(bodies, play, tally, goal, ace) {
+  function callGoal(P, bodies, play, tally, goal, ace) {
     let own = responsibleTeam(bodies, play.credit) === 1 - goal;
     if (own && play.shot && play.shot.team === goal && play.age - play.shot.at <= SHOT_SURVIVE_TICKS) own = false;
     const scorer = own ? null : play.lastTouch[goal];
     const assist = own || scorer === null || play.assist[goal] === scorer ? null : play.assist[goal];
     const hatTrick = recordGoal(play, tally, scorer, assist);
-    const shotX = play.shotX[goal], snipe = shotX !== null && (goal === 0 ? shotX < 500 : shotX > 500);
+    const shotX = play.shotX[goal], snipe = shotX !== null && (goal === 0 ? shotX < P.rink.cx : shotX > P.rink.cx);
     const rebound = play.saved?.team === 1 - goal && play.age - play.saved.at <= REBOUND_TICKS;
     const banked = Boolean(play.banked);
     const fireball = Boolean(bodies[6]?.onFire);
@@ -712,21 +747,23 @@
   function honours(tally, scores, winner) {
     return { comeback: tally.deficit[winner] >= 3, shutout: scores[1 - winner] === 0 };
   }
-  const FOULS = Object.freeze({ crease: 80, stallTurns: 2, cornerExit: 45 });
+  // Crease radii are per goal, in the rules (P.rink.goals[team].crease).
+  const FOULS = Object.freeze({ stallTurns: 2, cornerExit: 45 });
   function newFouls() { return { crease: [false, false], corner: null, cornerTurns: 0, cards: [], faceoff: false }; }
   function inCrease(P, b, team) {
     if (b.carded || b.superActive === 'stalwart') return false;
     const dx = b.x - (team ? P.rink.right : P.rink.left);
-    const dy = b.y - (P.rink.goalTop + P.rink.goalBottom) / 2;
-    const d2 = dx * dx + dy * dy, r2 = FOULS.crease * FOULS.crease;
+    const dy = b.y - P.rink.goals[team].mid;
+    const crease = P.rink.goals[team].crease, d2 = dx * dx + dy * dy, r2 = crease * crease;
     if (d2 > r2 + 1e-4) return false;
     if (d2 < r2 - 1e-4) return true;
-    return Math.hypot(dx, dy) < FOULS.crease;
+    return Math.hypot(dx, dy) < crease;
   }
-  function attackZoneLine(P, team) { return team ? 820 : 180; }
+  // A team attacks within 120 of the opposing goal line.
+  function attackZoneLine(P, team) { return team ? P.rink.right - 120 : P.rink.left + 120; }
   function inAttackZone(P, b, team) {
     if (b.carded) return false;
-    return team ? b.x > 820 : b.x < 180;
+    return team ? b.x > attackZoneLine(P, team) : b.x < attackZoneLine(P, team);
   }
   function camping(P, bodies, team) {
     let inC = 0, curAZ = 0, opp = 1 - team;
@@ -752,7 +789,8 @@
       if (cornerOf(P, ball.x, ball.y, FOULS.cornerExit) !== fouls.corner) { fouls.corner = null; fouls.cornerTurns = 0; }
     }
   }
-  const FACEOFF_YS = [300, 240, 360, 180, 420, 120, 480];
+  // Faceoff spots below and above the centre, nearest first, kept on the ice.
+  const FACEOFF_DYS = [0, -60, 60, -120, 120, -180, 180];
   function callFouls(P, bodies, fouls) {
     const ball = bodies[6];
     let cardMask = 0;
@@ -802,17 +840,19 @@
     if (fouls.faceoff) {
       const holding = P.holder(bodies);
       if (holding) P.endSuper(holding, bodies);
-      let chosenY = 300;
-      for (let yi = 0; yi < FACEOFF_YS.length; yi++) {
-        const y = FACEOFF_YS[yi];
+      const k = P.rink;
+      let chosenY = k.cy;
+      for (let yi = 0; yi < FACEOFF_DYS.length; yi++) {
+        const y = k.cy + FACEOFF_DYS[yi];
+        if (y < k.top + ball.radius || y > k.bottom - ball.radius) continue;
         let clear = true;
         for (let i = 0; i < 6; i++) {
           const b = bodies[i];
-          if (!b.carded && Math.hypot(b.x - 500, b.y - y) < b.radius + ball.radius) { clear = false; break; }
+          if (!b.carded && Math.hypot(b.x - k.cx, b.y - y) < b.radius + ball.radius) { clear = false; break; }
         }
         if (clear) { chosenY = y; break; }
       }
-      ball.x = 500; ball.y = chosenY;
+      ball.x = k.cx; ball.y = chosenY;
       ball.vx = 0; ball.vy = 0; ball.omega = 0;
       ball.stickOffset = null; ball.stuckTicks = 0;
       P.clearHeat(ball);
@@ -826,9 +866,9 @@
       fouls.cards = cards;
     }
   }
-  function finishTurn(P, bodies, stats, scores, goal, mode, bonus = {}, fouls = newFouls(), tally = null) {
-    const classic = rule(mode, 'classic');
-    P.stop(bodies, (rule(mode, 'pulse') && goal === null) || Boolean(bonus.keepMotion));
+  function finishTurn(P, bodies, stats, scores, goal, rules, bonus = {}, fouls = newFouls(), tally = null) {
+    const classic = !supersOn(rules);
+    P.stop(bodies, (timedTurns(rules) && goal === null) || Boolean(bonus.keepMotion));
     for (let i = 0; i < 6; i++) {
       const b = bodies[i];
       if (b.stunnedNext) {
@@ -857,7 +897,7 @@
         if (bonus.assist != null) gainMeterSilent(P, bodies, stats, bodies[bonus.assist], bonus.assist, METER.assist);
       }
     }
-    return goal !== null && scores[goal] >= 5 ? goal : null;
+    return goal !== null && scores[goal] >= goalsToWin(rules) ? goal : null;
   }
   function cloneTally(t) {
     if (!t) return newTally();
@@ -907,7 +947,9 @@
     };
   }
   function resolveTurn(P, state, moves, { effects = true, ticks: maxTicks = Infinity, decided = null, watch = null, preservePartial = false, fastSearch = false, fastTick = false } = {}) {
-    if (!fastSearch && (state.version !== VERSION || MODE_MASK[state.mode] === undefined)) throw new Error('Unsupported match rules.');
+    if (!fastSearch && (state.version !== VERSION || !checkRules(state.rules))) throw new Error('Unsupported match rules.');
+    const rules = state.rules;
+    P = physics(P, rules);
     if (!Array.isArray(moves) || moves.length !== 6) throw new Error('Both teams must submit.');
     const plans = fastSearch ? fastNormalizePlans(moves) : [...validatePlans(moves.slice(0, 3)), ...validatePlans(moves.slice(3))];
     const bodies = new Array(state.bodies.length);
@@ -927,7 +969,7 @@
       ? { crease: [state.fouls.crease[0], state.fouls.crease[1]], corner: state.fouls.corner, cornerTurns: state.fouls.cornerTurns, cards: state.fouls.cards ? [...state.fouls.cards] : [], faceoff: Boolean(state.fouls.faceoff) }
       : newFouls();
     const next = { ...state, bodies, stats: fastSearch ? (state.stats || []) : (state.stats ? state.stats.map(s => (s ? { ...s } : s)) : []), scores: [state.scores[0], state.scores[1]], fouls: foulsCopy };
-    const classic = rule(state.mode, 'classic'), limit = Math.min(turnTicks(state.mode), maxTicks);
+    const classic = !supersOn(rules), limit = Math.min(turnTicks(rules), maxTicks);
     for (let i = 0; i < 6; i++) {
       const b = bodies[i];
       if (plans[i].superArm && (classic || b.stunned || b.meter < 100 || !b.equippedSuper)) throw new Error('Super unavailable.');
@@ -992,10 +1034,10 @@
     const ace = goal !== null && !state.roundTurns;
     const call = (goal === null || useFastTick)
       ? { scorer: null, assist: null, own: false, label: null }
-      : callGoal(bodies, play, tally, goal, ace);
-    const partial = preservePartial && !hitDecided && goal === null && ticks < turnTicks(state.mode) && !P.settled(bodies);
+      : callGoal(P, bodies, play, tally, goal, ace);
+    const partial = preservePartial && !hitDecided && goal === null && ticks < turnTicks(rules) && !P.settled(bodies);
     if (!partial) {
-      next.winner = finishTurn(P, bodies, next.stats, next.scores, goal, state.mode, { ace: ace && !call.own ? call.scorer : null, assist: call.assist }, next.fouls, tally);
+      next.winner = finishTurn(P, bodies, next.stats, next.scores, goal, rules, { ace: ace && !call.own ? call.scorer : null, assist: call.assist }, next.fouls, tally);
       if (goal !== null && tally) noteScore(tally, next.scores);
       next.roundTurns = goal === null ? (state.roundTurns || 0) + 1 : 0;
       next.turn++;
@@ -1007,6 +1049,6 @@
     return { state: next, replay: { version: VERSION, turn: state.turn, plans, ticks, goal, scorer: call.scorer, assist: call.assist,
       label: call.label, saves: saved, struck, stops, initialBodies } };
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, planningMilliseconds, turnTicks, applyStats, METER, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerOf, lapseFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, checkRules, physics, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, applyStats, METER, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerOf, lapseFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

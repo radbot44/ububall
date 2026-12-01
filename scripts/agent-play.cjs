@@ -22,7 +22,7 @@ const hook = [
 '    },',
 '    observe() {',
 '      return { phase, turn, scores: [...scores], cpuLevel, mode: fieldView.mode,',
-'        state: { version: ububallMatch.VERSION, mode: fieldView.mode,',
+'        state: { version: ububallMatch.VERSION, rules: fieldView.rules,',
 '          bodies: structuredClone(simBodies), stats: structuredClone(stats),',
 '          scores: [...scores], turn, clock: matchTicks, roundTurns,',
 '          play: ububallMatch.newPlay(play), fouls: structuredClone(fouls) },',

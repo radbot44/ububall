@@ -951,7 +951,8 @@
       let entries = [], storageUnavailable = false;
       try {
         entries = await replayStore.all();
-        const stale = entries.filter(e => e.physics !== P.VERSION || e.format !== ububallReplay.FORMAT);
+        // Saved replays stay while this version can still play them: the same physics, in this format or the one before.
+        const stale = entries.filter(e => e.physics !== P.VERSION || (e.format !== ububallReplay.FORMAT && e.format !== ububallReplay.LEGACY_FORMAT));
         if (stale.length) await Promise.all(stale.map(e => replayStore.remove(e.id)));
         entries = entries.filter(e => !stale.includes(e)).sort((a, b) => b.pinned - a.pinned || b.id - a.id);
       } catch {
@@ -983,7 +984,8 @@
       name.textContent = e.title || score;
       meta.textContent = [
         e.title && score,
-        e.clip ? 'Clip' : ububallMatch.modeName(e.mode),
+        // Format 6 entries name their rules by match mode.
+        e.clip ? 'Clip' : e.rulesName ?? ububallMatch.modeName(e.mode),
         new Date(e.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
         `${e.turns} turn${e.turns === 1 ? '' : 's'}`,
         !e.clip && !e.final && 'Unfinished',

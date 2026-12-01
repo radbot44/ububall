@@ -29,7 +29,7 @@ test('extreme size, traction and spin combinations stay finite and within the fi
       if (P.step(b) !== null) break;
       for (const body of b.slice(0, 6)) {
         assert.ok([body.x, body.y, body.vx, body.vy, body.omega].every(Number.isFinite));
-        assert.ok(body.x >= 60 - P.rink.goalDepth + body.radius - .1 && body.x <= 940 + P.rink.goalDepth - body.radius + .1);
+        assert.ok(body.x >= 60 - P.rink.goals[0].depth + body.radius - .1 && body.x <= 940 + P.rink.goals[0].depth - body.radius + .1);
         assert.ok(body.y >= 60 + body.radius - .1 && body.y <= 540 - body.radius + .1);
       }
     }
@@ -44,7 +44,7 @@ test('repeated crowded turns stay finite, bounded and settle', () => {
     P.launch(b, [...Array.from({ length: 3 }, () => ({ angle: random() * Math.PI * 2, power: random() })), ...C.cpuPlans(b, random)]);
     const goal = resolve(b);
     assert.ok(b.every(p => [p.x, p.y, p.vx, p.vy].every(Number.isFinite)));
-    assert.ok(b.slice(0, 6).every(p => p.x >= 60 - P.rink.goalDepth + p.radius - 0.1 && p.x <= 940 + P.rink.goalDepth - p.radius + 0.1 && p.y >= 84.9 && p.y <= 515.1));
+    assert.ok(b.slice(0, 6).every(p => p.x >= 60 - P.rink.goals[0].depth + p.radius - 0.1 && p.x <= 940 + P.rink.goals[0].depth - p.radius + 0.1 && p.y >= 84.9 && p.y <= 515.1));
     if (goal !== null) b = P.kickoff(); else P.stop(b);
   }
 });
@@ -134,8 +134,8 @@ test('goal scoring, partial crossing, back-of-net, and anti-tunneling strikes', 
     const b = P.kickoff(); Object.assign(b[6], { x, vx }); assert.equal(resolve(b), team);
   }
   const partial = P.kickoff(); partial[6].x = 945; assert.equal(P.step(partial), null);
-  const backR = P.kickoff(); backR[6].x = 940 + P.rink.goalDepth - backR[6].radius; assert.equal(P.step(backR), 0);
-  const backL = P.kickoff(); backL[6].x = 60 - P.rink.goalDepth + backL[6].radius; assert.equal(P.step(backL), 1);
+  const backR = P.kickoff(); backR[6].x = 940 + P.rink.goals[0].depth - backR[6].radius; assert.equal(P.step(backR), 0);
+  const backL = P.kickoff(); backL[6].x = 60 - P.rink.goals[0].depth + backL[6].radius; assert.equal(P.step(backL), 1);
   const fast = P.kickoff(); Object.assign(fast[6], { x: 920, y: 300, vx: 2000 }); assert.equal(resolve(fast), 0);
   const strike = P.kickoff(); Object.assign(strike[0], { x: 440, y: 300, vx: 720 });
   for (let i = 0; i < 20; i++) P.step(strike);
@@ -149,16 +149,16 @@ test('rink, rounded corner, goal-pocket containment, and post-goal pinning', () 
 
   const net = P.kickoff(); Object.assign(net[0], { x: 90, y: 300, vx: -720 });
   for (let i = 0; i < 20; i++) P.step(net);
-  assert.ok(net[0].x < 60 + net[0].radius && net[0].x >= 60 - P.rink.goalDepth + net[0].radius - 0.1 && net[0].vx > 0);
+  assert.ok(net[0].x < 60 + net[0].radius && net[0].x >= 60 - P.rink.goals[0].depth + net[0].radius - 0.1 && net[0].vx > 0);
 
   const corner = P.kickoff(); Object.assign(corner[6], { x: 100, y: 100, vx: -500, vy: -500 });
   for (let i = 0; i < 15; i++) P.step(corner);
   assert.ok(corner[6].vx > 0 && corner[6].vy > 0 && Math.hypot(corner[6].x - 160, corner[6].y - 160) <= 88.01);
 
   const pocket = P.kickoff()[0]; P.applyStats(pocket, normal);
-  Object.assign(pocket, { x: 35, y: P.rink.goalTop + pocket.radius - 2, vx: 0, vy: -300 });
+  Object.assign(pocket, { x: 35, y: P.rink.goals[0].top + pocket.radius - 2, vx: 0, vy: -300 });
   P.step([pocket], P.DT);
-  assert.ok(pocket.x < P.rink.left && pocket.y >= P.rink.goalTop + pocket.radius - 1e-9 && pocket.vy >= 0);
+  assert.ok(pocket.x < P.rink.left && pocket.y >= P.rink.goals[0].top + pocket.radius - 1e-9 && pocket.vy >= 0);
 
   const pg = P.kickoff(); pg.slice(0, 6).forEach(b => P.applyStats(b));
   pg[0].holding = true;

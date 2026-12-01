@@ -5,7 +5,10 @@
   const P = node ? require('./ububall-physics.js') : root.ububallPhysics;
   const M = node ? require('./ububall-match.js') : root.ububallMatch;
   const U = node ? require('./ubu.js') : root.ubu;
-  const FORMAT = 6, MAX_BYTES = 8 << 20, MAX_TEXT = 64 << 20, MAX_TURNS = 5000;
+  const Rules = node ? require('./ububall-rules.js') : root.ububallRules;
+  // Format 6 named its rules by match mode; format 7 carries the complete effective rules.
+  const LEGACY_FORMAT = 6;
+  const FORMAT = 7, MAX_BYTES = 8 << 20, MAX_TEXT = 64 << 20, MAX_TURNS = 5000;
   // Automatically saved matches kept on this device; the oldest unpinned go first.
   const KEEP = 25, MAX_TITLE = 80;
   // Body fields a snapshot keeps, in file order: everything a turn's simulation reads or writes.
@@ -33,24 +36,32 @@
       return out;
     });
   }
-  function restore(snap) {
+  // A snapshot as live bodies of `physics`, the physics of the replay's rules (`M.physics`).
+  function restore(snap, physics) {
     return snap.map(b => {
       const out = { ...b };
       if (b.equippedSuper != null) {
         out.equippedSuper = { ...P.SUPERS[b.equippedSuper], bonusTicks: b.superBonusTicks || 0, bonusRefund: b.superBonusRefund || 0 };
       }
       if (b.stickOffset) out.stickOffset = { ...b.stickOffset };
-      P.syncEffectiveStats(out);
+      physics.syncEffectiveStats(out);
       return out;
     });
   }
   // Moves exactly as the turn started with them (angles are not normalised: that would change the launch).
   const plan = p => ({ angle: p.angle, power: p.power, spin: p.spin || 0, superArm: Boolean(p.superArm), guard: Boolean(p.guard) });
 
+  // Rules as a replay stores them: a plain copy, every setting in schema order.
+  function plainRules(rules) { return JSON.parse(JSON.stringify(Rules.resolve(rules))); }
+  // A replay as its format 6 file spelled it, with its match mode in place of its rules.
+  function legacyView(replay, mode) {
+    const { rules, ...rest } = replay;
+    return { type: rest.type, format: LEGACY_FORMAT, physics: rest.physics, mode, ...Object.fromEntries(Object.entries(rest).filter(([k]) => !['type', 'format', 'physics'].includes(k))) };
+  }
   // A recording in progress. `seat` is the team shown on the left; `names` and `ubus` (DNA code and
   // equipped super id) are in rink order, the left team first when seat is 0.
-  function create({ mode, seat = 0, names, ubus }) {
-    return { mode, seat, title: null, clip: false, anonymous: false, names: [...names], ubus: ubus.map(u => ({ dna: u.dna, super: u.super })),
+  function create({ rules, seat = 0, names, ubus }) {
+    return { rules: plainRules(rules), seat, title: null, clip: false, anonymous: false, names: [...names], ubus: ubus.map(u => ({ dna: u.dna, super: u.super })),
       recorded: Date.now(), final: null, turns: [] };
   }
   // A clip of turns `from` to `to` (inclusive): a replay of its own, starting from the first one's field.
@@ -140,15 +151,15 @@
     return plan(p);
   }
   const index = v => v === null || int(v, 0, 5);
-  function turn(t, mode) {
+  function turn(t, rules) {
     exact(t, ['turn', 'scores', 'fouls', 'bodies', 'plans', 'ticks', 'goal', 'cards', 'saves', 'stops']);
     const f = t.fouls;
     exact(f, ['crease', 'corner', 'cornerTurns']);
-    if (!int(t.turn, 1, 1e6) || !Array.isArray(t.scores) || t.scores.length !== 2 || !t.scores.every(s => int(s, 0, 4)) ||
+    if (!int(t.turn, 1, 1e6) || !Array.isArray(t.scores) || t.scores.length !== 2 || !t.scores.every(s => int(s, 0, M.goalsToWin(rules) - 1)) ||
         !Array.isArray(f.crease) || f.crease.length !== 2 || !f.crease.every(c => typeof c === 'boolean') ||
         !(f.corner === null || int(f.corner, 0, 3)) || !int(f.cornerTurns, 0, M.FOULS.stallTurns) ||
         !Array.isArray(t.bodies) || t.bodies.length !== 7 || !Array.isArray(t.plans) || t.plans.length !== 6 ||
-        !int(t.ticks, 1, M.turnTicks(mode)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, 5)) || new Set(t.cards).size !== t.cards.length) fail();
+        !int(t.ticks, 1, M.turnTicks(rules)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, 5)) || new Set(t.cards).size !== t.cards.length) fail();
     let goal = null;
     if (t.goal !== null) {
       exact(t.goal, ['team', 'label', 'scorer', 'assist']);
@@ -171,12 +182,16 @@
   // The replay in file order, or an error naming why it cannot be played.
   function canonical(r) {
     if (!object(r) || r.type !== 'ububall-replay') fail();
-    if (r.format !== FORMAT || r.physics !== P.VERSION) {
+    if ((r.format !== FORMAT && r.format !== LEGACY_FORMAT) || r.physics !== P.VERSION) {
       fail(r.format > FORMAT || r.physics > P.VERSION ? 'This replay is from a newer version of ububall.'
         : 'This replay is from an older version of ububall and can no longer be played.');
     }
-    exact(r, ['type', 'format', 'physics', 'mode', 'seat', 'title', 'clip', 'anonymous', 'names', 'ubus', 'recorded', 'final', 'turns']);
-    if (!M.MODES.includes(r.mode) || !int(r.seat, 0, 1) || !int(r.recorded, 0, 8.64e15) || typeof r.clip !== 'boolean' || typeof r.anonymous !== 'boolean' ||
+    const legacy = r.format === LEGACY_FORMAT;
+    exact(r, ['type', 'format', 'physics', legacy ? 'mode' : 'rules', 'seat', 'title', 'clip', 'anonymous', 'names', 'ubus', 'recorded', 'final', 'turns']);
+    if (legacy && !M.MODES.includes(r.mode)) fail();
+    let rules;
+    try { rules = legacy ? Rules.builtIn(r.mode) : M.checkRules(r.rules); } catch { fail(); }
+    if (!int(r.seat, 0, 1) || !int(r.recorded, 0, 8.64e15) || typeof r.clip !== 'boolean' || typeof r.anonymous !== 'boolean' ||
         !(r.title === null || (typeof r.title === 'string' && r.title.length <= MAX_TITLE && r.title.trim() === r.title && r.title)) ||
         !Array.isArray(r.names) || r.names.length !== 2 || !r.names.every(n => typeof n === 'string' && n.length <= 64) ||
         !Array.isArray(r.ubus) || r.ubus.length !== 6 || !Array.isArray(r.turns) || !r.turns.length || r.turns.length > MAX_TURNS) fail();
@@ -184,7 +199,7 @@
       const expectedNames = r.seat ? [ANONYMOUS[1], ANONYMOUS[0]] : ANONYMOUS;
       if (r.names[0] !== expectedNames[0] || r.names[1] !== expectedNames[1]) fail();
     }
-    const classic = M.rule(r.mode, 'classic');
+    const classic = !M.supersOn(rules);
     const ubus = r.ubus.map(u => {
       exact(u, ['dna', 'super']);
       // Canonical unpadded base64url for 128 bytes: the last character ends in two zero padding bits.
@@ -198,19 +213,20 @@
       }
       return { dna: u.dna, super: u.super };
     });
-    const turns = r.turns.map(t => turn(t, r.mode));
+    const turns = r.turns.map(t => turn(t, rules));
     let final = null;
     if (r.final !== null) {
       if (r.clip) fail();
       exact(r.final, ['scores', 'winner']);
-      if (!Array.isArray(r.final.scores) || r.final.scores.length !== 2 || !r.final.scores.every(s => int(s, 0, 5)) || !int(r.final.winner, 0, 1)) fail();
+      const goals = M.goalsToWin(rules);
+      if (!Array.isArray(r.final.scores) || r.final.scores.length !== 2 || !r.final.scores.every(s => int(s, 0, goals)) || !int(r.final.winner, 0, 1)) fail();
       const w = r.final.winner, last = turns[turns.length - 1];
-      if (r.final.scores[w] !== 5 || r.final.scores[1 - w] >= 5 || !last.goal || last.goal.team !== w ||
+      if (r.final.scores[w] !== goals || r.final.scores[1 - w] >= goals || !last.goal || last.goal.team !== w ||
           last.scores[0] + (last.goal.team === 0 ? 1 : 0) !== r.final.scores[0] ||
           last.scores[1] + (last.goal.team === 1 ? 1 : 0) !== r.final.scores[1]) fail();
       final = { scores: [...r.final.scores], winner: w };
     }
-    return { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, mode: r.mode, seat: r.seat, title: r.title, clip: r.clip, anonymous: r.anonymous, names: [...r.names], ubus,
+    return { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, rules: plainRules(rules), seat: r.seat, title: r.title, clip: r.clip, anonymous: r.anonymous, names: [...r.names], ubus,
       recorded: r.recorded, final, turns };
   }
   async function pipe(bytes, stream, limit) {
@@ -229,7 +245,7 @@
   }
   // The .ububall file: gzip of the replay's canonical UTF-8 JSON.
   async function write(r) {
-    const data = { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, mode: r.mode, seat: r.seat, title: r.title, clip: r.clip, anonymous: Boolean(r.anonymous), names: r.names, ubus: r.ubus,
+    const data = { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, rules: r.rules, seat: r.seat, title: r.title, clip: r.clip, anonymous: Boolean(r.anonymous), names: r.names, ubus: r.ubus,
       recorded: r.recorded, final: r.final, turns: r.turns };
     return pipe(encoder.encode(JSON.stringify(canonical(data))), new CompressionStream('gzip'), Infinity);
   }
@@ -241,11 +257,13 @@
     try { data = JSON.parse(text); } catch { fail(); }
     const replay = canonical(data);
     // Exactly what a writer produces: no duplicate or reordered fields, no other number spellings.
-    if (JSON.stringify(replay) !== text) fail();
+    // A format 6 file is checked as written, then held as format 7.
+    if (JSON.stringify(data.format === LEGACY_FORMAT ? legacyView(replay, data.mode) : replay) !== text) fail();
     return replay;
   }
   // Rebuild the box score and Game Log together, in the recording's rink order.
   function stats(replay) {
+    const W = M.physics(P, replay.rules);
     const six = () => Array(6).fill(0);
     const engine = M.newTally(), origins = Array(6).fill(null);
     const out = { goals: engine.goals, assists: engine.assists, shots: engine.shots, saves: engine.saves, bigSaves: engine.bigSaves,
@@ -281,7 +299,7 @@
       unscored = true;
       turn = t.turn;
       turnIndex = index;
-      const sim = restore(t.bodies), ball = sim[6], fouls = { ...t.fouls, crease: [...t.fouls.crease] };
+      const sim = restore(t.bodies, W), ball = sim[6], fouls = { ...t.fouls, crease: [...t.fouls.crease] };
       let contact;
       const fx = {
         collide({ a, b, speed, plow, checker }) {
@@ -300,7 +318,7 @@
           if (outcome === 'Post') shot(shooter, { ...pos, tick, turn, turnIndex }, 'Post');
         }
       };
-      P.startTurn(sim, t.plans);
+      W.startTurn(sim, t.plans);
       // Thirty samples per second, including both ends of every turn. Keep turns
       // separate so kickoffs, penalties and resets never draw a connecting line.
       const stride = sim.length * 2, samples = new Float32Array((Math.ceil(t.ticks / 8) + 1) * stride);
@@ -320,7 +338,7 @@
         contact = null;
         for (let i = 0; i < 6; i++) { before[i * 2] = sim[i].x; before[i * 2 + 1] = sim[i].y; }
         const incomingBig = play.big;
-        M.playTick(P, sim, play, fx, engine, false, true);
+        M.playTick(W, sim, play, fx, engine, false, true);
         const incoming = flight;
         if (k % 8 === 0 || k === t.ticks) sample();
         if (contact) flight = contact;
@@ -340,7 +358,7 @@
           out.control[Math.floor(last / 3)]++;
           if (ball.x !== 500) out.side[ball.x < 500 ? 0 : 1]++;
         }
-        M.lapseFouls(P, sim, fouls);
+        M.lapseFouls(W, sim, fouls);
       }
       M.recordCards(engine, t.cards);
       for (const actor of t.cards) add('Foul', actor, where(sim[actor]), { label: 'Yellow card' });
@@ -355,7 +373,7 @@
         out.rounds.push({ team, score: t.scores[team] + 1 });
         unscored = false;
       }
-      const corner = M.cornerOf(P, ball.x, ball.y);
+      const corner = M.cornerOf(W, ball.x, ball.y);
       const faceoff = corner !== null && corner === fouls.corner && fouls.cornerTurns >= M.FOULS.stallTurns;
       if (t.goal || faceoff) {
         play = M.newPlay();
@@ -381,6 +399,6 @@
     out.events.sort((a, b) => a.tick - b.tick);
     return out;
   }
-  const api = { FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, anonymize, addTurn, timeline, canonical, write, read, stats };
+  const api = { FORMAT, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, anonymize, addTurn, timeline, canonical, write, read, stats };
   if (node) module.exports = api; else root.ububallReplay = api;
 })(globalThis);

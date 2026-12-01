@@ -1,5 +1,5 @@
 'use strict';
-importScripts('ubu.js', 'ububall-physics.js', 'ububall-match.js', 'ububall-cpu.js');
+importScripts('ubu.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-cpu.js');
 
 // Keep individual models cached so a worker can plan for either mode.
 const weightFiles = new Map();
@@ -26,7 +26,7 @@ self.onmessage = async ({ data }) => {
     }
     let config = data.config;
     if ((config?.level === 'ballistic' || config?.nn) && !config.nnModel) {
-      const pulse = ububallMatch.rule(data.state.mode || 'standard', 'pulse');
+      const pulse = ububallMatch.timedTurns(data.state.rules);
       const nnModel = await loadNeuralModel(pulse);
       if (nnModel) config = { ...config, nnModel };
     }

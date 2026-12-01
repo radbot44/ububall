@@ -4,6 +4,8 @@
   'use strict';
 
   const PRESENTATION_KEYS = new Set(['playerIndex', 'name', 'voice', '_lastHitSound', '_lastWallSound']);
+  // Match rulesets (shared/ububall-rules.js), loaded before this script in the page.
+  const getRules = () => (typeof module === 'object' && module.exports ? require('../shared/ububall-rules.js') : root.ububallRules);
 
   function stripPresentation(sim) {
     if (!Array.isArray(sim)) return sim;
@@ -306,6 +308,7 @@
     };
     defineAliasProxy('fieldView', {
       mode: 'matchMode',
+      rules: 'matchRules',
       entries: 'teamEntries',
       anonymous: 'anonymousNames',
       portrait: 'isPortrait',
@@ -888,7 +891,7 @@
     function startPlanClock() {
       const ububallMatch = getMatch();
       const now = getPerf()?.now?.() ?? 0;
-      state.planDeadline = now + (ububallMatch.planningMilliseconds(state.fieldView?.mode ?? state.matchMode) ?? Infinity);
+      state.planDeadline = now + (ububallMatch.planningMilliseconds(state.fieldView.rules) ?? Infinity);
       state.planPausedAt = localPlayBlocked() ? now : null;
     }
 
@@ -1050,7 +1053,7 @@
               });
               fn('noteEvents')?.(Math.round(state.elapsed / P.DT), tick.saves, tick.stop);
               fn('recordTrails')?.();
-              if (goal !== null || P.settled(state.simBodies) || Math.round(state.elapsed / P.DT) >= ububallMatch.turnTicks(state.fieldView?.mode ?? state.matchMode)) {
+              if (goal !== null || P.settled(state.simBodies) || Math.round(state.elapsed / P.DT) >= ububallMatch.turnTicks(state.fieldView.rules)) {
                 postGoalState.steps = 0;
                 fn('finishTurn')?.(goal);
                 if (typeof clrPose === 'function') clrPose();
@@ -1170,11 +1173,10 @@
         }
       }
       const seed = ((typeof state.cpuMatchSeed === 'number' ? state.cpuMatchSeed : 0) ^ Math.imul(state.turn, 2654435761)) >>> 0;
-      const mode = state.fieldView?.mode ?? state.matchMode;
       const demoLevels = state.demoLevels || ['medium', 'hard'];
       state.cpuReady = state.cpuClient.plan({
         version: ububallMatch.VERSION,
-        mode,
+        rules: state.fieldView.rules,
         bodies: state.simBodies,
         stats: state.stats,
         scores: state.scores,
@@ -1794,13 +1796,13 @@
     }
 
     function libraryEntry(r, file, auto) {
-      const P = getP(), ububallReplay = getReplayMod();
+      const P = getP(), ububallReplay = getReplayMod(), ububallMatch = getMatch();
       const last = r.turns.at(-1);
       return {
         format: ububallReplay.FORMAT,
         physics: P.VERSION,
         recorded: r.recorded,
-        mode: r.mode,
+        rulesName: ububallMatch.rulesName(r.rules),
         seat: r.seat,
         title: r.title,
         clip: r.clip,
@@ -1889,7 +1891,8 @@
         const data = {
           version: ububallMatch.VERSION,
           physics: P.VERSION,
-          mode: state.fieldView?.mode ?? state.matchMode,
+          mode: state.fieldView.mode,
+          rules: state.fieldView.rules,
           level: state.cpuLevel,
           scores: [...state.scores],
           turn: state.turn,
@@ -1933,11 +1936,11 @@
       state.authoritativeBodies = null;
       const result = P.kickoff();
       const entries = state.fieldView?.entries || [];
-      const mode = state.fieldView?.mode ?? state.matchMode;
+      const rules = state.fieldView.rules;
       const classic = Boolean(fn('classicMode')?.());
       const resSuper = (e, i) => fn('resolveEquippedSuper') ? fn('resolveEquippedSuper')(e, i) : resolveEquippedSuper(P, e, i);
       result.slice(0, 6).forEach((b, i) => {
-        ububallMatch.applyStats(P, b, state.stats[i], mode);
+        ububallMatch.applyStats(P, b, state.stats[i], rules);
         const entry = entries[i];
         if (entry?.model) {
           b.personality = entry.model.personality;
@@ -1980,14 +1983,17 @@
         fn('endGoalReplay')?.();
         state.playSegments = [];
         state.cpuMode = saved.mode || 'standard';
+        let savedRules = null;
+        try { savedRules = ububallMatch.checkRules(saved.rules); } catch { clearFn(); return false; }
         const validCpuLevels = deps.VALID_CPU_LEVELS ?? state.VALID_CPU_LEVELS ?? ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
         state.cpuLevel = validCpuLevels.includes(saved.level) ? saved.level : 'medium';
         state.fieldView.mode = state.cpuMode;
+        state.fieldView.rules = savedRules;
         const doc = getDoc();
         const radio = doc?.querySelector?.(`input[name="cpu-level"][value="${state.cpuLevel}"]`);
         if (radio) radio.checked = true;
         doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
-        fn('showMode')?.(state.fieldView.mode);
+        fn('showMode')?.(state.fieldView.rules);
 
         const resSuper = (e, i) => fn('resolveEquippedSuper') ? fn('resolveEquippedSuper')(e, i) : resolveEquippedSuper(P, e, i);
         const restoreFn = fn('restoreEntry') ?? (s => restoreEntry(P, ubu, s, (e, i) => resSuper(e, i)));
@@ -2005,7 +2011,7 @@
         state.fouls = { ...ububallMatch.newFouls(), ...saved.fouls };
         state.tally = saved.tally || ububallMatch.newTally();
         state.recording = saved.recording || ububallReplay.create({
-          mode: state.fieldView.mode,
+          rules: state.fieldView.rules,
           names: ['You', 'CPU'],
           ubus: state.fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper?.id ?? null }))
         });
@@ -2022,7 +2028,7 @@
           state.matchTicks = saved.matchTicks ?? ticks;
           state.roundTurns = saved.roundTurns ?? turns;
         }
-        const restored = ububallReplay.restore(saved.bodies);
+        const restored = ububallReplay.restore(saved.bodies, ububallMatch.physics(P, savedRules));
         if (saved.matchTicks == null) {
           for (const b of restored) if (b.meterTick > state.matchTicks) delete b.meterTick;
         }
@@ -2087,9 +2093,10 @@
       state.playSegments = [];
       (fn('saveRecording') ?? saveRecording)();
       state.fieldView.mode = state.cpuMode;
+      state.fieldView.rules = getRules().builtIn(state.cpuMode);
       const doc = getDoc();
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
-      fn('showMode')?.(state.fieldView.mode);
+      fn('showMode')?.(state.fieldView.rules);
       state.cpuTeam = fn('starterEntries')('cpu', 'CPU ubu');
       const classic = Boolean(fn('classicMode')?.());
       const normalStats = fn('normalStats');
@@ -2104,7 +2111,7 @@
       const active = !state.demo && !standby;
       if (active) {
         state.recording = ububallReplay.create({
-          mode: state.fieldView.mode,
+          rules: state.fieldView.rules,
           names: ['You', 'CPU'],
           ubus: state.fieldView.bodies.slice(0, 6).map((b, i) => ({ dna: state.fieldView.entries[i].dna, super: b.equippedSuper?.id ?? null }))
         });
@@ -2127,11 +2134,11 @@
       const ticks = Math.round(state.elapsed / P.DT);
       if (state.playSegments?.length) state.playSegments[state.playSegments.length - 1].ticks = ticks;
       const ace = goal !== null && !state.roundTurns;
-      const call = goal === null ? null : ububallMatch.callGoal(state.simBodies, state.play, state.tally, goal, ace);
+      const call = goal === null ? null : ububallMatch.callGoal(P, state.simBodies, state.play, state.tally, goal, ace);
       if (goal !== null && fn('ballOnFire')?.()) fn('lightNet')?.(goal); else fn('quench')?.();
       const before = fn('trailPositions')?.() || [];
       ububallMatch.finishTurn(
-        P, state.simBodies, state.stats, state.scores, goal, state.fieldView?.mode ?? state.matchMode,
+        P, state.simBodies, state.stats, state.scores, goal, state.fieldView.rules,
         { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null },
         state.fouls, state.tally
       );
@@ -2270,9 +2277,9 @@
       if (state.recordingOnline || s.phase === 'over') return;
       fn('saveRecording')?.();
       state.lastCompletedReplay = null;
-      const [me, them] = onlineNames(s), classic = ububallMatch.rule(s.mode, 'classic');
+      const [me, them] = onlineNames(s), classic = !ububallMatch.supersOn(s.game.rules);
       state.recording = ububallReplay.create({
-        mode: s.mode,
+        rules: s.game.rules,
         seat: s.seat,
         names: s.seat ? [them, me] : [me, them],
         ubus: s.rosters.flat().map(entry => ({ dna: entry.dna, super: classic ? null : entry.superId }))
@@ -2449,8 +2456,9 @@
         $('opponent-heading').textContent = `${them}'s team`;
         $('new-match').disabled = true;
         state.fieldView.mode = s.mode;
+        state.fieldView.rules = s.game?.rules ?? getRules().builtIn(s.mode);
         doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
-        fn('showMode')?.(s.mode);
+        fn('showMode')?.(state.fieldView.rules);
         updateRematch(s);
         if (state.onlinePhase === 'over' && s.phase !== 'over') fn('closeSummary')?.();
         if (!s.game) { state.phase = 'waiting'; state.onlineReplay = null; fn('sync')?.(); fn('draw')?.(); return; }

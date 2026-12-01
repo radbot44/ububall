@@ -71,6 +71,11 @@ Train using the generalized planner on varied configurations. Evaluate on held-o
 
 Use focused regression coverage for core physics, replay determinism, format compatibility and authoritative online rules. Use real browsers/devices for interaction and rendering, and the CPU simulation harness for tactical quality and performance. Follow repository test policy. This handoff covers implementation and verification; deployment is a separate owner decision.
 
+## Progress
+
+- **Milestone 1 (December 1, 2026).** Rules schema, standard values, validation and rules files are in `shared/ububall-rules.js` ([rules-file.md](rules-file.md)). Every mode is a built-in ruleset, and the match engine, replay reader and online room read the mode's turn length, carried motion, planning time, stats, supers and winning score from it. The physics fingerprint (v31), the v31 golden replay and the recorded play of all eight modes are unchanged. CPU response times are recorded in [cpu-simulation.md](cpu-simulation.md#response-time); phone timings are still to measure. Matches still name their rules by `mode`. Since then: matches carry their effective rules as `state.rules`, replays embed them (format 7; format 6 still imports), and online games freeze their lobby mode's built-in rules at kickoff.
+- **Milestone 2 (in progress, December 1, 2026).** Done: rink size and corners, per-end goal opening, offset, depth and crease, and ball and ubu friction are rules settings; physics and the CPU are built per world, and Standard stays bit-identical (physics fingerprints, the eight mode fingerprints and CPU plans from Easy to Ububall God). Both CPUs play and score on asymmetric rinks. Left: drawing and camera for other rink sizes and goal positions (the presentation still draws the standard rink), New match → Custom game with the editor and rules import, the replay Rules button and export, then the end-to-end demonstration.
+
 ## Repository entry points
 
 | Work | Start here |

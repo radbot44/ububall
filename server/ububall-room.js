@@ -1,6 +1,7 @@
 'use strict';
 const rules = require('../shared/ububall-match.js');
 const P = require('../shared/ububall-physics.js');
+const Rules = require('../shared/ububall-rules.js');
 const ubu = require('../shared/ubu.js');
 const { starterTeam } = require('../shared/rarity.js');
 const idle = () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false });
@@ -82,6 +83,8 @@ class MatchRoom {
     return !s.left.some(Boolean) && (s.phase === 'lobby' ||
       Boolean(s.quickStart && s.phase === 'plan' && s.turn === 1 && !s.locked.some(Boolean)));
   }
+  // The rules in play: the game's, frozen at kickoff, or the lobby mode's before it.
+  currentRules() { return this.state.game?.rules ?? Rules.builtIn(this.state.mode); }
   changeRules(owner, mode, gameNumber) {
     this.seat(owner);
     const s = this.state;
@@ -107,12 +110,12 @@ class MatchRoom {
     s.left[i] = true; s.rematch = [false, false];
     s.deadline = null; s.remaining = null; s.playUntil = null; s.replay = null;
   }
-  kickoff(previous = null) {
-    const s = this.state, bodies = P.kickoff(), stats = [];
+  kickoff(gameRules, previous = null) {
+    const s = this.state, W = rules.physics(P, gameRules), bodies = W.kickoff(), stats = [];
     s.rosters.flat().forEach((entry, i) => {
-      const model = ubu.decode(ubu.fromCode(entry.dna)), b = bodies[i], classic = rules.rule(s.mode, 'classic');
-      stats.push(classic ? {} : model.stats);
-      rules.applyStats(P, b, stats[i], s.mode);
+      const model = ubu.decode(ubu.fromCode(entry.dna)), b = bodies[i], classic = !rules.supersOn(gameRules);
+      stats.push(rules.equalStats(gameRules) ? {} : model.stats);
+      rules.applyStats(W, b, stats[i], gameRules);
       b.playerIndex = i;
       const mastery = classic ? null : P.superMastery(model.supers, entry.superId);
       b.equippedSuper = classic ? null : { ...P.SUPERS[entry.superId], ...mastery };
@@ -127,7 +130,9 @@ class MatchRoom {
   advance(now) {
     const s = this.state;
     if (s.phase === 'lobby' && s.ready.every(Boolean) && s.connected.every(Boolean)) {
-      s.game = { version: rules.VERSION, mode: s.mode, ...this.kickoff(), play: rules.newPlay(), scores: [0, 0], turn: 1 };
+      // A game plays the built-in rules of the lobby's mode, frozen at kickoff.
+      const gameRules = Rules.builtIn(s.mode);
+      s.game = { version: rules.VERSION, rules: gameRules, ...this.kickoff(gameRules), play: rules.newPlay(), scores: [0, 0], turn: 1 };
       s.pauseUsed = [0, 0];
       this.beginPlanning(now);
     }
@@ -135,7 +140,7 @@ class MatchRoom {
     if (s.phase === 'resolving' && s.playUntil !== null && now >= s.playUntil) {
       s.playUntil = null;
       if (s.game.winner !== null) { s.phase = 'over'; s.winner = s.game.winner; return; }
-      if (s.game.phase === 'goal') Object.assign(s.game, this.kickoff(s.game.bodies));
+      if (s.game.phase === 'goal') Object.assign(s.game, this.kickoff(s.game.rules, s.game.bodies));
       this.beginPlanning(now);
     }
     const moves = this.takeTurn(now);
@@ -200,7 +205,7 @@ class MatchRoom {
     const s = this.state;
     this.chargePause(now);
     if (!this.clockRuns()) { this.planPauseEnd(); return; }
-    if (s.remaining !== null && rules.planningMilliseconds(s.mode) !== null) { s.deadline = now + s.remaining; s.remaining = null; }
+    if (s.remaining !== null && rules.planningMilliseconds(this.currentRules()) !== null) { s.deadline = now + s.remaining; s.remaining = null; }
     s.pausedAt = null; s.pauseEnds = null;
   }
   // Planning is open while both players are present, or while the Blitz clock runs without an absent player.
@@ -216,7 +221,7 @@ class MatchRoom {
     s.phase = 'plan'; s.locked = [false, false];
     s.drafts = keepGuard ? s.drafts.map(draft => draft.map(p => p.guard ? { ...p, superArm: false } : idle())) : [hold(), hold()];
     s.replay = null;
-    const duration = rules.planningMilliseconds(s.mode);
+    const duration = rules.planningMilliseconds(this.currentRules());
     s.deadline = duration !== null && this.clockRuns() ? now + duration : null;
     s.remaining = s.deadline === null ? duration : null;
     s.pausedAt = duration !== null && s.deadline === null ? now : null;
@@ -227,7 +232,7 @@ class MatchRoom {
     if (s.phase !== 'plan' || s.turn !== turn || s.locked[i] || !this.planOpen() ||
         (s.deadline !== null && now >= s.deadline) || typeof lock !== 'boolean') throw new Error('Turn is not editable.');
     const validated = rules.validatePlans(moves);
-    if (rules.rule(s.mode, 'classic') && validated.some(p => p.superArm)) throw new Error('Classic has no supers.');
+    if (!rules.supersOn(this.currentRules()) && validated.some(p => p.superArm)) throw new Error('These rules have no supers.');
     if (s.game) validated.forEach((p, index) => {
       const b = s.game.bodies[i * 3 + index];
       if (p.superArm && (b.stunned || b.meter < 100 || !b.equippedSuper)) throw new Error('Super unavailable.');

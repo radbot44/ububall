@@ -17,6 +17,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
+const Rules = require('../shared/ububall-rules.js');
 const C = require('../shared/ububall-cpu.js');
 const U = require('../shared/ubu.js');
 const NN = require('../shared/cpu/nn.js');
@@ -50,7 +51,7 @@ function makeMatchState(seed, mode) {
     const model = U.decode(Uint8Array.from({ length: 128 }, () => Math.floor(random() * 256)));
     const raw = classic ? {} : model.stats;
     stats.push(raw);
-    M.applyStats(P, b, raw, mode);
+    M.applyStats(P, b, raw, Rules.builtIn(mode));
     b.personality = model.personality;
     const superId = model.supers[0] % 8;
     const mastery = classic ? null : P.superMastery(model.supers, superId);
@@ -59,7 +60,7 @@ function makeMatchState(seed, mode) {
     b.superBonusRefund = mastery?.bonusRefund || 0;
     b.meter = classic ? 0 : Math.min(100, (model.rating / 1020) * 100);
   }
-  return { version: M.VERSION, mode, bodies, stats, scores: [0, 0], turn: 1, roundTurns: 0, phase: 'plan', winner: null, fouls: M.newFouls() };
+  return { version: M.VERSION, rules: Rules.builtIn(mode), bodies, stats, scores: [0, 0], turn: 1, roundTurns: 0, phase: 'plan', winner: null, fouls: M.newFouls() };
 }
 
 function resetKickoff(state) {

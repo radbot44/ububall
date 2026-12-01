@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('../shared/ububall-match.js');
+const Rules = require('../shared/ububall-rules.js');
 const P = require('../shared/ububall-physics.js');
 const ubu = require('../shared/ubu.js');
 const rarity = require('../shared/rarity.js');
@@ -12,8 +13,8 @@ const PLAY_KEYS = new Set(Object.keys(M.newPlay()));
 
 function pulseState(mode) {
   const bodies = P.kickoff();
-  bodies.slice(0, 6).forEach(b => { M.applyStats(P, b, {}, mode); b.meter = 0; });
-  return { version: M.VERSION, mode, bodies, stats: [], scores: [0, 0], turn: 1, play: M.newPlay() };
+  bodies.slice(0, 6).forEach(b => { M.applyStats(P, b, {}, Rules.builtIn(mode)); b.meter = 0; });
+  return { version: M.VERSION, rules: Rules.builtIn(mode), bodies, stats: [], scores: [0, 0], turn: 1, play: M.newPlay() };
 }
 
 function shotState(ball, place = {}, extra = {}) {
@@ -27,7 +28,7 @@ function shotState(ball, place = {}, extra = {}) {
     if (PLAY_KEYS.has(k)) playIn[k] = v;
     else rest[k] = v;
   }
-  return { version: M.VERSION, mode: 'standard', bodies, stats: [], scores: [0, 0], turn: 1, play: M.newPlay(playIn), ...rest };
+  return { version: M.VERSION, rules: Rules.builtIn('standard'), bodies, stats: [], scores: [0, 0], turn: 1, play: M.newPlay(playIn), ...rest };
 }
 
 function foulTurn(fouls, place, ball = { x: 500, y: 300 }) {
@@ -35,7 +36,7 @@ function foulTurn(fouls, place, ball = { x: 500, y: 300 }) {
   bodies.slice(0, 6).forEach(b => { P.applyStats(b); b.meter = 100; });
   Object.assign(bodies[6], ball);
   for (const [i, at] of Object.entries(place)) Object.assign(bodies[i], at);
-  M.finishTurn(P, bodies, [], [0, 0], null, 'standard', {}, fouls);
+  M.finishTurn(P, bodies, [], [0, 0], null, Rules.builtIn('standard'), {}, fouls);
   return bodies;
 }
 
@@ -107,7 +108,7 @@ test('changing rules restarts instant play before launch and rejects stale edito
   room.connect('host', 1000); room.connect('guest', 1000); room.advance(1000);
   const roster = structuredClone(room.state.rosters);
   room.changeRules('guest', 'classic-pulse-blitz', 0); room.advance(2000);
-  assert.equal(room.state.game.mode, 'classic-pulse-blitz'); assert.equal(room.state.turn, 1);
+  assert.deepEqual(room.state.game.rules, Rules.builtIn('classic-pulse-blitz')); assert.equal(room.state.turn, 1);
   assert.equal(room.state.deadline, 7000); assert.deepEqual(room.state.rosters, roster);
   assert.ok(room.state.game.bodies.slice(0, 6).every(body => body.equippedSuper === null));
   assert.throws(() => room.changeRules('stranger', 'standard', 1), /Not a match player/);
@@ -177,7 +178,7 @@ test('MatchRoom advance drives full lifecycle from lobby to resolving and next t
 
 test('authoritative resolution is repeatable, immutable, bounded and serializable', () => {
   const bodies = P.kickoff(); bodies.slice(0, 6).forEach(b => { P.applyStats(b); b.meter = 0; });
-  const state = { version: M.VERSION, mode: 'standard', bodies, stats: Array.from({ length: 6 }, () => ({})), scores: [0, 0], turn: 1 };
+  const state = { version: M.VERSION, rules: Rules.builtIn('standard'), bodies, stats: Array.from({ length: 6 }, () => ({})), scores: [0, 0], turn: 1 };
   const moves = Array.from({ length: 6 }, (_, i) => ({ angle: i < 3 ? 0 : Math.PI, power: .8, spin: .3, superArm: false, guard: false }));
   const original = structuredClone(state), first = M.resolveTurn(P, state, moves);
   assert.deepEqual(state, original); assert.deepEqual(first, M.resolveTurn(P, state, moves));
@@ -200,7 +201,7 @@ test('online goal replays wait for either player and protect the first cycle', (
     Object.assign(bodies[6], { x: 959, y: 300, vx: 400 });
     Object.assign(room.state, {
       phase: 'plan', turn: 1, locked: [true, true],
-      game: { version: M.VERSION, mode: 'classic', bodies, stats: [], scores, turn: 1 }
+      game: { version: M.VERSION, rules: Rules.builtIn('classic'), bodies, stats: [], scores, turn: 1 }
     });
     room.advance(start);
     assert.equal(room.state.replay.goal, 0);
@@ -237,13 +238,13 @@ test('Classic, Pulse, and Blitz combine independently, carry Pulse momentum, and
   assert.equal(M.MODES.length, 8);
   assert.ok(['standard', 'classic', 'blitz', 'pulse', 'classic-pulse', 'classic-blitz', 'pulse-blitz', 'classic-pulse-blitz'].every(m => M.MODES.includes(m)));
   assert.throws(() => M.rule('blitz-pulse', 'pulse'));
-  assert.equal(M.planningMilliseconds('blitz'), 5000);
-  assert.equal(M.planningMilliseconds('classic-pulse'), null);
-  assert.equal(M.turnTicks('standard'), 2880);
-  assert.equal(M.turnTicks('classic-pulse'), 240);
+  assert.equal(M.planningMilliseconds(Rules.builtIn('blitz')), 5000);
+  assert.equal(M.planningMilliseconds(Rules.builtIn('classic-pulse')), null);
+  assert.equal(M.turnTicks(Rules.builtIn('standard')), 2880);
+  assert.equal(M.turnTicks(Rules.builtIn('classic-pulse')), 240);
   const a = {}, b = {};
-  M.applyStats(P, a, { impulse: 200 }, 'blitz');
-  M.applyStats(P, b, { impulse: 200 }, 'classic-pulse');
+  M.applyStats(P, a, { impulse: 200 }, Rules.builtIn('blitz'));
+  M.applyStats(P, b, { impulse: 200 }, Rules.builtIn('classic-pulse'));
   assert.ok(a.impulse > P.IMPULSE);
   assert.equal(b.impulse, P.IMPULSE);
 
@@ -259,7 +260,7 @@ test('Classic, Pulse, and Blitz combine independently, carry Pulse momentum, and
   // Goal at 4-0 awards victory once
   const bodies = P.kickoff(); bodies.slice(0, 6).forEach(u => { P.applyStats(u); u.meter = 0; });
   Object.assign(bodies[6], { x: 959, y: 300, vx: 400 });
-  const win = M.resolveTurn(P, { version: M.VERSION, mode: 'classic', bodies, stats: [], scores: [4, 0], turn: 4 }, Array.from({ length: 6 }, idle));
+  const win = M.resolveTurn(P, { version: M.VERSION, rules: Rules.builtIn('classic'), bodies, stats: [], scores: [4, 0], turn: 4 }, Array.from({ length: 6 }, idle));
   assert.equal(win.state.winner, 0);
   assert.deepEqual(win.state.scores, [5, 0]);
   assert.equal(win.state.phase, 'over');
@@ -374,7 +375,7 @@ test('goal camping and corner stalling warn, lapse during play, card offenders, 
     assert.deepEqual({ x: carded[i].x, y: carded[i].y }, P.spawn(0, i));
     assert.equal(carded[i].meter, 0); assert.ok(carded[i].carded && carded[i].stunned);
   }
-  M.finishTurn(P, carded, [], [0, 0], null, 'standard', {}, fouls);
+  M.finishTurn(P, carded, [], [0, 0], null, Rules.builtIn('standard'), {}, fouls);
   assert.ok(carded.every(b => !b.carded));
 
   // Corner stalling warns for 2 turns, lapses beyond exit hysteresis, and cards larger team + faceoff on turn 3
@@ -413,8 +414,8 @@ test('core meter, save, and assist rules enforce cooldowns, true saves, and inte
 
   // Conceding awards conceded bonus; plain turns award no meter
   const tb = P.kickoff(); tb.forEach(b => { b.meter = 0; });
-  M.finishTurn(P, tb, [], [0, 0], null, 'standard'); assert.ok(tb.every(b => b.meter === 0));
-  M.finishTurn(P, tb, [], [0, 0], 0, 'standard');
+  M.finishTurn(P, tb, [], [0, 0], null, Rules.builtIn('standard')); assert.ok(tb.every(b => b.meter === 0));
+  M.finishTurn(P, tb, [], [0, 0], 0, Rules.builtIn('standard'));
   assert.ok(tb.slice(0, 3).every(b => b.meter === 0));
   assert.ok(tb[3].meter > 0);
 

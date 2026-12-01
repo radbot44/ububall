@@ -13,6 +13,7 @@ const os = require('node:os');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
+const Rules = require('../shared/ububall-rules.js');
 const C = require('../shared/ububall-cpu.js');
 
 const STATS = ['impulse', 'traction', 'spin', 'curve', 'size', 'mass', 'bounciness', 'grip',
@@ -42,7 +43,7 @@ function match({ teams, seed, swapped, level, maxTurns, supers = null, fastTick 
   for (let i = 0; i < 6; i++) {
     const b = bodies[i];
     const raw = order[Math.floor(i / 3)][i % 3], slot = slots[i % 3];
-    stats.push(raw); M.applyStats(P, b, raw, 'standard');
+    stats.push(raw); M.applyStats(P, b, raw, Rules.builtIn('standard'));
     const own = supers ? supers[(i < 3) === !swapped ? 0 : 1] : slot.superId;
     const mastery = own === null ? null : P.superMastery(supers ? [own] : slot.superSlots, own);
     b.openingShot = false;
@@ -54,7 +55,7 @@ function match({ teams, seed, swapped, level, maxTurns, supers = null, fastTick 
     b.equippedSuper = own === null ? null : { ...P.SUPERS[own], ...mastery };
     b.personality = slot.personality;
   }
-  let state = { version: M.VERSION, mode: 'standard', bodies, stats, scores: [0, 0], turn: 1, phase: 'plan', winner: null };
+  let state = { version: M.VERSION, rules: Rules.builtIn('standard'), bodies, stats, scores: [0, 0], turn: 1, phase: 'plan', winner: null };
   let turns = 0;
   const cfg0 = { level, fastTick, seed: 0 };
   const cfg1 = { level, fastTick, seed: 0 };
