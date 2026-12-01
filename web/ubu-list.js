@@ -49,7 +49,7 @@
     random: { label: 'Random', words: ['Shuffle', 'Shuffle'] },
     all: { label: 'All stats (average)', cacheSortValue: true, value: item => average(item, STATS), show: item => average(item, STATS).toFixed(1) },
     grade: { label: 'Grade', value: item => GRADES.indexOf(item.model.grade), show: item => item.model.grade },
-    mastery: { label: 'Mastery', value: mastery }
+    mastery: { label: 'Mastery', cacheSortValue: true, value: mastery }
   };
   for (const [group, color, keys] of STAT_GROUPS) {
     METRICS[group.toLowerCase()] = { label: group + ' (average)', color, cacheSortValue: true, value: item => average(item, keys), show: item => average(item, keys).toFixed(1) };
