@@ -1149,7 +1149,7 @@
       return themeColors;
     }
 
-    const pulseMode = () => ububallMatch.rule(getView().mode, 'pulse');
+    const pulseMode = () => ububallMatch.timedTurns(getView().rules);
     const paceShare = ball => Math.max(Math.hypot(ball.vx, ball.vy), ball.pace || 0) / P.BASE_LAUNCH_SPEED;
     const ballOnFire = () => Boolean(getEffects().netFire?.lit) || P.ballOnFire(getView().bodies?.[6]);
 
@@ -2718,7 +2718,7 @@
       if (fx.goalSweep) drawGoalSweep(fx.goalSweep, fx.goalSweep.team ? away : home);
       if (fx.goalCall) drawGoalCall(fx.goalCall, fx.goalCall.team ? away : home);
       if (pulseMode() && !getGoalReplay() && !isCardShot()) {
-        const turnSeconds = ububallMatch.turnTicks(view.mode) * P.DT;
+        const turnSeconds = ububallMatch.turnTicks(view.rules) * P.DT;
         const activeReplay = getActivePlayback() || getTheater();
         const online = getOnline(), onlineReplay = getOnlineReplay();
         const progress = activeReplay ? activeReplay.tick * P.DT / turnSeconds
@@ -3044,7 +3044,7 @@
         ctx.restore();
       });
 
-      const end = pulseMode() ? ububallMatch.turnTicks(view.mode) : 0;
+      const end = pulseMode() ? ububallMatch.turnTicks(view.rules) : 0;
       prediction.paths.forEach((points, index) => {
         const k = end ? points.findIndex(p => p.tick >= end) : -1;
         if (k < 1) return;
@@ -5232,7 +5232,7 @@
           gpu.drawFadeSegments(segs, col, lw, baseAlpha, pred.horizon, 240);
         });
 
-        const endTick = pulseMode() ? ububallMatch.turnTicks(view.mode) : 0;
+        const endTick = pulseMode() ? ububallMatch.turnTicks(view.rules) : 0;
         if (endTick) {
           pred.paths.forEach((points, index) => {
             const k = points.findIndex(p => p.tick >= endTick);
@@ -6213,7 +6213,7 @@
       }
 
       if (pulseMode() && !goalReplay && !isCardShot()) {
-        const turnSeconds = ububallMatch.turnTicks(view.mode) * P.DT;
+        const turnSeconds = ububallMatch.turnTicks(view.rules) * P.DT;
         const online = getOnline();
         const progress = playback ? playback.tick * P.DT / turnSeconds
           : phase !== 'play' ? 0

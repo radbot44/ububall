@@ -18,7 +18,7 @@
   let simBodies = P.kickoff(), plans = Array.from({ length: 3 }, idlePlan), cpu = [], selected = 0, scores = [0, 0], turn = 1, phase = 'plan';
   let elapsed = 0, accumulator = 0, lastTime = 0, drag = null, dragMode = null, dragDirty = false, drawingDragFrame = false, skaters = [];
   fieldView.portrait = false;
-  fieldView.mode = 'standard';
+  fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
   let planDeadline = 0, planPausedAt = null;
   // Each turn of the current play (motion since the field last rested), for goal replays.
   let playSegments = [], goalReplay = null, goalReplayAt = 0, goalReplayDelayMs = 0, postGoal = null, authoritativeBodies = null;
@@ -57,14 +57,18 @@
   const bench = typeof window !== 'undefined' && (window.__ubuBench || /[?&]bench(?:=|&|$)/i.test(location.search || ''))
     ? (window.__ubuBench ||= { flags: {}, rec: null }) : null;
   const gameAudio = () => bench?.flags.noAudio ? null : (videoAudio || activePlayback?.audio || (demo ? null : window.ubuAudio));
-  const classicMode = () => ububallMatch.rule(fieldView.mode, 'classic');
-  const blitzMode = () => ububallMatch.rule(fieldView.mode, 'blitz');
-  const pulseMode = () => ububallMatch.rule(fieldView.mode, 'pulse');
-  // The scorebug's rules, in order, each in its colour (a letter on narrow scorebugs).
-  let bugMode = 'standard';
-  function showMode(mode) {
-    bugMode = mode;
-    $('mode-tags').replaceChildren(...ububallMatch.RULES.filter(rule => ububallMatch.rule(mode, rule)).map(rule => {
+  // What the match's rules play like: no supers (Classic), a planning clock (Blitz), timed turns (Pulse).
+  const classicMode = () => !ububallMatch.supersOn(fieldView.rules);
+  const blitzMode = () => ububallMatch.planningMilliseconds(fieldView.rules) !== null;
+  const pulseMode = () => ububallMatch.timedTurns(fieldView.rules);
+  // The scorebug's rules, in order, each in its colour (a letter on narrow scorebugs): the parts of
+  // a built-in ruleset, or Custom for any other.
+  let bugRules = ububallRules.builtIn('standard');
+  function showMode(rules) {
+    bugRules = rules;
+    const id = ububallMatch.builtInId(rules);
+    const parts = id ? ububallMatch.RULES.filter(rule => ububallMatch.rule(id, rule)) : ['custom'];
+    $('mode-tags').replaceChildren(...parts.map(rule => {
       const tag = document.createElement('span'); tag.className = 'bug-mode'; tag.dataset.rule = rule; tag.title = rule[0].toUpperCase() + rule.slice(1);
       tag.append(Object.assign(document.createElement('span'), { textContent: tag.title }), Object.assign(document.createElement('b'), { textContent: rule[0].toUpperCase() }));
       return tag;
@@ -90,7 +94,7 @@
   function fitStatus(status) {
     const turnNode = $('turn-label'), phaseNode = $('phase'), clock = $('blitz-clock');
     const saved = [turnNode.textContent, phaseNode.textContent, clock.textContent, clock.hidden];
-    const blitz = ububallMatch.rule(bugMode, 'blitz');
+    const blitz = ububallMatch.planningMilliseconds(bugRules) !== null;
     status.style.removeProperty('--status-width'); status.style.width = 'max-content';
     let widest = 0;
     for (const phaseText of ['Plan', 'In play', 'Goal', 'Final', 'Replay', ...(online?.active ? ['Waiting', 'Offline', 'Rejoining'] : ['CPU'])]) {
@@ -2038,7 +2042,7 @@
     slot.classList.toggle('just-changed', i === changedSlot);
     // On the ice the slot is centred on the ubu's kickoff spot and its art is the size it plays at.
     const spot = P.kickoff()[i];
-    if (entry) ububallMatch.applyStats(P, spot, entry.model.stats || normalStats(), classic ? 'classic' : 'standard');
+    if (entry) ububallMatch.applyStats(P, spot, entry.model.stats || normalStats(), ububallRules.builtIn(classic ? 'classic' : 'standard'));
     slot.style.setProperty('--x', spot.x / 10 + '%'); slot.style.setProperty('--y', spot.y / 6 + '%'); slot.style.setProperty('--r', spot.radius / 5);
     const pick = node('button', { type: 'button', className: 'formation-pick' }, node('span', { className: 'formation-pos', textContent: POSITIONS[i] }));
     if (entry) {
@@ -2944,7 +2948,7 @@
     demoLevels = Math.random() < .5 ? ['hard', 'medium'] : ['medium', 'hard'];
     demoGame++; hideFinger(); newMatch(false, team);
     $('home-label').textContent = 'Saffron'; $('opponent-label').textContent = 'Amethyst';
-    showMode(fieldView.mode);
+    showMode(fieldView.rules);
   }
   function startDemo() {
     if (demo || !isHomeShot() || matchInProgress() || online?.active) return;
@@ -2983,7 +2987,7 @@
   // the player's own ubus arrive after sign-in), it stops and the loop starts the new turn's.
   async function demoPlanTurn(run) {
     const game = demoGame, t = turn, current = () => game === demoGame && phase === 'plan' && turn === t;
-    const planning = demoClient.plan({ version: ububallMatch.VERSION, mode: fieldView.mode, bodies: simBodies, stats, scores, turn, fouls, clock: matchTicks, roundTurns, play: ububallMatch.newPlay(play) },
+    const planning = demoClient.plan({ version: ububallMatch.VERSION, rules: fieldView.rules, bodies: simBodies, stats, scores, turn, fouls, clock: matchTicks, roundTurns, play: ububallMatch.newPlay(play) },
       { level: demoLevels[0], seed: turn }, 0);
     await planBanner; await demoWait(run, 600);
     const result = await planning;
@@ -3047,7 +3051,7 @@
         draft = [...roster];
         cpuTeam = entries.slice(3, 6);
         fieldView.entries = [...entries];
-        fieldView.mode = 'standard';
+        fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
         stats = entries.map(e => ({ ...e.model.stats }));
         buildTeam();
       },
@@ -3103,7 +3107,7 @@
         if (kind === 'calm') {
           simBodies = P.kickoff();
           simBodies.slice(0, 6).forEach((b, i) => {
-            ububallMatch.applyStats(P, b, stats[i], 'standard');
+            ububallMatch.applyStats(P, b, stats[i], ububallRules.builtIn('standard'));
             b.meter = 40;
             b.equippedSuper = fieldView.entries[i].equippedSuper;
           });
@@ -3128,7 +3132,7 @@
           const coords = [[310, 250], [340, 350], [260, 300], [690, 250], [660, 350], [740, 300]];
           simBodies.slice(0, 6).forEach((b, i) => {
             b.x = coords[i][0]; b.y = coords[i][1];
-            ububallMatch.applyStats(P, b, stats[i], 'standard');
+            ububallMatch.applyStats(P, b, stats[i], ububallRules.builtIn('standard'));
             b.meter = 100;
             b.equippedSuper = fieldView.entries[i].equippedSuper;
           });
@@ -3177,7 +3181,7 @@
         if (kind === 'aimDrag' || kind === 'spinSlider') {
           simBodies = P.kickoff();
           simBodies.slice(0, 6).forEach((b, i) => {
-            ububallMatch.applyStats(P, b, stats[i], 'standard');
+            ububallMatch.applyStats(P, b, stats[i], ububallRules.builtIn('standard'));
             b.meter = 100; b.superArm = i < 2;
             b.equippedSuper = fieldView.entries[i].equippedSuper;
           });

@@ -1,5 +1,5 @@
 'use strict';
-importScripts('ububall-physics.js', 'ububall-match.js', 'ububall-replay.js');
+importScripts('ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-replay.js');
 
 self.onmessage = ({ data }) => {
   const id = data?.id;

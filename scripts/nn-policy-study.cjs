@@ -6,6 +6,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 const C = require('../shared/ububall-cpu.js');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
+const Rules = require('../shared/ububall-rules.js');
 const R = require('../shared/ububall-replay.js');
 const U = require('../shared/ubu.js');
 const S = require('./cpu-simulation.cjs');
@@ -34,7 +35,7 @@ function runReply(state, team, plans, reply) {
   const first = resolve(state, moves);
   const steps = [{ state, moves }];
   const outcomes = [first];
-  if (first.replay.goal === null && M.rule(state.mode, 'pulse')) {
+  if (first.replay.goal === null && M.timedTurns(state.rules)) {
     const next = first.state;
     const follow = [...C.legacy(next, 0), ...C.legacy(next, 1)];
     steps.push({ state: next, moves: follow });
@@ -65,7 +66,7 @@ function comparePosition(state, team, source, seed, index, nnModel, history) {
   const opponent = C.plan(state, 1 - team, { level: 'god', ...config }).plans;
   const replies = new Map([[planBasinKey(opponent), { name: 'god', plans: opponent }]]);
   const replyNames = ['heuristic', 'guard-or-bank', 'shot-and-check', 'coordinated'];
-  const portfolio = buildOpponentResponses(state, team, M.rule(state.mode, 'classic'), replyNames.length);
+  const portfolio = buildOpponentResponses(state, team, !M.supersOn(state.rules), replyNames.length);
   for (const [i, reply] of portfolio.entries()) {
     const key = planBasinKey(reply);
     if (!replies.has(key)) replies.set(key, { name: replyNames[i], plans: reply });
@@ -94,7 +95,7 @@ function comparePosition(state, team, source, seed, index, nnModel, history) {
   if (state.bodies.slice(team * 3, team * 3 + 3).some(b => b.meter >= 100 && b.equippedSuper)) tags.push('own-super-ready');
   if (!tags.length) tags.push('settled-field');
   const row = {
-    id: `${state.mode}-${seed}-${source}-${index}`, mode: state.mode, seed, source, turn: state.turn, team,
+    id: `${M.builtInId(state.rules)}-${seed}-${source}-${index}`, mode: M.builtInId(state.rules), seed, source, turn: state.turn, team,
     tags: [...new Set(tags)], roles: roles(state, team), plans,
     position: { scores: state.scores, bodies: R.snapshot(state.bodies), fouls: state.fouls, stats: state.stats },
     policyTrace: ballistic.diagnostics.policy, replies: comparisons
@@ -162,7 +163,7 @@ async function writeClip(file, title, row, steps) {
     super: body.equippedSuper?.id ?? null
   }));
   const names = row.team ? ['Reply', title] : [title, 'Reply'];
-  const replay = R.create({ mode: row.mode, names, seat: row.team, ubus });
+  const replay = R.create({ rules: Rules.builtIn(row.mode), names, seat: row.team, ubus });
   replay.clip = true;
   replay.title = `${title} — ${row.tags[0]}`;
   for (const { state, moves } of steps) {

@@ -134,7 +134,7 @@
     const coords = [[300, 245], [335, 355], [245, 300], [700, 250], [665, 350], [755, 300]];
     simBodies.slice(0, 6).forEach((b, i) => {
       b.x = coords[i][0]; b.y = coords[i][1];
-      ububallMatch.applyStats(P, b, stats[i], 'standard');
+      ububallMatch.applyStats(P, b, stats[i], ububallRules.builtIn('standard'));
       b.meter = 100;
       b.equippedSuper = entries[i].equippedSuper;
     });

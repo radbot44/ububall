@@ -9,7 +9,7 @@ const C = require('../shared/ububall-cpu.js');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const S = require('../scripts/cpu-simulation.cjs');
-const { syncSlidesFromBodies, strikeAccess, coneCover } = require('../shared/cpu/evaluate.js');
+const { syncSlidesFromBodies, strikeAccess, coneCover } = require('../shared/ububall-cpu.js');
 
 function hintsFor(state, team) {
   syncSlidesFromBodies(state.bodies);

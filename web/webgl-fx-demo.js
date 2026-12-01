@@ -1338,7 +1338,7 @@ void main() {
     fx.fireTime = 0;
 
     simBodies.slice(0, 6).forEach((b, i) => {
-      M.applyStats(P, b, stats[i], 'standard');
+      M.applyStats(P, b, stats[i], ububallRules.builtIn('standard'));
       b.equippedSuper = entries[i].equippedSuper;
       b.meter = 100;
       b.name = entries[i].label;

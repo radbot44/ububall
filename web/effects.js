@@ -1827,6 +1827,7 @@
       bodies: P.kickoff(),
       entries: [],
       mode: 'standard',
+      rules: ububallRules.builtIn('standard'),
       portrait: false,
       anonymous: false,
       castHidden: false,
@@ -1994,7 +1995,7 @@
     function awardContactMeter(a, b, speed, passerSlot = -1) {
       if (phase !== 'play' || goalReplay) return;
       const tick = matchTicks + Math.round((elapsed + P.DT) / P.DT);
-      const changed = ububallMatch.contactMeter(P, view.bodies, stats, a, b, speed, tick, ububallMatch.rule(view.mode, 'classic'), passerSlot);
+      const changed = ububallMatch.contactMeter(P, view.bodies, stats, a, b, speed, tick, !ububallMatch.supersOn(view.rules), passerSlot);
       if (changed.length) syncMeters();
     }
 
@@ -2008,7 +2009,7 @@
         activeAudio()?.playSave?.({ own: Boolean(own) });
       }
       if (phase === 'play' && !own && !goalReplay) {
-        ububallMatch.gainMeter(P, view.bodies, stats, body, ububallMatch.METER.save, ububallMatch.rule(view.mode, 'classic'));
+        ububallMatch.gainMeter(P, view.bodies, stats, body, ububallMatch.METER.save, !ububallMatch.supersOn(view.rules));
         syncMeters();
       }
     }
@@ -2234,7 +2235,7 @@
       host.replaceChildren(...[0, 1, 2].map(i => {
         const entry = view.entries[i];
         const spot = kickoff[i];
-        ububallMatch.applyStats(P, spot, entry.model.stats, 'standard');
+        ububallMatch.applyStats(P, spot, entry.model.stats, ububallRules.builtIn('standard'));
         const slot = doc.createElement('div');
         slot.className = 'formation-slot' + (i === 0 ? ' is-selected' : '');
         slot.dataset.position = POSITIONS[i].toLowerCase();
@@ -2565,6 +2566,7 @@
       foulInfo = null;
       foulBox.hidden = true;
       view.mode = mode;
+      view.rules = ububallRules.builtIn(mode);
       showModeTags(mode);
       phase = nextPhase;
       elapsed = 0;
@@ -2585,7 +2587,7 @@
       fresh.slice(0, 6).forEach((b, i) => {
         const entry = view.entries[i];
         stats[i] = { ...entry.model.stats };
-        ububallMatch.applyStats(P, b, stats[i], mode);
+        ububallMatch.applyStats(P, b, stats[i], view.rules);
         b.name = entry.model.parts.fullName;
         b.voice = entry.model.voice;
         b.playerIndex = i;
@@ -2615,7 +2617,7 @@
 
     function boostStats(index, overrides) {
       stats[index] = { ...stats[index], ...overrides };
-      ububallMatch.applyStats(P, view.bodies[index], stats[index], view.mode);
+      ububallMatch.applyStats(P, view.bodies[index], stats[index], view.rules);
     }
 
     function launchPlans(turnPlans = plans) {
@@ -2744,7 +2746,7 @@
         presenter.recordTrails();
         if (tick.goal !== null) {
           handleGoalScored(tick.goal);
-        } else if (P.settled(view.bodies) || Math.round(elapsed / P.DT) >= ububallMatch.turnTicks(view.mode)) {
+        } else if (P.settled(view.bodies) || Math.round(elapsed / P.DT) >= ububallMatch.turnTicks(view.rules)) {
           P.endTurn?.(view.bodies);
           phase = 'plan';
           presenter.quench();

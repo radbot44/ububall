@@ -28,7 +28,7 @@ const WEB_FILES = new Set([
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html'
 ]);
 const SHARED_FILES = new Set([
-  'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js',
+  'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js',
   'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js'
 ]);
 const ASSET_FILES = new Set([

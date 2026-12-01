@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const P = require('../shared/ububall-physics.js');
 const ububallMatch = require('../shared/ububall-match.js');
+const ububallRules = require('../shared/ububall-rules.js');
 const ububallReplay = require('../shared/ububall-replay.js');
 const ubu = require('../shared/ubu.js');
 const ububallPlayback = require('../web/ububall-playback.js');
@@ -21,7 +22,7 @@ test('ububall-playback: seat transforms, fixed-field body projection, and PROJEC
   });
 
   const sim = P.kickoff();
-  sim.slice(0, 6).forEach((b, i) => ububallMatch.applyStats(P, b, entries[i].model.stats, 'standard'));
+  sim.slice(0, 6).forEach((b, i) => ububallMatch.applyStats(P, b, entries[i].model.stats, ububallRules.builtIn('standard')));
   sim[0].x = 240; sim[0].y = 190; sim[0].meterTick = 99;
   sim[6].x = 610; sim[6].y = 260; sim[6].strikerTeam = 0; sim[6].pinX = 950;
 
@@ -89,7 +90,7 @@ test('local Blitz preserves the deadline across blocked frames and hidden time',
     performance: { now: () => now },
     document: { hidden: false, querySelector: () => gameDialog ? {} : null },
     $: id => id === 'pause-menu' ? dialog : { open: false },
-    foulInfo: null, online: null, shot: 'match', demo: false, phase: 'plan', matchMode: 'blitz', blitzMode: () => true,
+    foulInfo: null, online: null, shot: 'match', demo: false, phase: 'plan', matchMode: 'blitz', matchRules: ububallRules.builtIn('blitz'), blitzMode: () => true,
     ububallMatch: { planningMilliseconds: () => 5000 }, planDeadline: 0, planPausedAt: null
   };
   const { startPlanClock, localPlayBlocked, updateLocalPlanClock } = ububallPlayback.createPlanClockController(context);
@@ -124,7 +125,7 @@ test('active match save and restore enforces matching matchVersion and physicsVe
   const context = {
     P, ububallMatch, ububallReplay, localStorage,
     inDiscord: false, demo: false, online: null, phase: 'plan', recording: { turns: [] },
-    matchMode: 'standard', cpuMode: 'standard', cpuLevel: 'medium', scores: [0, 0], turn: 1, selected: 0,
+    matchMode: 'standard', matchRules: ububallRules.builtIn('standard'), cpuMode: 'standard', cpuLevel: 'medium', scores: [0, 0], turn: 1, selected: 0,
     elapsed: 0, accumulator: 0, drag: null, playSegments: [],
     cpuTeam: [], starterEntries: () => Array.from({ length: 3 }, () => ({ dna: 'a', label: 'a', model: { stats: {} } })),
     draft: Array.from({ length: 3 }, () => ({ dna: 'a', label: 'a', model: { stats: {} } })),
@@ -196,7 +197,7 @@ test('post-goal celebration simulation cannot alter the next kickoffs meter or g
   const context = {
     P, ububallMatch,
     clearEffects: dummy, kickoffGlow: 0, netFire: null, stats: Array.from({ length: 6 }, () => normal),
-    matchMode: 'standard', teamEntries: practice, classicMode: () => false,
+    matchMode: 'standard', matchRules: ububallRules.builtIn('standard'), teamEntries: practice, classicMode: () => false,
     resolveEquippedSuper: () => null, anonymousName: i => `Anon ${i}`, anonymousNames: false,
     shownSim: () => context.simBodies, shownSeat: () => 0,
     playSegments: [], elapsed: 10, roundTurns: 1, play: ububallMatch.newPlay(),
@@ -235,7 +236,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
   const initialServerBodies = P.kickoff();
   initialServerBodies.slice(0, 6).forEach((b, i) => {
     const entry = i < 3 ? rosters[0][i] : rosters[1][i - 3];
-    ububallMatch.applyStats(P, b, ubu.decode(ubu.fromCode(entry.dna)).stats, 'standard');
+    ububallMatch.applyStats(P, b, ubu.decode(ubu.fromCode(entry.dna)).stats, ububallRules.builtIn('standard'));
     b.meter = 20;
   });
   const serverPlans = Array.from({ length: 6 }, (_, i) => ({
@@ -292,7 +293,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
     onlinePhase: 'plan', onlineRoster: '', onlineTurn: 0, onlineDisconnected: false,
     onlineReplay: null, recording: null, recordingOnline: false,
     goalReplay: null, goalReplayAt: 0, scoringPlayer: null, theater: null, postGoal: null,
-    matchMode: 'standard', roster: [...savedLocalRoster], teamEntries: [], stats: [],
+    matchMode: 'standard', matchRules: ububallRules.builtIn('standard'), roster: [...savedLocalRoster], teamEntries: [], stats: [],
     plans: Array.from({ length: 3 }, () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false })),
     scores: [0, 0], turn: 1, phase: 'plan', drag: null, kickoffGlow: 0,
     fouls: ububallMatch.newFouls(), dirtyMeters: new Set(),
@@ -315,6 +316,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
       { angle: 0, power: 0.5, spin: 0, superArm: false, guard: false }
     ],
     game: {
+      rules: ububallRules.builtIn('standard'),
       scores: [0, 1],
       bodies: structuredClone(postTurnBodies),
       fouls: { ...ububallMatch.newFouls(), crease: [true, false], corner: 0, cornerTurns: 1, cards: [] },

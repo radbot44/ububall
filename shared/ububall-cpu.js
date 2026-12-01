@@ -1,38 +1,55 @@
 'use strict';
-/* Deterministic, bounded team search + optional UBNN neural value/policy inference. */
-const {
-  LEVELS, LEVEL_LABELS, WEIGHTS, WOBBLE, COMPLEX, SEARCH_TICKS, HOLD, GUARD,
-  decided, randomSource, segmentBlocked, behindBall, isPointBlank
-} = require('./cpu/constants.js');
-const { cpuPlans, legacy } = require('./cpu/baseline.js');
-const { aim, traceMovingBall, strike, goalStrike } = require('./cpu/kinematics.js');
-const {
-  shotConePoint, goalPocketPoint, canOccupyCrease, traceIncomingShot,
-  guardCoversSegment, assessOpponentThreat, scanGoalAperture
-} = require('./cpu/threat.js');
-const { options, jointTeamPlays } = require('./cpu/candidates.js');
-const { FEATURE_NAMES, evaluate, features } = require('./cpu/evaluate.js');
-const { learnedOpponentResponse, learnedOpponentResponses } = require('./cpu/opponent.js');
-const {
-  NN_MAGIC, NN_FORMAT, NN_INPUT_DIM, NN_HIDDEN_DIM, NN_VALUE_DIM, NN_POLICY_DIM, NN_ROW_FLOATS,
-  Y_FLIP_OBS_INDICES, Y_FLIP_POL_INDICES,
-  encodeObservation, encodeState, encodePlans, decodePolicyPlans,
-  parseWeights, loadWeights, clearWeights, hasWeights, forward
-} = require('./cpu/nn.js');
-const { plan } = require('./cpu/search.js');
+/* Deterministic, bounded team search + optional UBNN neural value/policy inference.
+   Every world (rink, goals and ice) gets its own CPU, built on that world's physics; the exported
+   one is Standard's, and `plan` plans on the world of the state's rules. */
+const P = typeof globalThis.ububallPhysics === 'object' && globalThis.ububallPhysics ? globalThis.ububallPhysics : require('./ububall-physics.js');
+const M = typeof globalThis.ububallMatch === 'object' && globalThis.ububallMatch ? globalThis.ububallMatch : require('./ububall-match.js');
+const MODULES = [
+  require('./cpu/constants.js'), require('./cpu/kinematics.js'), require('./cpu/threat.js'), require('./cpu/nn.js'),
+  require('./cpu/baseline.js'), require('./cpu/candidates.js'), require('./cpu/evaluate.js'), require('./cpu/opponent.js'),
+  require('./cpu/lookahead.js'), require('./cpu/search.js')
+];
+// Loaded neural weights, shared by every world's CPU.
+const nnStore = { model: null };
 
-const baseline = cpuPlans;
+// The world seen from its other end: the same rink with its goals swapped.
+function mirrored(physics) {
+  const w = physics.world;
+  return physics.forWorld({ width: w.width, height: w.height, corner: w.corner, goals: [w.goals[1], w.goals[0]], ballFriction: w.ballFriction, ubuFriction: w.ubuFriction });
+}
+function build(physics) {
+  const K = { P: physics, M, nnStore, mirror: () => forWorld(mirrored(physics)) };
+  for (const make of MODULES) Object.assign(K, make(K));
+  return Object.freeze({
+    LEVELS: K.LEVELS, LEVEL_LABELS: K.LEVEL_LABELS, WEIGHTS: K.WEIGHTS, WOBBLE: K.WOBBLE, COMPLEX: K.COMPLEX, SEARCH_TICKS: K.SEARCH_TICKS, HOLD: K.HOLD, GUARD: K.GUARD,
+    NN_MAGIC: K.NN_MAGIC, NN_FORMAT: K.NN_FORMAT, NN_INPUT_DIM: K.NN_INPUT_DIM, NN_HIDDEN_DIM: K.NN_HIDDEN_DIM, NN_VALUE_DIM: K.NN_VALUE_DIM,
+    NN_POLICY_DIM: K.NN_POLICY_DIM, NN_ROW_FLOATS: K.NN_ROW_FLOATS, Y_FLIP_OBS_INDICES: K.Y_FLIP_OBS_INDICES, Y_FLIP_POL_INDICES: K.Y_FLIP_POL_INDICES,
+    randomSource: K.randomSource, legacy: K.legacy, decided: K.decided, plan: K.plan, aim: K.aim, strike: K.strike, goalStrike: K.goalStrike,
+    behindBall: K.behindBall, isPointBlank: K.isPointBlank, evaluate: K.evaluate, features: K.features, FEATURE_NAMES: K.FEATURE_NAMES,
+    options: K.options, segmentBlocked: K.segmentBlocked, cpuPlans: K.cpuPlans, baseline: K.cpuPlans,
+    shotConePoint: K.shotConePoint, goalPocketPoint: K.goalPocketPoint, canOccupyCrease: K.canOccupyCrease, traceIncomingShot: K.traceIncomingShot,
+    traceMovingBall: K.traceMovingBall, guardCoversSegment: K.guardCoversSegment, assessOpponentThreat: K.assessOpponentThreat,
+    scanGoalAperture: K.scanGoalAperture, jointTeamPlays: K.jointTeamPlays, learnedOpponentResponse: K.learnedOpponentResponse,
+    learnedOpponentResponses: K.learnedOpponentResponses, encodeObservation: K.encodeObservation, encodeState: K.encodeState,
+    encodePlans: K.encodePlans, decodePolicyPlans: K.decodePolicyPlans, parseWeights: K.parseWeights, loadWeights: K.loadWeights,
+    clearWeights: K.clearWeights, hasWeights: K.hasWeights, forward: K.forward,
+    syncSlidesFromBodies: K.syncSlidesFromBodies, strikeAccess: K.strikeAccess, coneCover: K.coneCover, physics
+  });
+}
+const cpus = new Map();
+function forWorld(physics) {
+  let cpu = cpus.get(physics);
+  if (!cpu) { cpu = build(physics); cpus.set(physics, cpu); }
+  return cpu;
+}
+// The CPU for a match's rules.
+function forRules(rules) { return forWorld(M.physics(P, rules)); }
+const standard = forWorld(P);
 const api = Object.freeze({
-  LEVELS, LEVEL_LABELS, WEIGHTS, WOBBLE, COMPLEX, SEARCH_TICKS, HOLD, GUARD,
-  NN_MAGIC, NN_FORMAT, NN_INPUT_DIM, NN_HIDDEN_DIM, NN_VALUE_DIM, NN_POLICY_DIM, NN_ROW_FLOATS,
-  Y_FLIP_OBS_INDICES, Y_FLIP_POL_INDICES,
-  randomSource, legacy, decided, plan, aim, strike, goalStrike, behindBall, isPointBlank,
-  evaluate, features, FEATURE_NAMES, options, segmentBlocked, cpuPlans, baseline,
-  shotConePoint, goalPocketPoint, canOccupyCrease, traceIncomingShot, traceMovingBall,
-  guardCoversSegment, assessOpponentThreat, scanGoalAperture, jointTeamPlays,
-  learnedOpponentResponse, learnedOpponentResponses,
-  encodeObservation, encodeState, encodePlans, decodePolicyPlans,
-  parseWeights, loadWeights, clearWeights, hasWeights, forward
+  ...standard,
+  // Plans on the world of the state's rules.
+  plan(input, team, config) { return forRules(input.rules).plan(input, team, config); },
+  forWorld, forRules
 });
 
 if (typeof globalThis !== 'undefined') globalThis.ububallCPU = api;

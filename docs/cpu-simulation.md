@@ -85,6 +85,23 @@ CPU search calls `resolveTurn` with `effects: false`, which skips presentation-o
 
 The CPU suite checks reproducibility, search budgets, tactical fixtures, and planning across all six difficulty levels. The shooting and goaltending fixtures resolve selected plans through the match engine, including Pulse rebounds, Cannonball threats, Guard saves, and screened bank shots. The neural suite also trains a temporary v2 model and uses it to plan a Ballistic turn.
 
+## Response time
+
+`node scripts/bench-cpu.cjs` plans eight fixed positions per mode for each difficulty in a single thread and reports the median, 90th percentile and slowest response. Options: `--positions`, `--modes`, `--levels`. Ballistic uses the shipped weights for the mode.
+
+Baseline before custom games (December 1, 2026, physics v31, Node 22.22, Intel i9-14900KF desktop):
+
+| Level | Standard median / p90 ms | Pulse median / p90 ms |
+| --- | --- | --- |
+| Easy | 21 / 31 | 23 / 28 |
+| Medium | 190 / 225 | 128 / 172 |
+| Hard | 480 / 571 | 267 / 279 |
+| Insane | 1,076 / 1,356 | 597 / 743 |
+| Ububall God | 1,841 / 2,182 | 1,102 / 1,476 |
+| Ballistic | 2,090 / 2,764 | 1,646 / 1,939 |
+
+Phone timings still need measuring in a phone browser. Custom-game timing budgets, including 8v8, are agreed against this baseline.
+
 ## Study policy moves from the same position
 
 ```powershell
