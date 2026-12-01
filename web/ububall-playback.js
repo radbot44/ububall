@@ -27,14 +27,33 @@
     return sim;
   }
 
-  function onlineOrder(items, seat) {
-    return seat ? [...items.slice(3, 6), ...items.slice(0, 3), ...items.slice(6)] : items;
+  function layoutOf(src) {
+    const Rules = getRules();
+    if (!src) return Rules.LAYOUT_3V3;
+    if (Array.isArray(src)) return Rules.layoutFromBodies(src);
+    if (src.counts && src.skaters) return src;
+    if (src.settings?.roster) return Rules.rosterLayout(src);
+    return Rules.LAYOUT_3V3;
+  }
+
+  function onlineOrder(items, seat, layout = null) {
+    if (!seat) return items;
+    const L = layout ? layoutOf(layout)
+      : (Array.isArray(items) && items.length > 0 && items[0] && typeof items[0] === 'object' && 'team' in items[0]
+        ? layoutOf(items) : getRules().LAYOUT_3V3);
+    const [n0, n1] = L.counts;
+    return [...items.slice(n0, n0 + n1), ...items.slice(0, n0), ...items.slice(n0 + n1)];
   }
 
   // Maps simulation bodies (server seat-0 order and coordinates) onto the displayed bodies.
-  const viewIndex = (i, seat) => seat ? (i < 3 ? i + 3 : i < 6 ? i - 3 : 6) : i;
+  function viewIndex(i, seat, layout = null) {
+    if (!seat) return i;
+    const L = layout ? layoutOf(layout) : getRules().LAYOUT_3V3;
+    const [n0, n1] = L.counts;
+    return i < n0 ? i + n1 : i < n0 + n1 ? i - n0 : i;
+  }
 
-  function applySeatTransform(src, dst, i, seat = 0, mirror = STANDARD_MIRROR) {
+  function applySeatTransform(src, dst, i, seat = 0, mirror = STANDARD_MIRROR, layout = null) {
     if (seat) {
       dst.x = mirror.x - src.x; dst.y = mirror.y - src.y;
       dst.vx = -src.vx; dst.vy = -src.vy;
@@ -55,8 +74,10 @@
     } else {
       delete dst.stickOffset;
     }
-    dst.team = i < 3 ? 0 : i < 6 ? 1 : -1;
-    if (i < 6) dst.slot = i % 3;
+    const L = layout ? layoutOf(layout) : getRules().LAYOUT_3V3;
+    const leftN = seat ? L.counts[1] : L.counts[0];
+    dst.team = i < leftN ? 0 : i < L.skaters ? 1 : -1;
+    if (i < L.skaters) dst.slot = i < leftN ? i : i - leftN;
     else {
       delete dst.slot;
       if (src.strikerTeam !== undefined || dst.strikerTeam !== undefined) {
@@ -67,19 +88,20 @@
   }
 
   // Pure simulation-to-simulation seat transform (used when taking over a replay from seat 1).
-  function transformSimSeat(sim, seat = 0, mirror = STANDARD_MIRROR) {
-    return onlineOrder(structuredClone(sim), seat).map((b, i) => applySeatTransform(b, b, i, seat, mirror));
+  function transformSimSeat(sim, seat = 0, mirror = STANDARD_MIRROR, layout = null) {
+    const L = layout ? layoutOf(layout) : layoutOf(sim);
+    return onlineOrder(structuredClone(sim), seat, L).map((b, i) => applySeatTransform(b, b, i, seat, mirror, L));
   }
 
   // The server's fouls as this seat sees them: teams swapped and the rink turned half round.
-  function viewFouls(ububallMatch, f, seat) {
+  function viewFouls(ububallMatch, f, seat, layout = null) {
     if (!f) return ububallMatch.newFouls();
     if (!seat) return structuredClone(f);
     return {
       ...f,
       crease: [f.crease[1], f.crease[0]],
       corner: f.corner === null ? null : 3 - f.corner,
-      cards: f.cards.map(i => viewIndex(i, seat))
+      cards: f.cards.map(i => viewIndex(i, seat, layout))
     };
   }
 
@@ -126,14 +148,17 @@
       { ububallMatch, syncViewBodies } = {}
     ) => {
       state.roster = roster;
+      state.fieldView.rules = recording.rules;
+      state.fieldView.mode = ububallMatch.builtInId(recording.rules);
       state.simBodies = simBodies;
       syncViewBodies?.(simBodies, 0);
       state.scores = scores;
       state.turn = turn;
       state.fouls = fouls;
       if (ububallMatch) {
-        state.play = ububallMatch.newPlay();
-        state.tally = ububallMatch.newTally();
+        const L = layoutOf(recording.rules);
+        state.play = ububallMatch.newPlay(null, L.skaters);
+        state.tally = ububallMatch.newTally(L.skaters);
       }
       state.roundTurns = roundTurns;
       state.matchTicks = 0;
@@ -346,9 +371,10 @@
     } = deps;
     const PROJECTED_STATIC = new WeakMap();
 
-    function projectBody(cb, vb, i, seat = 0, entries = getEntries(), anonymous = getAnonymous()) {
+    function projectBody(cb, vb, i, seat = 0, entries = getEntries(), anonymous = getAnonymous(), layout = null) {
+      const L = layout || layoutOf(state?.fieldView?.rules);
       const armed = vb.superArm;
-      applySeatTransform(cb, vb, i, seat, getMirror());
+      applySeatTransform(cb, vb, i, seat, getMirror(), L);
       vb.playerIndex = i;
       vb.omega = cb.omega;
       vb.radius = cb.radius;
@@ -358,7 +384,7 @@
       vb.maxSpin = cb.maxSpin;
       vb.curveMult = cb.curveMult;
       vb.curveFactor = cb.curveFactor;
-      if (i < 6) {
+      if (i < L.skaters) {
         const entry = entries ? entries[i] : null;
         const hasModel = Boolean(entry?.model);
         const classic = hasModel && isClassicMode();
@@ -445,22 +471,25 @@
 
     function viewBodies(items, seat = 0, entries = getEntries(), anonymous = getAnonymous()) {
       if (!items) return [];
-      return onlineOrder(items, seat).map((cb, i) => projectBody(cb, {}, i, seat, entries, anonymous));
+      const L = layoutOf(items);
+      return onlineOrder(items, seat, L).map((cb, i) => projectBody(cb, {}, i, seat, entries, anonymous, L));
     }
 
     function toViewBody(cb, sim = getShownSim(), seat = getShownSeat(), targetBodies = getTargetBodies()) {
       if (!cb) return null;
       const idx = sim?.indexOf(cb);
       if (idx === undefined || idx < 0) return cb;
-      return targetBodies?.[viewIndex(idx, seat)] || cb;
+      return targetBodies?.[viewIndex(idx, seat, layoutOf(sim))] || cb;
     }
 
     function syncViewBodies(sim = getShownSim(), seat = getShownSeat(), targetBodies = getTargetBodies(), anonymous = getAnonymous(), meters = getDirtyMeters(), entries = getEntries()) {
       if (!sim || !targetBodies) return targetBodies;
+      const L = layoutOf(sim);
+      if (targetBodies.length !== sim.length) targetBodies.length = sim.length;
       for (let i = 0; i < sim.length; i++) {
-        const vi = viewIndex(i, seat);
+        const vi = viewIndex(i, seat, L);
         const vb = targetBodies[vi] ||= {};
-        projectBody(sim[i], vb, vi, seat, entries, anonymous);
+        projectBody(sim[i], vb, vi, seat, entries, anonymous, L);
         if (meters) meters.add(vb);
       }
       return targetBodies;
@@ -471,18 +500,19 @@
     // while deferring full static trait projection and dirtyMeters updates to once per frame.
     function syncTickBodies(sim = getShownSim(), seat = getShownSeat(), targetBodies = getTargetBodies()) {
       if (!sim || !targetBodies) return targetBodies;
-      const mirror = getMirror();
+      if (targetBodies.length !== sim.length) return syncViewBodies(sim, seat, targetBodies);
+      const mirror = getMirror(), L = layoutOf(sim);
       for (let i = 0; i < sim.length; i++) {
-        const vi = viewIndex(i, seat);
+        const vi = viewIndex(i, seat, L);
         const vb = targetBodies[vi];
         if (!vb || vb.playerIndex !== vi) {
           return syncViewBodies(sim, seat, targetBodies);
         }
         const cb = sim[i];
-        applySeatTransform(cb, vb, vi, seat, mirror);
+        applySeatTransform(cb, vb, vi, seat, mirror, L);
         vb.omega = cb.omega;
         vb.radius = cb.radius;
-        if (vi < 6) {
+        if (vi < L.skaters) {
           vb.reach = cb.reach;
           vb.meter = cb.meter ?? 0;
           vb.daze = cb.daze || 0;
@@ -537,9 +567,9 @@
       if (!sim || !targetBodies) return targetBodies;
       const t = alpha <= 0 ? 0 : (alpha >= 1 ? 1 : alpha);
       const canBlend = hasPrevPose && prevPoseLen === sim.length && prevSeat === seat && t < 1 - 1e-6;
-      const flip = Boolean(seat), mirror = getMirror();
+      const flip = Boolean(seat), mirror = getMirror(), L = layoutOf(sim);
       for (let i = 0; i < sim.length; i++) {
-        const vi = viewIndex(i, seat), vb = targetBodies[vi];
+        const vi = viewIndex(i, seat, L), vb = targetBodies[vi];
         if (!vb) continue;
         const cb = sim[i];
         const tx = flip ? mirror.x - cb.x : cb.x;
@@ -567,6 +597,7 @@
 
   function createPlaybackDriver({
     P,
+    getPhysics = () => P,
     ububallMatch,
     clockNow,
     impact,
@@ -598,11 +629,12 @@
     }
 
     function stepPostGoalFrame(sim, fx, syncFn, trace = false) {
+      const P = getPhysics();
       P.stepPostGoal(sim, P.DT, fx.hit || fx.collide, fx.wall, fx.shock || fx.shockwave, fx.super);
       syncFn();
       if (trace) traceGuide(sim);
       recordTrails();
-      if (!P.settled(sim.slice(0, 6))) return false;
+      if (!P.settled(sim.slice(0, ububallMatch.skaterEndOf(sim)))) return false;
       P.stop(sim);
       syncFn();
       return true;
@@ -1162,9 +1194,12 @@
       state.cpuDone = false;
       state.cpuClient?.cancel?.();
       if (state.online?.active) return;
-      state.cpu = Array.isArray(initialPlans) && initialPlans.length === 3
+      const L = layoutOf(state.fieldView.rules);
+      const cpuCount = L.counts[1];
+      const worldCpu = ububallCPU.forRules ? ububallCPU.forRules(state.fieldView.rules) : ububallCPU;
+      state.cpu = Array.isArray(initialPlans) && initialPlans.length === cpuCount
         ? initialPlans
-        : ububallCPU.cpuPlans(state.simBodies, () => .5, state.scores);
+        : worldCpu.cpuPlans(state.simBodies, () => .5, state.scores);
       const turns = !state.demo ? state.recording?.turns : null;
       let history;
       if (turns?.length) {
@@ -1177,7 +1212,7 @@
           if (isKick) rt = 0;
           const curRt = rt++;
           if (i < startIdx) continue;
-          if (!t?.bodies || t.bodies.length < 7 || !t.plans || t.plans.length < 6) continue;
+          if (!t?.bodies || t.bodies.length < L.total || !t.plans || t.plans.length < L.skaters) continue;
           history.push({
             roundTurns: isKick ? 0 : Math.max(1, curRt),
             bodies: t.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })),
@@ -1197,7 +1232,7 @@
         fouls: state.fouls,
         clock: state.matchTicks,
         roundTurns: state.roundTurns,
-        play: ububallMatch.newPlay(state.play)
+        play: ububallMatch.newPlay(state.play, L.skaters)
       }, { level: state.demo ? demoLevels[1] : state.cpuLevel, seed, history }).then(result => {
         if (generation !== state.cpuGeneration || !result || state.online?.active) return;
         if (result.error) console.warn('CPU search unavailable; using baseline plan.');
@@ -1393,9 +1428,10 @@
       if (!playableShot() || state.theater || e.ctrlKey || e.altKey || e.metaKey) return;
       if (doc?.querySelector?.('dialog[open]') || e.target?.closest?.('button, a, input, select, textarea, [tabindex], [contenteditable]')) return;
 
+      const ownCount = Math.max(1, state.plans?.length || layoutOf(state.fieldView?.rules).counts[0]);
       if (e.key === ' ') {
         e.preventDefault();
-        state.selected = (state.selected + 1) % 3;
+        state.selected = (state.selected + 1) % ownCount;
         fn('sync')?.(); fn('draw')?.();
         return;
       }
@@ -1404,11 +1440,14 @@
         $('launch')?.click?.();
         return;
       }
-      if (e.key === '1' || e.key === '2' || e.key === '3') {
-        e.preventDefault();
-        state.selected = Number(e.key) - 1;
-        fn('sync')?.(); fn('draw')?.();
-        return;
+      if (e.key >= '1' && e.key <= '8') {
+        const idx = Number(e.key) - 1;
+        if (idx < ownCount) {
+          e.preventDefault();
+          state.selected = idx;
+          fn('sync')?.(); fn('draw')?.();
+          return;
+        }
       }
       if (e.key === 'g' || e.key === 'G') {
         e.preventDefault();
@@ -1654,7 +1693,7 @@
         syncReplayTick();
         const seat = shownSeat();
         const sSign = seat ? -1 : 1;
-        const viewIdx = seat ? (idx < 3 ? idx + 3 : idx - 3) : idx;
+        const viewIdx = viewIndex(idx, seat, layoutOf(shownSim()));
         fn('handleLaunch')?.(replayView(body), viewIdx, kind, preVx * sSign, preVy * sSign, postVx * sSign, postVy * sSign, strength);
       }
     };
@@ -1685,7 +1724,7 @@
       fn('clearPose')?.();
       fn('clearEffects')?.();
       syncReplay();
-      viewBodies.slice(0, 6).forEach(b => state.dirtyMeters?.add(b));
+      viewBodies.slice(0, getMatch().skaterEndOf(viewBodies)).forEach(b => state.dirtyMeters?.add(b));
       fn('sync')?.(); fn('draw')?.();
     }
 
@@ -1741,7 +1780,7 @@
             nextReplaySegment();
             fn('clearPose')?.();
           }
-          if (P.step(r.sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super) !== null && P.ballOnFire(r.sim[6]) && state.fieldEffects?.netFire) {
+          if (P.step(r.sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super) !== null && P.ballOnFire(ububallMatch.ballOf(r.sim)) && state.fieldEffects?.netFire) {
             state.fieldEffects.netFire.lit = true;
           }
           r.tick++; r.played++;
@@ -1849,15 +1888,17 @@
     }
 
     function makeGuide(sim, plans, seat, guideTurn, guideScores) {
+      const L = layoutOf(sim);
       const start = fn('viewBodies')(sim, seat);
       return {
         turn: guideTurn,
         goals: guideScores[0] + guideScores[1],
         seat,
+        layout: L,
         ticks: 0,
         start,
         paths: start.map(b => [b.x, b.y]),
-        moves: onlineOrder(plans, seat).map(p => ({ ...p, angle: p.angle + (seat ? Math.PI : 0) }))
+        moves: onlineOrder(plans, seat, L).map(p => ({ ...p, angle: p.angle + (seat ? Math.PI : 0) }))
       };
     }
 
@@ -1869,7 +1910,8 @@
       if (!pathGuide || ++pathGuide.ticks % 3) return;
       const { seat, paths } = pathGuide;
       const mirror = seatMirror(getP());
-      sim.forEach((b, c) => paths[viewIndex(c, seat)].push(seat ? mirror.x - b.x : b.x, seat ? mirror.y - b.y : b.y));
+      const L = pathGuide.layout || layoutOf(sim);
+      sim.forEach((b, c) => paths[viewIndex(c, seat, L)].push(seat ? mirror.x - b.x : b.x, seat ? mirror.y - b.y : b.y));
     }
 
     function guideShown(key, g) {
@@ -1913,7 +1955,7 @@
           phase: launchState ? 'play' : state.phase,
           fouls: { crease: [...state.fouls.crease], corner: state.fouls.corner, cornerTurns: state.fouls.cornerTurns, cards: [...(state.fouls.cards || [])] },
           tally: state.tally,
-          play: ububallMatch.newPlay(state.play),
+          play: ububallMatch.newPlay(state.play, layoutOf(state.fieldView.rules).skaters),
           roundTurns: state.roundTurns,
           matchTicks: state.matchTicks,
           roster: state.roster.map(entryData),
@@ -1931,29 +1973,30 @@
 
     function kickoff(isNewMatch = false) {
       const P = getP(), ububallMatch = getMatch();
+      const rules = state.fieldView.rules;
+      const L = layoutOf(rules);
       fn('clearEffects')?.();
       if (state.fieldEffects) {
         state.fieldEffects.kickoffGlow = 1;
         state.fieldEffects.netFire = null;
       }
-      state.play = ububallMatch.newPlay();
+      state.play = ububallMatch.newPlay(null, L.skaters);
       state.scoringPlayer = null;
       state.roundTurns = 0;
       state.fouls = ububallMatch.newFouls();
       if (isNewMatch) {
         state.matchTicks = 0;
-        state.tally = ububallMatch.newTally();
+        state.tally = ububallMatch.newTally(L.skaters);
         fn('closeSummary')?.();
         state.cpuMatchSeed = (Math.random() * 0x100000000) >>> 0;
       }
       const oldBodies = state.authoritativeBodies || state.simBodies;
       state.authoritativeBodies = null;
-      const result = P.kickoff();
+      const result = ububallMatch.kickoff(P, rules, state.stats);
       const entries = state.fieldView?.entries || [];
-      const rules = state.fieldView.rules;
       const classic = Boolean(fn('classicMode')?.());
       const resSuper = (e, i) => fn('resolveEquippedSuper') ? fn('resolveEquippedSuper')(e, i) : resolveEquippedSuper(P, e, i);
-      result.slice(0, 6).forEach((b, i) => {
+      result.slice(0, L.skaters).forEach((b, i) => {
         ububallMatch.applyStats(P, b, state.stats[i], rules);
         const entry = entries[i];
         if (entry?.model) {
@@ -1978,18 +2021,18 @@
       state.simBodies = result;
       fn('syncViewBodies')?.(state.simBodies, 0);
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
-      viewBodies.slice(0, 6).forEach(b => { b.superArm = false; });
+      viewBodies.slice(0, L.skaters).forEach(b => { b.superArm = false; });
       return viewBodies;
     }
 
     function restoreActiveMatch() {
-      const P = getP(), ubu = getUbu(), ububallMatch = getMatch(), ububallReplay = getReplayMod();
+      const basePhysics = deps.P ?? state.P, ubu = getUbu(), ububallMatch = getMatch(), ububallReplay = getReplayMod();
       const clearFn = fn('clearActiveMatch') ?? clearActiveMatch;
       try {
         const raw = getStorage()?.getItem?.('ububall-active-match');
         if (!raw) return false;
         const saved = JSON.parse(raw);
-        if (!saved || saved.version !== ububallMatch.VERSION || saved.physics !== P.VERSION || !saved.bodies || !saved.roster || !saved.teamEntries) {
+        if (!saved || saved.version !== ububallMatch.VERSION || saved.physics !== basePhysics.VERSION || !saved.bodies || !saved.roster || !saved.teamEntries) {
           clearFn();
           return false;
         }
@@ -2003,6 +2046,14 @@
         state.cpuLevel = validCpuLevels.includes(saved.level) ? saved.level : 'medium';
         state.fieldView.mode = state.cpuMode;
         state.fieldView.rules = savedRules;
+        const P = getP();
+        const L = layoutOf(savedRules);
+        if (!Array.isArray(saved.roster) || saved.roster.length !== L.counts[0] ||
+            !Array.isArray(saved.teamEntries) || saved.teamEntries.length !== L.skaters ||
+            !Array.isArray(saved.bodies) || saved.bodies.length !== L.total) {
+          clearFn();
+          return false;
+        }
         const doc = getDoc();
         const radio = doc?.querySelector?.(`input[name="cpu-level"][value="${state.cpuLevel}"]`);
         if (radio) radio.checked = true;
@@ -2023,13 +2074,13 @@
         state.scores = [...saved.scores];
         state.turn = saved.turn;
         state.fouls = { ...ububallMatch.newFouls(), ...saved.fouls };
-        state.tally = saved.tally || ububallMatch.newTally();
+        state.tally = saved.tally?.goals?.length === L.skaters ? saved.tally : ububallMatch.newTally(L.skaters);
         state.recording = saved.recording || ububallReplay.create({
           rules: state.fieldView.rules,
           names: ['You', 'CPU'],
           ubus: state.fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper?.id ?? null }))
         });
-        state.play = ububallMatch.newPlay(saved.play);
+        state.play = ububallMatch.newPlay(saved.play, L.skaters);
         state.matchTicks = saved.matchTicks ?? 0;
         state.roundTurns = saved.roundTurns ?? 0;
         if (saved.matchTicks == null || saved.roundTurns == null) {
@@ -2042,12 +2093,12 @@
           state.matchTicks = saved.matchTicks ?? ticks;
           state.roundTurns = saved.roundTurns ?? turns;
         }
-        const restored = ububallReplay.restore(saved.bodies, ububallMatch.physics(P, savedRules));
+        const restored = ububallReplay.restore(saved.bodies, P);
         if (saved.matchTicks == null) {
           for (const b of restored) if (b.meterTick > state.matchTicks) delete b.meterTick;
         }
         fn('buildTeam')?.();
-        restored.slice(0, 6).forEach((b, i) => {
+        restored.slice(0, L.skaters).forEach((b, i) => {
           const entry = state.fieldView.entries[i];
           if (entry?.model) {
             b.personality = entry.model.personality;
@@ -2062,8 +2113,8 @@
         state.selected = 0;
         state.drag = null;
 
-        if (saved.phase === 'play' && Array.isArray(saved.turnPlans) && saved.turnPlans.length === 6) {
-          state.plans = saved.turnPlans.slice(0, 3);
+        if (saved.phase === 'play' && Array.isArray(saved.turnPlans) && saved.turnPlans.length === L.skaters) {
+          state.plans = saved.turnPlans.slice(0, L.counts[0]);
           (fn('recordSegment') ?? recordSegment)(state.simBodies, saved.turnPlans);
           (fn('beginGuide') ?? beginGuide)(state.simBodies, saved.turnPlans, 0);
           const liveFx = deps.liveFx ?? state.liveFx;
@@ -2075,20 +2126,20 @@
         } else {
           state.phase = 'plan';
           fn('dirtyPrediction')?.();
-          if (Array.isArray(saved.plans) && saved.plans.length === 3) {
+          if (Array.isArray(saved.plans) && saved.plans.length === L.counts[0]) {
             state.plans = saved.plans;
           } else {
-            state.plans = Array.from({ length: 3 }, () => fn('idlePlan')());
+            state.plans = Array.from({ length: L.counts[0] }, () => fn('idlePlan')());
           }
           fn('startPlanClock')?.();
-          if (saved.cpuDone && Array.isArray(saved.cpu) && saved.cpu.length === 3) {
+          if (saved.cpuDone && Array.isArray(saved.cpu) && saved.cpu.length === L.counts[1]) {
             state.cpu = saved.cpu;
             state.cpuDone = true;
             state.cpuReady = Promise.resolve();
           } else {
-            fn('prepareCPU')?.(Array.isArray(saved.cpu) && saved.cpu.length === 3 ? saved.cpu : null);
+            fn('prepareCPU')?.(Array.isArray(saved.cpu) && saved.cpu.length === L.counts[1] ? saved.cpu : null);
           }
-          fn('say')?.('Plan your next three launches.');
+          fn('say')?.(L.counts[0] === 1 ? 'Plan your next launch.' : 'Plan your next launches.');
         }
         fn('sync')?.();
         fn('draw')?.();
@@ -2109,16 +2160,18 @@
       state.fieldView.mode = state.cpuMode;
       // Custom rules from New match, otherwise the chosen mode's built-in ones.
       state.fieldView.rules = state.cpuRules ?? getRules().builtIn(state.cpuMode);
+      const L = layoutOf(state.fieldView.rules);
       const doc = getDoc();
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
       fn('showMode')?.(state.fieldView.rules);
-      state.cpuTeam = fn('starterEntries')('cpu', 'CPU ubu');
+      const homeTeam = fn('fitRoster') ? fn('fitRoster')(team, L.counts[0]) : team.slice(0, L.counts[0]);
+      state.cpuTeam = fn('starterEntries')('cpu', 'CPU ubu', L.counts[1]);
       const classic = Boolean(fn('classicMode')?.());
       const normalStats = fn('normalStats');
-      state.stats = [...team, ...state.cpuTeam].map(entry => classic ? normalStats() : { ...(entry.model.stats || normalStats()) });
+      state.stats = [...homeTeam, ...state.cpuTeam].map(entry => classic ? normalStats() : { ...(entry.model.stats || normalStats()) });
       fn('stopFanfare')?.();
       fn('gameAudio')?.()?.stop?.();
-      state.roster = [...team];
+      state.roster = [...homeTeam];
       state.fieldView.entries = [...state.roster, ...state.cpuTeam];
       state.fieldView.bodies = kickoff(true);
       fn('buildTeam')?.();
@@ -2128,12 +2181,12 @@
         state.recording = ububallReplay.create({
           rules: state.fieldView.rules,
           names: ['You', 'CPU'],
-          ubus: state.fieldView.bodies.slice(0, 6).map((b, i) => ({ dna: state.fieldView.entries[i].dna, super: b.equippedSuper?.id ?? null }))
+          ubus: state.fieldView.bodies.slice(0, L.skaters).map((b, i) => ({ dna: state.fieldView.entries[i].dna, super: b.equippedSuper?.id ?? null }))
         });
       }
       if (standby) {
         fn('dirtyPrediction')?.();
-        state.plans = Array.from({ length: 3 }, () => fn('idlePlan')());
+        state.plans = Array.from({ length: L.counts[0] }, () => fn('idlePlan')());
         fn('sync')?.();
       } else {
         fn('resetPlans')?.();
@@ -2157,23 +2210,24 @@
         { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null },
         state.fouls, state.tally
       );
+      const L = layoutOf(state.fieldView.rules);
       fn('syncViewBodies')?.(state.simBodies, 0);
       fn('clearDiscontinuousTrails')?.(before);
-      if (state.fouls.faceoff) state.play = ububallMatch.newPlay();
+      if (state.fouls.faceoff) state.play = ububallMatch.newPlay(null, L.skaters);
       (fn('noteTurn') ?? noteTurn)(ticks, goal === null ? null : { team: goal, label: call.label, scorer: call.own ? null : call.scorer, assist: call.assist }, state.fouls.cards);
       fn('announceFouls')?.();
       if (goal !== null) ububallMatch.noteScore(state.tally, state.scores);
       state.roundTurns++;
       state.matchTicks += ticks;
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
-      viewBodies.slice(0, 6).forEach(b => state.dirtyMeters?.add(b));
+      viewBodies.slice(0, L.skaters).forEach(b => state.dirtyMeters?.add(b));
       state.accumulator = 0; state.layoutDirty = true;
       if (goal !== null) {
         const celebSim = structuredClone(state.simBodies);
         P.stop(state.simBodies);
         state.authoritativeBodies = structuredClone(state.simBodies);
-        state.phase = state.scores[goal] >= 5 ? 'over' : 'goal';
-        fn('celebrate')?.(goal, viewBodies[6], call.label, call.own ? null : viewBodies[call.scorer] || null);
+        state.phase = state.scores[goal] >= ububallMatch.goalsToWin(state.fieldView.rules) ? 'over' : 'goal';
+        fn('celebrate')?.(goal, ububallMatch.ballOf(viewBodies), call.label, call.own ? null : viewBodies[call.scorer] || null);
         if (call.assist !== null) fn('popup')?.(viewBodies[call.assist], 'Assist');
         if (state.phase === 'over') {
           if (state.recording) {
@@ -2182,7 +2236,7 @@
           }
           (fn('clearActiveMatch') ?? clearActiveMatch)();
         }
-        const scorer = viewBodies[call.scorer] || viewBodies.slice(goal * 3, goal * 3 + 3)[0];
+        const scorer = viewBodies[call.scorer] || viewBodies[goal === 0 ? 0 : L.counts[0]];
         const perfNow = getPerf()?.now?.() ?? 0;
         state.goalReplayAt = perfNow + ububallMatch.GOAL_REPLAY_DELAY + 800;
         state.goalReplayDelayMs = ububallMatch.GOAL_REPLAY_DELAY + 800;
@@ -2363,13 +2417,15 @@
           pgState.steps = 0;
           fn('syncViewBodies')?.(celebSim, seat);
           const viewBodies = state.fieldView?.bodies || state.bodies || [];
+          const L = layoutOf(replay.simBodies);
           const viewGoal = replay.goal === seat ? 0 : 1;
-          const toViewIdx = index => index == null ? null : viewIndex(index, seat);
-          fn('celebrate')?.(viewGoal, viewBodies[6], replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null);
+          const toViewIdx = index => index == null ? null : viewIndex(index, seat, L);
+          fn('celebrate')?.(viewGoal, ububallMatch.ballOf(viewBodies), replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null);
           if (fn('ballOnFire')?.()) fn('lightNet')?.(viewGoal);
           if (toViewIdx(replay.assist) !== null) fn('popup')?.(viewBodies[toViewIdx(replay.assist)], 'Assist');
           const viewScorerIndex = toViewIdx(replay.scorer);
-          const scorer = viewScorerIndex !== null ? viewBodies[viewScorerIndex] : viewBodies[viewGoal * 3];
+          const ownCount = seat ? L.counts[1] : L.counts[0];
+          const scorer = viewScorerIndex !== null ? viewBodies[viewScorerIndex] : viewBodies[viewGoal === 0 ? 0 : ownCount];
           state.scoringPlayer = scorer;
           const [home, them] = onlineNames(state.online.state), scoringTeam = viewGoal === 0 ? home : them;
           const scorerName = scorer?.name || (state.online.spectating ? `${scoringTeam}'s ubu` : viewGoal === 0 ? 'Your ubu' : `${them}'s ubu`);
@@ -2478,10 +2534,12 @@
         if (state.onlinePhase === 'over' && s.phase !== 'over') fn('closeSummary')?.();
         if (!s.game) { state.phase = 'waiting'; state.onlineReplay = null; fn('sync')?.(); fn('draw')?.(); return; }
         const rosterKey = JSON.stringify(s.rosters);
+        const L = layoutOf(state.fieldView.rules);
+        const ownN = s.seat ? L.counts[1] : L.counts[0];
         const ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
         if (rosterKey !== state.onlineRoster) {
           state.onlineRoster = rosterKey;
-          state.fieldView.entries = onlineOrder(s.rosters.flat(), s.seat).map((entry, idx) => {
+          state.fieldView.entries = onlineOrder(s.rosters.flat(), s.seat, L).map((entry, idx) => {
             const model = ubu.decode(ubu.fromCode(entry.dna));
             const mastery = P.superMastery(model.supers, entry.superId);
             const serial = entry.serial || null;
@@ -2501,13 +2559,13 @@
         state.onlinePhase = s.phase;
         state.onlineDisconnected = false;
         const viewBodies = state.fieldView?.bodies || state.bodies || [];
-        const armed = viewBodies.slice(0, 3).map(b => Boolean(b.superArm));
+        const armed = viewBodies.slice(0, ownN).map(b => Boolean(b.superArm));
         if (s.spectator || fresh || !(s.planOpen ?? s.connected.every(Boolean)) || s.locked[s.seat]) state.drag = null;
         if (fresh) {
           fn('dirtyPrediction')?.();
           state.onlineTurn = s.turn; state.scoringPlayer = null; fn('clearEffects')?.();
-          const ball = s.game.bodies[6];
-          if (s.phase === 'plan' && ball.x === 500 && ball.y === 300 && state.fieldEffects) state.fieldEffects.kickoffGlow = 1;
+          const ball = ububallMatch.ballOf(s.game.bodies);
+          if (s.phase === 'plan' && ball && ball.x === P.rink.cx && ball.y === P.rink.cy && state.fieldEffects) state.fieldEffects.kickoffGlow = 1;
         }
         if (s.phase !== 'resolving' || fresh || (state.onlineReplay && state.onlineReplay.turn !== s.replay?.turn)) {
           state.postGoal = null; fn('endGoalReplay')?.(); fn('stopFanfare')?.();
@@ -2518,10 +2576,10 @@
         }
         if (before) fn('clearDiscontinuousTrails')?.(before);
         if (!s.replay) {
-          const vfFn = fn('viewFouls') ?? ((f, st) => viewFouls(ububallMatch, f, st));
-          state.fouls = vfFn(s.game.fouls, s.seat);
+          const vfFn = fn('viewFouls') ?? ((f, st, lay) => viewFouls(ububallMatch, f, st, lay));
+          state.fouls = vfFn(s.game.fouls, s.seat, L);
         }
-        state.stats = onlineOrder(s.game.stats, s.seat);
+        state.stats = onlineOrder(s.game.stats, s.seat, L);
         const goalAlreadyShown = Boolean(state.onlineReplay && state.onlineReplay.turn === s.replay?.turn && state.onlineReplay.goalPlayed);
         const rawScores = (s.phase === 'resolving' && s.replay?.goal !== null && !goalAlreadyShown)
           ? s.game.scores.map((sc, gi) => gi === s.replay.goal ? sc - 1 : sc)
@@ -2529,7 +2587,7 @@
         state.scores = s.seat ? [...rawScores].reverse() : [...rawScores];
         state.turn = s.turn;
         const idlePlanFn = fn('idlePlan') ?? (() => ({ angle: 0, power: 0, spin: 0, guard: false }));
-        if (s.spectator) state.plans = Array.from({ length: 3 }, idlePlanFn);
+        if (s.spectator) state.plans = Array.from({ length: ownN }, idlePlanFn);
         else if (fresh) {
           state.plans = s.moves.map(p => ({
             ...p,
@@ -2544,11 +2602,11 @@
           state.onlineReplay.currentTick = 0;
           state.onlineReplay.simBodies = stripPresentation(structuredClone(s.replay.initialBodies));
           const classic = Boolean(fn('classicMode')?.());
-          const simEntries = Array.isArray(state.fieldView.entries) && state.fieldView.entries.length >= 6
-            ? onlineOrder(state.fieldView.entries, s.seat)
+          const simEntries = Array.isArray(state.fieldView.entries) && state.fieldView.entries.length >= L.skaters
+            ? onlineOrder(state.fieldView.entries, s.seat, s.seat ? { counts: [L.counts[1], L.counts[0]], skaters: L.skaters } : L)
             : null;
           state.onlineReplay.simBodies.forEach((b, i) => {
-            if (i < 6) {
+            if (i < L.skaters) {
               const cached = simEntries?.[i];
               if (cached) {
                 const mastery = classic ? null : (cached.equippedSuper?.bonusTicks !== undefined ? cached.equippedSuper : P.superMastery(cached.model?.supers, cached.equippedSuper?.id));
@@ -2561,7 +2619,7 @@
                 b.superBonusTicks = mastery?.bonusTicks || 0;
                 b.superBonusRefund = mastery?.bonusRefund || 0;
               } else {
-                const entry = (i < 3 ? s.rosters[0]?.[i] : s.rosters[1]?.[i - 3]);
+                const entry = (i < L.counts[0] ? s.rosters[0]?.[i] : s.rosters[1]?.[i - L.counts[0]]);
                 if (entry) {
                   const model = ubu.decode(ubu.fromCode(entry.dna));
                   const mastery = classic ? null : P.superMastery(model.supers, entry.superId);
@@ -2750,7 +2808,7 @@
     function foulInfoLinesImpl() {
       const P = getP(), ububallMatch = getMatch();
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
-      const ubus = viewBodies.slice(0, 6);
+      const ubus = viewBodies.slice(0, ububallMatch.skaterEndOf(viewBodies));
       if (state.foulInfo.kind === 'corner') {
         const [home, away] = (fn('cornerTeams')?.() || [[], []]).map(list => list.length);
         return ['Corner stalling', [
@@ -2972,7 +3030,8 @@
         const q = screenPoint(p);
         return Math.hypot(q.x - event.clientX, (q.y + extraY) - event.clientY) <= radius * scale;
       };
-      const own = (state.fieldView?.bodies || state.bodies || []).slice(0, 3);
+      const ownCount = state.plans?.length || layoutOf(state.fieldView?.rules).counts[0];
+      const own = (state.fieldView?.bodies || state.bodies || []).slice(0, ownCount);
       const impFn = fn('impulseGeometry');
       const arrow = own.findIndex((b, i) => { const a = impFn(b, state.plans[i]); return a.visible && near(a); });
       if (arrow >= 0) return { mode: 'arrow', index: arrow };
@@ -3505,7 +3564,8 @@
       if (!viewCanvas._webglComposite) {
         const bodies = view.bodies || [];
         const skaters = state.skaters || [];
-        for (let i = 0; i < 6; i++) {
+        const skaterCount = getMatch()?.skaterEndOf?.(bodies) ?? Math.min(bodies.length, skaters.length);
+        for (let i = 0; i < skaterCount; i++) {
           const b = bodies[i], node = skaters[i];
           const art = node?.firstChild || node?.querySelector?.('canvas,img') || null;
           if (!b || !art) continue;
@@ -3825,13 +3885,14 @@
       const startBtn = $('sheet-start');
       if (startBtn) startBtn.hidden = !shortcut;
       if (shortcut) {
-        const complete = state.draft.length === 3 && state.draft.every(entry => entry?.model);
+        const allowCustom = Boolean(fn('customOn')?.());
+        const complete = allowCustom ? state.draft.length >= 1 : (state.draft.length === 3 && state.draft.every(entry => entry?.model));
         const signed = Boolean(fn('signedIn')?.());
-        const slots = complete && signed ? fn('teamSlotsOf')?.(state.draft) : null;
+        const slots = state.draft.length === 3 && state.draft.every(entry => entry?.model) && signed ? fn('teamSlotsOf')?.(state.draft) : null;
         const selectedTeam = state.savedTeams?.teams?.[state.teamIndex];
         const same = fn('sameSlots');
         const name = same?.(slots, selectedTeam?.slots) ? selectedTeam.name : state.savedTeams?.teams?.find(team => same?.(slots, team.slots))?.name;
-        if (startBtn) startBtn.disabled = !complete || (signed && !slots);
+        if (startBtn) startBtn.disabled = !complete || (!allowCustom && signed && !slots);
         const nameEl = $('sheet-team-name');
         if (nameEl) { nameEl.textContent = name || ''; nameEl.hidden = !name; }
         $('sheet-team-preview')?.replaceChildren?.(...state.draft.filter(entry => entry?.model).map(entry =>
@@ -4394,17 +4455,18 @@
     for (const [k, v] of Object.entries({ ...projector, PRESENTATION_KEYS, stripPresentation, onlineOrder, viewIndex, applySeatTransform, transformSimSeat })) {
       exportMethod(k, v);
     }
-    exportMethod('viewFouls', (f, seat) => viewFouls(context.ububallMatch, f, seat));
+    exportMethod('viewFouls', (f, seat, layout) => viewFouls(context.ububallMatch, f, seat, layout));
     exportMethod('resolveEquippedSuper', (entry, i = 0) => resolveEquippedSuper(context.P, entry, i));
 
     const driver = createPlaybackDriver({
       P: context.P,
+      getPhysics: () => matchPhysics(context.P, state.fieldView?.rules),
       ububallMatch: context.ububallMatch,
       clockNow: () => context.clockNow?.() ?? context.performance?.now?.() ?? 0,
       impact: (ms, shake) => context.impact?.(ms, shake),
       creditSave: (body, own, iron) => context.creditSave?.(body, own, iron),
       popup: (body, text) => context.popup?.(body, text),
-      getBallView: () => (state.fieldView?.bodies || state.bodies || [])[6],
+      getBallView: () => context.ububallMatch.ballOf(state.fieldView?.bodies || state.bodies || []),
       traceGuide: (sim, g) => context.traceGuide?.(sim, g),
       recordTrails: () => context.recordTrails?.()
     });
@@ -4516,6 +4578,7 @@
     PRESENTATION_KEYS,
     matchPhysics,
     seatMirror,
+    layoutOf,
     stripPresentation,
     onlineOrder,
     viewIndex,

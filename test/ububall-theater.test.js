@@ -33,10 +33,15 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
     dna: i === 3 ? masteredDna : ubu.toCode(ubu.randomDNA()),
     super: i === 3 ? masteredSuperId : (i % 8)
   }));
-  const rec = ububallReplay.create({ rules: ububallRules.builtIn('standard'), seat: 1, names: ['Host', 'Challenger'], ubus });
-  const initialSim = P.kickoff();
+  const rules = ububallRules.resolve({ settings: {
+    rink: { width: 1100, height: 560 }, goals: { right: { offset: 84 } }, ice: { ballFriction: 60 }, victory: { goals: 3 }
+  } });
+  const rec = ububallReplay.create({ rules, seat: 1, names: ['Host', 'Challenger'], ubus });
+  const replayPhysics = ububallMatch.physics(P, rules);
+  const initialSim = replayPhysics.kickoff();
   initialSim[0].x = 210; initialSim[0].y = 190; initialSim[0].meter = 25;
   initialSim[3].x = 770; initialSim[3].y = 420; initialSim[3].meter = 65; initialSim[3].stunnedNext = true; initialSim[3].carded = true;
+  initialSim[4].x = 1110; initialSim[4].y = 200;
   initialSim[6].x = 520; initialSim[6].y = 280; initialSim[6].strikerTeam = 1;
   const turnPlans = Array.from({ length: 6 }, () => ({ angle: 0, power: 0.4, spin: 0, superArm: false, guard: false }));
   const t = ububallReplay.addTurn(rec, {
@@ -110,6 +115,22 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
   assert.ok(context.teamEntries[0].equippedSuper.bonusTicks > 0, 'watchReplay preserves superMastery bonusTicks');
   assert.ok(context.teamEntries[0].equippedSuper.copies >= 2, 'watchReplay preserves superMastery copies');
 
+  // The right-side skater reaches a board that lies beyond Standard ice.
+  const live = ububallReplay.restore(t.bodies, replayPhysics);
+  const play = ububallMatch.newPlay();
+  replayPhysics.startTurn(live, t.plans);
+  for (let tick = 0; tick < t.ticks; tick++) {
+    ububallMatch.playTick(replayPhysics, live, play);
+    env.stepReplay(false);
+  }
+  assert.ok(live[4].vx < 0, 'the skater rebounded off the custom boards');
+  assert.deepEqual(ububallReplay.snapshot(context.theater.sim), ububallReplay.snapshot(live));
+
+  const glide = structuredClone(live);
+  replayPhysics.stepPostGoal(live);
+  env.stepPostGoalFrame(glide, {}, dummy);
+  assert.deepEqual(ububallReplay.snapshot(glide), ububallReplay.snapshot(live));
+
   // 2. Take over from replay (playFromHere): seat-1 -> seat-0 transform, mastery preserved, no presentation leaks
   env.playFromHere();
   assert.equal(context.theater, null);
@@ -120,18 +141,24 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
   assert.equal(context.fouls.corner, 3);
   assert.equal(context.roster[0].key, 'replay-0');
   assert.equal(env.onGuestTeam(), false);
+  assert.deepEqual(context.recording.rules.settings.goals, {
+    left: { ...rules.settings.goals.right, offset: -84 }, right: rules.settings.goals.left
+  });
+  assert.equal(context.matchRules, context.recording.rules);
+  assert.deepEqual(context.matchRules.settings.ice, rules.settings.ice);
+  assert.equal(context.matchRules.settings.victory.goals, 3);
 
   for (let i = 0; i < 7; i++) assert.equal(context.bodies[i], displayRefs[i]);
   assert.notEqual(context.simBodies, context.bodies);
-  assert.equal(context.simBodies[0].x, 1000 - 770);
-  assert.equal(context.simBodies[0].y, 600 - 420);
+  assert.equal(context.simBodies[0].x, 1220 - 770);
+  assert.equal(context.simBodies[0].y, 680 - 420);
   assert.equal(context.simBodies[0].meter, 65);
   assert.equal(context.simBodies[0].stunnedNext, true);
   assert.equal(context.simBodies[0].carded, true);
   assert.ok(context.simBodies[0].superBonusTicks > 0);
   assert.ok(context.simBodies[0].equippedSuper.bonusTicks > 0);
-  assert.equal(context.simBodies[3].x, 1000 - 210);
-  assert.equal(context.simBodies[6].x, 1000 - 520);
+  assert.equal(context.simBodies[3].x, 1220 - 210);
+  assert.equal(context.simBodies[6].x, 1220 - 520);
   assert.equal(context.simBodies[6].strikerTeam, 0);
 
   for (let i = 0; i < 7; i++) {
@@ -146,8 +173,9 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
   const launchPlans = Array.from({ length: 6 }, (_, i) => ({
     angle: i === 1 ? 0 : 0.5, power: i === 1 ? 0.8 : 0.2, spin: 0, superArm: false, guard: false
   }));
-  P.startTurn(context.simBodies, launchPlans);
-  const tick = ububallMatch.playTick(P, context.simBodies, context.play, {}, context.tally);
+  const physics = ububallMatch.physics(P, context.matchRules);
+  physics.startTurn(context.simBodies, launchPlans);
+  const tick = ububallMatch.playTick(physics, context.simBodies, context.play, {}, context.tally);
   env.syncViewBodies(context.simBodies, 0);
   assert.equal(tick.goal, null);
   assert.equal(context.bodies[1].x, context.simBodies[1].x);

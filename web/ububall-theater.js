@@ -21,15 +21,18 @@
 
   const silentAudio = new Proxy({}, { get: () => () => null });
   const ownBytes = d => d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
-  const winningTurn = t => Boolean(t.goal) && t.scores[t.goal.team] + 1 >= 5;
+  const winningTurn = (t, target) => Boolean(t.goal) && t.scores[t.goal.team] + 1 >= target;
+  const standardFrame = f => f.x === 0 && f.y === 0 && f.w === 1000 && f.h === 600;
 
   function replayClock(ticks, dt = 1 / 240) {
     const sec = Math.floor(ticks * dt);
     return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   }
 
-  function anonymousName(ububallReplay, i) {
-    return `${ububallReplay.ANONYMOUS[i < 3 ? 0 : 1]} ${i % 3 + 1}`;
+  function anonymousName(ububallReplay, i, leftCount = 3) {
+    return i < leftCount
+      ? `${ububallReplay.ANONYMOUS[0]} ${i + 1}`
+      : `${ububallReplay.ANONYMOUS[1]} ${i - leftCount + 1}`;
   }
 
   // Rounds are numbered by the goals before them.
@@ -206,7 +209,17 @@
     const draw = deps.draw ?? act.draw;
     const WIN_SECONDS = GOAL_CALL_SECONDS + .6;
     const currentReplay = () => getActivePlayback() || getTheater();
-    const anonName = i => anonymousName(ububallReplay, i);
+    const anonName = (i, leftCount = null) => {
+      if (leftCount == null) {
+        const th = currentReplay();
+        if (th?.layout) leftCount = th.seat ? th.layout.counts[1] : th.layout.counts[0];
+        else {
+          const rules = getFieldView()?.rules;
+          leftCount = rules ? ububallMatch.rosterLayout(rules).counts[0] : 3;
+        }
+      }
+      return anonymousName(ububallReplay, i, leftCount);
+    };
     const formatClock = ticks => replayClock(ticks, P.DT);
     const yieldTask = () => new Promise(resolve => {
       const channel = new MessageChannel();
@@ -240,18 +253,23 @@
       } catch {}
     }
 
-    const videoFieldSize = (width = VIDEO.width) => ({
-      width: Math.round(VIDEO.field.width * width / 1920),
-      height: Math.round(VIDEO.field.height * width / 1920)
-    });
+    function videoField(rink, { width, height }) {
+      const k = width / VIDEO.width, f = rink.frame;
+      if (standardFrame(f)) {
+        return { x: VIDEO.field.x * k, y: VIDEO.field.y * k, width: VIDEO.field.width * k, height: VIDEO.field.height * k };
+      }
+      const top = VIDEO.bug * k;
+      const scale = Math.min(width / f.w, (height - top) / f.h);
+      return { x: (width - f.w * scale) / 2, y: top + (height - top - f.h * scale) / 2, width: f.w * scale, height: f.h * scale };
+    }
 
-    function replayEntry(u, i, anon = false) {
+    function replayEntry(u, i, anon = false, leftCount = 3) {
       const model = ubu && u.dna ? ubu.decode(ubu.fromCode(u.dna)) : {
         parts: { fullName: `Ubu ${i + 1}` },
         attributes: {},
         stats: typeof normalStats === 'function' ? normalStats() : {}
       };
-      if (anon) model.parts = { ...model.parts, fullName: anonName(i) };
+      if (anon) model.parts = { ...model.parts, fullName: anonName(i, leftCount) };
       const base = u.super === null || u.super === undefined ? null : P.SUPERS[u.super];
       const equippedSuper = base ? { ...base, ...(P.superMastery ? P.superMastery(model.supers, u.super) : {}) } : null;
       return { key: `replay-${i}`, label: 'Replay ubu', model, dna: u.dna, equippedSuper };
@@ -259,21 +277,29 @@
 
     function createReplaySession(replay, { file = null, speed = 1, paused = false, anonymous = false, exporting = false, clock = null, audio = null, field = null } = {}) {
       const fieldView = getFieldView();
+      const physics = ububallMatch.physics(P, replay.rules);
+      const layout = ububallMatch.rosterLayout(replay.rules);
       const seat = replay.seat ?? 0, anon = Boolean(anonymous || replay.anonymous);
+      const viewLeft = seat ? layout.counts[1] : layout.counts[0];
       const names = anon ? [...ububallReplay.ANONYMOUS] : (seat ? [...replay.names].reverse() : [...replay.names]);
-      const orderedUbus = Array.isArray(replay.ubus) ? onlineOrder(replay.ubus, seat) : [];
+      const orderedUbus = Array.isArray(replay.ubus) ? onlineOrder(replay.ubus, seat, layout) : [];
       const liveEntries = fieldView?.entries ?? null;
       const reuseLive = Array.isArray(liveEntries) && liveEntries.length === orderedUbus.length && orderedUbus.every((u, i) => liveEntries[i]?.dna === u.dna && (liveEntries[i]?.equippedSuper?.id ?? null) === (u.super ?? null));
       const entries = reuseLive ? liveEntries.map((entry, i) => {
         const base = entry.key ? entry : { ...entry, key: `replay-${i}`, label: 'Replay ubu' };
         if (!anon) return base;
-        return { ...base, model: { ...base.model, parts: { ...base.model.parts, fullName: anonName(i) } } };
-      }) : orderedUbus.map((u, i) => replayEntry(u, i, anon));
+        return { ...base, model: { ...base.model, parts: { ...base.model.parts, fullName: anonName(i, viewLeft) } } };
+      }) : orderedUbus.map((u, i) => replayEntry(u, i, anon, viewLeft));
       const canCanvas = exporting && document && typeof document.createElement === 'function';
       const offscreen = canCanvas ? document.createElement('canvas') : null;
       const offscreenBadges = canCanvas ? document.createElement('canvas') : null;
+      const initBodies = () => ububallMatch.kickoff(physics, replay.rules);
       return {
         replay,
+        rules: replay.rules,
+        layout,
+        physics,
+        rink: physics.rink,
         file,
         seat,
         ...ububallReplay.timeline(replay),
@@ -289,13 +315,13 @@
         anonymous: anon,
         names,
         entries,
-        bodies: exporting ? P.kickoff() : (fieldView?.bodies ?? P.kickoff()),
+        bodies: exporting ? initBodies() : (fieldView?.bodies ?? initBodies()),
         sim: null,
         fouls: ububallMatch.newFouls(),
         viewFouls: ububallMatch.newFouls(),
         scores: [0, 0],
         turn: replay.turns?.[0]?.turn ?? 1,
-        plans: Array.from({ length: 3 }, () => (typeof idlePlan === 'function' ? idlePlan() : { angle: 0, power: 0, spin: 0, guard: false })),
+        plans: Array.from({ length: viewLeft }, () => (typeof idlePlan === 'function' ? idlePlan() : { angle: 0, power: 0, spin: 0, guard: false })),
         guide: null,
         portrait: false,
         clock,
@@ -327,21 +353,24 @@
     }
 
     function updateReplayFouls(th) {
-      th.viewFouls = viewFouls(th.fouls, th.seat);
+      th.viewFouls = viewFouls(th.fouls, th.seat, th.layout);
       if (!th.exporting) setFouls(th.viewFouls);
     }
 
     function loadReplayTurn(k, fx, th = currentReplay()) {
       return withPlaybackContext(th, () => {
         const t = th.replay.turns[k];
+        const P = th.physics;
         const replayFx = getReplayFx();
-        th.index = k; th.tick = 0; th.called = th.crowned = false; th.sim = ububallReplay.restore(t.bodies, ububallMatch.physics(P, th.replay.rules));
+        const layout = th.layout || ububallMatch.rosterLayout(th.rules);
+        const viewLeft = th.seat ? layout.counts[1] : layout.counts[0];
+        th.index = k; th.tick = 0; th.called = th.crowned = false; th.sim = ububallReplay.restore(t.bodies, P);
         th.fouls = { ...ububallMatch.newFouls(), ...structuredClone(t.fouls) };
         th.scores = th.seat ? [...t.scores].reverse() : [...t.scores];
         th.turn = t.turn;
         th.guide = makeGuide(th.sim, t.plans, th.seat, th.turn, th.scores);
         // The home cards show the moves this turn was played with.
-        th.plans = th.guide.moves.slice(0, 3);
+        th.plans = th.guide.moves.slice(0, viewLeft);
         if (!th.exporting) {
           onLoadReplayTurnState?.({ scores: th.scores, turn: th.turn, plans: th.plans, guide: th.guide });
         }
@@ -352,6 +381,7 @@
 
     function stepReplay(fx, th = currentReplay()) {
       return withPlaybackContext(th, () => {
+        const P = th.physics;
         const sim = th.sim, replayFx = getReplayFx();
         if (fx) P.step(sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super);
         else P.step(sim, P.DT);
@@ -379,7 +409,7 @@
         const end = th.starts[k] + t.ticks, left = `${end / th.total * 100}%`;
         if (t.goal) {
           const team = th.seat ? 1 - t.goal.team : t.goal.team;
-          const scorer = t.goal.scorer === null ? null : fieldView.entries[viewIndex(t.goal.scorer, th.seat)];
+          const scorer = t.goal.scorer === null ? null : fieldView.entries[viewIndex(t.goal.scorer, th.seat, th.layout)];
           const mark = document.createElement('button');
           mark.type = 'button';
           mark.className = `replay-mark ${team ? 'away' : 'home'}`;
@@ -451,27 +481,27 @@
       if (t.goal && !th.called) {
         th.called = true; th.steps = 0; th.holdUntil = clockNow() + 2500;
         const team = th.seat ? 1 - t.goal.team : t.goal.team;
-        const scorer = t.goal.scorer === null ? null : fieldView.bodies[viewIndex(t.goal.scorer, th.seat)];
+        const scorer = t.goal.scorer === null ? null : fieldView.bodies[viewIndex(t.goal.scorer, th.seat, th.layout)];
         th.scores[team]++;
         if (!th.exporting) sync();
-        celebrate(team, fieldView.bodies[6], t.goal.label, scorer);
+        celebrate(team, ububallMatch.ballOf(fieldView.bodies), t.goal.label, scorer);
         if (typeof loopFanfare === 'function' && scorer?.voice) loopFanfare(scorer.voice);
         if (typeof lightNet === 'function' && (t.goal.fireball || (typeof ballOnFire === 'function' && ballOnFire()))) lightNet(team);
         if (!th.exporting && typeof popup === 'function' && t.goal.assist !== null && t.goal.assist !== undefined) {
-          const assistUbu = fieldView.bodies[viewIndex(t.goal.assist, th.seat)];
+          const assistUbu = fieldView.bodies[viewIndex(t.goal.assist, th.seat, th.layout)];
           if (assistUbu) popup(assistUbu, 'Assist');
         }
         if (!th.exporting) goalTab(team, t.goal.label, scorer?.name || null);
         return false;
       }
       // The match's winning goal: once its call clears, the winner is called before the replay goes on.
-      if (winningTurn(t) && !th.crowned) {
+      if (winningTurn(t, ububallMatch.goalsToWin(th.rules)) && !th.crowned) {
         th.crowned = true; th.steps = 0; th.holdUntil = clockNow() + WIN_SECONDS * 1000;
         const team = th.seat ? 1 - t.goal.team : t.goal.team;
         const name = (th.names || [$('home-label').textContent, $('opponent-label').textContent])[team];
         // A comeback from 3 or more down, or a shutout, as at full time.
         const deficit = Math.max(...th.replay.turns.map(r => r.scores[1 - t.goal.team] - r.scores[t.goal.team]));
-        celebrate(team, fieldView.bodies[6], name === 'You' ? 'YOU WIN!' : `${name.toUpperCase().slice(0, 16)} WINS!`);
+        celebrate(team, ububallMatch.ballOf(fieldView.bodies), name === 'You' ? 'YOU WIN!' : `${name.toUpperCase().slice(0, 16)} WINS!`);
         if (fieldEffects.goalCall) {
           fieldEffects.goalCall.name = [`${th.scores[0]}–${th.scores[1]}`, deficit >= 3 && 'Comeback from 3 down!', !th.scores[1 - team] && 'Shutout!'].filter(Boolean).join(' · ');
         }
@@ -512,28 +542,31 @@
       saveRecording(); stopDemo(); closeSummary(); endGoalReplay(); stopFanfare(); gameAudio()?.stop?.();
       bumpCpuGeneration(); videoLogo();
       const fieldView = getFieldView();
+      const layout = ububallMatch.rosterLayout(replay.rules);
       const seat = replay.seat, names = seat ? [...replay.names].reverse() : replay.names;
+      const viewLeft = seat ? layout.counts[1] : layout.counts[0];
       fieldView.rules = replay.rules;
       fieldView.mode = ububallMatch.builtInId(replay.rules);
       document.body.classList.toggle('classic-match', classicMode());
       showMode(fieldView.rules);
-      fieldView.entries = onlineOrder(replay.ubus, seat).map((u, i) => replayEntry(u, i, Boolean(replay.anonymous)));
+      fieldView.entries = onlineOrder(replay.ubus, seat, layout).map((u, i) => replayEntry(u, i, Boolean(replay.anonymous), viewLeft));
       const nextStats = fieldView.entries.map(entry => classicMode() ? normalStats() : { ...entry.model.stats });
       $('home-label').textContent = names[0];
       $('opponent-label').textContent = names[1];
       $('opponent-heading').textContent = `${names[1]}'s team`;
       fieldView.bodies = kickoff(true);
-      onWatchReplayLoaded?.({ stats: nextStats });
-      buildTeam();
       const session = createReplaySession(replay, { file, speed: Number($('replay-speed').value), anonymous: Boolean(replay.anonymous) });
       session.bodies = fieldView.bodies;
       setTheater(session);
+      onWatchReplayLoaded?.({ stats: nextStats });
+      buildTeam();
       say(`Replay · ${names[0]} vs ${names[1]} · ${new Date(replay.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`);
       replayMarks(); enterMatch('replay'); seekReplay(0, session);
     }
 
     function clearReplayViewer(toMatch = true) {
       if (!getTheater()) return false;
+      if ($('replay-rules-dialog')?.open) $('replay-rules-dialog').close();
       setTheater(null);
       if (toMatch && getShot() === 'replay') {
         setShot('match');
@@ -553,21 +586,24 @@
 
     function paintField(v, x, y, width, height, th = currentReplay()) {
       const fieldView = getFieldView(), skaters = getSkaters(), themeColors = getThemeColors();
-      const scale = width / 1000, fieldCanvas = th?.canvas || fieldView.canvas, fieldBadges = th?.badgeCanvas || fieldView.badgeCanvas, view = th?.bodies || fieldView.bodies;
+      const frame = th.rink.frame, scale = width / frame.w;
+      const fieldCanvas = th.canvas || fieldView.canvas, fieldBadges = th.badgeCanvas || fieldView.badgeCanvas, view = th.bodies || fieldView.bodies;
       if (fieldCanvas?._webglComposite) {
         v.drawImage(fieldCanvas, x, y, width, height);
         return;
       }
       const src2d = th?._active2dCanvas || (!th || !th.canvas ? fieldView?._active2dCanvas : null) || fieldCanvas;
       v.drawImage(src2d, x, y, width, height);
-      view.slice(0, 6).forEach((b, i) => {
+      const skaterCount = th?.layout?.skaters ?? ububallMatch.skaterEndOf(view);
+      const viewLeft = th?.layout ? (th.seat ? th.layout.counts[1] : th.layout.counts[0]) : 3;
+      view.slice(0, skaterCount).forEach((b, i) => {
         const entry = th?.entries?.[i], liveEntry = fieldView.entries?.[i];
         const sprite = (!th || !entry || liveEntry?.dna === entry.dna) ? skaters?.[i]?.firstChild : null;
         const size = 2 * b.radius * scale;
         v.save();
         v.globalAlpha = b.carded ? .3 : b.superActive === 'ghost' ? .45 : 1;
         if ((b.stunned || b.stunnedNext) && !b.carded) v.filter = 'grayscale(0.8) brightness(0.7)';
-        v.translate(x + b.x * scale, y + b.y * scale); v.rotate(b.rotation);
+        v.translate(x + (b.x - frame.x) * scale, y + (b.y - frame.y) * scale); v.rotate(b.rotation);
         const readyCanvas = HTMLCanvasElement && sprite instanceof HTMLCanvasElement && sprite.width > 0;
         const readyImage = HTMLImageElement && sprite instanceof HTMLImageElement && sprite.complete && sprite.naturalWidth > 0;
         if (readyCanvas || readyImage) {
@@ -575,7 +611,7 @@
         } else {
           v.beginPath();
           v.arc(0, 0, size / 2, 0, Math.PI * 2);
-          v.fillStyle = i < 3 ? (themeColors?.home || '#00e5ff') : (themeColors?.away || '#ff4d6d');
+          v.fillStyle = i < viewLeft ? (themeColors?.home || '#00e5ff') : (themeColors?.away || '#ff4d6d');
           v.fill();
         }
         v.restore();
@@ -622,13 +658,11 @@
     function composeFrame(v, session) {
       const themeColors = getThemeColors();
       const width = session.videoSpec?.width || VIDEO.width, height = session.videoSpec?.height || VIDEO.height;
-      const f = VIDEO.field, k = width / 1920;
+      const f = session.videoField;
       const scorebug = ensureScorebug(session);
       v.setTransform(1, 0, 0, 1, 0, 0);
       v.fillStyle = themeColors.background; v.fillRect(0, 0, width, height);
-      v.setTransform(k, 0, 0, k, 0, 0);
       paintField(v, f.x, f.y, f.width, f.height, session);
-      v.setTransform(1, 0, 0, 1, 0, 0);
       v.drawImage(scorebug.layer, 0, 0);
     }
 
@@ -706,17 +740,18 @@
             paused: false,
             anonymous: Boolean(slice.hidden || slice.replay.anonymous),
             exporting: true,
-            clock: 0,
-            field: videoFieldSize(vid.width)
+            clock: 0
           });
           session.videoSpec = vid;
+          session.videoField = videoField(session.rink, vid);
+          session.field = { width: Math.round(session.videoField.width), height: Math.round(session.videoField.height) };
           if (ensureEntrySprites) await ensureEntrySprites(session.entries);
           const holdFrames = Math.ceil(VIDEO.hold * vid.fps), rate = 48000;
           const frameBudget = 1 + holdFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
             (t.goal ? Math.ceil(2.5 * vid.fps) + 1 : 0) +
-            (winningTurn(t) ? Math.ceil(WIN_SECONDS * vid.fps) + 1 : 0), 0);
+            (winningTurn(t, ububallMatch.goalsToWin(session.rules)) ? Math.ceil(WIN_SECONDS * vid.fps) + 1 : 0), 0);
           const maxFrames = 5 * 60 * vid.fps;
           if (frameBudget > maxFrames) {
             status.textContent = 'This replay is too long to export as an MP4 (5 minutes maximum). Export a single round or turn instead.';
@@ -756,16 +791,15 @@
           rendering?.catch?.(() => {});
           gameAudio()?.stop?.();
           // Configure direct WebGL2 composition (background + cropped field + scorebug quad)
-          const kVid = vid.width / 1920;
-          const fScale = (VIDEO.field.width * kVid) / 1000;
-          session.field = { width: vid.width, height: vid.height };
+          const frame = session.rink.frame, field = session.videoField;
+          const fScale = field.width / frame.w;
           session.videoFrame = {
             width: vid.width,
             height: vid.height,
             logW: vid.width / fScale,
             logH: vid.height / fScale,
-            offX: -(VIDEO.field.x * kVid) / fScale,
-            offY: -(VIDEO.field.y * kVid) / fScale,
+            offX: frame.x - field.x / fScale,
+            offY: frame.y - field.y / fScale,
             scorebugLayer: null,
             scorebugRev: 0
           };
@@ -776,7 +810,6 @@
           if (!directGpuVideo) {
             // Canvas 2D fallback: restore scaled field buffer and allocate 2D compositor canvas
             session.videoFrame = null;
-            session.field = videoFieldSize(vid.width);
             withPlaybackContext(session, () => draw());
             out = document.createElement('canvas'); out.width = vid.width; out.height = vid.height;
             v = out.getContext('2d');
@@ -895,11 +928,14 @@
       const cardScores = th.scores || getScores(), cardTurn = th.turn ?? getTurn();
       const font = getComputedStyle(document.body).fontFamily;
       const k = CARD.width / 1000, [cropTop, cropBottom] = CARD.crop, fieldBottom = CARD.field + (cropBottom - cropTop) * k;
+      const frame = th.rink.frame, standard = standardFrame(frame);
+      const fieldHeight = standard ? 600 * k : fieldBottom - CARD.field;
+      const fieldWidth = standard ? CARD.width : fieldHeight * frame.w / frame.h;
       g.fillStyle = background; g.fillRect(0, 0, CARD.width, CARD.height);
       try {
-        fieldView.portrait = false; setCardShot(true); fieldView.anonymous = anon; fieldView.field = { width: CARD.width, height: 600 * k }; draw();
+        fieldView.portrait = false; setCardShot(true); fieldView.anonymous = anon; fieldView.field = { width: Math.round(fieldWidth), height: Math.round(fieldHeight) }; draw();
         g.save(); g.beginPath(); g.rect(0, CARD.field, CARD.width, fieldBottom - CARD.field); g.clip();
-        paintField(g, 0, CARD.field - cropTop * k, CARD.width, 600 * k, th);
+        paintField(g, (CARD.width - fieldWidth) / 2, CARD.field - (standard ? cropTop * k : 0), fieldWidth, fieldHeight, th);
         g.restore();
       } finally {
         fieldView.field = null; setCardShot(false); fieldView.anonymous = prevAnon; fieldView.portrait = portrait; markLayoutDirty(); draw();
@@ -957,11 +993,14 @@
       const th = getTheater();
       if (!th || isExporting()) return;
       const fieldView = getFieldView();
+      const layout = th.layout || ububallMatch.rosterLayout(th.replay.rules);
+      const viewLeft = th.seat ? layout.counts[1] : layout.counts[0];
       const t = th.replay.turns[th.index], [roundStart] = ububallReplay.roundRange(th.replay, th.index), entries = fieldView.entries;
-      const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies, ububallMatch.physics(P, th.replay.rules)), th.seat, pbGlobal.seatMirror(ububallMatch.physics(P, th.replay.rules))));
+      const physics = ububallMatch.physics(P, th.replay.rules);
+      const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies, physics), th.seat, pbGlobal.seatMirror(physics), layout));
       field.forEach((b, i) => {
         delete b.meterTick;
-        if (i < 6) {
+        if (i < layout.skaters) {
           b.personality = entries[i]?.model?.personality;
           const rawSuper = entries[i]?.equippedSuper;
           const sObj = classicMode() ? null : (rawSuper
@@ -977,13 +1016,13 @@
       $('home-label').textContent = 'You';
       $('opponent-label').textContent = 'CPU';
       $('opponent-heading').textContent = 'CPU team';
-      const nextRoster = entries.slice(0, 3).map((e, i) => e.key ? e : { ...e, key: `replay-${i}`, label: e.label || 'Replay ubu' });
+      const nextRoster = entries.slice(0, viewLeft).map((e, i) => e.key ? e : { ...e, key: `replay-${i}`, label: e.label || 'Replay ubu' });
       const nextScores = th.seat ? [...t.scores].reverse() : [...t.scores];
-      const nextFouls = viewFouls({ ...ububallMatch.newFouls(), ...structuredClone(t.fouls) }, th.seat);
+      const nextFouls = viewFouls({ ...ububallMatch.newFouls(), ...structuredClone(t.fouls) }, th.seat, layout);
       const nextRecording = ububallReplay.create({
-        rules: fieldView.rules,
+        rules: ububallMatch.rulesForSeat(th.replay.rules, th.seat),
         names: ['You', 'CPU'],
-        ubus: field.slice(0, 6).map((b, i) => ({ dna: entries[i].dna, super: b.equippedSuper?.id ?? null }))
+        ubus: field.slice(0, layout.skaters).map((b, i) => ({ dna: entries[i].dna, super: b.equippedSuper?.id ?? null }))
       });
       onPlayFromHereState?.({
         roster: nextRoster,
@@ -997,7 +1036,62 @@
       buildTeam(); resetPlans(); saveActiveMatch?.(); say('Playing from the replay. Plan your launches.'); draw();
     }
 
+    function showReplayRules() {
+      const th = getTheater();
+      if (!th || isExporting()) return;
+      const Rules = window.ububallRules;
+      const changes = Rules.changes(th.replay.rules);
+      const content = $('replay-rules-changes');
+      const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+      const value = (field, v) => {
+        if (v === null) return field.nullLabel;
+        if (field.kind === 'bool') return v ? 'On' : 'Off';
+        if (field.kind === 'choice') return field.choiceLabels?.[v] ?? v;
+        if (field.kind === 'formation') return Array.isArray(v) ? `Custom (${v.length})` : field.nullLabel;
+        const unit = field.show?.unit ?? field.unit;
+        return `${Math.round(v * (field.show?.scale ?? 1) * 100) / 100}${unit ? ` ${unit}` : ''}`;
+      };
+      content.replaceChildren();
+      const groups = new Map();
+      for (const change of changes) {
+        let body = groups.get(change.group);
+        if (!body) {
+          const table = document.createElement('table');
+          table.createCaption().textContent = change.group;
+          table.createTHead().insertRow().append(...['Setting', 'Standard', 'Replay'].map(label =>
+            Object.assign(element('th', label), { scope: 'col' })));
+          body = table.createTBody();
+          groups.set(change.group, body);
+          content.append(table);
+        }
+        const field = Rules.FIELD[change.key];
+        body.insertRow().append(Object.assign(element('th', change.label), { scope: 'row' }),
+          element('td', value(field, change.standard)), element('td', value(field, change.actual)));
+      }
+      if (!changes.length) content.append(element('p', 'Standard rules'));
+      const exportButton = $('replay-rules-export');
+      exportButton.hidden = !changes.length;
+      exportButton.onclick = changes.length ? () => {
+        const blob = new Blob([Rules.toFile(th.replay.rules)], { type: 'application/json' });
+        const name = 'ububall-rules.json';
+        if (root.ubuPlatform?.isNative && root.ubuPlatform.exportFile) {
+          void root.ubuPlatform.exportFile(blob, name).catch(() => {});
+          return;
+        }
+        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      } : null;
+      th.paused = true;
+      th.steps = 0;
+      stopFanfare();
+      updateReplayBar();
+      $('replay-rules-dialog').showModal();
+    }
+
     function bindEvents() {
+      $('replay-rules').onclick = showReplayRules;
+      $('replay-rules-close').onclick = () => $('replay-rules-dialog').close();
       $('replay-seek').oninput = event => { if (getTheater()) seekReplay(Number(event.target.value)); };
       $('replay-play').onclick = () => {
         const th = getTheater();

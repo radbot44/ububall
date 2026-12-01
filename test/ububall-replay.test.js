@@ -350,3 +350,87 @@ test('authentic pre-existing v31 .ububall binary archive plays back bit-for-bit 
   const print = createHash('sha256').update(JSON.stringify(ends)).digest('hex').slice(0, 16);
   assert.equal(print, 'e1003194d3dff070');
 });
+
+test('variable-roster replays (1v8, 8v1, 8v8) round-trip, anonymize, clip, compute stats, and support seat-1 rotation', async () => {
+  const PB = require('../web/ububall-playback.js');
+  const base = Rules.builtIn('standard');
+  const makeDna = seed => {
+    const bytes = new Uint8Array(128);
+    for (let i = 0; i < 128; i++) bytes[i] = (seed * 37 + i * 13) & 255;
+    return U.toCode(bytes);
+  };
+  for (const [n0, n1] of [[1, 8], [8, 1], [8, 8]]) {
+    const rules = Rules.resolve({
+      ...base,
+      settings: {
+        ...base.settings,
+        rink: { ...base.settings.rink, width: 960, height: 520 },
+        goals: { ...base.settings.goals, right: { ...base.settings.goals.right, offset: 48 } },
+        roster: { left: { count: n0, formation: null }, right: { count: n1, formation: null } }
+      }
+    });
+    const PW = M.physics(P, rules);
+    const totalSkaters = n0 + n1;
+    const ubus = Array.from({ length: totalSkaters }, (_, i) => {
+      const dna = makeDna(i + 1 + n0 * 10);
+      const model = U.decode(U.fromCode(dna));
+      return { dna, super: model.supers[0] % 8 };
+    });
+    const stats = ubus.map(u => U.decode(U.fromCode(u.dna)).stats);
+    const bodies = M.kickoff(PW, rules, stats);
+    bodies.slice(0, totalSkaters).forEach((b, i) => M.applyStats(PW, b, stats[i], rules));
+    const plans = Array.from({ length: totalSkaters }, (_, i) => ({
+      angle: i < n0 ? 0.12 : Math.PI - 0.12,
+      power: 0.7,
+      spin: 0,
+      superArm: false,
+      guard: false
+    }));
+    const state = { version: M.VERSION, rules, bodies: structuredClone(bodies), stats, scores: [0, 0], turn: 1, roundTurns: 0, fouls: M.newFouls() };
+    const resolved = M.resolveTurn(PW, state, plans);
+    const replay = R.create({ rules, seat: 1, names: ['Alpha', 'Beta'], ubus });
+    const t = R.addTurn(replay, { turn: 1, scores: [0, 0], fouls: M.newFouls(), bodies, plans });
+    Object.assign(t, {
+      ticks: resolved.replay.ticks,
+      cards: [...(resolved.state.fouls.cards || [])],
+      saves: resolved.replay.saves,
+      stops: resolved.replay.stops,
+      goal: resolved.replay.goal === null ? null : { team: resolved.replay.goal, label: resolved.replay.label, scorer: resolved.replay.label === 'OWN GOAL' ? null : resolved.replay.scorer, assist: resolved.replay.assist }
+    });
+    const bytes = await R.write(replay);
+    const parsed = await R.read(bytes);
+    assert.equal(parsed.ubus.length, totalSkaters);
+    assert.equal(parsed.turns[0].bodies.length, totalSkaters + 1);
+    assert.equal(parsed.turns[0].plans.length, totalSkaters);
+
+    // Clip + anonymization preserve body count and re-simulate identically
+    const clipped = await R.read(await R.write(R.anonymize(R.clip(parsed, 0, 0, { title: 'Test' }))));
+    assert.equal(clipped.anonymous, true);
+    assert.equal(clipped.ubus.length, totalSkaters);
+    assert.deepEqual(clipped.names, ['Amethyst', 'Saffron']);
+
+    // Stats arrays and trail stride follow variable roster layout
+    const st = R.stats(parsed);
+    assert.equal(st.goals.length, totalSkaters);
+    assert.equal(st.trails.length, 1);
+    assert.equal(st.trails[0].samples.length % ((totalSkaters + 1) * 2), 0);
+
+    // Seat-1 rotation swaps asymmetric counts and team boundaries cleanly
+    const layout = M.rosterLayout(parsed.rules);
+    const rotated = PB.transformSimSeat(bodies, 1, PB.seatMirror(PW), layout);
+    assert.equal(rotated.length, totalSkaters + 1);
+    for (let i = 0; i < n1; i++) {
+      assert.equal(rotated[i].team, 0);
+      assert.equal(rotated[i].slot, i);
+    }
+    for (let i = 0; i < n0; i++) {
+      assert.equal(rotated[n1 + i].team, 1);
+      assert.equal(rotated[n1 + i].slot, i);
+    }
+    assert.equal(rotated[totalSkaters].team, -1);
+    const rotRules = M.rulesForSeat(parsed.rules, 1);
+    assert.equal(rotRules.settings.roster.left.count, n1);
+    assert.equal(rotRules.settings.roster.right.count, n0);
+    assert.equal(rotRules.settings.goals.left.offset, -48);
+  }
+});

@@ -2,11 +2,11 @@
 'use strict';
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
-  const { P, M, WEIGHTS, SUPER_RESERVE_BONUS, COMPLEX, TWO_PI, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, RINK_SPAN, GOALS, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, WALL_RESTITUTION, contactRadius, creativityOf } = K;
+  const { P, M, WEIGHTS, SUPER_RESERVE_BONUS, COMPLEX, TWO_PI, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, RINK_SPAN, GOALS, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, WALL_RESTITUTION, contactRadius, creativityOf, teamRange } = K;
   const { GOAL_APERTURE_DYS, shotConePoint, goalPocketPoint, guardReachRadius } = K;
   const { NN_INPUT_DIM, encodeObservation, forward } = K;
 
-  const slideX = new Float64Array(6), slideY = new Float64Array(6);
+  const slideX = new Float64Array(16), slideY = new Float64Array(16);
   const evalObsBuf = new Float32Array(NN_INPUT_DIM);
   const evalPermBuf = [0, 1, 2];
   const FEATURE_NAMES = Object.freeze(['progress', 'access', 'cover', 'chance', 'meter', 'stun', 'daze']);
@@ -15,7 +15,8 @@ module.exports = function build(K) {
   const unavailable = b => b.carded || b.stunned || b.stunnedNext;
 
   function syncSlidesFromBodies(bodies) {
-    for (let i = 0; i < 6; i++) {
+    const n = M.skaterEndOf(bodies);
+    for (let i = 0; i < n; i++) {
       slideX[i] = bodies[i].x;
       slideY[i] = bodies[i].y;
     }
@@ -23,11 +24,12 @@ module.exports = function build(K) {
 
   // Distance from team t's best-placed skater to the spot behind the ball that strikes it at the goal t attacks.
   function strikeAccess(bodies, t, bx, by, ballR) {
+    const tr = teamRange(bodies, t);
     const gx = t ? RINK_LEFT : RINK_RIGHT;
     const gdx = gx - bx, gdy = GOALS[1 - t].mid - by, gd = Math.hypot(gdx, gdy) || 1;
     const ux = gdx / gd, uy = gdy / gd;
     let best = FEATURE_CAP;
-    for (let i = t * 3; i < t * 3 + 3; i++) {
+    for (let i = tr.start; i < tr.start + tr.count; i++) {
       const b = bodies[i];
       if (unavailable(b)) continue;
       const contact = contactRadius(b) + ballR;
@@ -41,11 +43,12 @@ module.exports = function build(K) {
 
   // Distance from team t's nearest skater to its optimal legal goal-anchor segment (44 px pocket out to 88 px cone).
   function coneCover(bodies, t, bx, by, fouls = null) {
+    const tr = teamRange(bodies, t);
     const conePt = shotConePoint(bx, by, t, 88);
     const inDefHalf = t ? bx >= RINK_CX + 20 : bx <= RINK_CX - 20;
     if (!inDefHalf) {
       let bestFar = FEATURE_CAP;
-      for (let i = t * 3; i < t * 3 + 3; i++) {
+      for (let i = tr.start; i < tr.start + tr.count; i++) {
         if (unavailable(bodies[i])) continue;
         const d = Math.hypot(slideX[i] - conePt.x, slideY[i] - conePt.y);
         if (d < bestFar) bestFar = d;
@@ -56,14 +59,16 @@ module.exports = function build(K) {
     const gx = t ? RINK_RIGHT : RINK_LEFT;
     let inC = 0, oppAZ = 0;
     const azLine = M.attackZoneLine(P, t);
-    for (let k = 0; k < 3; k++) {
-      const sb = bodies[t * 3 + k];
+    for (let k = 0; k < tr.count; k++) {
+      const si = tr.start + k, sb = bodies[si];
       if (!sb.carded && sb.superActive !== 'stalwart') {
-        const dx = slideX[t * 3 + k] - gx, dy = slideY[t * 3 + k] - own.mid;
+        const dx = slideX[si] - gx, dy = slideY[si] - own.mid;
         if (dx * dx + dy * dy < CREASE_R2) inC++;
       }
-      const ob = bodies[(1 - t) * 3 + k];
-      if (!ob.carded && (t ? slideX[(1 - t) * 3 + k] > azLine : slideX[(1 - t) * 3 + k] < azLine)) oppAZ++;
+    }
+    for (let k = 0; k < tr.oppCount; k++) {
+      const oi = tr.oppStart + k, ob = bodies[oi];
+      if (!ob.carded && (t ? slideX[oi] > azLine : slideX[oi] < azLine)) oppAZ++;
     }
     const allowPocket = !fouls?.crease?.[t] && inC <= (oppAZ > 1 ? oppAZ : 1);
     const pocketPt = allowPocket ? goalPocketPoint(bx, by, t, true) : conePt;
@@ -71,7 +76,7 @@ module.exports = function build(K) {
     const segLen2 = segDx * segDx + segDy * segDy;
 
     let best = FEATURE_CAP;
-    for (let i = t * 3; i < t * 3 + 3; i++) {
+    for (let i = tr.start; i < tr.start + tr.count; i++) {
       if (unavailable(bodies[i])) continue;
       let d;
       if (segLen2 > 1e-4) {
@@ -89,6 +94,7 @@ module.exports = function build(K) {
   // with moderate amplification when a wide-open net (>= 60% unobstructed) is left to a close uncontested striker.
   function shotChance(bodies, t, bx, by, ballR, strikeDist, oppStrikeDist = FEATURE_CAP) {
     if (strikeDist >= FEATURE_CAP) return 0;
+    const tr = teamRange(bodies, t);
     const gx = t ? RINK_LEFT : RINK_RIGHT, adx = Math.max(10, t ? bx - gx : gx - bx);
     const goal = GOALS[1 - t];
     const angle = Math.atan2(goal.bottom - by, adx) - Math.atan2(goal.top - by, adx);
@@ -96,7 +102,7 @@ module.exports = function build(K) {
     for (let a = 0; a < GOAL_APERTURE_DYS.length; a++) {
       const dx = gx - bx, dy = goal.mid + GOAL_APERTURE_DYS[a] - by, len2 = dx * dx + dy * dy || 1;
       let minClear = 40;
-      for (let i = (1 - t) * 3; i < (1 - t) * 3 + 3; i++) {
+      for (let i = tr.oppStart; i < tr.oppStart + tr.oppCount; i++) {
         const b = bodies[i];
         if (b.carded) continue;
         const s = ((slideX[i] - bx) * dx + (slideY[i] - by) * dy) / len2;
@@ -126,11 +132,12 @@ module.exports = function build(K) {
       return weights.goal * (COMPLEX.simple + COMPLEX.creative * (effCre - 0.35) * comp);
     }
 
+    const tr = teamRange(bodies, team);
     const DAZE_F = P.DAZE.free, DAZE_M = P.DAZE.max;
     const STALL_T = M.FOULS.stallTurns;
     const coastActive = partial && !isPulse;
     const projectMotion = coastActive || isPulse;
-    const ball = bodies[6];
+    const ball = bodies[tr.ball];
     const ballR = ball.radius || 18;
     // Where the ball fits through each mouth: [left, right].
     const gOpenTop0 = GOALS[0].top + ballR - 2, gOpenBot0 = GOALS[0].bottom - ballR + 2;
@@ -138,7 +145,7 @@ module.exports = function build(K) {
 
     // 1. Project skater stopping slides on truncated Standard/Classic rollouts
     let carrierIdx = -1;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < tr.skaters; i++) {
       const b = bodies[i];
       if (b.holding && !b.carded && carrierIdx < 0) carrierIdx = i;
       const vx = b.vx || 0, vy = b.vy || 0;
@@ -230,7 +237,7 @@ module.exports = function build(K) {
         let hitT = 2;
         if (segLen2 > 1e-4) {
           const frac = (s + 0.5) / steps;
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < tr.skaters; i++) {
             const sb = bodies[i];
             if (sb.carded) continue;
             const sx = sb.x + (slideX[i] - sb.x) * frac;
@@ -270,10 +277,11 @@ module.exports = function build(K) {
           cx = goalLineX;
           const sign = goalForTeam === team ? 1 : -1;
           const freshness = 1 - s / steps;
-          const defTeam = 1 - goalForTeam, defStart = defTeam * 3;
+          const defTeam = 1 - goalForTeam;
+          const defTr = teamRange(bodies, defTeam);
           if (!isPulse) {
             let nearBlocker = false;
-            for (let di = defStart; di < defStart + 3; di++) {
+            for (let di = defTr.start; di < defTr.start + defTr.count; di++) {
               const db = bodies[di];
               if (db.carded) continue;
               const blkR = db.guarding ? guardReachRadius(db) : contactRadius(db);
@@ -283,7 +291,7 @@ module.exports = function build(K) {
           } else {
             const crossTime = elapsedT + stepT * tCross;
             let saveable = false;
-            for (let di = defStart; di < defStart + 3; di++) {
+            for (let di = defTr.start; di < defTr.start + defTr.count; di++) {
               const db = bodies[di];
               if (unavailable(db)) continue;
               const ddx = goalLineX - db.x, ddy = cy - db.y;
@@ -314,12 +322,12 @@ module.exports = function build(K) {
       }
     }
 
-    const ownStart = team * 3, otherStart = (1 - team) * 3;
+    const ownStart = tr.start, otherStart = tr.oppStart;
     const dir = team ? -1 : 1, ownGoalX = team ? RINK_RIGHT : RINK_LEFT, oppGoalX = RINK_LEFT + RINK_RIGHT - ownGoalX;
 
     let mDiff = 0, cDiff = 0, sDiff = 0, dDiff = 0, superReadyDiff = 0;
     const fullSuperTicks = P.SUPER?.ticks || 720;
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < tr.count; k++) {
       const ob = bodies[ownStart + k];
       mDiff += ob.meter || 0;
       if (ob.carded) cDiff++;
@@ -332,7 +340,8 @@ module.exports = function build(K) {
       }
       const d1 = ob.daze || 0;
       if (d1 > DAZE_F) dDiff -= (d1 - DAZE_F) / (DAZE_M - DAZE_F) * DAZE_M;
-
+    }
+    for (let k = 0; k < tr.oppCount; k++) {
       const tb = bodies[otherStart + k];
       mDiff -= tb.meter || 0;
       if (tb.carded) cDiff--;
@@ -363,15 +372,18 @@ module.exports = function build(K) {
     if (coastActive) {
       for (let t = 0; t < 2; t++) {
         let inC = 0, oppAZ = 0;
-        const ts = t * 3, os = (1 - t) * 3, gx = t ? RINK_RIGHT : RINK_LEFT, own = GOALS[t], creaseSq = own.crease * own.crease;
+        const trT = teamRange(bodies, t);
+        const gx = t ? RINK_RIGHT : RINK_LEFT, own = GOALS[t], creaseSq = own.crease * own.crease;
         const oppAzLine = M.attackZoneLine(P, 1 - t);
-        for (let k = 0; k < 3; k++) {
-          const si = ts + k, sb = bodies[si];
+        for (let k = 0; k < trT.count; k++) {
+          const si = trT.start + k, sb = bodies[si];
           if (!sb.carded && sb.superActive !== 'stalwart') {
             const cdx = slideX[si] - gx, cdy = slideY[si] - own.mid;
             if (cdx * cdx + cdy * cdy < creaseSq) inC++;
           }
-          const oi2 = os + k;
+        }
+        for (let k = 0; k < trT.oppCount; k++) {
+          const oi2 = trT.oppStart + k;
           if (!bodies[oi2].carded && (t ? slideX[oi2] > oppAzLine : slideX[oi2] < oppAzLine)) oppAZ++;
         }
         if (inC > (oppAZ > 1 ? oppAZ : 1)) {
@@ -383,7 +395,7 @@ module.exports = function build(K) {
 
     let stickyBonus = 0;
     if (carrierIdx >= 0) {
-      stickyBonus = (carrierIdx >= ownStart && carrierIdx < ownStart + 3)
+      stickyBonus = (carrierIdx >= ownStart && carrierIdx < ownStart + tr.count)
         ? (38 + 24 * (1 - Math.abs(oppGoalX - pbx) / RINK_SPAN))
         : -(42 + 26 * (1 - Math.abs(ownGoalX - pbx) / RINK_SPAN));
     }
@@ -398,9 +410,12 @@ module.exports = function build(K) {
     let stall = 0;
     if (corner >= 0) {
       let mine = 0, theirs = 0;
-      for (let k = 0; k < 3; k++) {
-        const ob = bodies[ownStart + k], tb = bodies[otherStart + k];
+      for (let k = 0; k < tr.count; k++) {
+        const ob = bodies[ownStart + k];
         if (!ob.carded && M.cornerOf(P, ob.x, ob.y, ob.radius || 25) === corner) mine++;
+      }
+      for (let k = 0; k < tr.oppCount; k++) {
+        const tb = bodies[otherStart + k];
         if (!tb.carded && M.cornerOf(P, tb.x, tb.y, tb.radius || 25) === corner) theirs++;
       }
       if (mine !== theirs) {
@@ -473,7 +488,7 @@ module.exports = function build(K) {
 
   function planBasinKey(moves) {
     let key = '';
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < moves.length; i++) {
       const m = moves[i];
       if (m.guard) key += (m.superArm ? 'Gs|' : 'G|');
       else if (!m.power || m.power < 0.02) key += 'H|';

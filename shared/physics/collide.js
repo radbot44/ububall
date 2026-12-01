@@ -157,7 +157,7 @@ module.exports = function build(C) {
       }
     } else {
       const sourceTeam = source.team;
-      const limit = bodies.length === 7 && bodies[6].team === -1 ? 6 : bodies.length;
+      const limit = bodies.length > 0 && bodies[bodies.length - 1].team === -1 ? bodies.length - 1 : bodies.length;
       for (let i = 0; i < limit; i++) {
         const b = bodies[i];
         const isTeammate = sourceTeam !== undefined && b.team !== undefined && b.team === sourceTeam;
@@ -177,7 +177,7 @@ module.exports = function build(C) {
   function triggerIronShockwave(source, bodies, onShockwave) {
     const radius = SUPER.shockRadius * 0.5;
     const force = 400;
-    const limit = bodies.length === 7 && bodies[6].team === -1 ? 6 : bodies.length;
+    const limit = bodies.length > 0 && bodies[bodies.length - 1].team === -1 ? bodies.length - 1 : bodies.length;
     for (let i = 0; i < limit; i++) {
       const b = bodies[i];
       if (b === source || b.team === -1 || b.superActive === 'stalwart' || b.carded) continue;
@@ -200,7 +200,7 @@ module.exports = function build(C) {
   function endSuper(b, bodies) {
     if (b.holding) {
       b.holding = false;
-      const ball = bodies ? (bodies.length === 7 && bodies[6].team === -1 ? bodies[6] : bodies.find(o => o.team === -1)) : null;
+      const ball = bodies ? (bodies.length > 0 && bodies[bodies.length - 1].team === -1 ? bodies[bodies.length - 1] : bodies.find(o => o.team === -1)) : null;
       if (ball) ball.stickOffset = null;
     }
     if ((b.superActive || b.usedSuperThisTurn) && !b.superRefunded) {
@@ -279,7 +279,7 @@ module.exports = function build(C) {
         }
       }
       if (allBodies) {
-        const lim = allBodies.length === 7 && allBodies[6].team === -1 ? 6 : allBodies.length;
+        const lim = allBodies.length > 0 && allBodies[allBodies.length - 1].team === -1 ? allBodies.length - 1 : allBodies.length;
         for (let k = 0; k < lim; k++) {
           const other = allBodies[k];
           if (other !== player && other.team >= 0 && !other.carded) {
@@ -312,7 +312,7 @@ module.exports = function build(C) {
 
     if (isBall && player.superActive === 'sticky') {
       if (allBodies) {
-        const lim = allBodies.length === 7 && allBodies[6].team === -1 ? 6 : allBodies.length;
+        const lim = allBodies.length > 0 && allBodies[allBodies.length - 1].team === -1 ? allBodies.length - 1 : allBodies.length;
         for (let k = 0; k < lim; k++) {
           const o = allBodies[k];
           if (o.team >= 0 && o.holding && o !== player) endSuper(o, allBodies);

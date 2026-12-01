@@ -27,14 +27,16 @@ Bump `DEFAULTS` when a setting is added or a standard value changes. Each field 
 | `goals.left.*`, `goals.right.*` | Each end's goal: `width` (between the posts), `offset` (from the middle of the end boards, down is positive), `depth` (net behind the goal line) and `crease` (radius). Team 0 defends the left goal, team 1 the right | px | 140, 0, 38, 80 | 40–960, −480–480, 20–120, 40–300 | |
 | `ice.ballFriction` | How quickly the ice slows the ball | px/s² | 85 | 0–400 | |
 | `ice.ubuFriction` | How quickly the ice slows ubus, as a share of standard (also scales Guard's friction caps) | % | 100 | 25–400 | |
+| `roster.left.count`, `roster.right.count` | Ubus per team (`DEFAULTS` 2; `defaults: 1` resolves both to 3) | ubus | 3 | 1–8 | |
+| `roster.left.formation`, `roster.right.formation` | `null` for legal automatic kickoff formation, or `count` `{x, y}` coordinates in that team's own half (`DEFAULTS` 2) | px | `null` (Automatic) | inside own half, clear of boards, ball and each other | |
 
-`problems(settings)` lists combinations no single range can refuse, naming the settings involved: corners too big for the rink, a goal off the straight end boards or too narrow for the ball, and a crease reaching the middle. `resolve` refuses rules with any of them.
+`problems(settings, { radii })` lists combinations no single range can refuse, naming the settings involved: corners too big for the rink, a goal off the straight end boards or too narrow for the ball, a crease reaching the middle, an automatic roster that cannot fit legally in its half for the actual collision radii, or a manual formation with wrong length, out-of-bounds/wrong-half placement, ball clearance violation or overlapping ubus. `resolve` refuses rules with any of them.
 
-Later milestones of [custom-games-handoff.md](custom-games-handoff.md) add rosters, physics, super and foul settings here, one field each, with the engine reading them from the resolved rules.
+Later milestones of [custom-games-handoff.md](custom-games-handoff.md) add physics, super and foul settings here, one field each, with the engine reading them from the resolved rules.
 
 ## Worlds
 
-Rink, goal and ice settings make a physics world (`Rules.world`). `ububall-physics.js` builds one physics instance per world (`P.forWorld`, cached; the exported instance is Standard's), and `ububall-cpu.js` builds one CPU per physics instance (`C.forRules`; `C.plan` uses the state's rules). Matches carry their rules as `state.rules`, and `M.physics(P, rules)` gives their physics. Rink coordinates keep the top-left corner of the ice at (60, 60) for every size; kickoff spots scale with the rink, and each team's front ubu lines up with its own goal. Current Ballistic weights know only the standard world, so other worlds plan as Ububall God.
+Rink, goal and ice settings make a physics world (`Rules.world`), and `roster` counts define the team layout (`Rules.rosterLayout`: `counts`, `starts`, `skaters`, `ball`, `total`, `standard`). `ububall-physics.js` builds one physics instance per world (`P.forWorld`, cached; the exported instance is Standard's), and `ububall-cpu.js` builds one CPU per physics instance (`C.forRules`; `C.plan` uses the state's rules). Matches carry their rules as `state.rules`, and `M.physics(P, rules)` gives their physics. Rink coordinates keep the top-left corner of the ice at (60, 60) for every size; automatic kickoff spots adapt to the rink and team count (with 3v3 Standard preserving the canonical positions), and optional manual formations store portable rink coordinates independently of owned lineups. Current Ballistic weights know only the standard 3v3 world, so other worlds or non-3v3 rosters plan as Ububall God.
 
 ## Built-in rulesets
 
@@ -55,7 +57,7 @@ A rules file is UTF-8 JSON of at most 16 KiB:
 {
   "type": "ububall-rules",
   "format": 1,
-  "defaults": 1,
+  "defaults": 2,
   "name": "Pulse",
   "settings": {
     "victory": { "goals": 5 },
@@ -63,6 +65,10 @@ A rules file is UTF-8 JSON of at most 16 KiB:
     "turn": { "end": "time", "ticks": 240 },
     "stats": { "mode": "dna" },
     "supers": { "enabled": true },
+    "roster": {
+      "left": { "count": 3, "formation": null },
+      "right": { "count": 3, "formation": null }
+    },
     "rink": { "width": 880, "height": 480, "corner": 100 },
     "goals": {
       "left": { "width": 140, "offset": 0, "depth": 38, "crease": 80 },

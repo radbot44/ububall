@@ -82,7 +82,7 @@
 
   function createEffectsState(entries, stylesMap = MATERIAL_STYLES) {
     return {
-      trails: Array.from({ length: 7 }, () => []),
+      trails: Array.from({ length: 17 }, () => []),
       particles: [],
       fireworks: [],
       shockwaves: [],
@@ -200,7 +200,7 @@
     for (let i = fireworks.length - 1; i >= 0; i--) {
       const f = fireworks[i];
       if ((f.delay -= dt) > 0) continue;
-      f.x += (f.vx || 0) * dt; f.y += f.vy * dt; f.vy += 320 * dt; f.fuse -= dt;
+      f.x += (f.vx || 0) * dt; f.y += f.vy * dt; f.vy += (f.gravity ?? 320) * dt; f.fuse -= dt;
       if (particles.length < 850) particles.push({ x: f.x, y: f.y, px: f.x, py: f.y - f.vy * .02,
         vx: (f.vx || 0) * .25 + (Math.random() - .5) * 36, vy: 28 + Math.random() * 24,
         team: f.team, color: Math.random() < .35 ? '#ffffff' : '#ffe9b0', life: .28, duration: .28, overlay: true });
@@ -291,7 +291,9 @@
     ctx.save();
     trails.forEach((trail, index) => {
       if (!trail.length) return;
-      const b = bodies[index], color = b.team === -1 ? '#ffffff' : b.team === 0 ? home : away;
+      const b = bodies[index];
+      if (!b) return;
+      const color = b.team === -1 ? '#ffffff' : b.team === 0 ? home : away;
       const last = trail[trail.length - 1];
       const near = (b.x - last.x) ** 2 + (b.y - last.y) ** 2 < 4;
       const count = near ? trail.length - 1 : trail.length;
@@ -618,6 +620,8 @@
     g.lineWidth = 4;
     g.stroke();
 
+    g.save();
+    g.clip();
     g.setLineDash([6, 10]);
     g.beginPath();
     g.moveTo(k.cx, k.top);
@@ -662,8 +666,7 @@
       g.lineWidth = 2;
       g.stroke();
     }
-    g.setLineDash([]);
-
+    g.restore();
     // Goal pockets: board cutout with open mouth, 3-sided net frame.
     for (const team of [0, 1]) {
       const goal = k.goals[team], depth = goal.depth, accent = team ? away : home;
@@ -892,18 +895,12 @@
     // (the viewer's goal on the left). `P` is the physics of that shown world: the rules' world, or
     // for seat 1 the same rink with its goals swapped and their offsets negated. A 180° turn leaves
     // play unchanged, so simulations of shown bodies (predictions, goal threats) stay exact.
-    const turned = g => ({ width: g.width, offset: -g.offset, depth: g.depth, crease: g.crease });
     let worldRules = null, worldSeat = 0, worldP = baseP;
     function world() {
       const rules = getView()?.rules ?? null, seat = shownSeat() ? 1 : 0;
       if (rules !== worldRules || seat !== worldSeat) {
         worldRules = rules; worldSeat = seat;
-        let p = rules && baseP?.forWorld ? ububallMatch.physics(baseP, rules) : baseP;
-        if (seat && p.forWorld) {
-          const w = p.world;
-          p = p.forWorld({ width: w.width, height: w.height, corner: w.corner, goals: [turned(w.goals[1]), turned(w.goals[0])], ballFriction: w.ballFriction, ubuFriction: w.ubuFriction });
-        }
-        worldP = p;
+        worldP = rules && baseP?.forWorld ? ububallMatch.physics(baseP, ububallMatch.rulesForSeat(rules, seat)) : baseP;
       }
       return worldP;
     }
@@ -1217,9 +1214,12 @@
       return themeColors;
     }
 
+    const skaterCountOf = (bodies = getView()?.bodies) => (bodies?.length && bodies[bodies.length - 1]?.team === -1 ? bodies.length - 1 : (bodies?.length || 0));
+    const skatersOf = (bodies = getView()?.bodies) => (bodies?.length ? bodies.slice(0, skaterCountOf(bodies)) : []);
+    const ballOf = (bodies = getView()?.bodies) => (bodies?.length ? (bodies[bodies.length - 1]?.team === -1 ? bodies[bodies.length - 1] : (bodies.find(b => b.team === -1) || null)) : null);
     const pulseMode = () => ububallMatch.timedTurns(getView().rules);
     const paceShare = ball => Math.max(Math.hypot(ball.vx, ball.vy), ball.pace || 0) / P.BASE_LAUNCH_SPEED;
-    const ballOnFire = () => Boolean(getEffects().netFire?.lit) || P.ballOnFire(getView().bodies?.[6]);
+    const ballOnFire = () => Boolean(getEffects().netFire?.lit) || P.ballOnFire(ballOf(getView().bodies));
 
     function quench() {
       const fx = getEffects();
@@ -1541,7 +1541,7 @@
       const curIdx = holder ? view.bodies.indexOf(holder) : -1;
       if (curIdx !== fx.stickyHolderIdx) {
         const prevHolder = view.bodies[fx.stickyHolderIdx];
-        const ball = view.bodies[6];
+        const ball = ballOf(view.bodies);
         if (ball) emitStickyParticles(fx, ball.x, ball.y, prevHolder, 'release', ball);
         fx.stickyHolderIdx = curIdx;
       }
@@ -1550,7 +1550,8 @@
     function emitSkaterEffects(dt) {
       const fx = getEffects(), view = getView(), audio = gameAudio(), reduced = isReducedMotion();
       const now = clockNow();
-      view.bodies.slice(0, 6).forEach((b, i) => {
+      const skaterCount = skaterCountOf(view.bodies);
+      skatersOf(view.bodies).forEach((b, i) => {
         if (!reduced) markIce(b, i, dt);
         const speed = Math.hypot(b.vx || 0, b.vy || 0);
         if (audio && !b.carded) {
@@ -1559,7 +1560,7 @@
         }
         if (b.superActive === 'ghost' && !b.carded) {
           const gMap = (fx.ghostPhaseTimes ||= new Map());
-          for (let j = 0; j < 6; j++) {
+          for (let j = 0; j < skaterCount; j++) {
             if (j === i) continue;
             const other = view.bodies[j];
             if (!other || other.team === b.team || other.carded) continue;
@@ -1697,7 +1698,7 @@
           }
         }
       });
-      const ball = view.bodies[6];
+      const ball = ballOf(view.bodies);
       if (ball && audio?.playPuckSlide && !P.holder?.(view.bodies)) {
         const bSpeed = Math.hypot(ball.vx || 0, ball.vy || 0);
         if (bSpeed >= 30 && now - (fx.puckSlideTime ?? -Infinity) >= 80) {
@@ -1849,13 +1850,18 @@
           life: 0.85, duration: 0.85
         });
       }
-      for (let i = 0; i < 9; i++) fx.fireworks.push({ x: team === 0 ? 560 + Math.random() * 340 : 100 + Math.random() * 340, y: 560,
-        vx: (Math.random() - .5) * 64, vy: -(430 + Math.random() * 160), fuse: .55 + Math.random() * .3, delay: .1 + i * .17, team, ring: i % 3 === 2 });
+      const k = shownRink(), sx = (k.right - k.left) / 880, sy = (k.bottom - k.top) / 480;
+      const launchX = team === 0 ? k.cx + 60 * sx : k.left + 40 * sx;
+      for (let i = 0; i < 9; i++) fx.fireworks.push({
+        x: launchX + Math.random() * 340 * sx, y: k.bottom + 20 * sy,
+        vx: (Math.random() - .5) * 64 * sx, vy: -(430 + Math.random() * 160) * sy, gravity: 320 * sy,
+        fuse: .55 + Math.random() * .3, delay: .1 + i * .17, team, ring: i % 3 === 2
+      });
     }
 
     function goalThreat() {
       const bodies = getView().bodies;
-      const ball = bodies[6];
+      const ball = ballOf(bodies);
       if (!ball || P.holder?.(bodies)) return null;
       const speed = Math.hypot(ball.vx, ball.vy), horizon = .9;
       if (speed < 120) return null;
@@ -2821,12 +2827,12 @@
     const stalling = (fieldFouls = getFouls()) => fieldFouls.corner !== null && fieldFouls.cornerTurns >= ububallMatch.FOULS.stallTurns;
 
     function cornerTeams(fieldFouls = getFouls()) {
-      const inside = getView().bodies.slice(0, 6).filter(b => ububallMatch.cornerOf(P, b.x, b.y, b.radius) === fieldFouls.corner);
+      const inside = skatersOf(getView().bodies).filter(b => ububallMatch.cornerOf(P, b.x, b.y, b.radius) === fieldFouls.corner);
       return [0, 1].map(team => inside.filter(b => b.team === team));
     }
 
     function offenders(fieldFouls = getFouls()) {
-      const list = getView().bodies.slice(0, 6).filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team));
+      const list = skatersOf(getView().bodies).filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team));
       if (stalling(fieldFouls)) {
         const [home, away] = cornerTeams(fieldFouls);
         if (home.length !== away.length) list.push(...(home.length > away.length ? home : away).filter(b => !list.includes(b)));
@@ -2888,9 +2894,10 @@
           team: b.team,
           radius: b.radius,
           superActive: b.superActive === 'stalwart' || stalwartArmed ? 'stalwart' : b.superActive,
-          wasCreasing: i < 6 && fouls.crease[b.team] && isCreasing(b, b.team)
+          wasCreasing: b.team >= 0 && fouls.crease[b.team] && isCreasing(b, b.team)
         };
       });
+      const skaterCount = skaterCountOf(view.bodies);
       const field = meta.map(m => ({ team: m.team, radius: m.radius, x: 0, y: 0, superActive: m.superActive }));
       for (let k = 1; k < samples; k++) {
         for (let i = 0; i < field.length; i++) {
@@ -2898,7 +2905,7 @@
           field[i].x = at.x; field[i].y = at.y;
         }
         ububallMatch.lapseFouls(P, field, copy);
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < skaterCount; i++) {
           if (meta[i].wasCreasing && !isCreasing(field[i], meta[i].team)) result.left.add(i);
         }
       }
@@ -2929,9 +2936,9 @@
 
     function predictionKey() {
       const view = getView(), fouls = getFouls(), plans = getPlans();
-      const ball = view.bodies[6];
+      const ball = ballOf(view.bodies);
       let k = `${predictionRev}|${getTurn()}|${view.mode}|${fouls.crease[0] ? 1 : 0},${fouls.crease[1] ? 1 : 0}|${ball ? ball.x + ',' + ball.y : ''}`;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < plans.length; i++) {
         const p = plans[i], b = view.bodies[i];
         if (p) k += `|${p.angle},${p.power},${p.spin || 0},${p.guard ? 1 : 0},${b?.superArm || p.superArm ? 1 : 0},${b?.carded ? 1 : 0}`;
       }
@@ -3274,14 +3281,15 @@
         if (stalling(fieldFouls)) drawFieldWarning(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls), ['Corner', 'Stalling'], text, predicted?.corner);
       }));
       const flash = isReducedMotion() ? 1 : .35 + .65 * (.5 + .5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
-      const creasing = new Set(view.bodies.slice(0, 6).filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team)));
+      const skaters = skatersOf(view.bodies);
+      const creasing = new Set(skaters.filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team)));
       for (const b of offenders(fieldFouls)) {
         if (b.carded) continue;
         const x = b.x + b.radius * .8, y = view.portrait ? b.y + b.radius * .8 : b.y - b.radius * .8;
         if (predicted && (creasing.has(b) ? predicted.left.has(view.bodies.indexOf(b)) : predicted.corner)) drawCheck(x, y, 24);
         else drawAlert(x, y, 26, flash);
       }
-      for (const b of view.bodies.slice(0, 6)) if (b.carded) drawCard(b);
+      for (const b of skaters) if (b.carded) drawCard(b);
     }
 
     function drawFoulFocus(text) {
@@ -3296,15 +3304,17 @@
         ctx.font = '800 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = 4; ctx.strokeStyle = '#101217'; ctx.strokeText(words, 0, 0); ctx.fillStyle = amber; ctx.fillText(words, 0, 0); ctx.restore();
       };
-      const ubus = view.bodies.slice(0, 6);
+      const ubus = skatersOf(view.bodies);
       ctx.save();
       if (foulInfo.kind === 'crease') {
         const k = shownRink(), g = k.goals[foulInfo.team];
         const t = foulInfo.team, mouth = t ? k.right : k.left, zone = ububallMatch.attackZoneLine(P, t), from = t ? Math.PI / 2 : -Math.PI / 2;
-        inRink(() => { ctx.globalAlpha = .1; ctx.fillStyle = amber; ctx.fillRect(Math.min(mouth, zone), k.top, Math.abs(zone - mouth), k.bottom - k.top); });
-        ctx.globalAlpha = .8; line(zone, k.top, zone, k.bottom, amber, 2);
-        ctx.beginPath(); ctx.moveTo(mouth, g.mid); ctx.arc(mouth, g.mid, g.crease, from, from + Math.PI); ctx.closePath();
-        ctx.globalAlpha = .22; ctx.fillStyle = amber; ctx.fill(); ctx.globalAlpha = .9; ctx.strokeStyle = amber; ctx.lineWidth = 2; ctx.stroke();
+        inRink(() => {
+          ctx.globalAlpha = .1; ctx.fillStyle = amber; ctx.fillRect(Math.min(mouth, zone), k.top, Math.abs(zone - mouth), k.bottom - k.top);
+          ctx.globalAlpha = .8; line(zone, k.top, zone, k.bottom, amber, 2);
+          ctx.beginPath(); ctx.moveTo(mouth, g.mid); ctx.arc(mouth, g.mid, g.crease, from, from + Math.PI); ctx.closePath();
+          ctx.globalAlpha = .22; ctx.fillStyle = amber; ctx.fill(); ctx.globalAlpha = .9; ctx.strokeStyle = amber; ctx.lineWidth = 2; ctx.stroke();
+        });
         ctx.globalAlpha = 1;
         label('Attack zone', (mouth + zone) / 2, k.top + (view.portrait ? 52 : 20));
         label('Crease', mouth + (t ? -40 : 40), g.mid - g.crease - 16);
@@ -3475,14 +3485,15 @@
     const trailPositions = () => getView().bodies.map(b => ({ x: b.x, y: b.y }));
     function clearDiscontinuousTrails(before, trails = getEffects().trails) {
       getView().bodies.forEach((b, i) => {
-        if (before[i] && (before[i].x - b.x) ** 2 + (before[i].y - b.y) ** 2 > 1) trails[i].length = 0;
+        const trail = trails[i] ||= [];
+        if (before[i] && (before[i].x - b.x) ** 2 + (before[i].y - b.y) ** 2 > 1) trail.length = 0;
       });
     }
     function recordTrails(trails = getEffects().trails) {
       if (isReducedMotion()) return;
       getView().bodies.forEach((b, i) => {
         if (b.vx * b.vx + b.vy * b.vy < 625) return;
-        const trail = trails[i], previous = trail[trail.length - 1];
+        const trail = trails[i] ||= [], previous = trail[trail.length - 1];
         if (!previous || (b.x - previous.x) ** 2 + (b.y - previous.y) ** 2 >= 25) {
           const duration = .24;
           const heat = b.team === -1 ? ballHeat(b) : 0;
@@ -3715,18 +3726,20 @@
       if (guideShown('trails', guide)) {
         ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
         guide.paths.forEach((path, i) => {
-          const color = i < 3 ? home : i < 6 ? away : text;
-          ctx.globalAlpha = .6; ctx.lineWidth = i < 6 ? 3 : 2; ctx.strokeStyle = color;
+          const b = guide.start?.[i];
+          const isSkater = b ? b.team >= 0 : i < guide.paths.length - 1;
+          const color = !isSkater ? text : b.team === 0 ? home : away;
+          ctx.globalAlpha = .6; ctx.lineWidth = isSkater ? 3 : 2; ctx.strokeStyle = color;
           ctx.beginPath(); ctx.moveTo(path[0], path[1]);
           for (let k = 2; k < path.length; k += 2) ctx.lineTo(path[k], path[k + 1]);
           ctx.stroke();
-          ctx.globalAlpha = .9; ctx.beginPath(); ctx.arc(path[0], path[1], i < 6 ? 4 : 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+          ctx.globalAlpha = .9; ctx.beginPath(); ctx.arc(path[0], path[1], isSkater ? 4 : 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
         });
         ctx.restore();
       }
       if (guideShown('moves', guide)) {
-        guide.start.slice(0, 6).forEach((b, i) => {
-          const plan = guide.moves[i], color = i < 3 ? home : away;
+        skatersOf(guide.start).forEach((b, i) => {
+          const plan = guide.moves[i], color = b.team === 0 ? home : away;
           ctx.save(); ctx.globalAlpha = .7; ctx.setLineDash([4, 6]); circle(b.x, b.y, b.radius, color, 2); ctx.restore();
           drawImpulse(b, plan, color);
           if (plan.guard && !b.stunned) {
@@ -3886,7 +3899,7 @@
         audio?.playUbuMove?.({ id: index, speed: 0 });
         audio?.playCarve?.({ brake: true, speed: preSpd, volume: Math.min(0.78, 0.30 + 0.46 * s), x: body.x, y: body.y });
         if (!reduced && fx) {
-          if (index >= 0 && index < 6) {
+          if (index >= 0 && body.team >= 0) {
             const st = fx.skidState[index] ||= { time: 0 };
             Object.assign(st, {
               time: 0.32,
@@ -3924,7 +3937,7 @@
         const postSpd = Math.hypot(postVx || 0, postVy || 0);
         audio?.playCarve?.({ cut: s, speed: Math.max(postSpd, Math.hypot(preVx || 0, preVy || 0)), volume: Math.min(0.68, 0.20 + 0.44 * s), x: body.x, y: body.y });
         if (!reduced && fx) {
-          if (index >= 0 && index < 6) {
+          if (index >= 0 && body.team >= 0) {
             const st = fx.skidState[index] ||= { time: 0 };
             Object.assign(st, {
               time: Math.max(st.time || 0, 0.26 + 0.08 * s),
@@ -4535,7 +4548,7 @@
         const speedNorm = Math.min(1, Math.max(0, (speed - 60) / 480));
         if (!isReducedMotion()) {
           const idx = view.bodies?.indexOf(body) ?? -1;
-          if (idx >= 0 && idx < 6) {
+          if (idx >= 0 && body.team >= 0) {
             const s = fx.skidState[idx] ||= { time: 0 };
             Object.assign(s, { time: Math.max(s.time || 0, .25), strength: Math.max(s.time > 0 ? s.strength : 0, .62 + .35 * speedNorm) });
           }
@@ -5050,10 +5063,10 @@
         }
 
         if (!view.castHidden) {
-          view.bodies.slice(0, 6).forEach((b, i) => {
+          skatersOf(view.bodies).forEach((b, i) => {
             const px = b.y, py = 1000 - b.x;
             const reachR = Math.max(b.radius, b.reach || b.radius, 18);
-            const teamCol = i < 3 ? home : away;
+            const teamCol = b.team === 0 ? home : away;
             if (!b.carded) gpu.strokeCircle(px, py, reachR + 2, teamCol, 4, 1);
             const art = resolveSkaterArt(i);
             const alpha = b.carded ? 0.3 : 1;
@@ -5068,7 +5081,7 @@
               gpu.fillCircle(px, py, b.radius, view.entries?.[i]?.model?.attributes?.background?.hex || teamCol, alpha);
             }
           });
-          const ball = view.bodies[6];
+          const ball = ballOf(view.bodies);
           if (ball) {
             const bx = ball.y, by = 1000 - ball.x;
             gpu.fillCircle(bx, by, ball.radius, background, 1);
@@ -5093,7 +5106,7 @@
             heatSources.push({ x: fw.x, y: fw.y, radius: mirageR, strength: fade * wMul, time: wp, kind: 0, sub: 1, chroma: 1.0 });
           }
         }
-        const heatBall = view.bodies[6];
+        const heatBall = ballOf(view.bodies);
         if (heatBall && ballOnFire()) {
           const fwNear = fx.fireWarp && fx.fireWarp.life > 0 && Math.hypot(heatBall.x - fx.fireWarp.x, heatBall.y - fx.fireWarp.y) < 32;
           if (!fwNear) {
@@ -5160,8 +5173,8 @@
       // 2. Field underlays (kickoffGlow, feathered skids & warm umber-to-soot burns, Pulse tint, danger glow)
       if (fx.kickoffGlow > 0) {
         const kr = 70 + (1 - fx.kickoffGlow) * 10;
-        if (!noBlur) gpu.strokeCircle(500, 300, kr, primary, 11, fx.kickoffGlow * 0.28);
-        gpu.strokeCircle(shownRink().cx, shownRink().cy, kr, primary, 3, fx.kickoffGlow);
+        if (!noBlur) gpu.strokeCircle(rk.cx, rk.cy, kr, primary, 11, fx.kickoffGlow * 0.28);
+        gpu.strokeCircle(rk.cx, rk.cy, kr, primary, 3, fx.kickoffGlow);
       }
       if (fx.skids.length || fx.burns.length) {
         const hardIce = Boolean(bench?.flags.noIceShadow);
@@ -5250,7 +5263,7 @@
         if (glow < 0.02) return;
         const k = shownRink(), g = k.goals[side], x = side ? k.right : k.left, col = side ? away : home;
         const a = Math.min(1, glow) * 0.4;
-        if (!noBlur) gpu.strokeLine(x, 230, x, 370, col, 13, a * 0.35);
+        if (!noBlur) gpu.strokeLine(x, g.top, x, g.bottom, col, 13, a * 0.35);
         gpu.strokeLine(x, g.top, x, g.bottom, col, 5, a);
       });
 
@@ -5273,7 +5286,7 @@
           gpu.drawTexture(st.key, st.canvas, -st.lw / 2, -st.lh / 2, st.lw, st.lh, 1);
           gpu.popTransform();
         };
-        const ubus = view.bodies.slice(0, 6);
+        const ubus = skatersOf(view.bodies);
         const drawRingList = (list, dashed) => {
           for (const b of list) {
             gpu.strokeCircle(b.x, b.y, Math.max(b.radius, b.reach || b.radius) + 7, dashed ? text : amber, 2.5, 1, dashed ? 4 : 0, dashed ? 5 : 0);
@@ -5284,11 +5297,11 @@
           const t = foulInfo.team, mouth = t ? k.right : k.left, zone = ububallMatch.attackZoneLine(P, t), from = t ? Math.PI / 2 : -Math.PI / 2;
           gpu.setClip(1);
           gpu.fillRect(Math.min(mouth, zone), k.top, Math.abs(zone - mouth), k.bottom - k.top, amber, 0.10);
-          gpu.setClip(0);
           gpu.strokeLine(zone, k.top, zone, k.bottom, amber, 2, 0.8);
           gpu.fillArcSector(mouth, g.mid, g.crease, from, from + Math.PI, amber, 0.22, 24);
           gpu.strokeArc(mouth, g.mid, g.crease, from, from + Math.PI, amber, 2, 0.9);
           gpu.strokeLine(mouth, g.mid - g.crease, mouth, g.mid + g.crease, amber, 2, 0.9);
+          gpu.setClip(0);
           drawFocusLabel('Attack zone', (mouth + zone) / 2, k.top + (view.portrait ? 52 : 20));
           drawFocusLabel('Crease', mouth + (t ? -40 : 40), g.mid - g.crease - 16);
           drawRingList(ubus.filter(b => b.team === t && isCreasing(b, t)), false);
@@ -5445,11 +5458,13 @@
       if (guideShown('trails', activeGuide) && activeGuide) {
         activeGuide.paths.forEach((path, i) => {
           if (!path || path.length < 2) return;
-          const col = i < 3 ? home : i < 6 ? away : text;
+          const b = activeGuide.start?.[i];
+          const isSkater = b ? b.team >= 0 : i < activeGuide.paths.length - 1;
+          const col = !isSkater ? text : b.team === 0 ? home : away;
           const pts = [];
           for (let k = 0; k < path.length; k += 2) pts.push({ x: path[k], y: path[k + 1] });
-          if (pts.length >= 2) gpu.strokePolyline(pts, col, i < 6 ? 3 : 2, 0.6);
-          gpu.fillCircle(path[0], path[1], i < 6 ? 4 : 3, col, 0.9);
+          if (pts.length >= 2) gpu.strokePolyline(pts, col, isSkater ? 3 : 2, 0.6);
+          gpu.fillCircle(path[0], path[1], isSkater ? 4 : 3, col, 0.9);
         });
       }
       const drawImpulseWebGL = (body, plan, col) => {
@@ -5466,8 +5481,8 @@
         }
       };
       if (overlayGuideMoves) {
-        activeGuide.start.slice(0, 6).forEach((b, i) => {
-          const plan = activeGuide.moves[i], col = i < 3 ? home : away;
+        skatersOf(activeGuide.start).forEach((b, i) => {
+          const plan = activeGuide.moves[i], col = b.team === 0 ? home : away;
           gpu.strokeCircle(b.x, b.y, b.radius, col, 2, 0.7, 4, 6);
           drawImpulseWebGL(b, plan, col);
         });
@@ -5711,7 +5726,7 @@
       const nowGuardMs = clockNow();
       pruneGuardSetTimes(fx, nowGuardMs, phase, fieldPlans);
 
-      view.bodies.slice(0, 6).forEach((b, i) => {
+      skatersOf(view.bodies).forEach((b, i) => {
         const reachR = Math.max(b.radius, b.reach || b.radius, 18);
         const isSuperReady = (b.meter >= 100) || Boolean(b.superArm) || Boolean(b.superActive);
         const isFwWarped = Boolean(fwActive && fwActive.ubuIndex === i);
@@ -5743,7 +5758,7 @@
           badgeOverlayQueue.push({ kind: 'super', b, key: activeKey });
         }
 
-        const teamCol = i < 3 ? home : away;
+        const teamCol = b.team === 0 ? home : away;
         const coil = aimCoilPose(b, fieldPlans?.[i], phase, reduced);
         const bodyMot = ubuBodyMotion(fx, i, b, reduced);
         if (!b.carded) {
@@ -5820,7 +5835,8 @@
         }
 
         if (b.superActive === 'magnet') {
-          const ball = view.bodies[6];
+          const ball = ballOf(view.bodies);
+          if (!ball) return;
           const dx = b.x - ball.x, dy = b.y - ball.y;
           const distSq = dx * dx + dy * dy;
           if (distSq < 260 * 260) {
@@ -5861,11 +5877,11 @@
             }
           }
         }
-        if (i < 3 && phase === 'plan') drawImpulseWebGL(b, fieldPlans[i], home);
+        if (b.team === 0 && phase === 'plan') drawImpulseWebGL(b, fieldPlans[i], home);
       });
 
       // Second pass over skater head-top indicators (daze swirl & stun stars) so adjacent skaters never cover them
-      view.bodies.slice(0, 6).forEach(b => {
+      skatersOf(view.bodies).forEach(b => {
         const slow = P.dazeSlow(b);
         if (slow > 0 && !b.stunned) {
           const depth = slow / P.DAZE.max, spin = reduced ? 0 : clockNow() / 300;
@@ -5902,8 +5918,8 @@
 
       // 9. Sticky tether & selected skater ring
       const holding = P.holder?.(view.bodies);
-      if (holding && view.bodies[6]) {
-        const ball = view.bodies[6];
+      const ball = ballOf(view.bodies);
+      if (holding && ball) {
         const dx = ball.x - holding.x, dy = ball.y - holding.y, d = Math.hypot(dx, dy);
         if (d > Math.abs(holding.radius - ball.radius) && d > 0) {
           const ux = dx / d, uy = dy / d;
@@ -5943,7 +5959,6 @@
         }
       };
 
-      const ball = view.bodies[6];
       if (ball) {
         const fw = fx.fireWarp && fx.fireWarp.life > 0 && !reduced ? fx.fireWarp : null;
         const tw = !fw && fx.ballTapWarp && fx.ballTapWarp.life > 0 && !reduced ? fx.ballTapWarp : null;
@@ -5998,7 +6013,7 @@
         drawBallGlyph(ball.x, ball.y, ball.radius, ball.rotation + (view.portrait ? Math.PI / 2 : 0), hot, ball.strikerTeam);
         gpu.popTransform();
 
-        view.bodies.slice(0, 6).forEach(b => { if (!b.carded) drawSpinWebGL(b, b.team ? away : home); });
+        skatersOf(view.bodies).forEach(b => { if (!b.carded) drawSpinWebGL(b, b.team ? away : home); });
         drawSpinWebGL(ball, text);
       }
 
@@ -6107,7 +6122,7 @@
       // 12b. Pass 2.5: Half-Res Emissive Multi-Pass Bloom (#5) at 0.5x additive gain
       if (!reduced && !noBlur && gpu.beginEmissive?.()) {
         if (!view.castHidden) {
-          const bloomBall = view.bodies[6];
+          const bloomBall = ballOf(view.bodies);
           if (bloomBall && (ballOnFire() || (bloomBall.team === -1 && P.ballOnFire?.(bloomBall)))) {
             const heat = ballHeat(bloomBall);
             const flare = fx.ballFlare || 0;
@@ -6116,7 +6131,7 @@
             gpu.fillCircle(bloomBall.x, bloomBall.y, bloomBall.radius * (1.28 + warpFlare * 0.42), hc, 0.72);
           }
           if (!bench?.flags.noAuras) {
-            for (const b of view.bodies.slice(0, 6)) {
+            for (const b of skatersOf(view.bodies)) {
               if (b.carded) continue;
               const key = b.equippedSuper?.key;
               if (!key || !(b.superActive || b.superArm || (b.meter ?? 0) >= 100)) continue;
@@ -6323,15 +6338,15 @@
         if (!bench?.flags.noPredictAll && !bench?.flags.noPredictLayer && predictionCache?.data) {
           drawPredictionOverlayWebGL(predictionCache.data);
         }
-        view.bodies.slice(0, 6).forEach((b, i) => {
-          const teamCol = i < 3 ? home : away;
+        skatersOf(view.bodies).forEach((b, i) => {
+          const teamCol = b.team === 0 ? home : away;
           const reachR = Math.max(b.radius, b.reach || b.radius, 18);
           if (!b.carded) gpu.strokeCircle(b.x, b.y, reachR + 2, teamCol, 4, 1);
           const isSuperReady = (b.meter >= 100) || Boolean(b.superArm) || Boolean(b.superActive);
           if (isSuperReady && b.superArm && (b.superActive || b.equippedSuper?.key || 'stalwart') === 'colossus') {
             gpu.strokeCircle(b.x, b.y, Math.max(b.baseRadius ?? b.radius, P.SUPER?.colossusRadius || 56.25), '#ffe043cc', 2, 1, 5, 5);
           }
-          if (i < 3) drawImpulseWebGL(b, fieldPlans[i], home);
+          if (b.team === 0) drawImpulseWebGL(b, fieldPlans[i], home);
         });
         const sel = view.bodies[getSelected()];
         if (sel) gpu.strokeCircle(sel.x, sel.y, sel.radius + 8, text, 2, 1);
@@ -6379,8 +6394,7 @@
       };
 
       if (overlayGuideMoves) {
-        activeGuide.start.slice(0, 6).forEach(b => {
-          const idx = activeGuide.start.indexOf(b);
+        skatersOf(activeGuide.start).forEach((b, idx) => {
           const plan = activeGuide.moves[idx];
           if (plan?.guard && !b.stunned) {
             drawShieldWebGL(b.x + b.radius * 0.65, b.y + b.radius * 0.65, Boolean(b.ironGuard), 0.85);
@@ -6611,14 +6625,15 @@
           }
         });
         const flash = reduced ? 1 : 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
-        const creasing = new Set(view.bodies.slice(0, 6).filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team)));
+        const skaters = skatersOf(view.bodies);
+        const creasing = new Set(skaters.filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team)));
         for (const b of offenders(fieldFouls)) {
           if (b.carded) continue;
           const ox = b.x + b.radius * 0.8, oy = view.portrait ? b.y + b.radius * 0.8 : b.y - b.radius * 0.8;
           if (predicted && (creasing.has(b) ? predicted.left.has(view.bodies.indexOf(b)) : predicted.corner)) drawCheckWebGL(ox, oy, 24);
           else drawAlertWebGL(ox, oy, 26, flash);
         }
-        for (const b of view.bodies.slice(0, 6)) {
+        for (const b of skaters) {
           if (!b.carded) continue;
           const st = getStampCanvas('yellowCard', 24, 28, pxScale, g => {
             g.translate(12, 14);
@@ -6788,13 +6803,13 @@
         }
         if (!view.castHidden) {
           const skaters = getSkaters();
-          view.bodies.slice(0, 6).forEach((b, i) => {
+          skatersOf(view.bodies).forEach((b, i) => {
             const px = b.y, py = 1000 - b.x;
             const reachR = Math.max(b.radius, b.reach || b.radius, 18);
             if (!b.carded) {
               view.ctx.beginPath();
               view.ctx.arc(px, py, reachR + 2, 0, Math.PI * 2);
-              view.ctx.strokeStyle = i < 3 ? home : away;
+              view.ctx.strokeStyle = b.team === 0 ? home : away;
               view.ctx.lineWidth = 4;
               view.ctx.stroke();
             }
@@ -6811,7 +6826,7 @@
             if (prev.filter !== '') { prev.filter = ''; style.filter = ''; }
             if (prev.transform !== transform) { prev.transform = transform; style.transform = transform; }
           });
-          const ball = view.bodies[6];
+          const ball = ballOf(view.bodies);
           if (ball) {
             const bx = ball.y, by = 1000 - ball.x;
             view.ctx.beginPath(); view.ctx.arc(bx, by, ball.radius, 0, Math.PI * 2); view.ctx.fillStyle = background; view.ctx.fill();
@@ -7008,7 +7023,7 @@
       const fwActive = fx.fireWarp && fx.fireWarp.life > 0 && !reduced2D ? fx.fireWarp : null;
       const koActive = fx.koWarp && fx.koWarp.life > 0 && !reduced2D ? fx.koWarp : null;
 
-      view.bodies.slice(0, 6).forEach((b, i) => {
+      skatersOf(view.bodies).forEach((b, i) => {
         const reachR = Math.max(b.radius, b.reach || b.radius, 18);
         const isSuperReady = (b.meter >= 100) || Boolean(b.superArm) || Boolean(b.superActive);
         const isFwWarped = Boolean(fwActive && fwActive.ubuIndex === i);
@@ -7046,7 +7061,7 @@
         const coil2D = aimCoilPose(b, fieldPlans?.[i], phase, isReducedMotion());
         const bodyMot2D = ubuBodyMotion(fx, i, b, isReducedMotion());
         if (!b.carded) {
-          circle(b.x, b.y, reachR + 2, i < 3 ? home : away, 4);
+          circle(b.x, b.y, reachR + 2, b.team === 0 ? home : away, 4);
           if (coil2D && coil2D.power > 0.015) {
             const backAng = coil2D.angle + Math.PI, halfSpan = 0.34 + 0.44 * coil2D.power;
             view.ctx.save();
@@ -7142,7 +7157,8 @@
           view.ctx.restore();
         }
         if (b.superActive === 'magnet') {
-          const ball = view.bodies[6];
+          const ball = ballOf(view.bodies);
+          if (!ball) return;
           const dx = b.x - ball.x, dy = b.y - ball.y;
           const distSq = dx * dx + dy * dy;
           if (distSq < 260 * 260) {
@@ -7197,7 +7213,7 @@
             view.ctx.restore();
           }
         }
-        if (i < 3 && phase === 'plan') drawImpulse(b, fieldPlans[i], home);
+        if (b.team === 0 && phase === 'plan') drawImpulse(b, fieldPlans[i], home);
         if (view.field || !skaters[i] || bench?.flags.noDomSkaters) return;
         const style = skaters[i].style, f = shownRink().frame;
         const wPct = b.radius * 200 / f.w + '%';
@@ -7223,14 +7239,14 @@
       });
 
       const holding = P.holder?.(view.bodies);
-      if (holding && view.bodies[6]) drawStickyTether(holding, view.bodies[6]);
+      const ball = ballOf(view.bodies);
+      if (holding && ball) drawStickyTether(holding, ball);
 
       if (phase === 'plan') {
         const b = view.bodies[getSelected()];
         if (b) circle(b.x, b.y, b.radius + 8, text, 2);
       }
 
-      const ball = view.bodies[6];
       const drawBallFace2D = () => {
         if (!ball) return;
         const size = ball.radius * 1.7;
@@ -7299,7 +7315,7 @@
         }
         drawBallFace2D();
         view.ctx.restore();
-        view.bodies.slice(0, 6).forEach(b => { if (!b.carded) drawSpin(b, b.team ? away : home); });
+        skatersOf(view.bodies).forEach(b => { if (!b.carded) drawSpin(b, b.team ? away : home); });
         drawSpin(ball, text);
         if (!isReducedMotion()) {
           if (fx.guardFlexes?.length) {
@@ -7493,7 +7509,7 @@
         view.ctx.restore();
       }
 
-      const heatBall = view.bodies[6];
+      const heatBall = ballOf(view.bodies);
       if (fx.fireWarp && fx.fireWarp.life > 0 && !isReducedMotion()) {
         const fw = fx.fireWarp;
         const wp = 1 - Math.max(0, fw.life / fw.duration);
@@ -7513,9 +7529,9 @@
 
       if (phase === 'plan' && heatMirageDrawn) {
         drawPrediction(home, away);
-        view.bodies.slice(0, 6).forEach((b, i) => {
+        skatersOf(view.bodies).forEach((b, i) => {
           const reachR = Math.max(b.radius, b.reach || b.radius, 18);
-          if (!b.carded) circle(b.x, b.y, reachR + 2, i < 3 ? home : away, 4);
+          if (!b.carded) circle(b.x, b.y, reachR + 2, b.team === 0 ? home : away, 4);
           const isSuperReady = (b.meter >= 100) || Boolean(b.superArm) || Boolean(b.superActive);
           if (isSuperReady && b.superArm && (b.superActive || b.equippedSuper?.key || 'stalwart') === 'colossus') {
             view.ctx.save();
@@ -7523,7 +7539,7 @@
             circle(b.x, b.y, Math.max(b.baseRadius ?? b.radius, P.SUPER?.colossusRadius || 56.25), '#ffe043cc', 2);
             view.ctx.restore();
           }
-          if (i < 3) drawImpulse(b, fieldPlans[i], home);
+          if (b.team === 0) drawImpulse(b, fieldPlans[i], home);
         });
         const sel = view.bodies[getSelected()];
         if (sel) circle(sel.x, sel.y, sel.radius + 8, text, 2);

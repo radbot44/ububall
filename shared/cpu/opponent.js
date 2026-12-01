@@ -2,7 +2,7 @@
 'use strict';
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
-  const { HOLD, GUARD, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, SHOT_DRIVE, behindBall, getIntent, roles
+  const { HOLD, GUARD, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, SHOT_DRIVE, behindBall, getIntent, teamRange, roles
   } = K;
   const { aim, strike, goalStrike } = K;
   const { shotConePoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture, stickyCarryMove } = K;
@@ -22,8 +22,9 @@ module.exports = function build(K) {
   }
 
   function buildOpponentResponses(state, team, classic, count) {
-    const oppTeam = 1 - team, oppStart = oppTeam * 3, ownStart = team * 3;
-    const ball = state.bodies[6];
+    const tr = teamRange(state.bodies, team);
+    const oppTeam = 1 - team, oppStart = tr.oppStart, oppCount = tr.oppCount, ownStart = tr.start, ownCount = tr.count;
+    const ball = state.bodies[tr.ball];
     const opponent = legacy(state, oppTeam);
     if (count <= 1) return [opponent];
 
@@ -31,7 +32,7 @@ module.exports = function build(K) {
     const oppOwnGoal = team ? RINK_LEFT : RINK_RIGHT;
     // The goal the opponent shoots at (ours) and the one it defends.
     const TG = GOALS[team], OOG = GOALS[oppTeam];
-    const ownBodies = [state.bodies[ownStart], state.bodies[ownStart + 1], state.bodies[ownStart + 2]];
+    const ownBodies = state.bodies.slice(ownStart, ownStart + ownCount);
     const ownJobs = roles(state, team);
     const ownDefIdx = ownJobs.indexOf('defend');
     const ownGoalie = ownBodies[ownDefIdx >= 0 ? ownDefIdx : 0];
@@ -39,11 +40,7 @@ module.exports = function build(K) {
     const threatInfo = assessOpponentThreat(state, team, classic);
     const bankInfo = threatInfo.shotDanger ? bestBankTargetY(ball, oppGoal, ownGoalie.y, ownBodies) : null;
 
-    const guardOpponents = [
-      state.bodies[oppStart].stunned ? HOLD : GUARD,
-      state.bodies[oppStart + 1].stunned ? HOLD : GUARD,
-      state.bodies[oppStart + 2].stunned ? HOLD : GUARD
-    ];
+    const guardOpponents = Array.from({ length: oppCount }, (_, k) => (state.bodies[oppStart + k].stunned ? HOLD : GUARD));
     if (count === 2) {
       if (threatInfo.shotDanger && threatInfo.oppStrikerIdx >= 0 && !threatInfo.incoming) {
         const si = threatInfo.oppStrikerIdx;
@@ -85,15 +82,15 @@ module.exports = function build(K) {
     const oppCone = shotConePoint(ball.x, ball.y, oppTeam, 88);
     const oppJobs = roles(state, oppTeam);
     let primaryOwn = ownBodies[0], bestOD = Infinity;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < ownCount; i++) {
       const ob = ownBodies[i];
       if (!ob.carded && !ob.stunned) {
         const d = Math.hypot(ob.x - ball.x, ob.y - ball.y) - (ob.holding ? 300 : 0);
         if (d < bestOD) { bestOD = d; primaryOwn = ob; }
       }
     }
-    const blitz = new Array(3);
-    for (let k = 0; k < 3; k++) {
+    const blitz = new Array(oppCount);
+    for (let k = 0; k < oppCount; k++) {
       const b = state.bodies[oppStart + k];
       if (b.stunned) { blitz[k] = HOLD; continue; }
       const oppSup = !classic && b.meter >= 100 && b.equippedSuper ? b.equippedSuper.key?.toLowerCase() : null;
@@ -129,8 +126,8 @@ module.exports = function build(K) {
       if (snapPlay) attack = snapPlay;
     }
     if (!attack) {
-      attack = new Array(3);
-      for (let k = 0; k < 3; k++) {
+      attack = new Array(oppCount);
+      for (let k = 0; k < oppCount; k++) {
         const b = state.bodies[oppStart + k];
         if (b.stunned) {
           attack[k] = HOLD;
@@ -139,7 +136,7 @@ module.exports = function build(K) {
           const armAtk = oppSuper === 'cannonball' || oppSuper === 'colossus' || oppSuper === 'sticky' || oppSuper === 'ghost' || oppSuper === 'magnet';
           if (b.holding) {
             attack[k] = stickyCarryMove(b, ball, oppGoal, threatInfo.shotDanger ? oppAp.y : TG.mid, null, 0);
-          } else if (behindBall(b, ball, oppTeam) && !(oppJobs[k] === 'defend' && Math.abs(b.x - oppOwnGoal) < 165)) {
+          } else if (behindBall(b, ball, oppTeam) && !(oppJobs[k] === 'defend' && oppCount > 1 && Math.abs(b.x - oppOwnGoal) < 165)) {
             if (threatInfo.shotDanger && k === threatInfo.oppStrikerIdx) {
               const altY = oppSuper === 'cannonball'
                 ? (ownGoalie.y >= TG.mid ? TG.mid - 30 : TG.mid + 30)
@@ -192,8 +189,9 @@ module.exports = function build(K) {
 
   function learnedOpponentResponses(state, team, classic, history, maxLearned = 2) {
     if (!Array.isArray(history) || history.length === 0 || maxLearned <= 0) return [];
-    const oppTeam = 1 - team, oppStart = oppTeam * 3, ownStart = team * 3;
-    const ball = state.bodies[6];
+    const tr = teamRange(state.bodies, team);
+    const oppTeam = 1 - team, oppStart = tr.oppStart, oppCount = tr.oppCount, ownStart = tr.start, ownCount = tr.count;
+    const ball = state.bodies[tr.ball];
     const isKickoff = (state.roundTurns || 0) === 0;
     const out = [];
 
@@ -202,24 +200,24 @@ module.exports = function build(K) {
     let matchOrdinal = 0;
     for (let age = 0; age < maxScan; age++) {
       const h = history[history.length - 1 - age];
-      if (!h || !Array.isArray(h.bodies) || h.bodies.length < 7 || !Array.isArray(h.plans) || h.plans.length < 6) continue;
+      if (!h || !Array.isArray(h.bodies) || h.bodies.length !== state.bodies.length || !Array.isArray(h.plans) || h.plans.length !== tr.skaters) continue;
       if (isKickoff) {
         if (h.roundTurns !== undefined && h.roundTurns !== 0) continue;
       } else if (h.roundTurns === 0) {
         continue;
       }
-      const hb = h.bodies[6];
+      const hb = h.bodies[tr.ball];
       const ballDist = Math.hypot((hb.x ?? ball.x) - ball.x, (hb.y ?? ball.y) - ball.y);
       let skaterDist = 0;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < oppCount; k++) {
         const ho = h.bodies[oppStart + k], co = state.bodies[oppStart + k];
         skaterDist += Math.hypot((ho.x ?? co.x) - co.x, (ho.y ?? co.y) - co.y);
       }
-      skaterDist /= 3;
+      skaterDist /= oppCount;
       const totalDist = ballDist + skaterDist;
       const thresh = isKickoff ? 35 : 85;
       if (totalDist <= thresh) {
-        const moves = [0, 1, 2].map(k => sanitizePredictedMove(state.bodies[oppStart + k], h.plans[oppStart + k], classic));
+        const moves = Array.from({ length: oppCount }, (_, k) => sanitizePredictedMove(state.bodies[oppStart + k], h.plans[oppStart + k], classic));
         const bKey = planBasinKey(moves);
         const proxWeight = 1 - totalDist / (thresh * 2);
         const recWeight = (0.86 ** matchOrdinal) * proxWeight;
@@ -254,18 +252,18 @@ module.exports = function build(K) {
     const habitScan = Math.min(history.length, 16);
     for (let age = 0; age < habitScan; age++) {
       const h = history[history.length - 1 - age];
-      if (!h || !Array.isArray(h.bodies) || h.bodies.length < 7 || !Array.isArray(h.plans) || h.plans.length < 6) continue;
+      if (!h || !Array.isArray(h.bodies) || h.bodies.length !== state.bodies.length || !Array.isArray(h.plans) || h.plans.length !== tr.skaters) continue;
       validTurns++;
       const w = 0.85 ** age;
-      const hb = h.bodies[6];
+      const hb = h.bodies[tr.ball];
       const hbx = hb.x ?? RINK_CX, hby = hb.y ?? RINK_CY;
       let anchorK = 0, bestAnchorD = Infinity;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < oppCount; k++) {
         const ob = h.bodies[oppStart + k];
         const d = Math.hypot((ob.x ?? RINK_CX) - oppOwnGoal, (ob.y ?? RINK_CY) - OOG.mid);
         if (d < bestAnchorD) { bestAnchorD = d; anchorK = k; }
       }
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < oppCount; k++) {
         const ob = h.bodies[oppStart + k], mv = h.plans[oppStart + k];
         if (!mv || ob.stunned || ob.carded) continue;
         const obx = ob.x ?? RINK_CX, oby = ob.y ?? RINK_CY;
@@ -293,7 +291,7 @@ module.exports = function build(K) {
           const perp = dxB * uyL - dyB * uxL;
           const hitsBall = tProj > 0 && dToBall < 440 && Math.abs(perp) < 46 && mv.power > 0.18;
           if (!hitsBall && ballAngDiff > 0.42) {
-            for (let ek = 0; ek < 3; ek++) {
+            for (let ek = 0; ek < ownCount; ek++) {
               const eb = h.bodies[ownStart + ek];
               const toEnemyAng = Math.atan2((eb.y ?? RINK_CY) - oby, (eb.x ?? RINK_CX) - obx);
               const eDiff = Math.abs(Math.atan2(Math.sin(mv.angle - toEnemyAng), Math.cos(mv.angle - toEnemyAng)));
@@ -305,7 +303,7 @@ module.exports = function build(K) {
             const impX = obx + uxL * tImp, impY = oby + uyL * tImp;
             const puckAng = Math.atan2(hby - impY, hbx - impX) - (mv.spin || 0) * 0.16;
             let matchedPass = false;
-            for (let tk = 0; tk < 3; tk++) {
+            for (let tk = 0; tk < oppCount; tk++) {
               if (tk === k) continue;
               const mate = h.bodies[oppStart + tk];
               if (mate.stunned || mate.carded) continue;
@@ -384,7 +382,7 @@ module.exports = function build(K) {
       const supB = state.bodies[oppStart + supK];
       if (supB && !supB.stunned) {
         let targetOwn = state.bodies[ownStart], bestD = Infinity;
-        for (let ek = 0; ek < 3; ek++) {
+        for (let ek = 0; ek < ownCount; ek++) {
           const eb = state.bodies[ownStart + ek];
           if (eb.carded || eb.stunned) continue;
           const d = Math.hypot(eb.x - ball.x, eb.y - ball.y) - (eb.holding ? 300 : 0);
@@ -397,7 +395,7 @@ module.exports = function build(K) {
         base[supK] = mv;
       }
     }
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < oppCount; k++) {
       const ob = state.bodies[oppStart + k];
       if (ob.stunned) { base[k] = HOLD; continue; }
       const hasSuper = !classic && (ob.meter ?? 0) >= 100 && Boolean(ob.equippedSuper);

@@ -6,9 +6,15 @@
   const STATS_MAJOR = new Set(['Goal', 'Shot', 'Save', 'Foul']);
 
   function matchMvp(s) {
+    const n = s?.goals?.length || 0;
+    if (!n) return null;
     const rating = i => s.goals[i] * 3 + s.assists[i] * 2 + s.saves[i] * 2 + (s.bigSaves?.[i] || 0) + (s.checks?.[i] || 0) * 0.5 + (s.topShot?.[i] || 0) / 10000;
-    const mvp = [0, 1, 2, 3, 4, 5].reduce((best, i) => rating(i) > rating(best) ? i : best, 0);
-    return rating(mvp) > 0 ? mvp : null;
+    let mvp = 0, best = rating(0);
+    for (let i = 1; i < n; i++) {
+      const r = rating(i);
+      if (r > best) { best = r; mvp = i; }
+    }
+    return best > 0 ? mvp : null;
   }
 
   function statsEventLabel(event) {
@@ -116,7 +122,7 @@
     const getFieldView = deps.getFieldView ?? (s ? () => s.fieldView : act.getFieldView);
     const getSkaters = deps.getSkaters ?? (s ? () => s.skaters : act.getSkaters);
     const getThemeColors = deps.getThemeColors ?? (pres ? () => pres.getThemeColors() : act.getThemeColors);
-    const drawRinkSurface = deps.drawRinkSurface ?? (pres ? (ctx, colors) => pres.drawRinkSurface(ctx, colors) : act.drawRinkSurface);
+    const drawRinkSurface = deps.drawRinkSurface ?? pres?.drawRinkSurface ?? act.drawRinkSurface;
     const viewTally = deps.viewTally ?? act.viewTally;
     const getScores = deps.getScores ?? (s ? () => s.scores : act.getScores);
     const getPhase = deps.getPhase ?? (s ? () => s.phase : act.getPhase);
@@ -160,28 +166,33 @@
       wrap.classList.toggle('can-scroll-right', overflow > 2 && (wrap.scrollLeft || 0) < overflow - 2);
     }
 
-    function transformReplayStats(s, seat) {
+    function transformReplayStats(s, seat, rules) {
       s.seat = seat;
+      const layout = ububallMatch.rosterLayout(rules);
+      s.simLayout = layout;
+      s.counts = seat ? [layout.counts[1], layout.counts[0]] : [...layout.counts];
+      const rink = ububallMatch.physics(P, ububallMatch.rulesForSeat(rules, seat)).rink;
+      s.rink = rink;
       for (const key of ['goals', 'assists', 'shots', 'saves', 'bigSaves', 'checks', 'touches', 'passes', 'topShot', 'skated', 'cards']) {
-        s[key] = onlineOrder(s[key], seat);
+        s[key] = onlineOrder(s[key], seat, layout);
       }
       if (seat) {
         s.control.reverse();
         s.side.reverse();
         for (const round of s.rounds) if (round.team !== null) round.team = 1 - round.team;
         for (const event of s.events) {
-          if (event.actor !== null) event.actor = viewIndex(event.actor, seat);
-          if (event.target != null) event.target = viewIndex(event.target, seat);
+          if (event.actor !== null) event.actor = viewIndex(event.actor, seat, layout);
+          if (event.target != null) event.target = viewIndex(event.target, seat, layout);
           if (event.team !== null) event.team = 1 - event.team;
-          event.x = 1000 - event.x;
-          event.y = 600 - event.y;
+          event.x = 2 * rink.cx - event.x;
+          event.y = 2 * rink.cy - event.y;
         }
       }
       return s;
     }
 
     function replayStats({ replay, seat }) {
-      return transformReplayStats(ububallReplay.stats(replay), seat);
+      return transformReplayStats(ububallReplay.stats(replay), seat, replay.rules);
     }
 
     function updateStatsRinkWidth() {
@@ -202,11 +213,14 @@
         return ctx.stats;
       }
       const { tally: t } = viewTally();
-      const six = () => [0, 0, 0, 0, 0, 0];
+      const layout = ububallMatch.rosterLayout(getFieldView().rules);
+      const zeros = () => new Array(t.goals.length).fill(0);
       ctx.stats = {
+        simLayout: layout,
+        counts: [...layout.counts],
         goals: [...t.goals], assists: [...t.assists], saves: [...t.saves],
-        shots: [...(t.shots || six())], checks: [...(t.checks || six())],
-        touches: six(), passes: six(), topShot: [...t.topSpeed], skated: six(),
+        shots: [...(t.shots || zeros())], checks: [...(t.checks || zeros())],
+        touches: zeros(), passes: zeros(), topShot: [...t.topSpeed], skated: zeros(),
         cards: [...t.cards], control: [50, 50], side: [50, 50], events: [], rounds: [], trails: [],
         bigSaves: t.bigSaves
       };
@@ -251,7 +265,8 @@
     function getReplayPortraits(th, fieldView, skaters) {
       if (th.portraits?.urls) return th.portraits.urls;
       const objectUrls = [];
-      const urls = fieldView.entries.slice(0, 6).map((entry, idx) => {
+      const skaterCount = th.layout?.skaters ?? fieldView.entries.length;
+      const urls = fieldView.entries.slice(0, skaterCount).map((entry, idx) => {
         const sprite = skaters?.[idx]?.querySelector?.('canvas');
         if (sprite && fieldView.entries[idx] === entry) {
           try {
@@ -320,16 +335,23 @@
         filters.append(button);
       }
       const map = $('stats-map'), detail = $('stats-map-detail'), log = $('stats-events');
-      // Crop the rink's vertical gutter while keeping marks and trails in field coordinates.
-      const mapTop = (P.rink.top + P.rink.bottom - map.height) / 2;
+      const rink = stats.rink ?? ububallMatch.physics(P, getFieldView().rules).rink;
+      const frame = rink.frame;
+      const mapLeft = frame.x, mapTop = Math.max(frame.y, rink.top - 12);
+      map.width = Math.ceil(frame.w);
+      map.height = Math.ceil(Math.min(frame.y + frame.h, rink.bottom + 12) - mapTop);
       const highlights = $('stats-highlights');
       const g = map.getContext('2d');
       const colors = getThemeColors();
       const { home, away, text } = colors;
       const rows = new Map();
+      const layout = stats.simLayout || ububallMatch.rosterLayout(fieldView.rules);
+      const viewLeft = stats.counts ? stats.counts[0] : (seat ? layout.counts[1] : layout.counts[0]);
+      const skatersCount = layout.skaters, totalBodies = layout.total;
+      const stride = totalBodies * 2, ballOffset = skatersCount * 2;
       const portraits = isReplay
         ? getReplayPortraits(currentCtx.theater, fieldView, skaters)
-        : (currentCtx.portraits ??= fieldView.entries.slice(0, 6).map((entry, idx) => {
+        : (currentCtx.portraits ??= fieldView.entries.slice(0, skatersCount).map((entry, idx) => {
           const sprite = skaters?.[idx]?.querySelector?.('canvas');
           if (sprite && fieldView.entries[idx] === entry) {
             try { return sprite.toDataURL('image/png'); } catch {}
@@ -340,7 +362,7 @@
       function pill(index) {
         const player = document.createElement('span'), image = document.createElement('img');
         player.className = 'stats-player';
-        player.dataset.team = index < 3 ? 0 : 1;
+        player.dataset.team = index < viewLeft ? 0 : 1;
         image.alt = '';
         image.src = portraits[index];
         player.append(image, fieldView.entries[index].model.parts.fullName);
@@ -355,23 +377,24 @@
         const currentColors = getThemeColors();
         g.resetTransform();
         g.clearRect(0, 0, map.width, map.height);
-        g.translate(0, -mapTop);
-        drawRinkSurface(g, currentColors);
+        g.translate(-mapLeft, -mapTop);
+        drawRinkSurface(g, currentColors, rink);
         if (marked.length || currentCtx.ballTrail || currentCtx.ubuTrails) {
           g.save();
-          if (seat) g.transform(-1, 0, 0, -1, map.width, P.rink.top + P.rink.bottom);
+          if (seat) g.transform(-1, 0, 0, -1, 2 * rink.cx, 2 * rink.cy);
           g.lineCap = g.lineJoin = 'round';
-          for (let i = 0; i < 7; i++) {
-            if (i === 6 ? !currentCtx.ballTrail : !currentCtx.ubuTrails) continue;
-            g.strokeStyle = i === 6 ? text : ((i < 3) !== Boolean(seat) ? home : away);
-            g.globalAlpha = i === 6 ? 0.8 : 0.45;
-            g.lineWidth = i === 6 ? 3 : 2;
+          for (let i = 0; i < totalBodies; i++) {
+            const isBall = i === skatersCount;
+            if (isBall ? !currentCtx.ballTrail : !currentCtx.ubuTrails) continue;
+            g.strokeStyle = isBall ? text : ((i < layout.counts[0]) !== Boolean(seat) ? home : away);
+            g.globalAlpha = isBall ? 0.8 : 0.45;
+            g.lineWidth = isBall ? 3 : 2;
             g.beginPath();
             for (const trail of trails) {
               if (!active(trail)) continue;
               const { samples } = trail, start = i * 2;
               g.moveTo(samples[start], samples[start + 1]);
-              for (let n = start + 14; n < samples.length; n += 14) g.lineTo(samples[n], samples[n + 1]);
+              for (let n = start + stride; n < samples.length; n += stride) g.lineTo(samples[n], samples[n + 1]);
             }
             g.stroke();
           }
@@ -385,8 +408,8 @@
             for (let i = from.turnIndex; i <= to.turnIndex; i++) {
               const { startTick, endTick, samples } = trails[i];
               if (i === from.turnIndex) g.moveTo(from.x, from.y);
-              else g.moveTo(samples[12], samples[13]);
-              for (let n = 26, k = 1; n < samples.length; n += 14, k++) {
+              else g.moveTo(samples[ballOffset], samples[ballOffset + 1]);
+              for (let n = ballOffset + stride, k = 1; n < samples.length; n += stride, k++) {
                 const tick = Math.min(endTick, startTick + k * 8);
                 if (tick > from.tick && tick < to.tick) g.lineTo(samples[n], samples[n + 1]);
               }
@@ -526,7 +549,7 @@
       }
       function inspectMark(pointer) {
         const rect = map.getBoundingClientRect();
-        const x = (pointer.clientX - rect.left) * map.width / rect.width;
+        const x = mapLeft + (pointer.clientX - rect.left) * map.width / rect.width;
         const y = mapTop + (pointer.clientY - rect.top) * map.height / rect.height;
         const hitRadius = 12 * map.width / rect.width;
         let closest = null, distance = hitRadius;
@@ -675,7 +698,7 @@
       if (job.cancelled || getTheater() !== th || th.statsJob !== job) return;
       th.statsJob = null;
       if (activeReplayJob === job) activeReplayJob = null;
-      th.stats = transformReplayStats(rawStats, th.seat);
+      th.stats = transformReplayStats(rawStats, th.seat, th.replay.rules);
       if (activeStatsContext?.type === 'replay' && activeStatsContext.theater === th && $('stats-dialog')?.open) {
         renderStats(activeStatsContext);
         syncStatsTableScroll();
@@ -785,8 +808,10 @@
       }
 
       const rows = table.createTBody();
-      fieldView.entries.slice(0, 6).forEach((entry, i) => {
-        const team = i < 3 ? 0 : 1;
+      const viewLeft = s.counts ? s.counts[0] : ububallMatch.rosterLayout(fieldView.rules).counts[0];
+      const skaterCount = s.goals.length;
+      fieldView.entries.slice(0, skaterCount).forEach((entry, i) => {
+        const team = i < viewLeft ? 0 : 1;
         const isWinner = winner !== null && team === winner;
         const row = rows.insertRow();
         row.className = `team-${team}`;
@@ -817,7 +842,7 @@
           s.touches[i],
           s.passes[i],
           s.topShot[i] ? Math.round(s.topShot[i]) : '–',
-          (s.skated[i] / 880).toFixed(1),
+          (s.skated[i] / (s.rink ? s.rink.right - s.rink.left : getFieldView().rules.settings.rink.width)).toFixed(1),
           s.cards[i]
         ];
         for (const val of values) {

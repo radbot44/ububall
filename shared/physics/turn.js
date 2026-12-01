@@ -7,15 +7,21 @@ module.exports = function build(C, X, S) {
   const { walls, endSuper } = X;
   const { step } = S;
 
+  function hasTailBall(bodies) {
+    const n = bodies.length;
+    if (n < 2 || bodies[n - 1].team !== -1) return false;
+    for (let i = 0; i < n - 1; i++) if (bodies[i].team < 0) return false;
+    return true;
+  }
   const ZERO_PLAN = Object.freeze({ angle: 0, power: 0, spin: 0 });
   function launch(bodies, plans, onLaunch = null) {
     const count = bodies.length;
-    const std7 = count === 7 && bodies[6].team === -1;
-    const skaterEnd = std7 ? 6 : count;
+    const tailBall = hasTailBall(bodies);
+    const skaterEnd = tailBall ? count - 1 : count;
     const reportLaunch = typeof onLaunch === 'function' ? onLaunch : null;
     for (let i = 0; i < skaterEnd; i++) {
       const b = bodies[i];
-      if (!std7 && b.team < 0) { b.spinStrike = 0; continue; }
+      if (!tailBall && b.team < 0) { b.spinStrike = 0; continue; }
       b.spinStrike = 0;
       syncEffectiveStats(b);
       const preVx = b.vx || 0, preVy = b.vy || 0;
@@ -72,9 +78,9 @@ module.exports = function build(C, X, S) {
         if (preSpd >= 28) reportLaunch(b, i, 'coast', preVx, preVy, b.vx, b.vy, Math.min(1, preSpd / 620));
       }
     }
-    const ball = std7 ? bodies[6] : bodies.find(b => b.team === -1);
+    const ball = tailBall ? bodies[skaterEnd] : bodies.find(b => b.team === -1);
     if (ball) {
-      if (std7) ball.spinStrike = 0;
+      if (tailBall) ball.spinStrike = 0;
       let anySpinStrike = false;
       for (let i = 0; i < skaterEnd; i++) {
         const b = bodies[i];
@@ -89,15 +95,15 @@ module.exports = function build(C, X, S) {
   }
   function settled(bodies, ignoreBall = false) {
     const count = bodies.length;
-    if (count === 7 && bodies[6].team === -1) {
+    if (count >= 2 && bodies[count - 1].team === -1) {
       if (!ignoreBall) {
-        const ball = bodies[6];
+        const ball = bodies[count - 1];
         if (ball.vx * ball.vx + ball.vy * ball.vy >= 4 || Math.abs(ball.omega) >= .05) return false;
       }
-      for (let i = 5; i >= 0; i--) {
+      for (let i = count - 2; i >= 0; i--) {
         const b = bodies[i];
         if (b.vx * b.vx + b.vy * b.vy >= 4 || Math.abs(b.omega) >= .05 ||
-            (b.superActive === 'colossus' && colossusProgress(b) < 1)) return false;
+            (b.team >= 0 && b.superActive === 'colossus' && colossusProgress(b) < 1)) return false;
       }
       return true;
     }
@@ -111,7 +117,7 @@ module.exports = function build(C, X, S) {
   }
   function stop(bodies, keepMotion = false) {
     const count = bodies.length;
-    const std7 = count === 7 && bodies[6].team === -1;
+    const tailBall = hasTailBall(bodies);
     for (let i = 0; i < count; i++) {
       const b = bodies[i];
       b.spinStrike = 0;
@@ -122,7 +128,7 @@ module.exports = function build(C, X, S) {
       if (!keepMotion || (!b.superActive && b.usedSuperThisTurn && !b.superRefunded)) endSuper(b, bodies);
       syncEffectiveStats(b);
     }
-    const ball = std7 ? bodies[6] : bodies.find(b => b.team === -1);
+    const ball = tailBall ? bodies[count - 1] : bodies.find(b => b.team === -1);
     if (ball && !keepMotion) {
       ball.stickOffset = null;
       clearHeat(ball);
@@ -169,7 +175,7 @@ module.exports = function build(C, X, S) {
   function wouldScore(bodies, removed, ticks = 960) { return ballRun(bodies, { removed, ticks }).goal; }
   function startTurn(bodies, plans, onSuper = null, onLaunch = null) {
     const count = bodies.length;
-    const skaterEnd = count === 7 && bodies[6].team === -1 ? 6 : count;
+    const skaterEnd = count > 0 && bodies[count - 1].team === -1 ? count - 1 : count;
     const launchedSupers = onSuper ? [] : null;
     for (let i = 0; i < skaterEnd; i++) {
       const b = bodies[i];

@@ -4,6 +4,7 @@ import { createTestHarness } from 'wrangler';
 import { login, callback, activityLogin, session as activitySession } from '../server/auth.mjs';
 import file from '../shared/ubu-file.js';
 import ubu from '../shared/ubu.js';
+import rules from '../shared/ububall-rules.js';
 
 test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { timeout: 60000 }, async t => {
   const keys = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
@@ -542,7 +543,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
       assert.equal(socket.status, 101); socket.webSocket.accept(); sockets.push(socket.webSocket);
     }
     setup = await checked(await post(quickPath + '/rules', { mode: 'classic', gameNumber: 0 }, b));
-    assert.equal(setup.phase, 'plan'); assert.equal(setup.game.mode, 'classic');
+    assert.equal(setup.phase, 'plan'); assert.deepEqual(setup.game.rules, rules.builtIn('classic'));
     assert.deepEqual(setup.game.scores, [0, 0]); assert.equal(setup.turn, 1);
     assert.equal(setup.canChangeRules, true);
     async function sendAndWait(socket, payload, predicate) {
