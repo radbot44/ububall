@@ -6,6 +6,17 @@
   const PRESENTATION_KEYS = new Set(['playerIndex', 'name', 'voice', '_lastHitSound', '_lastWallSound']);
   // Match rulesets (shared/ububall-rules.js), loaded before this script in the page.
   const getRules = () => (typeof module === 'object' && module.exports ? require('../shared/ububall-rules.js') : root.ububallRules);
+  // The physics of a match's rules, built on any physics instance `base`; `base` itself without rules.
+  const worldCache = new WeakMap();
+  function matchPhysics(base, rules) {
+    if (!rules || !base?.forWorld) return base;
+    let world = worldCache.get(rules);
+    if (!world) { world = base.forWorld(getRules().world(rules)); worldCache.set(rules, world); }
+    return world;
+  }
+  // Seat 1 sees the rink turned end for end about its centre: x becomes mirror.x - x.
+  const STANDARD_MIRROR = Object.freeze({ x: 1000, y: 600 });
+  function seatMirror(P) { const r = P?.rink; return r ? { x: r.left + r.right, y: r.top + r.bottom } : STANDARD_MIRROR; }
 
   function stripPresentation(sim) {
     if (!Array.isArray(sim)) return sim;
@@ -23,9 +34,9 @@
   // Maps simulation bodies (server seat-0 order and coordinates) onto the displayed bodies.
   const viewIndex = (i, seat) => seat ? (i < 3 ? i + 3 : i < 6 ? i - 3 : 6) : i;
 
-  function applySeatTransform(src, dst, i, seat = 0) {
+  function applySeatTransform(src, dst, i, seat = 0, mirror = STANDARD_MIRROR) {
     if (seat) {
-      dst.x = 1000 - src.x; dst.y = 600 - src.y;
+      dst.x = mirror.x - src.x; dst.y = mirror.y - src.y;
       dst.vx = -src.vx; dst.vy = -src.vy;
       dst.rotation = (src.rotation || 0) + Math.PI;
     } else {
@@ -56,8 +67,8 @@
   }
 
   // Pure simulation-to-simulation seat transform (used when taking over a replay from seat 1).
-  function transformSimSeat(sim, seat = 0) {
-    return onlineOrder(structuredClone(sim), seat).map((b, i) => applySeatTransform(b, b, i, seat));
+  function transformSimSeat(sim, seat = 0, mirror = STANDARD_MIRROR) {
+    return onlineOrder(structuredClone(sim), seat).map((b, i) => applySeatTransform(b, b, i, seat, mirror));
   }
 
   // The server's fouls as this seat sees them: teams swapped and the rink turned half round.
@@ -330,13 +341,14 @@
       getShownSim = () => null,
       getShownSeat = () => 0,
       getTargetBodies = () => state?.fieldView?.bodies || null,
-      getDirtyMeters = () => state?.dirtyMeters || null
+      getDirtyMeters = () => state?.dirtyMeters || null,
+      getMirror = () => seatMirror(matchPhysics(P, state?.fieldView?.rules))
     } = deps;
     const PROJECTED_STATIC = new WeakMap();
 
     function projectBody(cb, vb, i, seat = 0, entries = getEntries(), anonymous = getAnonymous()) {
       const armed = vb.superArm;
-      applySeatTransform(cb, vb, i, seat);
+      applySeatTransform(cb, vb, i, seat, getMirror());
       vb.playerIndex = i;
       vb.omega = cb.omega;
       vb.radius = cb.radius;
@@ -459,6 +471,7 @@
     // while deferring full static trait projection and dirtyMeters updates to once per frame.
     function syncTickBodies(sim = getShownSim(), seat = getShownSeat(), targetBodies = getTargetBodies()) {
       if (!sim || !targetBodies) return targetBodies;
+      const mirror = getMirror();
       for (let i = 0; i < sim.length; i++) {
         const vi = viewIndex(i, seat);
         const vb = targetBodies[vi];
@@ -466,7 +479,7 @@
           return syncViewBodies(sim, seat, targetBodies);
         }
         const cb = sim[i];
-        applySeatTransform(cb, vb, vi, seat);
+        applySeatTransform(cb, vb, vi, seat, mirror);
         vb.omega = cb.omega;
         vb.radius = cb.radius;
         if (vi < 6) {
@@ -502,11 +515,11 @@
       if (!sim || !sim.length) { hasPrevPose = false; return; }
       const need = sim.length * 3;
       if (!prevPose || prevPose.length < need) prevPose = new Float64Array(need);
-      const flip = Boolean(seat);
+      const flip = Boolean(seat), mirror = getMirror();
       for (let i = 0; i < sim.length; i++) {
         const cb = sim[i], o = i * 3;
-        prevPose[o] = flip ? 1000 - cb.x : cb.x;
-        prevPose[o + 1] = flip ? 600 - cb.y : cb.y;
+        prevPose[o] = flip ? mirror.x - cb.x : cb.x;
+        prevPose[o + 1] = flip ? mirror.y - cb.y : cb.y;
         prevPose[o + 2] = (cb.rotation || 0) + (flip ? Math.PI : 0);
       }
       prevPoseLen = sim.length;
@@ -524,13 +537,13 @@
       if (!sim || !targetBodies) return targetBodies;
       const t = alpha <= 0 ? 0 : (alpha >= 1 ? 1 : alpha);
       const canBlend = hasPrevPose && prevPoseLen === sim.length && prevSeat === seat && t < 1 - 1e-6;
-      const flip = Boolean(seat);
+      const flip = Boolean(seat), mirror = getMirror();
       for (let i = 0; i < sim.length; i++) {
         const vi = viewIndex(i, seat), vb = targetBodies[vi];
         if (!vb) continue;
         const cb = sim[i];
-        const tx = flip ? 1000 - cb.x : cb.x;
-        const ty = flip ? 600 - cb.y : cb.y;
+        const tx = flip ? mirror.x - cb.x : cb.x;
+        const ty = flip ? mirror.y - cb.y : cb.y;
         const tr = (cb.rotation || 0) + (flip ? Math.PI : 0);
         if (canBlend) {
           const o = i * 3, px = prevPose[o], py = prevPose[o + 1], pr = prevPose[o + 2];
@@ -778,7 +791,7 @@
 
   function createMeterController(deps = {}) {
     const { state, fn, $ } = makeLookup(deps);
-    const getP = () => deps.P ?? state.P;
+    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
 
     function creditSave(body, own, iron = false) {
@@ -978,7 +991,7 @@
 
   function createFrameLoop(deps = {}) {
     const { state, fn, $, getPerf, getRaf } = makeLookup(deps);
-    const getP = () => deps.P ?? state.P;
+    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const postGoalState = { steps: 0, onTick: null };
 
@@ -1216,11 +1229,11 @@
     const center = stagePoint(b), r = state.fieldBox;
     const scale = (deps.gameUi ?? state.gameUi).scale();
     const width = r.controlWidth, height = r.controlHeight;
-    const P = deps.P ?? state.P;
+    const P = matchPhysics(deps.P ?? state.P, state.fieldView?.rules), frameW = () => P?.rink?.frame?.w ?? 1000;
     const impFn = fn('impulseGeometry') ?? ((body, pl) => presFallback()?.impulseGeometry?.(P, body, pl));
     const arrow = stagePoint(impFn(b, state.plans[state.selected]));
-    let y = arrow.y > center.y + 8 * scale ? center.y - height - b.radius * (state.fieldView?.portrait ? r.height / 1000 : r.width / 1000) - 24 * scale
-      : center.y + b.radius * (state.fieldView?.portrait ? r.height / 1000 : r.width / 1000) + 5 * scale;
+    let y = arrow.y > center.y + 8 * scale ? center.y - height - b.radius * (state.fieldView?.portrait ? r.height : r.width) / frameW() - 24 * scale
+      : center.y + b.radius * (state.fieldView?.portrait ? r.height : r.width) / frameW() + 5 * scale;
     const x = Math.max(6 * scale, Math.min(r.stageWidth - width - 6 * scale, center.x - width / 2));
     y = Math.max(6 * scale, Math.min(r.stageHeight - height - 6 * scale, y));
     const xf = `translate3d(${x}px, ${y}px, 0)`;
@@ -1553,7 +1566,7 @@
 
   function createGoalReplayController(deps = {}) {
     const { state, fn, getPerf } = makeLookup(deps);
-    const getP = () => deps.P ?? state.P;
+    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     let replayTickStruck = false;
 
@@ -1773,7 +1786,7 @@
 
   function createMatchLifecycleController(deps = {}) {
     const { state, fn, $, getDoc, getPerf } = makeLookup(deps);
-    const getP = () => deps.P ?? state.P;
+    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getUbu = () => deps.ubu ?? state.ubu;
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getReplayMod = () => deps.ububallReplay ?? state.ububallReplay;
@@ -1855,7 +1868,8 @@
     function traceGuide(sim, pathGuide = state.guide) {
       if (!pathGuide || ++pathGuide.ticks % 3) return;
       const { seat, paths } = pathGuide;
-      sim.forEach((b, c) => paths[viewIndex(c, seat)].push(seat ? 1000 - b.x : b.x, seat ? 600 - b.y : b.y));
+      const mirror = seatMirror(getP());
+      sim.forEach((b, c) => paths[viewIndex(c, seat)].push(seat ? mirror.x - b.x : b.x, seat ? mirror.y - b.y : b.y));
     }
 
     function guideShown(key, g) {
@@ -2093,7 +2107,8 @@
       state.playSegments = [];
       (fn('saveRecording') ?? saveRecording)();
       state.fieldView.mode = state.cpuMode;
-      state.fieldView.rules = getRules().builtIn(state.cpuMode);
+      // Custom rules from New match, otherwise the chosen mode's built-in ones.
+      state.fieldView.rules = state.cpuRules ?? getRules().builtIn(state.cpuMode);
       const doc = getDoc();
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
       fn('showMode')?.(state.fieldView.rules);
@@ -2224,7 +2239,7 @@
 
   function createOnlineMatchController(deps = {}) {
     const { state, fn, $, getDoc, getWin, getPerf } = makeLookup(deps);
-    const getP = () => deps.P ?? state.P;
+    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getUbu = () => deps.ubu ?? state.ubu;
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getReplayMod = () => deps.ububallReplay ?? state.ububallReplay;
@@ -2652,7 +2667,7 @@
     }
 
     const { state, fn, $, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
-    const getP = () => deps.P ?? state.P;
+    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getUbu = () => deps.ubu ?? state.ubu;
     const getGameUi = () => deps.gameUi ?? state.gameUi;
@@ -2806,7 +2821,7 @@
       const P = getP(), guide = $('first-turn-guide');
       if (!guide) return;
       const portrait = Boolean(state.fieldView?.portrait);
-      const top = stagePoint(portrait ? { x: P.rink.right, y: 300 } : { x: 500, y: P.rink.top });
+      const top = stagePoint(portrait ? { x: P.rink.right, y: P.rink.cy } : { x: P.rink.cx, y: P.rink.top });
       guide.style.setProperty('--tip-x', top.x + 'px');
       guide.style.setProperty('--tip-y', Math.max(8, top.y + 10) + 'px');
       guide.style.setProperty('--tip-width', Math.max(130, state.fieldBox.width * 0.8) + 'px');
@@ -2912,10 +2927,13 @@
     }
     const aimPower = rawOverrides.aimPower ?? aimPowerImpl;
 
+    // The canvas shows the rink's frame (`rink.frame`): rink points to screen points and back.
+    const frameOf = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules)?.rink?.frame ?? { x: 0, y: 0, w: 1000, h: 600 };
     function boxPoint(r, p) {
+      const f = frameOf(), u = (p.x - f.x) / f.w, v = (p.y - f.y) / f.h;
       return state.fieldView?.portrait
-        ? { x: r.left + p.y / 600 * r.width, y: r.top + (1 - p.x / 1000) * r.height }
-        : { x: r.left + p.x / 1000 * r.width, y: r.top + p.y / 600 * r.height };
+        ? { x: r.left + v * r.width, y: r.top + (1 - u) * r.height }
+        : { x: r.left + u * r.width, y: r.top + v * r.height };
     }
     const screenPoint = p => boxPoint(state.fieldView.canvas.getBoundingClientRect(), p);
 
@@ -2926,14 +2944,16 @@
         const cy = r.top + r.height / 2;
         const dx = event.clientX - cx;
         const dy = event.clientY - cy;
+        const f = frameOf();
         return {
-          x: Math.min(1000, Math.max(0, 500 - (dy / r.height) * 1000)),
-          y: Math.min(600, Math.max(0, 300 + (dx / r.width) * 600))
+          x: f.x + Math.min(1, Math.max(0, .5 - dy / r.height)) * f.w,
+          y: f.y + Math.min(1, Math.max(0, .5 + dx / r.width)) * f.h
         };
       }
+      const f = frameOf();
       return {
-        x: (event.clientX - r.left) * 1000 / r.width,
-        y: (event.clientY - r.top) * 600 / r.height
+        x: f.x + (event.clientX - r.left) * f.w / r.width,
+        y: f.y + (event.clientY - r.top) * f.h / r.height
       };
     }
     const point = rawOverrides.point ?? pointImpl;
@@ -3491,9 +3511,10 @@
           if (!b || !art) continue;
           const isReady = art.tagName === 'CANVAS' ? (art.width > 0 && art.height > 0) : (art.complete && art.naturalWidth > 0);
           if (!isReady) continue;
-          const bx = (b.x / 1000) * sample.cssW;
-          const by = (b.y / 600) * sample.cssH;
-          const size = (b.radius * 2 / 1000) * sample.cssW;
+          const f = frameOf();
+          const bx = ((b.x - f.x) / f.w) * sample.cssW;
+          const by = ((b.y - f.y) / f.h) * sample.cssH;
+          const size = (b.radius * 2 / f.w) * sample.cssW;
           ctx.save();
           ctx.globalAlpha = b.carded ? 0.3 : b.superActive === 'ghost' ? 0.45 : 1;
           ctx.translate(bx, by);
@@ -3825,7 +3846,7 @@
       if (backBtn) backBtn.hidden = state.setupFor === 'pick' || (state.setupFor === 'lobby' && !state.lobbyView?.state?.canChangeRules);
       if (step === 'team') {
         const tmEl = $('team-mode');
-        if (tmEl) tmEl.textContent = ububallMatch.modeName(state.setupFor === 'lobby' ? state.lobbyView.state.mode : fn('chosenMode')());
+        if (tmEl) tmEl.textContent = state.setupFor === 'lobby' ? ububallMatch.modeName(state.lobbyView.state.mode) : ububallMatch.rulesName(fn('chosenRules')() ?? getRules().builtIn('standard'));
         if (!fn('fixedTeam')?.()) { void fn('loadCollection')?.(); void fn('loadTeams')?.(); }
         fn('rosterSlots')?.();
       } else {
@@ -4054,7 +4075,7 @@
       const { mode, level, team } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
       if (qSetup) {
         const levelLabel = level === 'ballistic' && !state.ballisticAvailable ? 'Choose CPU' : level[0].toUpperCase() + level.slice(1);
-        qSetup.textContent = [ububallMatch.modeName(mode), levelLabel,
+        qSetup.textContent = [state.lastCpuSetup?.rules ? ububallMatch.rulesName(state.lastCpuSetup.rules) : ububallMatch.modeName(mode), levelLabel,
           team ? 'Last team' : fn('signedIn')?.() ? 'Your team' : 'Guest team'].join(' · ');
       }
     }
@@ -4493,6 +4514,8 @@
 
   const api = {
     PRESENTATION_KEYS,
+    matchPhysics,
+    seatMirror,
     stripPresentation,
     onlineOrder,
     viewIndex,

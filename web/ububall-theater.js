@@ -958,7 +958,7 @@
       if (!th || isExporting()) return;
       const fieldView = getFieldView();
       const t = th.replay.turns[th.index], [roundStart] = ububallReplay.roundRange(th.replay, th.index), entries = fieldView.entries;
-      const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies, ububallMatch.physics(P, th.replay.rules)), th.seat));
+      const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies, ububallMatch.physics(P, th.replay.rules)), th.seat, pbGlobal.seatMirror(ububallMatch.physics(P, th.replay.rules))));
       field.forEach((b, i) => {
         delete b.meterTick;
         if (i < 6) {

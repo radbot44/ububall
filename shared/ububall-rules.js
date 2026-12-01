@@ -8,15 +8,17 @@
   const MAX_FILE_LENGTH = 16384, MAX_NAME = 60;
 
   // Every setting, in editor order. `standard` maps a defaults version to the value from that
-  // version on. `when` names the setting value that makes this one apply.
+  // version on. `when` names the setting value that makes this one apply. For editors: `show` is
+  // the unit and scale a value is shown in, `onValue` the value a nullable setting takes when
+  // switched on, and `end` / `team` name the goal a setting belongs to and the team defending it.
   const FIELDS = Object.freeze([
     { key: 'victory.goals', group: 'Clock and victory', label: 'Goals to win', unit: 'goals', kind: 'int', min: 1, max: 25, basic: true,
       standard: { 1: 5 }, help: 'The first team to this many goals wins.' },
-    { key: 'planning.milliseconds', group: 'Clock and victory', label: 'Planning clock', unit: 'ms', kind: 'int', min: 1000, max: 600000, step: 500, nullable: true, nullLabel: 'Untimed', basic: true,
+    { key: 'planning.milliseconds', group: 'Clock and victory', label: 'Planning clock', unit: 'ms', kind: 'int', min: 1000, max: 600000, step: 500, nullable: true, nullLabel: 'Untimed', onValue: 30000, show: { unit: 's', scale: 1 / 1000 }, basic: true,
       standard: { 1: null }, help: 'Time each player has to plan a turn. CPUs are not timed.' },
     { key: 'turn.end', group: 'Clock and victory', label: 'Turn ends', kind: 'choice', choices: ['settle', 'time'], choiceLabels: { settle: 'When the ice settles', time: 'After a set time' }, basic: true,
       standard: { 1: 'settle' }, help: 'A timed turn stops after its simulation time and carries all motion into the next turn.' },
-    { key: 'turn.ticks', group: 'Clock and victory', label: 'Simulation time', unit: 'ticks', kind: 'int', min: 24, max: 2880, step: 24, when: { 'turn.end': 'time' }, basic: true,
+    { key: 'turn.ticks', group: 'Clock and victory', label: 'Simulation time', unit: 'ticks', kind: 'int', min: 24, max: 2880, step: 24, when: { 'turn.end': 'time' }, show: { unit: 's', scale: 1 / 240 }, basic: true,
       standard: { 1: 240 }, help: 'Simulated time per turn, in 1/240 s ticks.' },
     { key: 'stats.mode', group: 'Collectible stats', label: 'Stats', kind: 'choice', choices: ['dna', 'equal'], choiceLabels: { dna: 'From DNA', equal: 'Equalized' }, basic: true,
       standard: { 1: 'dna' }, help: 'Equalized plays every ubu with standard stats, keeping looks and voices.' },

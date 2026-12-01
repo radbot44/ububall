@@ -1342,12 +1342,18 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 #sheet-team-preview { display: flex; justify-content: center; gap: .375rem; }
 #sheet-team-preview svg, #sheet-team-preview img { display: block; width: 1.75rem; height: 1.75rem; }
 
-/* Mode screen: the logo across the sheet, then the three rules (any combination) in their colours. */
+/* Mode screen: the logo across the sheet, then the three rules (any combination) in their colours,
+   and Custom, which replaces them with the rules editor. */
 .mode-step { justify-content: center; gap: .875rem; overflow-y: auto; overscroll-behavior: contain; padding-block: .75rem; }
 .mode-logo { margin: 0; padding: 0 2.75rem; }
 .mode-logo img { display: block; width: 100%; max-height: clamp(4rem, calc(100dvh * 0.22), 13.75rem); object-fit: contain; }
 .mode-intro { margin: 0; color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: clamp(.875rem, calc(100vw * 0.024), 1.125rem); text-align: center; }
-.mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .625rem; margin: 0; padding: 0; border: 0; }
+.mode-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .625rem; margin: 0; padding: 0; border: 0; }
+.team-sheet:not([data-for="cpu"]) .mode-option[data-rule="custom"] { display: none; }
+.team-sheet:not([data-for="cpu"]) .mode-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode-option[data-rule="custom"] { --mode: #2FBF9B; --mode-ink: #052b21; }
+.mode-step:has(#rule-custom:checked) .mode-option:not([data-rule="custom"]) { opacity: .4; pointer-events: none; }
+.mode-step:has(#rule-custom:checked) { justify-content: flex-start; }
 .mode-option[data-rule="classic"] { --mode: #E8CA48; --mode-ink: #1d1600; }
 .mode-option[data-rule="pulse"] { --mode: #DA4DB5; --mode-ink: #fff; }
 .mode-option[data-rule="blitz"] { --mode: #0066FF; --mode-ink: #fff; }
@@ -2329,4 +2335,37 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
   .replay-time { font-size: .8125rem; }
   .export-note { font-size: .875rem; }
   .export-options small { font-size: .8125rem; }
+}
+
+/* Custom rules editor (web/ububall-rules-editor.js): presets and file tools, the rink preview,
+   then every setting by group, each with its value, unit and reset. */
+.custom-rules { display: grid; gap: .75rem; }
+.rules-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.rules-tools { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+.rules-status { margin: 0; min-height: 1em; color: var(--muted); font-size: .8125rem; text-align: center; }
+.rules-preview { width: 100%; aspect-ratio: 5 / 3; border-radius: .75rem; background: var(--background); }
+.rules-preview.invalid { opacity: .35; }
+.rules-fields { display: grid; gap: .875rem; }
+.rules-group { display: grid; gap: .375rem; padding: .75rem; border: .0625rem solid var(--border); border-radius: .875rem; background: var(--elevated); }
+.rules-group h3 { margin: 0 0 .25rem; font: 700 .8125rem var(--font-display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rules-note { margin: 0; color: var(--muted); font-size: .75rem; }
+.rules-problem { margin: 0; color: #ffb020; font-size: .8125rem; line-height: 1.3; }
+.rules-row { display: grid; grid-template-columns: minmax(7rem, 1.2fr) minmax(0, 2fr) 4.5rem 2.25rem 2rem; align-items: center; gap: .5rem; min-height: 2.25rem; }
+.rules-row[hidden] { display: none; }
+.rules-row:has(.rules-choices), .rules-row:has(.rules-toggle) { grid-template-columns: minmax(7rem, 1.2fr) minmax(0, 1fr) 2rem; }
+.rules-row:has(.rules-switch input:not(.rules-toggle)) { grid-template-columns: minmax(7rem, 1.2fr) auto minmax(0, 2fr) 4.5rem 2.25rem 2rem; }
+.rules-label { font-size: .875rem; }
+.rules-row.changed .rules-label { color: var(--text); font-weight: 700; }
+.rules-row.invalid .rules-label, .rules-row.invalid .rules-number { color: #ffb020; }
+.rules-number { width: 100%; padding: .25rem .375rem; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.rules-unit { color: var(--muted); font-size: .75rem; }
+.rules-reset { width: 2rem; height: 2rem; }
+.rules-reset:disabled { visibility: hidden; }
+.rules-choices { display: flex; gap: .375rem; flex-wrap: wrap; }
+.rules-choice { flex: 1; padding: .375rem .5rem; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); color: var(--muted); font-size: .8125rem; }
+.rules-choice[aria-pressed="true"] { border-color: var(--primary); color: var(--text); background: color-mix(in srgb, var(--background), var(--primary) 18%); }
+.rules-switch, .rules-link { display: inline-flex; align-items: center; gap: .375rem; font-size: .8125rem; color: var(--muted); cursor: pointer; }
+@media (orientation: portrait) and (max-width: 520px) {
+  .rules-row, .rules-row:has(.rules-switch input:not(.rules-toggle)) { grid-template-columns: minmax(0, 1fr) 4.5rem 2rem; }
+  .rules-row .game-slider { grid-column: 1 / -1; order: 5; }
 }

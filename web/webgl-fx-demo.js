@@ -1638,7 +1638,7 @@ void main() {
       const ctx = rinkCanvas.getContext('2d');
       ctx.setTransform(w / 1000, 0, 0, h / 600, 0, 0);
       ctx.clearRect(0, 0, 1000, 600);
-      drawRinkSurface(ctx, P, M, colors, rinkLogo);
+      drawRinkSurface(ctx, Pres.STANDARD_SHOWN, colors, rinkLogo);
       rinkCacheKey = rKey;
     }
 

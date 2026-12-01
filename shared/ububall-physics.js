@@ -26,7 +26,12 @@ function geometry(spec) {
   const cx = left + spec.width / 2, cy = top + spec.height / 2;
   const goals = Object.freeze(spec.goals.map(g => Object.freeze({ top: cy + g.offset - g.width / 2, bottom: cy + g.offset + g.width / 2, mid: cy + g.offset, depth: g.depth, crease: g.crease })));
   const standard = left === 60 && right === 940 && top === 60 && bottom === 540 && spec.corner === 100;
-  return Object.freeze({ left, right, top, bottom, corner: spec.corner, cx, cy, goals, standard });
+  // The 5:3 box (the canvas's shape) that shows the rink and its nets, centred on the rink: exactly
+  // 0, 0, 1000 x 600 for the standard rink. It does not affect play.
+  const net = Math.max(60, ...spec.goals.map(g => g.depth + 22));
+  const fw = Math.max(spec.width + 2 * net, (spec.height + 120) * 5 / 3);
+  const frame = Object.freeze({ x: cx - fw / 2, y: cy - fw * 3 / 10, w: fw, h: fw * 3 / 5 });
+  return Object.freeze({ left, right, top, bottom, corner: spec.corner, cx, cy, goals, standard, frame });
 }
 function build(spec) {
   const world = Object.freeze({ ...spec, key: worldKey(spec), rink: geometry(spec) });
