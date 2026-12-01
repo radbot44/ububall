@@ -134,3 +134,48 @@ test('worker client snapshots public state, cancels stale work, probes neural we
   assert.equal(await pActive, null);
   assert.equal(lastWorker.terminated, true);
 });
+
+test('CPU plans legal moves for 1v1, 1v8, 8v1, and 8v8 on both sides, handles penalized lone ubu, and falls back from Ballistic off 3v3', () => {
+  const Rules = require('../shared/ububall-rules.js');
+  const base = Rules.builtIn('standard');
+  const makeRules = (left, right) => M.checkRules({
+    ...base,
+    settings: { ...base.settings, roster: { left: { count: left, formation: null }, right: { count: right, formation: null } } }
+  });
+  for (const [n0, n1] of [[1, 1], [1, 8], [8, 1], [8, 8]]) {
+    const rules = makeRules(n0, n1);
+    const PW = M.physics(P, rules);
+    const CW = C.forRules(rules);
+    const stats = Array.from({ length: n0 + n1 }, () => ({ ...M.NORMAL_STATS }));
+    const bodies = M.kickoff(PW, rules, stats);
+    const state = { version: M.VERSION, rules, bodies, stats, scores: [0, 0], turn: 1, roundTurns: 0, fouls: M.newFouls() };
+    const p0 = CW.plan(state, 0, { level: 'easy', seed: 7 });
+    const p1 = CW.plan(state, 1, { level: 'easy', seed: 11 });
+    assert.equal(p0.plans.length, n0, `${n0}v${n1} left plan count`);
+    assert.equal(p1.plans.length, n1, `${n0}v${n1} right plan count`);
+    M.validatePlans(p0.plans, n0);
+    M.validatePlans(p1.plans, n1);
+    const res = M.resolveTurn(PW, state, [...p0.plans, ...p1.plans]);
+    assert.equal(res.state.bodies.length, n0 + n1 + 1);
+    assert.ok(res.state.bodies.every(b => Number.isFinite(b.x) && Number.isFinite(b.y)));
+  }
+
+  // Penalized 1-ubu side returns immediate idle plan with 0 simulations; Ballistic falls back to God off 3v3.
+  const rules1v8 = makeRules(1, 8);
+  const PW = M.physics(P, rules1v8);
+  const CW = C.forRules(rules1v8);
+  const stats = Array.from({ length: 9 }, () => ({ ...M.NORMAL_STATS }));
+  const bodies = M.kickoff(PW, rules1v8, stats);
+  bodies[0].carded = true;
+  const penState = { version: M.VERSION, rules: rules1v8, bodies, stats, scores: [0, 0], turn: 2, roundTurns: 1, fouls: M.newFouls() };
+  const idle = CW.plan(penState, 0, { level: 'hard', seed: 3 });
+  assert.equal(idle.plans.length, 1);
+  assert.equal(idle.plans[0].power, 0);
+  assert.equal(idle.plans[0].guard, false);
+  assert.equal(idle.diagnostics.simulations, 0);
+
+  bodies[0].carded = false;
+  const fallback = CW.plan(penState, 0, { level: 'ballistic', seed: 3, candidates: 6 });
+  assert.equal(fallback.diagnostics.level, 'god');
+  assert.equal(fallback.plans.length, 1);
+});

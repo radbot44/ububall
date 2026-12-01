@@ -123,7 +123,7 @@
     }
     return true;
   }
-  function body(b, i) {
+  function body(b, i, layout) {
     if (!object(b) || Object.keys(b).some(k => !BODY.includes(k)) || REQUIRED.some(k => !Object.hasOwn(b, k))) fail();
     const out = {};
     for (const key of BODY) {
@@ -136,9 +136,10 @@
         : true) fail();
       out[key] = v;
     }
-    if (out.team !== (i < 3 ? 0 : i < 6 ? 1 : -1)) fail();
-    if (i < 6) {
-      if (out.slot !== undefined && out.slot !== i % 3) fail();
+    const expectedTeam = Rules.teamOf(layout, i);
+    if (out.team !== expectedTeam) fail();
+    if (i < layout.ball) {
+      if (out.slot !== undefined && out.slot !== Rules.slotOf(layout, i)) fail();
     } else if (out.holding || out.equippedSuper != null || out.superActive) {
       fail();
     }
@@ -150,30 +151,30 @@
         typeof p.superArm !== 'boolean' || typeof p.guard !== 'boolean') fail();
     return plan(p);
   }
-  const index = v => v === null || int(v, 0, 5);
-  function turn(t, rules) {
+  function turn(t, rules, layout) {
     exact(t, ['turn', 'scores', 'fouls', 'bodies', 'plans', 'ticks', 'goal', 'cards', 'saves', 'stops']);
-    const f = t.fouls;
+    const f = t.fouls, skaters = layout.skaters;
+    const index = v => v === null || int(v, 0, skaters - 1);
     exact(f, ['crease', 'corner', 'cornerTurns']);
     if (!int(t.turn, 1, 1e6) || !Array.isArray(t.scores) || t.scores.length !== 2 || !t.scores.every(s => int(s, 0, M.goalsToWin(rules) - 1)) ||
         !Array.isArray(f.crease) || f.crease.length !== 2 || !f.crease.every(c => typeof c === 'boolean') ||
         !(f.corner === null || int(f.corner, 0, 3)) || !int(f.cornerTurns, 0, M.FOULS.stallTurns) ||
-        !Array.isArray(t.bodies) || t.bodies.length !== 7 || !Array.isArray(t.plans) || t.plans.length !== 6 ||
-        !int(t.ticks, 1, M.turnTicks(rules)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, 5)) || new Set(t.cards).size !== t.cards.length) fail();
+        !Array.isArray(t.bodies) || t.bodies.length !== layout.total || !Array.isArray(t.plans) || t.plans.length !== skaters ||
+        !int(t.ticks, 1, M.turnTicks(rules)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, skaters - 1)) || new Set(t.cards).size !== t.cards.length) fail();
     let goal = null;
     if (t.goal !== null) {
       exact(t.goal, ['team', 'label', 'scorer', 'assist']);
       const g = t.goal;
       if (!int(g.team, 0, 1) || typeof g.label !== 'string' || g.label.length > 24 || !index(g.scorer) || !index(g.assist)) fail();
-      if (g.scorer === null ? g.assist !== null : (Math.floor(g.scorer / 3) !== g.team || (g.assist !== null && (g.assist === g.scorer || Math.floor(g.assist / 3) !== g.team)))) fail();
+      if (g.scorer === null ? g.assist !== null : (Rules.teamOf(layout, g.scorer) !== g.team || (g.assist !== null && (g.assist === g.scorer || Rules.teamOf(layout, g.assist) !== g.team)))) fail();
       goal = { team: g.team, label: g.label, scorer: g.scorer, assist: g.assist };
     }
     // Saves and hit-stops as live play showed them, by tick (1 is the turn's first), in tick order.
     const at = (list, i) => int(list[i].tick, i ? list[i - 1].tick : 1, t.ticks);
-    if (!Array.isArray(t.saves) || !t.saves.every((s, i) => (exact(s, ['tick', 'index', 'own', 'iron']), at(t.saves, i) && int(s.index, 0, 5) &&
+    if (!Array.isArray(t.saves) || !t.saves.every((s, i) => (exact(s, ['tick', 'index', 'own', 'iron']), at(t.saves, i) && int(s.index, 0, skaters - 1) &&
         typeof s.own === 'boolean' && typeof s.iron === 'boolean')) ||
         !Array.isArray(t.stops) || !t.stops.every((s, i) => (exact(s, ['tick', 'ms']), at(t.stops, i) && int(s.ms, 1, 1000)))) fail();
-    const bodies = t.bodies.map(body);
+    const bodies = t.bodies.map((b, i) => body(b, i, layout));
     if (bodies.filter(b => b.holding).length > 1) fail();
     return { turn: t.turn, scores: [...t.scores], fouls: { crease: [...f.crease], corner: f.corner, cornerTurns: f.cornerTurns },
       bodies, plans: t.plans.map(move), ticks: t.ticks, goal, cards: [...t.cards],
@@ -190,11 +191,12 @@
     exact(r, ['type', 'format', 'physics', legacy ? 'mode' : 'rules', 'seat', 'title', 'clip', 'anonymous', 'names', 'ubus', 'recorded', 'final', 'turns']);
     if (legacy && !M.MODES.includes(r.mode)) fail();
     let rules;
-    try { rules = legacy ? Rules.builtIn(r.mode) : M.checkRules(r.rules); } catch { fail(); }
+    try { rules = legacy ? Rules.builtIn(r.mode) : (r.rules?.defaults < Rules.DEFAULTS ? Rules.resolve(r.rules) : M.checkRules(r.rules)); } catch { fail(); }
+    const layout = Rules.rosterLayout(rules);
     if (!int(r.seat, 0, 1) || !int(r.recorded, 0, 8.64e15) || typeof r.clip !== 'boolean' || typeof r.anonymous !== 'boolean' ||
         !(r.title === null || (typeof r.title === 'string' && r.title.length <= MAX_TITLE && r.title.trim() === r.title && r.title)) ||
         !Array.isArray(r.names) || r.names.length !== 2 || !r.names.every(n => typeof n === 'string' && n.length <= 64) ||
-        !Array.isArray(r.ubus) || r.ubus.length !== 6 || !Array.isArray(r.turns) || !r.turns.length || r.turns.length > MAX_TURNS) fail();
+        !Array.isArray(r.ubus) || r.ubus.length !== layout.skaters || !Array.isArray(r.turns) || !r.turns.length || r.turns.length > MAX_TURNS) fail();
     if (r.anonymous) {
       const expectedNames = r.seat ? [ANONYMOUS[1], ANONYMOUS[0]] : ANONYMOUS;
       if (r.names[0] !== expectedNames[0] || r.names[1] !== expectedNames[1]) fail();
@@ -213,7 +215,7 @@
       }
       return { dna: u.dna, super: u.super };
     });
-    const turns = r.turns.map(t => turn(t, rules));
+    const turns = r.turns.map(t => turn(t, rules, layout));
     let final = null;
     if (r.final !== null) {
       if (r.clip) fail();
@@ -257,20 +259,29 @@
     try { data = JSON.parse(text); } catch { fail(); }
     const replay = canonical(data);
     // Exactly what a writer produces: no duplicate or reordered fields, no other number spellings.
-    // A format 6 file is checked as written, then held as format 7.
-    if (JSON.stringify(data.format === LEGACY_FORMAT ? legacyView(replay, data.mode) : replay) !== text) fail();
+    // A format 6 file is checked as written, then held as format 7; a defaults-v1 format 7 file
+    // written before roster settings existed is also accepted as written.
+    let expected = replay;
+    if (data.format === LEGACY_FORMAT) {
+      expected = legacyView(replay, data.mode);
+    } else if (data.rules?.defaults === 1 && !Object.hasOwn(data.rules?.settings || {}, 'roster')) {
+      const { roster: _omit, ...v1Settings } = replay.rules.settings;
+      expected = { ...replay, rules: { defaults: 1, settings: v1Settings } };
+    }
+    if (JSON.stringify(expected) !== text) fail();
     return replay;
   }
   // Rebuild the box score and Game Log together, in the recording's rink order.
   function stats(replay) {
-    const W = M.physics(P, replay.rules);
-    const six = () => Array(6).fill(0);
-    const engine = M.newTally(), origins = Array(6).fill(null);
+    const W = M.physics(P, replay.rules), layout = Rules.rosterLayout(replay.rules);
+    const skaters = layout.skaters, ballIdx = layout.ball, totalStride = layout.total * 2;
+    const zeros = () => Array(skaters).fill(0);
+    const engine = M.newTally(skaters), origins = Array(skaters).fill(null);
     const out = { goals: engine.goals, assists: engine.assists, shots: engine.shots, saves: engine.saves, bigSaves: engine.bigSaves,
-      checks: engine.checks, cards: engine.cards, touches: six(), passes: six(), skated: six(),
+      checks: engine.checks, cards: engine.cards, touches: zeros(), passes: zeros(), skated: zeros(),
       control: [0, 0], side: [0, 0], rounds: [], events: [], trails: [], topShot: engine.topSpeed };
     const counts = { Touch: out.touches, Pass: out.passes };
-    let play = M.newPlay(), last = null, lastTick = -Infinity, clock = 0, tick, turn, turnIndex, flight = null, lastPost = null;
+    let play = M.newPlay({}, skaters), last = null, lastTick = -Infinity, clock = 0, tick, turn, turnIndex, flight = null, lastPost = null;
     const where = body => ({ x: body.x, y: body.y, tick, turn, turnIndex });
     const path = (origin, end) => {
       if (!origin || origin.tick >= end.tick) return null;
@@ -278,7 +289,7 @@
       return { from: { x, y, tick, turnIndex }, to: end };
     };
     const add = (type, actor, point, detail = {}) => {
-      const event = { ...point, type, actor, team: actor === null ? null : Math.floor(actor / 3), round: out.rounds.length, ...detail };
+      const event = { ...point, type, actor, team: actor === null ? null : Rules.teamOf(layout, actor), round: out.rounds.length, ...detail };
       out.events.push(event);
       if (actor !== null && counts[type]) counts[type][actor]++;
       return event;
@@ -299,7 +310,7 @@
       unscored = true;
       turn = t.turn;
       turnIndex = index;
-      const sim = restore(t.bodies, W), ball = sim[6], fouls = { ...t.fouls, crease: [...t.fouls.crease] };
+      const sim = restore(t.bodies, W), ball = sim[ballIdx], fouls = { ...t.fouls, crease: [...t.fouls.crease] };
       let contact;
       const fx = {
         collide({ a, b, speed, plow, checker }) {
@@ -332,11 +343,11 @@
       out.trails.push({ round: out.rounds.length, startTick: clock, endTick: clock + t.ticks, samples });
       sample();
       let saveIndex = 0;
-      const before = new Float64Array(12);
+      const before = new Float64Array(skaters * 2);
       for (let k = 1; k <= t.ticks; k++) {
         tick = ++clock;
         contact = null;
-        for (let i = 0; i < 6; i++) { before[i * 2] = sim[i].x; before[i * 2 + 1] = sim[i].y; }
+        for (let i = 0; i < skaters; i++) { before[i * 2] = sim[i].x; before[i * 2 + 1] = sim[i].y; }
         const incomingBig = play.big;
         M.playTick(W, sim, play, fx, engine, false, true);
         const incoming = flight;
@@ -353,10 +364,10 @@
             }
           });
         }
-        for (let i = 0; i < 6; i++) out.skated[i] += Math.hypot(sim[i].x - before[i * 2], sim[i].y - before[i * 2 + 1]);
+        for (let i = 0; i < skaters; i++) out.skated[i] += Math.hypot(sim[i].x - before[i * 2], sim[i].y - before[i * 2 + 1]);
         if (last !== null) {
-          out.control[Math.floor(last / 3)]++;
-          if (ball.x !== 500) out.side[ball.x < 500 ? 0 : 1]++;
+          out.control[Rules.teamOf(layout, last)]++;
+          if (ball.x !== W.rink.cx) out.side[ball.x < W.rink.cx ? 0 : 1]++;
         }
         M.lapseFouls(W, sim, fouls);
       }
@@ -376,7 +387,7 @@
       const corner = M.cornerOf(W, ball.x, ball.y);
       const faceoff = corner !== null && corner === fouls.corner && fouls.cornerTurns >= M.FOULS.stallTurns;
       if (t.goal || faceoff) {
-        play = M.newPlay();
+        play = M.newPlay({}, skaters);
         origins.fill(null);
         last = flight = lastPost = null;
       }
@@ -388,10 +399,10 @@
       const { turnIndex, tick } = event;
       const { startTick, endTick, samples } = out.trails[turnIndex];
       const ballAt = at => {
-        const frame = Math.floor((at - startTick) / 8), offset = frame * 14 + 12;
+        const frame = Math.floor((at - startTick) / 8), offset = frame * totalStride + ballIdx * 2;
         const previous = startTick + frame * 8, next = Math.min(previous + 8, endTick);
         const mix = next > previous ? (at - previous) / (next - previous) : 0;
-        const coord = i => mix ? samples[i] + mix * (samples[i + 14] - samples[i]) : samples[i];
+        const coord = i => mix ? samples[i] + mix * (samples[i + totalStride] - samples[i]) : samples[i];
         return { x: coord(offset), y: coord(offset + 1), tick: at, turnIndex };
       };
       event.path = path(ballAt(Math.max(startTick, tick - 120)), ballAt(tick));

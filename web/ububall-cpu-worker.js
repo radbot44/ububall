@@ -25,7 +25,7 @@ self.onmessage = async ({ data }) => {
       return;
     }
     let config = data.config;
-    if ((config?.level === 'ballistic' || config?.nn) && !config.nnModel) {
+    if ((config?.level === 'ballistic' || config?.nn) && !config.nnModel && ububallMatch.rosterLayout(data.state.rules).standard) {
       const pulse = ububallMatch.timedTurns(data.state.rules);
       const nnModel = await loadNeuralModel(pulse);
       if (nnModel) config = { ...config, nnModel };

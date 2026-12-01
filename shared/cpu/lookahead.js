@@ -5,7 +5,7 @@ module.exports = function build(K) {
   const {
     P, M, HOLD, GUARD, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY,
     goalAt, SHOT_DRIVE, decided, contactRadius,
-    behindBall, isPointBlank, roles
+    behindBall, isPointBlank, teamRange, roles
   } = K;
   const { aim, strike, goalStrike } = K;
   const { shotConePoint, canOccupyCrease, goalPocketPoint, bestBankTargetY, timedGoalieIntercept, traceIncomingShot, scanGoalAperture } = K;
@@ -58,11 +58,12 @@ module.exports = function build(K) {
         }
 
         function buildTurn2Portfolio(sNode, side, cap, nodeNN = null) {
-          const sOwn = side * 3, sOpp = (1 - side) * 3;
-          const sBall = sNode.bodies[6];
+          const tr = teamRange(sNode.bodies, side);
+          const sOwn = tr.start, sOwnCount = tr.count, sOpp = tr.oppStart, sOppCount = tr.oppCount;
+          const sBall = sNode.bodies[tr.ball];
           const sAtkGoal = side ? RINK_LEFT : RINK_RIGHT;
           const sOwnGoal = RINK_LEFT + RINK_RIGHT - sAtkGoal;
-          const sEnemies = [sNode.bodies[sOpp], sNode.bodies[sOpp + 1], sNode.bodies[sOpp + 2]];
+          const sEnemies = sNode.bodies.slice(sOpp, sOpp + sOppCount);
           const sJobs = roles(sNode, side);
           const sAp = scanGoalAperture(sBall, sAtkGoal, sEnemies);
           const sCone = shotConePoint(sBall.x, sBall.y, side, 88);
@@ -114,14 +115,14 @@ module.exports = function build(K) {
             }
           }
           let enemyStriker = null, bestEnemyD = Infinity;
-          for (let ei = 0; ei < 3; ei++) {
+          for (let ei = 0; ei < sOppCount; ei++) {
             const eb = sEnemies[ei];
             if (eb.carded || eb.stunned) continue;
             const ed = Math.hypot(eb.x - sBall.x, eb.y - sBall.y) - (eb.holding ? 260 : 0) - (behindBall(eb, sBall, 1 - side) ? 70 : 0);
             if (ed < bestEnemyD) { bestEnemyD = ed; enemyStriker = eb; }
           }
           let chkI = -1, bestChkD = Infinity;
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < sOwnCount; i++) {
             if (i === defI || sNode.bodies[sOwn + i].stunned) continue;
             const d = enemyStriker ? Math.hypot(sNode.bodies[sOwn + i].x - enemyStriker.x, sNode.bodies[sOwn + i].y - enemyStriker.y) : 999;
             if (d < bestChkD) { bestChkD = d; chkI = i; }
@@ -136,7 +137,7 @@ module.exports = function build(K) {
           addPlay(lockdown);
 
           const usePolicy = side === team ? settings.nnPolicy !== false : settings.nnOpponent !== false;
-          if (nodeNN?.model && usePolicy && portfolio.length < cap) {
+          if (nodeNN?.model && sOwnCount === 3 && sOppCount === 3 && usePolicy && portfolio.length < cap) {
             syncSlidesFromBodies(sNode.bodies);
             encodeState(sNode, side, {
               strikeOwn: strikeAccess(sNode.bodies, side, sBall.x, sBall.y, sBallR),
@@ -150,7 +151,7 @@ module.exports = function build(K) {
 
           const joint = jointTeamPlays(sNode, side, base, sJobs);
           let bestShooter = -1, bestShootD = Infinity, carrierI = -1;
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < sOwnCount; i++) {
             const b = sNode.bodies[sOwn + i];
             if (b.stunned || b.carded) continue;
             if (b.holding) carrierI = i;
@@ -176,9 +177,17 @@ module.exports = function build(K) {
               : (() => { const fb = strike(sb, sBall, sAtkGoal, snipeTargetY, armS, snipeSpin, SHOT_DRIVE); fb.power = 1; if (armS) fb.superArm = true; return fb; })();
             const snipePlay = lockdown.slice();
             snipePlay[bestShooter] = snipeMv;
-            if (!sAp.open && sAp.blocker) {
-              const brkI = 3 - defI - bestShooter;
-              if (brkI >= 0 && brkI < 3 && brkI !== bestShooter && !sNode.bodies[sOwn + brkI].stunned) {
+            if (!sAp.open && sAp.blocker && sOwnCount >= 2) {
+              let brkI = sOwnCount === 3 ? (3 - defI - bestShooter) : -1;
+              if (sOwnCount !== 3) {
+                let bestBD = Infinity;
+                for (let i = 0; i < sOwnCount; i++) {
+                  if (i === defI || i === bestShooter || sNode.bodies[sOwn + i].stunned) continue;
+                  const bd = Math.hypot(sNode.bodies[sOwn + i].x - sAp.blocker.body.x, sNode.bodies[sOwn + i].y - sAp.blocker.body.y);
+                  if (bd < bestBD) { bestBD = bd; brkI = i; }
+                }
+              }
+              if (brkI >= 0 && brkI < sOwnCount && brkI !== bestShooter && !sNode.bodies[sOwn + brkI].stunned) {
                 const bb = sNode.bodies[sOwn + brkI], bSup = supKeyOf(brkI);
                 const armB = (bSup === 'knockout' || bSup === 'shockwave' || bSup === 'colossus') ? bSup : null;
                 const bMv = aim(bb, sAp.blocker.body.x, sAp.blocker.body.y, 230, armB, 0);
@@ -188,7 +197,7 @@ module.exports = function build(K) {
             }
             addPlay(snipePlay);
           } else {
-            for (let i = 0; i < 3; i++) {
+            for (let i = 0; i < sOwnCount; i++) {
               const b = sNode.bodies[sOwn + i];
               if (!b.stunned && supKeyOf(i) === 'magnet' && Math.hypot(b.x - sBall.x, b.y - sBall.y) < 330) {
                 const mDrag = lockdown.slice();
@@ -219,7 +228,7 @@ module.exports = function build(K) {
           }
           // Only add all-guard fallback when ball is actually near our defensive half; otherwise prefer coordinated joint plays
           if (portfolio.length < cap && Math.abs(sBall.x - sOwnGoal) < 460) {
-            const pureGuard = [0, 1, 2].map(i => {
+            const pureGuard = Array.from({ length: sOwnCount }, (_, i) => {
               const b = sNode.bodies[sOwn + i];
               if (b.stunned) return HOLD;
               if (Boolean(sNode.fouls?.crease?.[side]) && M.inCrease(P, b, side)) return lockdown[i];
@@ -246,16 +255,14 @@ module.exports = function build(K) {
             let worstStateRow = null;
             for (let b = 0; b < nOpp; b++) {
               const oppMv = oppPlays[b];
-              const m6 = team
-                ? [oppMv[0], oppMv[1], oppMv[2], ourMv[0], ourMv[1], ourMv[2]]
-                : [ourMv[0], ourMv[1], ourMv[2], oppMv[0], oppMv[1], oppMv[2]];
+              const mAll = team ? [...oppMv, ...ourMv] : [...ourMv, ...oppMv];
               let s2Touches = 0, hitDec2 = false;
               const watch2 = canDecS2 ? { collide({ a: ca, b: cb, speed }) { if (M.toucher(ca, cb, speed)) s2Touches++; } } : null;
               const checkDec2 = canDecS2 ? bodies2 => {
                 if (s2Touches > 0 && decided(bodies2)) { hitDec2 = true; return true; }
                 return false;
               } : null;
-              const res2 = M.resolveTurn(P, sNode, m6, {
+              const res2 = M.resolveTurn(P, sNode, mAll, {
                 effects: false, fastSearch: true, fastTick: true, ticks: t2Horizon,
                 decided: checkDec2, watch: watch2, preservePartial: !pulse
               });
@@ -306,9 +313,7 @@ module.exports = function build(K) {
           let s2 = (rIdx >= 0 && settledStates && planKey) ? settledStates.get(planKey(moves, rIdx)) : undefined;
           let bridgeGoal = null;
           if (!s2) {
-            const bridgeMoves = team
-              ? [oppMoves[0], oppMoves[1], oppMoves[2], moves[0], moves[1], moves[2]]
-              : [moves[0], moves[1], moves[2], oppMoves[0], oppMoves[1], oppMoves[2]];
+            const bridgeMoves = team ? [...oppMoves, ...moves] : [...moves, ...oppMoves];
             const bridgeTicks = pulse ? fullTurnTicks : Math.min(fullTurnTicks, 1680);
             const res1 = M.resolveTurn(P, state, bridgeMoves, {
               effects: false, fastSearch: true, fastTick: true, ticks: bridgeTicks,

@@ -317,6 +317,12 @@ SOFTWARE.
           <button id="online-forfeit" hidden>Claim forfeit</button>
         </div>
         <div class="shot-controls">
+          <div id="selected-ubu-bar" class="selected-ubu-bar" role="group" aria-label="Selected ubu">
+            <button id="selected-prev" class="icon-button selected-ubu-step" type="button" aria-label="Previous ubu"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"/></svg></button>
+            <button id="selected-ubu-pick" class="selected-ubu-pick" type="button" aria-haspopup="menu" aria-label="Choose ubu"><span id="selected-ubu-slot" class="selected-ubu-slot">1/3</span><span id="selected-ubu-name" class="selected-ubu-name"></span><svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
+            <button id="selected-next" class="icon-button selected-ubu-step" type="button" aria-label="Next ubu"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"/></svg></button>
+            <div id="selected-ubu-menu" class="selected-ubu-menu"></div>
+          </div>
           <div class="knob-row" role="group" aria-label="Shot controls"></div>
           <div class="shot-buttons">
             <button id="shot-guard" class="guard-toggle" type="button" aria-pressed="false" data-tip="Guard makes your ubu brake and brace for hits this turn."><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg>Guard</button>
@@ -345,6 +351,7 @@ SOFTWARE.
             <button id="replay-moves" class="replay-toggle" type="button" aria-pressed="false" title="Show each ubu's launch from where the turn started">Moves</button>
             <button id="replay-trails" class="replay-toggle" type="button" aria-pressed="false" title="Show the path each ubu has taken this turn">Trails</button>
             <button id="replay-stats" type="button">Stats</button>
+            <button id="replay-rules" type="button" aria-haspopup="dialog">Rules</button>
             <button id="replay-take-over" type="button" title="Play against the CPU from the start of this turn">Play from here</button>
             <button id="replay-export-open" class="replay-export" type="button" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M8.7 10.7l6.6 -3.4"/><path d="M8.7 13.3l6.6 3.4"/></svg>Share / Export<svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
             <div id="replay-export-menu" class="replay-export-menu">
@@ -440,6 +447,11 @@ SOFTWARE.
       <div id="replays-undo" class="replays-undo idle"><span></span></div>
     </div>
     <ul id="replays-list" class="replays-list"></ul>
+  </dialog>
+  <dialog id="replay-rules-dialog" class="export-dialog" aria-labelledby="replay-rules-title">
+    <div class="online-heading"><h2 id="replay-rules-title">Replay rules</h2><button id="replay-rules-close" class="icon-button" type="button" aria-label="Close rules"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
+    <div id="replay-rules-changes" class="replay-rules-changes"></div>
+    <div class="export-actions"><button id="replay-rules-export" class="primary" type="button" hidden>Export rules</button></div>
   </dialog>
   <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
     <h2 id="export-title">Export video</h2>

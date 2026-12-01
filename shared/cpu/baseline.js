@@ -2,7 +2,7 @@
 'use strict';
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
-  const { P, M, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, SKATER_CURVE, SPIN_DECAY, contactRadius, skaterDrive, segmentBlocked, copy } = K;
+  const { P, M, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, SKATER_CURVE, SPIN_DECAY, contactRadius, skaterDrive, segmentBlocked, copy, teamRange } = K;
   const { matchBallIntercept } = K;
   const { traceIncomingShot } = K;
 
@@ -10,14 +10,18 @@ module.exports = function build(K) {
   // through `legacy`, mirrored onto the world with its ends swapped.
   const OWN = GOALS[1], ATK = GOALS[0];
   function cpuPlans(bodies, random = Math.random, scores = [0, 0]) {
-    const ball = bodies[6], humans = [bodies[0], bodies[1], bodies[2]], players = [bodies[3], bodies[4], bodies[5]];
+    const tr = teamRange(bodies, 1);
+    const ball = bodies[tr.ball];
+    const humans = bodies.slice(tr.oppStart, tr.oppStart + tr.oppCount);
+    const players = bodies.slice(tr.start, tr.start + tr.count);
+    const nPlayers = players.length, nHumans = humans.length;
     const homeScore = scores?.[0] ?? 0, cpuScore = scores?.[1] ?? 0;
     const deficit = Math.max(0, homeScore - cpuScore);
     const matchPt = (homeScore >= 4 && cpuScore >= 4) ? 1 : (homeScore >= 4 || cpuScore >= 4) ? 0.85 : 0;
     const pressure = Math.min(1, Math.max(deficit === 1 ? 0.45 : deficit === 2 ? 0.75 : deficit >= 3 ? 1 : 0, matchPt));
 
-    const traits = new Array(3);
-    for (let i = 0; i < 3; i++) {
+    const traits = new Array(nPlayers);
+    for (let i = 0; i < nPlayers; i++) {
       const p = players[i].personality || {};
       const agg = Math.max(0, Math.min(1, (p.aggression ?? 31.5) / 63));
       const cre = Math.max(0, Math.min(1, (p.creativity ?? 31.5) / 63));
@@ -32,25 +36,53 @@ module.exports = function build(K) {
       const d = Math.hypot(b.x - ball.x, b.y - ball.y);
       return -d + (b.x >= ball.x - 10 ? 75 : -45) + (agg - 0.5) * 110 + Math.max(0, surge) * 35 - ((b.stunned || b.carded) ? 10000 : 0);
     };
-    const s0 = strikeScore(0), s1 = strikeScore(1), s2 = strikeScore(2);
-    const strikerIdx = s1 > s0 ? (s2 > s1 ? 2 : 1) : (s2 > s0 ? 2 : 0);
-    const r0 = strikerIdx === 0 ? 1 : 0;
-    const r1 = strikerIdx === 2 ? 1 : 2;
-
     const anchorScore = i => {
       const b = players[i], { agg, surge } = traits[i];
       const sKey = b.equippedSuper?.key || b.superKey;
       const dGoal = Math.hypot(b.x - (RINK_RIGHT - 90), b.y - OWN.mid);
       return (1 - agg) * 170 - dGoal * 0.45 - surge * 40 + (sKey === 'stalwart' ? 60 : 0) + (b.slot === 0 ? 8 : 0) - ((b.stunned || b.carded) ? 10000 : 0);
     };
-    const anchorIdx = anchorScore(r0) >= anchorScore(r1) ? r0 : r1;
-    const wingIdx = anchorIdx === r0 ? r1 : r0;
-    const wing = players[wingIdx], wTrait = traits[wingIdx];
-    const wingOpenY = ball.y < RINK_CY ? RINK_CY + 90 : RINK_CY - 90;
-    const wingOpenX = Math.max(RINK_LEFT + 140, Math.min(RINK_RIGHT - 180, ball.x - 90 + (1 - wTrait.agg) * 180 - Math.max(0, wTrait.surge) * 70));
 
-    const out = new Array(3);
-    for (let idx = 0; idx < 3; idx++) {
+    let strikerIdx = 0, anchorIdx = -1, wingIdx = -1;
+    if (nPlayers === 1) {
+      const inc = traceIncomingShot(ball, 1);
+      const loneB = players[0];
+      const defendNow = Boolean(inc && inc.crosses) || (ball.x > RINK_RIGHT - 220 && loneB.x < ball.x - 14);
+      strikerIdx = defendNow ? -1 : 0;
+      anchorIdx = defendNow ? 0 : -1;
+    } else if (nPlayers === 3) {
+      const s0 = strikeScore(0), s1 = strikeScore(1), s2 = strikeScore(2);
+      strikerIdx = s1 > s0 ? (s2 > s1 ? 2 : 1) : (s2 > s0 ? 2 : 0);
+      const r0 = strikerIdx === 0 ? 1 : 0;
+      const r1 = strikerIdx === 2 ? 1 : 2;
+      anchorIdx = anchorScore(r0) >= anchorScore(r1) ? r0 : r1;
+      wingIdx = anchorIdx === r0 ? r1 : r0;
+    } else {
+      let bestS = -Infinity;
+      for (let i = 0; i < nPlayers; i++) {
+        const sc = strikeScore(i);
+        if (sc > bestS) { bestS = sc; strikerIdx = i; }
+      }
+      let bestA = -Infinity;
+      for (let i = 0; i < nPlayers; i++) {
+        if (i === strikerIdx) continue;
+        const ac = anchorScore(i);
+        if (ac > bestA) { bestA = ac; anchorIdx = i; }
+      }
+      let bestW = -Infinity;
+      for (let i = 0; i < nPlayers; i++) {
+        if (i === strikerIdx || i === anchorIdx) continue;
+        const wc = strikeScore(i);
+        if (wc > bestW) { bestW = wc; wingIdx = i; }
+      }
+    }
+    const wing = wingIdx >= 0 ? players[wingIdx] : null, wTrait = wingIdx >= 0 ? traits[wingIdx] : null;
+    const wingOpenY = ball.y < RINK_CY ? RINK_CY + 90 : RINK_CY - 90;
+    const wingOpenX = wTrait ? Math.max(RINK_LEFT + 140, Math.min(RINK_RIGHT - 180, ball.x - 90 + (1 - wTrait.agg) * 180 - Math.max(0, wTrait.surge) * 70)) : RINK_CX;
+
+    const out = new Array(nPlayers);
+    let supportLane = 0;
+    for (let idx = 0; idx < nPlayers; idx++) {
       const b = players[idx];
       if (b.stunned) { out[idx] = { angle: 0, power: 0, spin: 0, superArm: false, guard: false }; continue; }
       const { agg, cre, tmw, surge } = traits[idx];
@@ -76,7 +108,7 @@ module.exports = function build(K) {
           }
         } else {
           let humanGoalie = humans[0], bestGDist = (humans[0].x - (RINK_LEFT + 60)) ** 2 + (humans[0].y - ATK.mid) ** 2;
-          for (let hi = 1; hi < 3; hi++) {
+          for (let hi = 1; hi < nHumans; hi++) {
             const gd = (humans[hi].x - (RINK_LEFT + 60)) ** 2 + (humans[hi].y - ATK.mid) ** 2;
             if (gd < bestGDist) { bestGDist = gd; humanGoalie = humans[hi]; }
           }
@@ -89,7 +121,7 @@ module.exports = function build(K) {
           const approachBlock = segmentBlocked(b.x, b.y, ball.x, ball.y, humans, 20);
 
           let aimBallX = goalX, aimBallY = goalY;
-          if (tmw >= 0.58 && surge < 0.45 && (shotBlock || ball.x > RINK_RIGHT - 300) && wing.x < ball.x + 40) {
+          if (wing && tmw >= 0.58 && surge < 0.45 && (shotBlock || ball.x > RINK_RIGHT - 300) && wing.x < ball.x + 40) {
             aimBallX = Math.max(RINK_LEFT + 90, wing.x - 45);
             aimBallY = Math.max(RINK_TOP + 50, Math.min(RINK_BOTTOM - 50, wing.y + (wing.y < RINK_CY ? 25 : -25)));
           } else if (cre >= 0.55 && shotBlock && !(canSuper && (sKey === 'cannonball' || sKey === 'shockwave'))) {
@@ -138,7 +170,7 @@ module.exports = function build(K) {
         const anchorY = Math.max(OWN.mid - 40, Math.min(OWN.mid + 40, OWN.mid + (ball.y - OWN.mid) * tLine));
 
         let minOppBallT = Infinity;
-        for (let hi = 0; hi < 3; hi++) {
+        for (let hi = 0; hi < nHumans; hi++) {
           const hb = humans[hi];
           if (hb.carded || hb.stunned) continue;
           const hd = Math.max(0, Math.hypot(hb.x - ball.x, hb.y - ball.y) - contactRadius(hb) - (ball.radius || 18));
@@ -174,18 +206,19 @@ module.exports = function build(K) {
           else if (sKey === 'magnet' && ball.x > RINK_CX + 150 && dBall < 190) superArm = true;
         }
       } else {
+        const lane = supportLane++;
         let nearestThreat = humans[0], bestTDist = (humans[0].x - ball.x) ** 2 + (humans[0].y - ball.y) ** 2;
-        for (let hi = 1; hi < 3; hi++) {
+        for (let hi = 1; hi < nHumans; hi++) {
           const td = (humans[hi].x - ball.x) ** 2 + (humans[hi].y - ball.y) ** 2;
           if (td < bestTDist) { bestTDist = td; nearestThreat = humans[hi]; }
         }
         const dThreat = nearestThreat ? Math.hypot(b.x - nearestThreat.x, b.y - nearestThreat.y) : 999;
 
-        if (nearestThreat && (agg > tmw + 0.18 || (canSuper && (sKey === 'knockout' || sKey === 'shockwave'))) && dThreat < 280 && nearestThreat.x > RINK_LEFT + 220) {
+        if (lane === 0 && nearestThreat && (agg > tmw + 0.18 || (canSuper && (sKey === 'knockout' || sKey === 'shockwave'))) && dThreat < 280 && nearestThreat.x > RINK_LEFT + 220) {
           tx = nearestThreat.x; ty = nearestThreat.y;
           extraDrive = 150 + agg * 70;
           if (canSuper && (sKey === 'knockout' || sKey === 'shockwave' || sKey === 'colossus')) superArm = true;
-        } else {
+        } else if (lane === 0) {
           tx = wingOpenX; ty = wingOpenY;
           if (cre > 0.5) spin = (ty < RINK_CY ? 0.35 : -0.35) * cre;
           if (canSuper) {
@@ -193,6 +226,16 @@ module.exports = function build(K) {
             else if (sKey === 'ghost' && segmentBlocked(b.x, b.y, tx, ty, humans, 18)) superArm = true;
             else if (sKey === 'colossus' && (dBall < 220 || surge > 0.4)) superArm = true;
           }
+        } else {
+          // Spread extra support skaters across attacking, midfield and weak-side defensive lanes.
+          const totalExtra = Math.max(1, nPlayers - 3);
+          const frac = totalExtra === 1 ? 0.5 : (lane - 1) / (totalExtra - 1);
+          const laneSign = lane % 2 === 1 ? -1 : 1;
+          const hh = (RINK_BOTTOM - RINK_TOP) * 0.5;
+          const depth = lane % 3 === 1 ? -120 : (lane % 3 === 2 ? 95 : 190);
+          tx = Math.max(RINK_LEFT + 110, Math.min(RINK_RIGHT - 135, ball.x + depth + (0.5 - frac) * 80));
+          ty = Math.max(RINK_TOP + 55, Math.min(RINK_BOTTOM - 55, RINK_CY + laneSign * (0.28 + 0.42 * frac) * hh));
+          if (canSuper && sKey === 'magnet' && dBall < 190) superArm = true;
         }
       }
 
@@ -219,28 +262,45 @@ module.exports = function build(K) {
 
   function legacy(state, team, random = () => .5) {
     const classic = state.rules ? !M.supersOn(state.rules) : false;
-    const src = state.bodies;
+    const src = state.bodies, tr = teamRange(src, team);
     let bodies;
     if (team === 0) {
-      bodies = new Array(7);
-      for (let i = 0; i < 6; i++) {
-        const s = src[i < 3 ? i + 3 : i - 3];
-        const copy = {
+      bodies = new Array(tr.ball + 1);
+      // Place team 1 (opponent) at 0..oppCount-1 as team 0, and team 0 (us) at oppCount..skaters-1 as team 1.
+      for (let i = 0; i < tr.oppCount; i++) {
+        const s = src[tr.oppStart + i];
+        const copyB = {
           ...s,
           x: RINK_LEFT + RINK_RIGHT - s.x,
           vx: -s.vx,
           omega: -s.omega,
           launchSpin: s.launchSpin ? -s.launchSpin : s.launchSpin,
-          team: 1 - s.team,
+          team: 0,
           meter: classic ? 0 : s.meter,
           equippedSuper: classic ? null : s.equippedSuper
         };
-        if (classic && 'superKey' in copy) copy.superKey = null;
-        if (copy.stickOffset) copy.stickOffset = { x: -copy.stickOffset.x, y: copy.stickOffset.y };
-        bodies[i] = copy;
+        if (classic && 'superKey' in copyB) copyB.superKey = null;
+        if (copyB.stickOffset) copyB.stickOffset = { x: -copyB.stickOffset.x, y: copyB.stickOffset.y };
+        bodies[i] = copyB;
       }
-      const sb = src[6];
-      bodies[6] = {
+      for (let i = 0; i < tr.count; i++) {
+        const s = src[tr.start + i];
+        const copyB = {
+          ...s,
+          x: RINK_LEFT + RINK_RIGHT - s.x,
+          vx: -s.vx,
+          omega: -s.omega,
+          launchSpin: s.launchSpin ? -s.launchSpin : s.launchSpin,
+          team: 1,
+          meter: classic ? 0 : s.meter,
+          equippedSuper: classic ? null : s.equippedSuper
+        };
+        if (classic && 'superKey' in copyB) copyB.superKey = null;
+        if (copyB.stickOffset) copyB.stickOffset = { x: -copyB.stickOffset.x, y: copyB.stickOffset.y };
+        bodies[tr.oppCount + i] = copyB;
+      }
+      const sb = src[tr.ball];
+      bodies[tr.ball] = {
         ...sb,
         x: RINK_LEFT + RINK_RIGHT - sb.x,
         vx: -sb.vx,
@@ -248,22 +308,22 @@ module.exports = function build(K) {
         stickOffset: sb.stickOffset ? { x: -sb.stickOffset.x, y: sb.stickOffset.y } : sb.stickOffset
       };
     } else if (classic) {
-      bodies = new Array(7);
-      for (let i = 0; i < 6; i++) {
+      bodies = new Array(tr.ball + 1);
+      for (let i = 0; i < tr.skaters; i++) {
         const s = src[i];
-        const copy = { ...s, meter: 0, equippedSuper: null };
-        if ('superKey' in copy) copy.superKey = null;
-        bodies[i] = copy;
+        const copyB = { ...s, meter: 0, equippedSuper: null };
+        if ('superKey' in copyB) copyB.superKey = null;
+        bodies[i] = copyB;
       }
-      bodies[6] = src[6];
+      bodies[tr.ball] = src[tr.ball];
     } else {
       bodies = src;
     }
     const sc = team ? state.scores : [state.scores[1], state.scores[0]];
     // Team 0 plans as team 1 on the mirrored world, where its own goal is on the right.
     const rawPlans = (team ? cpuPlans : K.mirror().cpuPlans)(bodies, random, sc);
-    const out = new Array(3);
-    for (let i = 0; i < 3; i++) {
+    const out = new Array(tr.count);
+    for (let i = 0; i < tr.count; i++) {
       const p = rawPlans[i];
       out[i] = {
         angle: team ? p.angle : Math.PI - p.angle,

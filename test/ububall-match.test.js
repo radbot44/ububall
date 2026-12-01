@@ -442,3 +442,74 @@ test('core meter, save, and assist rules enforce cooldowns, true saves, and inte
   assert.equal(goalRes.replay.assist, 1);
   assert.deepEqual(goalRes.state.tally.assists, [0, 1, 0, 0, 0, 0]);
 });
+
+test('1v8, 8v1, 8v8 and penalized one-ubu sides preserve team boundaries, fouls, shockwave and kickoff resets', () => {
+  for (const [leftCount, rightCount] of [[1, 8], [8, 1], [8, 8]]) {
+    const rules = Rules.resolve({ settings: { victory: { goals: 2 }, roster: { left: { count: leftCount }, right: { count: rightCount } } } });
+    const layout = M.rosterLayout(rules);
+    const bodies = M.kickoff(P, rules);
+    assert.equal(bodies.length, layout.total);
+    assert.equal(bodies[layout.ball].team, -1);
+    for (let i = 0; i < layout.counts[0]; i++) { assert.equal(bodies[i].team, 0); assert.equal(bodies[i].slot, i); }
+    for (let i = 0; i < layout.counts[1]; i++) { assert.equal(bodies[layout.starts[1] + i].team, 1); assert.equal(bodies[layout.starts[1] + i].slot, i); }
+    const state = { version: M.VERSION, rules, bodies, stats: Array.from({ length: layout.skaters }, () => ({})), scores: [0, 0], turn: 1, phase: 'plan', winner: null };
+    // Wrong move count is rejected.
+    assert.throws(() => M.resolveTurn(P, state, M.idlePlans(6)), /Both teams must submit/);
+    // Shockwave against 8 opponents pushes all 8 without overflowing scratch buffers.
+    const swState = structuredClone(state);
+    const loneTeam = leftCount === 1 ? 0 : 1;
+    const loneIdx = layout.starts[loneTeam];
+    const oppStart = layout.starts[1 - loneTeam], oppCount = layout.counts[1 - loneTeam];
+    Object.assign(swState.bodies[loneIdx], { x: 500, y: 300, meter: 100, equippedSuper: { ...P.SUPERS[6] } });
+    for (let k = 0; k < oppCount; k++) {
+      const a = (k / oppCount) * Math.PI * 2;
+      Object.assign(swState.bodies[oppStart + k], { x: 500 + Math.cos(a) * 90, y: 300 + Math.sin(a) * 90 });
+    }
+    swState.bodies[layout.ball].x = 200;
+    const swMoves = M.idlePlans(layout.skaters);
+    swMoves[loneIdx].superArm = true;
+    const swRes = M.resolveTurn(P, swState, swMoves, { effects: false });
+    assert.equal(swRes.state.bodies.length, layout.total);
+    assert.equal(swRes.state.tally.goals.length, layout.skaters);
+    for (let k = 0; k < oppCount; k++) {
+      const b = swRes.state.bodies[oppStart + k];
+      assert.ok(Math.hypot(b.x - 500, b.y - 300) > 100, `${leftCount}v${rightCount} shockwave pushed opponent ${k}`);
+    }
+    // Fireball goal detection uses actual ball index (not bodies[6]).
+    const goalState = structuredClone(state);
+    Object.assign(goalState.bodies[layout.ball], { x: 925, y: 300, vx: 600, vy: 0, onFire: true, fireTicks: P.FIRE_TICKS, pace: 900, strikerTeam: 0, strikerSlot: 0 });
+    const goalRes = M.resolveTurn(P, goalState, M.idlePlans(layout.skaters), { effects: false });
+    assert.equal(goalRes.replay.goal, 0);
+    assert.equal(goalRes.replay.label, 'FIREBALL!');
+    M.resetToKickoff(P, goalRes.state.bodies, rules);
+    assert.equal(goalRes.state.bodies[layout.ball].x, P.rink.cx);
+    assert.equal(goalRes.state.bodies[layout.ball].y, P.rink.cy);
+  }
+
+  // Penalized one-ubu side (1v8): lone left ubu gets corner-stalling card, returns to its custom kickoff spot,
+  // submits a forced idle turn while carded, and regains control the next turn.
+  const oneVsEight = Rules.resolve({ settings: {
+    roster: { left: { count: 1, formation: [{ x: 260, y: 240 }] }, right: { count: 8 } }
+  } });
+  const b18 = M.kickoff(P, oneVsEight);
+  Object.assign(b18[0], { x: 110, y: 110 });
+  Object.assign(b18[9], { x: 100, y: 100 });
+  const penState = {
+    version: M.VERSION, rules: oneVsEight, bodies: b18, stats: Array.from({ length: 9 }, () => ({})),
+    scores: [0, 0], turn: 3, phase: 'plan', winner: null,
+    fouls: { crease: [false, false], corner: 0, cornerTurns: 2, cards: [], faceoff: false }
+  };
+  const carded = M.resolveTurn(P, penState, M.idlePlans(9), { effects: false });
+  assert.deepEqual(carded.state.fouls.cards, [0]);
+  assert.equal(carded.state.bodies[0].carded, true);
+  assert.equal(carded.state.bodies[0].stunned, true);
+  assert.equal(carded.state.bodies[0].x, 260);
+  assert.equal(carded.state.bodies[0].y, 240);
+  assert.equal(M.teamUnavailable(carded.state.bodies, 0), true);
+  assert.equal(M.teamUnavailable(carded.state.bodies, 1), false);
+  // Sit-out turn: forced idle move for team 0 resolves and clears penalty.
+  const resumed = M.resolveTurn(P, carded.state, M.idlePlans(9), { effects: false });
+  assert.equal(resumed.state.bodies[0].carded, false);
+  assert.equal(resumed.state.bodies[0].stunned, false);
+  assert.equal(M.teamUnavailable(resumed.state.bodies, 0), false);
+});

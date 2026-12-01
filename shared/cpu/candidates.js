@@ -5,7 +5,7 @@ module.exports = function build(K) {
   const {
     P, M, HOLD, GUARD, WOBBLE, TWO_PI, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM,
     RINK_CX, RINK_CY, GOALS, SHOT_DRIVE, contactRadius, segmentBlocked,
-    behindBall, isPointBlank, tag, getIntent
+    behindBall, isPointBlank, tag, getIntent, teamRange
   } = K;
   const { aim, strike, goalStrike } = K;
   const { shotConePoint, canOccupyCrease, goalPocketPoint, bestBankTargetY, timedGoalieIntercept, guardCoversSegment, assessOpponentThreat, scanGoalAperture, stickyCarryMove, rimAroundMove } = K;
@@ -34,7 +34,8 @@ module.exports = function build(K) {
   }
 
   function options(state, team, index, base) {
-    const body = state.bodies[team * 3 + index], ball = state.bodies[6];
+    const tr = teamRange(state.bodies, team);
+    const body = state.bodies[tr.start + index], ball = state.bodies[tr.ball];
     if (body.stunned || body.carded) return [HOLD];
     const goal = team ? RINK_LEFT : RINK_RIGHT, ownGoal = RINK_LEFT + RINK_RIGHT - goal;
     // The goal this team attacks and the one it defends.
@@ -45,16 +46,16 @@ module.exports = function build(K) {
     const launchGap = dBall - contactRadius(body) - (ball.radius || 18);
     const hasSuper = M.supersOn(state.rules) && body.meter >= 100 && Boolean(body.equippedSuper);
     const sKey = body.equippedSuper?.key?.toLowerCase() || null;
-    const oppStart = (1 - team) * 3;
-    const opponents = [state.bodies[oppStart], state.bodies[oppStart + 1], state.bodies[oppStart + 2]];
+    const opponents = state.bodies.slice(tr.oppStart, tr.oppStart + tr.oppCount);
+    const nOpp = opponents.length;
     const aperture = scanGoalAperture(ball, goal, opponents);
     const cone = shotConePoint(ball.x, ball.y, team, 88);
     const allowPocket = canOccupyCrease(state, team, index);
     const threatInfo = assessOpponentThreat(state, team, !M.supersOn(state.rules));
     const incoming = threatInfo.incoming;
     let minDefD = Infinity;
-    for (let k = 0; k < 3; k++) {
-      const tb = state.bodies[team * 3 + k];
+    for (let k = 0; k < tr.count; k++) {
+      const tb = state.bodies[tr.start + k];
       if (!tb.carded && !tb.stunned) {
         const dk = Math.abs(tb.x - ownGoal);
         if (dk < minDefD) minDefD = dk;
@@ -63,7 +64,7 @@ module.exports = function build(K) {
     const isDefSkater = Math.abs(body.x - ownGoal) <= minDefD + 35;
     const creaseWarned = Boolean(state.fouls?.crease?.[team]) && M.inCrease(P, body, team);
     const defPriority = isDefSkater && (threatInfo.shotDanger || Math.abs(ball.x - ownGoal) < 440);
-    const skipGoalieOffense = isDefSkater && !body.holding && threatInfo.shotDanger && (threatInfo.oppFirstToBall || dBall > 115);
+    const skipGoalieOffense = tr.count > 1 && isDefSkater && !body.holding && threatInfo.shotDanger && (threatInfo.oppFirstToBall || dBall > 115);
 
     function generateMoves(superArmKey) {
       const arm = Boolean(superArmKey);
@@ -144,7 +145,7 @@ module.exports = function build(K) {
       }
 
       let carrier = null, bestEligible = null, bestEDist = Infinity;
-      for (let oi = 0; oi < 3; oi++) {
+      for (let oi = 0; oi < nOpp; oi++) {
         const op = opponents[oi];
         if (op.holding && !carrier) carrier = op;
         if (!op.stunned && !op.carded) {
@@ -177,10 +178,10 @@ module.exports = function build(K) {
       // Non-contact Shockwave multi-defender wedge & goal-crease forcefield dive
       if (arm && superArmKey === 'shockwave') {
         let bestPairD = 290, midX = 0, midY = 0, foundCluster = false;
-        for (let a = 0; a < 3; a++) {
+        for (let a = 0; a < nOpp; a++) {
           const oa = opponents[a];
           if (oa.carded || oa.superActive === 'stalwart') continue;
-          for (let b = a + 1; b < 3; b++) {
+          for (let b = a + 1; b < nOpp; b++) {
             const ob = opponents[b];
             if (ob.carded || ob.superActive === 'stalwart') continue;
             const pd = Math.hypot(oa.x - ob.x, oa.y - ob.y);
@@ -197,7 +198,7 @@ module.exports = function build(K) {
           const safeMy = Math.max(RINK_TOP + 45, Math.min(RINK_BOTTOM - 45, midY));
           specialSupers.push(tag({ ...aim(body, safeMx, safeMy, 215, 'shockwave', 0), superArm: true }, 'check'));
         }
-        for (let oi = 0; oi < 3; oi++) {
+        for (let oi = 0; oi < nOpp; oi++) {
           const op = opponents[oi];
           if (!op.carded && op.superActive !== 'stalwart' && Math.abs(op.x - goal) < 210 && Math.abs(op.y - AG.mid) < 115) {
             const creaseClearX = goal + (team ? 112 : -112);
@@ -213,7 +214,7 @@ module.exports = function build(K) {
         moves.push(tag(stickyCarryMove(body, ball, goal, AG.mid + 48, superArmKey, -0.75), 'carry'));
       } else if (isBehind && !skipGoalieOffense && (!arm || superArmKey === "cannonball" || superArmKey === "ghost" || superArmKey === "sticky" || (superArmKey === "colossus" && dBall < 210))) {
         let oppGoalie = opponents[0], bestGoalieD = Math.abs(opponents[0].x - goal);
-        for (let oi = 1; oi < 3; oi++) {
+        for (let oi = 1; oi < nOpp; oi++) {
           const gd = Math.abs(opponents[oi].x - goal);
           if (gd < bestGoalieD) { bestGoalieD = gd; oppGoalie = opponents[oi]; }
         }
@@ -444,34 +445,54 @@ module.exports = function build(K) {
     out[i0] = m0; out[i1] = m1; out[i2] = m2;
     return out;
   }
+  function patchMoves(base, edits) {
+    const out = base.slice();
+    for (let i = 0; i < edits.length; i += 2) {
+      const idx = edits[i];
+      if (idx >= 0 && idx < out.length) out[idx] = edits[i + 1];
+    }
+    return out;
+  }
 
-  // Coordinated 3-skater plays (Sticky escort drive, Defensive Fire Drill, Screen-breaker check+shot, Snap one-timers, Pack-Draft breakaways)
+  // Coordinated multi-skater plays (Sticky escort drive, Defensive Fire Drill, Screen-breaker check+shot, Snap one-timers, Pack-Draft breakaways)
   function jointTeamPlays(state, team, currentBest, jobs) {
-    const ownStart = team * 3, oppStart = (1 - team) * 3;
-    const ball = state.bodies[6];
+    const tr = teamRange(state.bodies, team);
+    const ownStart = tr.start, nOwn = tr.count, nOpp = tr.oppCount;
+    if (nOwn <= 1) return [];
+    const ball = state.bodies[tr.ball];
     const classic = !M.supersOn(state.rules);
     const atkGoal = team ? RINK_LEFT : RINK_RIGHT, ownGoal = RINK_LEFT + RINK_RIGHT - atkGoal;
     const AG = GOALS[1 - team], OG = GOALS[team];
-    const opponents = [state.bodies[oppStart], state.bodies[oppStart + 1], state.bodies[oppStart + 2]];
-    const ownBodies = [state.bodies[ownStart], state.bodies[ownStart + 1], state.bodies[ownStart + 2]];
+    const opponents = state.bodies.slice(tr.oppStart, tr.oppStart + nOpp);
+    const ownBodies = state.bodies.slice(ownStart, ownStart + nOwn);
     const aperture = scanGoalAperture(ball, atkGoal, opponents);
     const oppAperture = scanGoalAperture(ball, ownGoal, ownBodies);
     const cone = shotConePoint(ball.x, ball.y, team, 88);
     const plays = [];
 
     const superOf = idx => {
-      const b = state.bodies[ownStart + idx];
+      const b = ownBodies[idx];
       return (!classic && !b.stunned && b.meter >= 100 && b.equippedSuper) ? b.equippedSuper.key?.toLowerCase() : null;
+    };
+    const otherActive = (a, b) => {
+      let best = -1, bestD = Infinity;
+      for (let i = 0; i < nOwn; i++) {
+        if (i === a || i === b) continue;
+        const sb = ownBodies[i];
+        const d = Math.hypot(sb.x - ball.x, sb.y - ball.y) + ((sb.stunned || sb.carded) ? 1e5 : 0);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best;
     };
 
     let defIdx = jobs.indexOf('defend');
     if (defIdx < 0) defIdx = 0;
     let atkIdx = jobs.indexOf('attack');
-    if (atkIdx < 0 || atkIdx === defIdx) atkIdx = (defIdx + 1) % 3;
-    const supIdx = 3 - defIdx - atkIdx;
-    const defBody = state.bodies[ownStart + defIdx];
-    const atkBody = state.bodies[ownStart + atkIdx];
-    const supBody = state.bodies[ownStart + supIdx];
+    if (atkIdx < 0 || atkIdx === defIdx) atkIdx = (defIdx + 1) % nOwn;
+    const supIdx = nOwn === 3 ? (3 - defIdx - atkIdx) : otherActive(defIdx, atkIdx);
+    const defBody = ownBodies[defIdx];
+    const atkBody = ownBodies[atkIdx];
+    const supBody = supIdx >= 0 ? ownBodies[supIdx] : null;
 
     const threatInfo = assessOpponentThreat(state, team, classic);
     const defAllowPocket = threatInfo.shotDanger && canOccupyCrease(state, team, defIdx);
@@ -484,23 +505,23 @@ module.exports = function build(K) {
           : tag(aim(defBody, defPocket.x, defPocket.y, 0, null, 0), 'cover');
 
     // 1. Active Sticky Carrier Escort Drive
-    for (let cIdx = 0; cIdx < 3; cIdx++) {
-      const carrier = state.bodies[ownStart + cIdx];
+    for (let cIdx = 0; cIdx < nOwn; cIdx++) {
+      const carrier = ownBodies[cIdx];
       if (!carrier.stunned && carrier.holding) {
         let nearestOpp = null, bestOD = Infinity;
-        for (let oi = 0; oi < 3; oi++) {
+        for (let oi = 0; oi < nOpp; oi++) {
           const op = opponents[oi];
           if (!op.carded && !op.stunned) {
             const d = Math.hypot(op.x - carrier.x, op.y - carrier.y);
             if (d < bestOD) { bestOD = d; nearestOpp = op; }
           }
         }
-        const escIdx = cIdx === supIdx ? atkIdx : supIdx;
-        const escort = state.bodies[ownStart + escIdx], escS = superOf(escIdx);
+        const escIdx = (supIdx >= 0 && cIdx !== supIdx) ? supIdx : (cIdx !== atkIdx ? atkIdx : defIdx);
+        const escort = ownBodies[escIdx], escS = superOf(escIdx);
         const p1 = currentBest.slice();
         if (defIdx !== cIdx && defIdx !== escIdx) p1[defIdx] = smartCover;
         p1[cIdx] = tag(stickyCarryMove(carrier, ball, atkGoal, aperture.y, null, 0), 'carry');
-        if (!escort.stunned && nearestOpp) {
+        if (escIdx !== cIdx && !escort.stunned && nearestOpp) {
           const armE = (escS === 'knockout' || escS === 'shockwave' || escS === 'colossus') ? escS : null;
           const blk = aim(escort, nearestOpp.x + (nearestOpp.vx || 0) * 0.14, nearestOpp.y + (nearestOpp.vy || 0) * 0.14, 220, armE, 0);
           if (armE) blk.superArm = true;
@@ -512,7 +533,7 @@ module.exports = function build(K) {
 
     let oppCarrier = threatInfo.oppCarrier, oppStriker = threatInfo.oppStriker, bestOppScore = Infinity;
     if (!oppStriker) {
-      for (let oi = 0; oi < 3; oi++) {
+      for (let oi = 0; oi < nOpp; oi++) {
         const op = opponents[oi];
         if (op.carded || op.stunned) continue;
         const d = Math.hypot(op.x - ball.x, op.y - ball.y) - (behindBall(op, ball, 1 - team) ? 80 : 0);
@@ -530,7 +551,7 @@ module.exports = function build(K) {
       const useDeepPocket = threatInfo.shotDanger;
       const blockDist = useDeepPocket ? 52 : Math.max(90, Math.min(185, Math.abs(ball.x - ownGoal) * 0.55));
       const refGoalPt = incoming ? { x: incoming.lineX, y: incoming.lineY } : shotConePoint(ball.x, ball.y, team, blockDist);
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < nOwn; i++) {
         const b = ownBodies[i];
         if (b.stunned || b.carded) continue;
         const tSave = Math.hypot(b.x - refGoalPt.x, b.y - refGoalPt.y) / Math.max(180, P.launchSpeed(b));
@@ -544,7 +565,7 @@ module.exports = function build(K) {
           : (useDeepPocket ? goalPocketPoint(ball.x, ball.y, team, saverAllowPocket) : refGoalPt);
 
         let disruptIdx = -1, bestDisD = Infinity;
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < nOwn; i++) {
           if (i === saverIdx || ownBodies[i].stunned || ownBodies[i].carded) continue;
           const refX = oppThreat ? oppThreat.x : ball.x, refY = oppThreat ? oppThreat.y : ball.y;
           const d = Math.hypot(ownBodies[i].x - refX, ownBodies[i].y - refY);
@@ -587,9 +608,9 @@ module.exports = function build(K) {
           if (armDis) chkMv.superArm = true;
           fireDrill[disruptIdx] = tag(chkMv, 'check');
 
-          const thirdIdx = 3 - saverIdx - disruptIdx;
-          const thirdB = ownBodies[thirdIdx], thirdS = superOf(thirdIdx);
-          if (!thirdB.stunned && !thirdB.carded) {
+          const thirdIdx = nOwn === 3 ? (3 - saverIdx - disruptIdx) : otherActive(saverIdx, disruptIdx);
+          const thirdB = thirdIdx >= 0 ? ownBodies[thirdIdx] : null, thirdS = thirdIdx >= 0 ? superOf(thirdIdx) : null;
+          if (thirdB && !thirdB.stunned && !thirdB.carded) {
             const safeWingY = ball.y < RINK_CY ? RINK_TOP + 68 : RINK_BOTTOM - 68;
             if (behindBall(thirdB, ball, team) && !thirdB.holding) {
               fireDrill[thirdIdx] = tag(strike(thirdB, ball, RINK_CX, safeWingY, null, 0), 'clear');
@@ -654,19 +675,19 @@ module.exports = function build(K) {
           defensivePlays.push(laneSplit);
         }
 
-        for (let clrIdx = 0; clrIdx < 3; clrIdx++) {
+        for (let clrIdx = 0; clrIdx < nOwn; clrIdx++) {
           if (clrIdx === saverIdx) continue;
           const clrB = ownBodies[clrIdx];
           if (clrB.stunned || clrB.carded || clrB.holding || !behindBall(clrB, ball, team)) continue;
           const wingY = ball.y < RINK_CY ? RINK_TOP + 72 : RINK_BOTTOM - 72;
-          const outIdx = 3 - saverIdx - clrIdx;
-          const outB = ownBodies[outIdx];
+          const outIdx = nOwn === 3 ? (3 - saverIdx - clrIdx) : otherActive(saverIdx, clrIdx);
+          const outB = outIdx >= 0 ? ownBodies[outIdx] : null;
           const breakout = currentBest.slice();
           breakout[saverIdx] = smartCover;
           breakout[clrIdx] = M.cornerOf(P, ball.x, ball.y) !== null
             ? tag(rimAroundMove(clrB, ball, team, null), 'rim')
             : tag(strike(clrB, ball, RINK_CX + (team ? -135 : 135), wingY, null, 0), 'clear');
-          if (!outB.stunned && !outB.carded) {
+          if (outB && !outB.stunned && !outB.carded) {
             breakout[outIdx] = tag(aim(outB, RINK_CX + (team ? -175 : 175), wingY, 60, null, 0), 'receive');
           }
           defensivePlays.push(breakout);
@@ -687,7 +708,7 @@ module.exports = function build(K) {
     // 2. Screen-Breaker Check / Shockwave Crease Blast + Simultaneous Calibrated Sniper Shot
     const screenBlk = aperture.blocker || segmentBlocked(ball.x, ball.y, atkGoal, AG.mid, opponents, 26);
     if (screenBlk && !atkBody.stunned && !atkBody.holding && behindBall(atkBody, ball, team)) {
-      const breakerIdx = !supBody.stunned ? supIdx : (!defBody.stunned && !highDanger ? defIdx : -1);
+      const breakerIdx = (supBody && !supBody.stunned) ? supIdx : (!defBody.stunned && !highDanger ? defIdx : -1);
       if (breakerIdx >= 0) {
         const breakerB = ownBodies[breakerIdx], brkS = superOf(breakerIdx), atkS = superOf(atkIdx);
         const targetOp = screenBlk.body;
@@ -698,20 +719,42 @@ module.exports = function build(K) {
         const laneY = targetOp.y >= AG.mid ? AG.mid - 46 : AG.mid + 46;
         const laneShot = goalStrike(atkBody, ball, atkGoal, laneY, armShot, screenBlk.side * 0.6, SHOT_DRIVE, 0);
         if (laneShot.valid) {
-          const otherIdx = 3 - atkIdx - breakerIdx;
-          const otherMv = otherIdx === defIdx ? smartCover : currentBest[otherIdx];
-          plays.push(place3(otherIdx, otherMv, atkIdx, tag(laneShot, 'shoot'), breakerIdx, tag(checkMv, 'check')));
+          if (nOwn === 3) {
+            const otherIdx = 3 - atkIdx - breakerIdx;
+            const otherMv = otherIdx === defIdx ? smartCover : currentBest[otherIdx];
+            plays.push(place3(otherIdx, otherMv, atkIdx, tag(laneShot, 'shoot'), breakerIdx, tag(checkMv, 'check')));
+          } else {
+            const edits = [atkIdx, tag(laneShot, 'shoot'), breakerIdx, tag(checkMv, 'check')];
+            if (defIdx !== atkIdx && defIdx !== breakerIdx) edits.push(defIdx, smartCover);
+            plays.push(patchMoves(currentBest, edits));
+          }
         }
       }
     }
 
     // 3. Synchronized Tape-to-Tape Snap One-Timers + Open-Wing Lead Passes
-    for (let i = 0; i < 3; i++) {
-      const sender = state.bodies[ownStart + i];
+    // On large rosters (>3), bound sender/receiver pairs to top 2 closest to ball & top 2 closest to attack goal.
+    let senderIndices, receiverIndices;
+    if (nOwn <= 3) {
+      senderIndices = Array.from({ length: nOwn }, (_, i) => i);
+      receiverIndices = senderIndices;
+    } else {
+      const byBall = Array.from({ length: nOwn }, (_, i) => i)
+        .filter(i => !ownBodies[i].stunned && !ownBodies[i].holding && behindBall(ownBodies[i], ball, team))
+        .sort((a, b) => Math.hypot(ownBodies[a].x - ball.x, ownBodies[a].y - ball.y) - Math.hypot(ownBodies[b].x - ball.x, ownBodies[b].y - ball.y));
+      const byGoal = Array.from({ length: nOwn }, (_, i) => i)
+        .filter(i => !ownBodies[i].stunned)
+        .sort((a, b) => Math.hypot(ownBodies[a].x - atkGoal, ownBodies[a].y - AG.mid) - Math.hypot(ownBodies[b].x - atkGoal, ownBodies[b].y - AG.mid));
+      senderIndices = byBall.slice(0, 2);
+      receiverIndices = byGoal.slice(0, 3);
+    }
+    for (let si = 0; si < senderIndices.length; si++) {
+      const i = senderIndices[si], sender = ownBodies[i];
       if (sender.stunned || sender.holding) continue;
-      for (let j = 0; j < 3; j++) {
+      for (let ri = 0; ri < receiverIndices.length; ri++) {
+        const j = receiverIndices[ri];
         if (i === j) continue;
-        const receiver = state.bodies[ownStart + j];
+        const receiver = ownBodies[j];
         if (receiver.stunned) continue;
         if (behindBall(sender, ball, team)) {
           const snapX = Math.max(RINK_LEFT + 100, Math.min(RINK_RIGHT - 100, receiver.x * 0.62 + atkGoal * 0.38));
@@ -772,30 +815,32 @@ module.exports = function build(K) {
     }
 
     // 4. Pack-Draft 2-Skater Breakaway
-    for (let lIdx = 0; lIdx < 3; lIdx++) {
+    let draftPlays = 0;
+    for (let lIdx = 0; lIdx < nOwn && draftPlays < 4; lIdx++) {
       if (lIdx === defIdx) continue;
-      const lead = state.bodies[ownStart + lIdx], lMv = currentBest[lIdx];
+      const lead = ownBodies[lIdx], lMv = currentBest[lIdx];
       if (lead.stunned || !lMv || lMv.guard || lMv.power < 0.6) continue;
       const hCos = Math.cos(lMv.angle), hSin = Math.sin(lMv.angle);
-      for (let tIdx = 0; tIdx < 3; tIdx++) {
+      for (let tIdx = 0; tIdx < nOwn && draftPlays < 4; tIdx++) {
         if (tIdx === lIdx || tIdx === defIdx) continue;
-        const tr = state.bodies[ownStart + tIdx];
-        if (tr.stunned) continue;
-        const dx = lead.x - tr.x, dy = lead.y - tr.y, dist = Math.hypot(dx, dy);
-        const gap = dist - lead.radius - tr.radius;
+        const trB = ownBodies[tIdx];
+        if (trB.stunned) continue;
+        const dx = lead.x - trB.x, dy = lead.y - trB.y, dist = Math.hypot(dx, dy);
+        const gap = dist - lead.radius - trB.radius;
         if (gap > -5 && gap < 140 && (dx * hCos + dy * hSin) > dist * 0.5) {
-          const draftMv = aim(tr, Math.max(RINK_LEFT + 35, Math.min(RINK_RIGHT - 35, lead.x + hCos * 210)), Math.max(RINK_TOP + 35, Math.min(RINK_BOTTOM - 35, lead.y + hSin * 210)), 250, null, 0);
+          const draftMv = aim(trB, Math.max(RINK_LEFT + 35, Math.min(RINK_RIGHT - 35, lead.x + hCos * 210)), Math.max(RINK_TOP + 35, Math.min(RINK_BOTTOM - 35, lead.y + hSin * 210)), 250, null, 0);
           draftMv.power = Math.max(0.82, draftMv.power);
           const nextD = currentBest.slice();
           nextD[tIdx] = tag(draftMv, 'draft');
           plays.push(nextD);
+          draftPlays++;
         }
       }
     }
 
     // 5. Two-Turn Setup Plays
     if (!aperture.open && screenBlk && !atkBody.stunned && !atkBody.holding && behindBall(atkBody, ball, team)) {
-      const hitIdx = !supBody.stunned ? supIdx : (!defBody.stunned && !highDanger ? defIdx : -1);
+      const hitIdx = (supBody && !supBody.stunned) ? supIdx : (!defBody.stunned && !highDanger ? defIdx : -1);
       if (hitIdx >= 0) {
         const hitB = ownBodies[hitIdx], hitS = superOf(hitIdx);
         const blockerOp = screenBlk.body;
@@ -806,32 +851,42 @@ module.exports = function build(K) {
         const slotY = blockerOp.y >= AG.mid ? AG.mid - 58 : AG.mid + 58;
         const chipMv = strike(atkBody, ball, slotX, slotY, null, 0);
         chipMv.power = Math.max(0.22, chipMv.power * 0.52);
-        const remIdx = 3 - atkIdx - hitIdx;
-        const remMv = remIdx === defIdx ? smartCover : tag(aim(ownBodies[remIdx], slotX + (team ? 55 : -55), slotY, 40, null, 0), 'receive');
-        plays.push(place3(remIdx, remMv, atkIdx, tag(chipMv, 'pass'), hitIdx, tag(hitMv, 'check')));
+        if (nOwn === 3) {
+          const remIdx = 3 - atkIdx - hitIdx;
+          const remMv = remIdx === defIdx ? smartCover : tag(aim(ownBodies[remIdx], slotX + (team ? 55 : -55), slotY, 40, null, 0), 'receive');
+          plays.push(place3(remIdx, remMv, atkIdx, tag(chipMv, 'pass'), hitIdx, tag(hitMv, 'check')));
+        } else {
+          const edits = [atkIdx, tag(chipMv, 'pass'), hitIdx, tag(hitMv, 'check')];
+          if (defIdx !== atkIdx && defIdx !== hitIdx) edits.push(defIdx, smartCover);
+          plays.push(patchMoves(currentBest, edits));
+        }
       }
     }
 
-    if (Math.abs(ball.x - atkGoal) > 400 && !atkBody.stunned && !atkBody.holding && behindBall(atkBody, ball, team) && !supBody.stunned) {
+    if (supBody && Math.abs(ball.x - atkGoal) > 400 && !atkBody.stunned && !atkBody.holding && behindBall(atkBody, ball, team) && !supBody.stunned) {
       const spaceX = atkGoal + (team ? 215 : -215);
       const spaceY = supBody.y < AG.mid ? AG.mid - 78 : AG.mid + 78;
       const dumpMv = strike(atkBody, ball, spaceX, spaceY, null, 0);
       dumpMv.power = Math.max(0.28, dumpMv.power * 0.64);
       const runMv = aim(supBody, spaceX + (team ? 58 : -58), spaceY, 75, null, 0);
-      plays.push(place3(defIdx, smartCover, atkIdx, tag(dumpMv, 'pass'), supIdx, tag(runMv, 'receive')));
+      if (nOwn === 3) {
+        plays.push(place3(defIdx, smartCover, atkIdx, tag(dumpMv, 'pass'), supIdx, tag(runMv, 'receive')));
+      } else {
+        plays.push(patchMoves(currentBest, [defIdx, smartCover, atkIdx, tag(dumpMv, 'pass'), supIdx, tag(runMv, 'receive')]));
+      }
     }
 
     return plays;
   }
 
   function wobble(moves, sign) {
-    const out = new Array(3);
-    for (let i = 0; i < 3; i++) {
+    const n = moves.length, out = new Array(n);
+    for (let i = 0; i < n; i++) {
       const p = moves[i];
       if (!p.power || p.guard) {
         out[i] = p;
       } else {
-        const s = i === 1 ? -sign : sign;
+        const s = (i % 2 === 1) ? -sign : sign;
         out[i] = {
           angle: p.angle + s * WOBBLE.angle,
           power: Math.max(0, Math.min(1, p.power * (1 - s * WOBBLE.power))),

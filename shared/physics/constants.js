@@ -58,8 +58,8 @@ function build(world) {
     return .5 * b.mass * (b.vx * b.vx + b.vy * b.vy) + .25 * b.mass * b.radius * b.radius * b.omega * b.omega;
   }
 
-  const scratchV2 = new Float64Array(8);
-  const scratchSpeed = new Float64Array(8);
+  const scratchV2 = new Float64Array(16);
+  const scratchSpeed = new Float64Array(16);
 
   function skaterDraftAt(bodies, skaterCount, idx, b) {
     let speed = scratchSpeed[idx];
@@ -118,7 +118,7 @@ function build(world) {
     if (speed2 < TAILGATE_MIN_FOLLOW2) return 0;
     let speed = 0;
     let maxDraft = 0;
-    const limit = bodies.length === 7 && bodies[6].team === -1 ? 6 : bodies.length;
+    const limit = bodies.length > 0 && bodies[bodies.length - 1].team === -1 ? bodies.length - 1 : bodies.length;
     for (let j = 0; j < limit; j++) {
       const lead = bodies[j];
       if (!lead || lead === b || lead.team < 0 || lead.carded) continue;
@@ -290,8 +290,8 @@ function build(world) {
     const dx = (slot === 0 ? 320 : 190) * SPAN_X;
     return { x: team ? rink.cx + dx : rink.cx - dx, y: slot === 0 ? rink.goals[team].mid : slot === 1 ? rink.cy - 120 * SPAN_Y : rink.cy + 120 * SPAN_Y };
   }
-  function makeUbu(team, slot) {
-    const { x, y } = spawn(team, slot);
+  function makeUbu(team, slot, spot = null) {
+    const { x, y } = spot || spawn(team, slot);
     return {
       x, y, vx: 0, vy: 0, omega: 0, rotation: 0,
       team, slot,
@@ -363,9 +363,15 @@ function build(world) {
     contactEvent.knockB = knockB;
     onCollide(contactEvent);
   }
-  function kickoff() {
+  function kickoff(roster = null) {
     const bodies = [];
-    for (let team = 0; team < 2; team++) for (let i = 0; i < 3; i++) bodies.push(makeUbu(team, i));
+    const counts = roster?.counts || [3, 3];
+    const spots = roster?.spots || null;
+    for (let team = 0; team < 2; team++) {
+      const n = counts[team] ?? 3;
+      const teamSpots = spots ? spots[team] : null;
+      for (let i = 0; i < n; i++) bodies.push(makeUbu(team, i, teamSpots ? teamSpots[i] : null));
+    }
     bodies.push(makeBall());
     return bodies;
   }
@@ -375,7 +381,7 @@ function build(world) {
   function getResolved() { return resolvedCount; }
 
   function holder(bodies) {
-    const limit = bodies.length === 7 && bodies[6].team === -1 ? 6 : bodies.length;
+    const limit = bodies.length > 0 && bodies[bodies.length - 1].team === -1 ? bodies.length - 1 : bodies.length;
     for (let i = 0; i < limit; i++) if (bodies[i].holding) return bodies[i];
     return null;
   }

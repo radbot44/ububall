@@ -6,7 +6,7 @@ module.exports = function build(K) {
     P, M, HOLD, GUARD, LEVELS, WEIGHTS, SEARCH_TICKS,
     RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CY, GOALS,
     SHOT_DRIVE, decided, randomSource,
-    creativityOf, behindBall, MOVE_ID, getIntent, copy, fitsRole, roles
+    creativityOf, behindBall, MOVE_ID, getIntent, copy, fitsRole, teamRange, roles
   } = K;
   const { aim, strike, goalStrike } = K;
   const { canOccupyCrease, goalPocketPoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture } = K;
@@ -20,7 +20,7 @@ module.exports = function build(K) {
   function prepareSearchState(input, classic) {
     let maxMeterTick = -Infinity;
     let needCopy = classic;
-    const skaterCount = input.bodies.length === 7 && input.bodies[6].team === -1 ? 6 : input.bodies.length;
+    const skaterCount = M.skaterEndOf(input.bodies);
     for (let i = 0; i < skaterCount; i++) {
       const b = input.bodies[i];
       if (b.superArm) needCopy = true;
@@ -100,19 +100,49 @@ module.exports = function build(K) {
         Object.values(rawWeights).some(v => !Number.isFinite(v) || v < 0)) throw new Error('Invalid CPU search settings.');
 
     if (level === 'ballistic' && settings.nn !== true) throw new Error('Ballistic requires hybrid neural search.');
-    const nnModel = getModel(settings);
+    const layout = M.rosterLayout(input.rules);
+    const nnModel = layout.standard ? getModel(settings) : null;
     if (level === 'ballistic' && !nnModel) return plan(input, team, { ...config, level: 'god', nn: false });
 
     const started = performance.now(), random = randomSource(config.seed ?? 1);
     const classic = !M.supersOn(input.rules);
     const state = prepareSearchState(input, classic);
 
-    const ownStart = team * 3;
-    const avgTrait = key => (
-      ((state.bodies[ownStart].personality?.[key] ?? 31.5) +
-       (state.bodies[ownStart + 1].personality?.[key] ?? 31.5) +
-       (state.bodies[ownStart + 2].personality?.[key] ?? 31.5)) / (3 * 63)
-    );
+    const tr = teamRange(state.bodies, team);
+    const ownStart = tr.start, ownCount = tr.count;
+    if (M.teamUnavailable(state.bodies, team)) {
+      return {
+        plans: M.idlePlans(ownCount),
+        diagnostics: { level, candidates: 0, simulations: 0, ticks: 0, score: 0, milliseconds: performance.now() - started }
+      };
+    }
+    // Scale preset search budgets for rosters larger than 3v3 so pairwise collision cost stays bounded
+    // within the browser worker timeout while preserving 3v3 presets bit-identically.
+    if (tr.skaters > 6) {
+      const pairScale = Math.max(0.22, 21 / ((tr.skaters + 1) * tr.skaters * 0.5));
+      if (config.candidates === undefined) settings.candidates = Math.max(6, Math.round(settings.candidates * pairScale));
+      if (config.opponents === undefined && tr.skaters >= 12) settings.opponents = Math.min(settings.opponents, 3);
+      if (config.counterBudget === undefined && settings.counterBudget) {
+        settings.counterBudget = Math.max(4, Math.round(settings.counterBudget * pairScale));
+      }
+      if (config.counterTop === undefined && settings.counterTop && tr.skaters >= 12) {
+        settings.counterTop = Math.min(settings.counterTop, 4);
+      }
+      if (config.counterRounds === undefined && settings.counterRounds && tr.skaters >= 12) {
+        settings.counterRounds = 1;
+      }
+      if (config.lookaheadBudget === undefined && settings.lookaheadBudget) {
+        settings.lookaheadBudget = Math.max(8, Math.round(settings.lookaheadBudget * pairScale));
+      }
+      if (config.lookaheadTop === undefined && settings.lookaheadTop && tr.skaters >= 12) {
+        settings.lookaheadTop = Math.min(settings.lookaheadTop, 2);
+      }
+    }
+    const avgTrait = key => {
+      let sum = 0;
+      for (let i = 0; i < ownCount; i++) sum += state.bodies[ownStart + i].personality?.[key] ?? 31.5;
+      return sum / (ownCount * 63);
+    };
     const agg = avgTrait('aggression'), cre = avgTrait('creativity'), tmw = avgTrait('teamwork'), clu = avgTrait('clutch');
     const deficit = Math.max(0, (state.scores?.[1 - team] ?? 0) - (state.scores?.[team] ?? 0));
     const matchPt = (state.scores?.[1 - team] ?? 0) >= 4;
@@ -197,8 +227,13 @@ module.exports = function build(K) {
     }
 
     function planKey(moves, r) {
-      const id0 = getMoveId(moves[0]), id1 = getMoveId(moves[1]), id2 = getMoveId(moves[2]);
-      return r + 16 * (id0 + 4096 * (id1 + 4096 * id2));
+      if (moves.length === 3) {
+        const id0 = getMoveId(moves[0]), id1 = getMoveId(moves[1]), id2 = getMoveId(moves[2]);
+        return r + 16 * (id0 + 4096 * (id1 + 4096 * id2));
+      }
+      let key = String(r);
+      for (let i = 0; i < moves.length; i++) key += ':' + getMoveId(moves[i]);
+      return key;
     }
 
     const responses = buildOpponentResponses(state, team, classic, settings.opponents);
@@ -240,7 +275,7 @@ module.exports = function build(K) {
       let toucher = null, touches = 0, boards = 0;
       let firstTeamTouch = null, multiTeamTouch = false;
       let aMask = 0;
-      for (let k = 0; k < 3; k++) if (state.bodies[ownStart + k].holding) aMask |= (1 << k);
+      for (let k = 0; k < ownCount; k++) if (state.bodies[ownStart + k].holding) aMask |= (1 << k);
       const watch = {
         collide({ a, b, speed }) {
           if (a.team === team && a.slot >= 0) aMask |= (1 << a.slot);
@@ -262,9 +297,7 @@ module.exports = function build(K) {
         if (touches > 0 && decided(bodies)) { hitDec = true; return true; }
         return false;
       } : null;
-      const allMoves = team
-        ? [response[0], response[1], response[2], moves[0], moves[1], moves[2]]
-        : [moves[0], moves[1], moves[2], response[0], response[1], response[2]];
+      const allMoves = team ? [...response, ...moves] : [...moves, ...response];
       const result = M.resolveTurn(P, state, allMoves, {
         effects: false, fastSearch: true, fastTick: true, ticks: searchTicks,
         decided: checkDecided, watch, preservePartial: true
@@ -275,7 +308,7 @@ module.exports = function build(K) {
       const endBodies = result.state.bodies;
       const partial = !hitDec && result.replay.goal === null && ticksDone < fullTurnTicks && !P.settled(endBodies);
       const comp = boards + Math.max(0, touches - 1);
-      const endBall = endBodies[6];
+      const endBall = endBodies[tr.ball];
       const goal = result.replay.goal;
       const speedShare = goal === null ? 0 : Math.max(0, 1 - ticksDone / fullTurnTicks);
       const val = evaluateBodies(endBodies, result.state.fouls, team, goal, weights, comp, toucher, multiTeamTouch, tmw, partial, pulse, nnCtx)
@@ -319,7 +352,7 @@ module.exports = function build(K) {
 
     function roleFit(moves) {
       let n = 0;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < ownCount; i++) {
         const p = moves[i], b = state.bodies[ownStart + i];
         if (startCreaseWarned && M.inCrease(P, b, team)) {
           if (!p.power || p.guard) {
@@ -327,7 +360,7 @@ module.exports = function build(K) {
             if (!isStalwart) { n -= 20; continue; }
           }
         }
-        if (fitsRole(jobs[i], p, b, state)) n++;
+        if (ownCount === 1 ? (fitsRole('attack', p, b, state) || fitsRole('defend', p, b, state)) : fitsRole(jobs[i], p, b, state)) n++;
       }
       return n;
     }
@@ -592,10 +625,20 @@ module.exports = function build(K) {
     }
 
     // 2. Single-skater interleaved option sweep
-    const choices = [0, 1, 2].map(i => options(state, team, i, best[i]));
-    const maxChoiceLen = Math.max(choices[0].length, choices[1].length, choices[2].length);
+    const ballBody = state.bodies[tr.ball];
+    const choices = Array.from({ length: ownCount }, (_, i) => options(state, team, i, best[i]));
+    let maxChoiceLen = 0;
+    for (let i = 0; i < ownCount; i++) if (choices[i].length > maxChoiceLen) maxChoiceLen = choices[i].length;
+    const sweepOrder = ownCount === 3 ? [0, 1, 2] : Array.from({ length: ownCount }, (_, i) => i).sort((a, b) => {
+      const rank = i => (i === primaryAtkIdx ? 0 : i === defRoleIdx ? 1 : 2);
+      const ra = rank(a), rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      return Math.hypot(state.bodies[ownStart + a].x - ballBody.x, state.bodies[ownStart + a].y - ballBody.y) -
+        Math.hypot(state.bodies[ownStart + b].x - ballBody.x, state.bodies[ownStart + b].y - ballBody.y);
+    });
     for (let j = 0; j < maxChoiceLen && evaluated < settings.candidates * 0.45 && !isGoalLockedExit(); j++) {
-      for (let i = 0; i < 3; i++) {
+      for (let si = 0; si < ownCount; si++) {
+        const i = sweepOrder[si];
         const opt = choices[i][j];
         if (opt) {
           const next = best.slice();
@@ -607,7 +650,7 @@ module.exports = function build(K) {
       }
     }
 
-    // 3. Coordinated 3-player plays
+    // 3. Coordinated multi-player plays
     if (evaluated < Math.max(settings.candidates * 0.70, Math.min(settings.candidates, 24)) && !isGoalLockedExit()) {
       const joint = jointTeamPlays(state, team, best, jobs);
       for (let jp = 0; jp < joint.length && evaluated < Math.max(settings.candidates * 0.70, Math.min(settings.candidates, 24)) && !isGoalLockedExit(); jp++) {
@@ -618,9 +661,20 @@ module.exports = function build(K) {
     // 4. Outcome-Guided Shot Bracketing & Active-Toucher Two-Gear Fine-Tuning
     const shuffles = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
     function teamPlan() {
-      const order = evaluated % 3 ? shuffles[0] : shuffles[Math.floor(random() * 6)];
-      const out = new Array(3);
-      for (let i = 0; i < 3; i++) {
+      let order;
+      if (ownCount === 3) {
+        order = evaluated % 3 ? shuffles[0] : shuffles[Math.floor(random() * 6)];
+      } else {
+        order = Array.from({ length: ownCount }, (_, i) => i);
+        if (evaluated % 3 === 0) {
+          for (let i = ownCount - 1; i > 0; i--) {
+            const k = Math.floor(random() * (i + 1));
+            const tmp = order[i]; order[i] = order[k]; order[k] = tmp;
+          }
+        }
+      }
+      const out = new Array(ownCount);
+      for (let i = 0; i < ownCount; i++) {
         const fitting = choices[i].filter(p => fitsRole(jobs[order[i]], p, state.bodies[ownStart + i], state));
         const pool = fitting.length ? fitting : choices[i];
         out[i] = pool[Math.floor(random() * pool.length)];
@@ -628,11 +682,11 @@ module.exports = function build(K) {
       return out;
     }
 
-    const anyUnstunned = !state.bodies[ownStart].stunned || !state.bodies[ownStart + 1].stunned || !state.bodies[ownStart + 2].stunned;
-    const activeBuf = [0, 0, 0], fallbackBuf = [0, 0, 0];
+    let anyUnstunned = false;
+    for (let i = 0; i < ownCount; i++) if (!state.bodies[ownStart + i].stunned) { anyUnstunned = true; break; }
+    const activeBuf = new Array(ownCount), fallbackBuf = new Array(ownCount);
     const refineStart = evaluated;
     const refineSpan = Math.max(1, settings.candidates - refineStart);
-    const ballBody = state.bodies[6];
 
     let loopGuard = 0;
     const maxLoopSteps = settings.candidates * 3;
@@ -641,13 +695,13 @@ module.exports = function build(K) {
       if (evaluated % 4 === 0 && frac < 0.85) {
         if (consider(teamPlan(), false)) continue;
       }
-      const next = [copy(best[0]), copy(best[1]), copy(best[2])];
+      const next = best.map(copy);
       const bestKey0 = planKey(best, 0);
       const mask = activeMasks.get(bestKey0) || 0;
       const bestMeta = rolloutMeta.get(bestKey0);
       const concedingCrisis = bestMin <= -weights.goal * 0.5;
       let actLen = 0, fbLen = 0;
-      for (let idx = 0; idx < 3; idx++) {
+      for (let idx = 0; idx < ownCount; idx++) {
         const skB = state.bodies[ownStart + idx];
         if (skB.stunned) continue;
         if (!next[idx].guard || concedingCrisis) {
@@ -768,10 +822,10 @@ module.exports = function build(K) {
     // 6. Trajectory-Aware Adversarial Counter-Search (Hard+) + Runner-Up Wobble Verification
     let finalPool = scored;
     if (settings.counterBudget > 0 && evaluated > 4 && scored.length > 1) {
-      const oppTeam = 1 - team, oppStart = oppTeam * 3;
+      const oppTeam = 1 - team, oppStart = tr.oppStart, oppCount = tr.oppCount;
       const oppJobs = roles(state, oppTeam);
       const oppOwnGoal = oppTeam ? RINK_RIGHT : RINK_LEFT;
-      const ball = state.bodies[6];
+      const ball = state.bodies[tr.ball];
       const byBasin = new Map();
       for (let s = 0; s < scored.length; s++) {
         const entry = scored[s];
@@ -848,7 +902,7 @@ module.exports = function build(K) {
           const sb = state.bodies[oppStart + oppStr], sSup = oppSuperOf(oppStr);
           const armShot = (sSup === 'cannonball' || sSup === 'sticky' || sSup === 'ghost') ? sSup : null;
           const tArr = Math.min(0.68, Math.max(0.18, Math.abs(ball.x - ourGoalX) / 860 + Math.min(0.35, counterThreat.bestOppT || 0)));
-          const projOur = [0, 1, 2].map(k => {
+          const projOur = Array.from({ length: ownCount }, (_, k) => {
             const uk = state.bodies[ownStart + k], mvk = targetMoves[k];
             if (uk.carded) return uk;
             if (!mvk || mvk.guard || !mvk.power) return uk;
@@ -906,7 +960,7 @@ module.exports = function build(K) {
 
           if (oppEval < budget && oppBestScore < rawWeights.goal * 0.95) {
             let gChecker = -1, bestGD = 260;
-            for (let i = 0; i < 3; i++) {
+            for (let i = 0; i < oppCount; i++) {
               if (i === oppStr) continue;
               const ob = state.bodies[oppStart + i];
               if (ob.stunned || ob.carded) continue;
@@ -977,7 +1031,7 @@ module.exports = function build(K) {
         const plugY = Math.max(AG.mid - 48, Math.min(AG.mid + 48, seedOut.goalScored === team ? AG.mid + (endBy - AG.mid) * 0.85 : endBy));
 
         let iPlug = -1, bestPlugD = Infinity, iMid = -1, bestMidD = Infinity;
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < oppCount; i++) {
           const ob = state.bodies[oppStart + i];
           if (ob.stunned || ob.carded) continue;
           const dp = Math.hypot(ob.x - plugX, ob.y - plugY);
@@ -1014,13 +1068,13 @@ module.exports = function build(K) {
         }
 
         const aMask = seedOut.activeMask;
-        for (let k = 0; k < 3 && oppEval < budget; k++) {
+        for (let k = 0; k < ownCount && oppEval < budget; k++) {
           if (!(aMask & (1 << k))) continue;
           const uk = state.bodies[ownStart + k], mvk = targetMoves[k];
           const ukX = uk.x + (mvk.power > 0 && !mvk.guard ? Math.cos(mvk.angle) * 75 : 0);
           const ukY = uk.y + (mvk.power > 0 && !mvk.guard ? Math.sin(mvk.angle) * 75 : 0);
           let bestChecker = -1, bestChkD = Infinity;
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < oppCount; i++) {
             const ob = state.bodies[oppStart + i];
             if (ob.stunned || ob.carded) continue;
             const d = Math.hypot(ob.x - ukX, ob.y - ukY);
@@ -1044,10 +1098,11 @@ module.exports = function build(K) {
         }
 
         if (oppEval < budget) {
-          const oppChoices = [0, 1, 2].map(i => options(state, oppTeam, i, oppBest[i]));
-          const maxLen = Math.max(oppChoices[0].length, oppChoices[1].length, oppChoices[2].length);
+          const oppChoices = Array.from({ length: oppCount }, (_, i) => options(state, oppTeam, i, oppBest[i]));
+          let maxLen = 0;
+          for (let i = 0; i < oppCount; i++) if (oppChoices[i].length > maxLen) maxLen = oppChoices[i].length;
           for (let j = 3; j < maxLen && oppEval < budget; j++) {
-            for (let i = 0; i < 3 && oppEval < budget; i++) {
+            for (let i = 0; i < oppCount && oppEval < budget; i++) {
               const opt = oppChoices[i][j];
               if (opt) {
                 const nextOpp = oppBest.slice();
@@ -1214,20 +1269,20 @@ module.exports = function build(K) {
     const policy = policyTrace && { proposals: policyTrace.proposals, selectedFrom: policyTrace.lineage.get(chosen.moves) ?? null };
     if (policy && config.traceFinalists) {
       policy.finalists = finalPool.map(entry => ({
-        plans: M.validatePlans(entry.moves), lineage: policyTrace.lineage.get(entry.moves) ?? null
+        plans: M.validatePlans(entry.moves, ownCount), lineage: policyTrace.lineage.get(entry.moves) ?? null
       }));
     }
     return {
-      plans: M.validatePlans(chosen.moves),
+      plans: M.validatePlans(chosen.moves, ownCount),
       diagnostics: { level, ...(nnModel ? { nn: true } : {}), ...(policyTrace ? { policy } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
     };
   }
 
   function styleBias(entry, style) {
     if (!style) return 0;
-    const moves = entry.moves;
+    const moves = entry.moves, n = moves.length || 1;
     let pwrSum = 0, spinSum = 0, fwdSum = 0, passScore = 0, checkScore = 0, rimScore = 0, guardCount = 0, armCount = 0;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < n; i++) {
       const m = moves[i], intent = getIntent(m);
       if (m.guard || !m.power) { guardCount++; continue; }
       pwrSum += m.power;
@@ -1238,9 +1293,9 @@ module.exports = function build(K) {
       else if (intent === 'check') checkScore += 0.5;
       else if (intent === 'rim' || intent === 'magnet') rimScore += 0.5;
     }
-    const aggTerm = (style.agg - 0.5) * ((pwrSum / 3 - 0.45) * 4 + (fwdSum / 3) * 2 + checkScore - guardCount * 0.4);
+    const aggTerm = (style.agg - 0.5) * ((pwrSum / n - 0.45) * 4 + (fwdSum / n) * 2 + checkScore - guardCount * 0.4);
     const tmwTerm = (style.tmw - 0.5) * ((entry.meta?.multiTeamTouch ? 1.5 : 0) + passScore);
-    const creTerm = (style.cre - 0.5) * ((spinSum / 3) * 3 + Math.min(2, entry.meta?.boards || 0) * 0.5 + rimScore);
+    const creTerm = (style.cre - 0.5) * ((spinSum / n) * 3 + Math.min(2, entry.meta?.boards || 0) * 0.5 + rimScore);
     let spreadTerm = 0;
     if (style.surge && entry.values && entry.values.length > 1) {
       let lo = Infinity, hi = -Infinity;

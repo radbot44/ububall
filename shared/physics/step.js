@@ -7,13 +7,14 @@ module.exports = function build(C, X) {
   const { walls, triggerShockwave, triggerIronShockwave, endSuper, collide } = X;
   const LG = rink.goals[0], RG = rink.goals[1];
 
-  let spareRadii = new Float64Array(7), spareDrafts = new Float64Array(7);
+  let spareRadii = new Float64Array(17), spareDrafts = new Float64Array(17);
   let sparePre = {
-    x: new Float64Array(7), y: new Float64Array(7),
-    vx: new Float64Array(7), vy: new Float64Array(7),
-    omega: new Float64Array(7), rot: new Float64Array(7)
+    x: new Float64Array(17), y: new Float64Array(17),
+    vx: new Float64Array(17), vy: new Float64Array(17),
+    omega: new Float64Array(17), rot: new Float64Array(17)
   };
-  const shockOpp = new Array(6), shockD = new Float64Array(6), shockDx = new Float64Array(6), shockDy = new Float64Array(6);
+  let shockOpp = new Array(16), shockD = new Float64Array(16), shockDx = new Float64Array(16), shockDy = new Float64Array(16);
+  const stalwartHitSet = new Set();
 
   function segMinDist2(dx0, dy0, dx1, dy1) {
     const rx = dx1 - dx0, ry = dy1 - dy0;
@@ -275,7 +276,7 @@ module.exports = function build(C, X) {
         if (getResolved() !== resolvedBefore) {
           host = holder(bodies);
           if (std7) {
-            for (let i = 0; i < 6; i++) {
+            for (let i = 0; i < skaterEnd; i++) {
               const s = bodies[i], r = s.radius, rc = s.reach || r, m = r >= rc ? r : rc;
               hit[i] = m >= 18 ? m : 18;
             }
@@ -392,7 +393,7 @@ module.exports = function build(C, X) {
       }
       if (getResolved() !== resolvedBefore) {
         if (std7) {
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < skaterEnd; i++) {
             const s = bodies[i], r = s.radius, rc = s.reach || r, m = r >= rc ? r : rc;
             hit[i] = m >= 18 ? m : 18;
           }
@@ -447,26 +448,29 @@ module.exports = function build(C, X) {
   }
 
   function step(bodies, dt = DT, onCollide = null, onWall = null, onShockwave = null, onSuper = null) {
+    const count = bodies.length;
+    let std7 = count >= 2 && bodies[count - 1].team === -1;
+    if (std7) {
+      for (let i = 0; i < count - 1; i++) if (bodies[i].team < 0) { std7 = false; break; }
+    }
+    const skaterEnd = std7 ? count - 1 : count;
+    const ball = std7 ? bodies[skaterEnd] : bodies.find(b => b.team === -1);
+
     let hasStalwart = false;
     if (onSuper) {
-      for (let i = 0; i < bodies.length; i++) {
+      for (let i = 0; i < skaterEnd; i++) {
         if (bodies[i].team >= 0 && bodies[i].superActive === 'stalwart') { hasStalwart = true; break; }
       }
     }
-    let stalwartHits = 0;
+    if (hasStalwart) stalwartHitSet.clear();
     const guardedOnSuper = !onSuper ? null : (!hasStalwart ? onSuper : (key, action, a, b) => {
       if (key === 'stalwart' && action === 'impact') {
-        const bit = 1 << ((bodies.indexOf(a) * 6 + bodies.indexOf(b)) & 30);
-        if (stalwartHits & bit) return;
-        stalwartHits |= bit;
+        const pair = bodies.indexOf(a) * count + bodies.indexOf(b);
+        if (stalwartHitSet.has(pair)) return;
+        stalwartHitSet.add(pair);
       }
       onSuper(key, action, a, b);
     });
-
-    const count = bodies.length;
-    const std7 = count === 7 && bodies[6].team === -1;
-    const ball = std7 ? bodies[6] : bodies.find(b => b.team === -1);
-    const skaterEnd = std7 ? 6 : count;
 
     if (ball && ball.openingShot) {
       let touching = 0, b = null;
@@ -538,6 +542,12 @@ module.exports = function build(C, X) {
     }
 
     if (hasShockwave) {
+      if (shockOpp.length < skaterEnd) {
+        shockOpp = new Array(skaterEnd);
+        shockD = new Float64Array(skaterEnd);
+        shockDx = new Float64Array(skaterEnd);
+        shockDy = new Float64Array(skaterEnd);
+      }
       const shockR2 = SUPER.shockRadius * SUPER.shockRadius;
       for (let i = 0; i < skaterEnd; i++) {
         const b = bodies[i];
@@ -603,7 +613,7 @@ module.exports = function build(C, X) {
     if (dt > 0) {
       let leadCount = 0, followCount = 0;
       const pureSkaters = std7 || !ball;
-      if (pureSkaters && skaterEnd <= 8) {
+      if (pureSkaters && skaterEnd <= 16) {
         for (let i = 0; i < skaterEnd; i++) {
           const b = bodies[i];
           if (!b.carded) {
@@ -650,15 +660,15 @@ module.exports = function build(C, X) {
     const hit = spareRadii && spareRadii.length >= count ? spareRadii : new Float64Array(count);
     spareRadii = null;
     if (std7) {
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < skaterEnd; i++) {
         const s = bodies[i], r = s.radius, rc = s.reach || r, m = r >= rc ? r : rc;
         hit[i] = m >= 18 ? m : 18;
       }
-      hit[6] = ball.radius >= 18 ? ball.radius : 18;
+      hit[skaterEnd] = ball.radius >= 18 ? ball.radius : 18;
     } else {
       for (let i = 0; i < count; i++) hit[i] = ballHitRadius(bodies[i]);
     }
-    const ballIdx = ball ? (std7 ? 6 : bodies.indexOf(ball)) : -1;
+    const ballIdx = ball ? (std7 ? skaterEnd : bodies.indexOf(ball)) : -1;
     const stdRink = rink.standard;
 
     const doAdaptive = dt >= DT * 0.99;

@@ -2,7 +2,7 @@
 'use strict';
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
-  const { P, M, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, goalAt, contactRadius, segmentBlocked, behindBall, roles
+  const { P, M, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, GOALS, goalAt, contactRadius, segmentBlocked, behindBall, teamRange, roles
   } = K;
   const { aim, ballTraceKey, traceMovingBall, skaterTravelTime } = K;
 
@@ -30,18 +30,18 @@ module.exports = function build(K) {
   // Legal single-goalie crease pocket: 1 defender in the crease never triggers M.camping unless warned or joined by a 2nd defender.
   function canOccupyCrease(state, team, keepIdx) {
     if (state.fouls?.crease?.[team]) return false;
-    const ownStart = team * 3;
+    const tr = teamRange(state.bodies, team);
+    const ownStart = tr.start, oppStart = tr.oppStart;
     const ownGoalX = team ? RINK_RIGHT : RINK_LEFT, own = GOALS[team];
     let oppAZ = 0;
-    const oppStart = (1 - team) * 3;
     const azLine = M.attackZoneLine(P, team);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < tr.oppCount; i++) {
       const op = state.bodies[oppStart + i];
       if (!op.carded && (team ? op.x > azLine : op.x < azLine)) oppAZ++;
     }
     const allowance = oppAZ > 1 ? oppAZ : 1;
     let othersNearCrease = 0;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < tr.count; i++) {
       if (i === keepIdx) continue;
       const b = state.bodies[ownStart + i];
       if (b.carded || b.superActive === 'stalwart') continue;
@@ -213,8 +213,9 @@ module.exports = function build(K) {
   }
 
   function assessOpponentThreat(state, team, classic = false) {
-    const oppTeam = 1 - team, oppStart = oppTeam * 3, ownStart = team * 3;
-    const ball = state.bodies[6];
+    const tr = teamRange(state.bodies, team);
+    const oppTeam = 1 - team, oppStart = tr.oppStart, ownStart = tr.start;
+    const ball = state.bodies[tr.ball];
     const ownGoalX = team ? RINK_RIGHT : RINK_LEFT;
     const atkGoalX = RINK_LEFT + RINK_RIGHT - ownGoalX;
     const oppJobs = roles(state, oppTeam);
@@ -241,11 +242,11 @@ module.exports = function build(K) {
     let oppCarrier = null, oppStriker = null, oppStrikerIdx = -1, bestOppT = Infinity;
     let fireballThreat = Boolean(ball.onFire);
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < tr.oppCount; i++) {
       const op = state.bodies[oppStart + i];
       if (op.carded || op.stunned) continue;
       if (op.holding && !oppCarrier) oppCarrier = op;
-      if (oppJobs[i] === 'defend' && Math.abs(op.x - atkGoalX) < 165 && Math.abs(ball.x - atkGoalX) < 340) continue;
+      if (oppJobs[i] === 'defend' && tr.oppCount > 1 && Math.abs(op.x - atkGoalX) < 165 && Math.abs(ball.x - atkGoalX) < 340) continue;
       const opSup = (!classic && (op.meter ?? 0) >= 100 && op.equippedSuper) ? op.equippedSuper.key?.toLowerCase() : null;
       const behNow = behindBall(op, ball, oppTeam);
       const dNow = Math.max(0, Math.hypot(op.x - ball.x, op.y - ball.y) - contactRadius(op) - (ball.radius || 18));
@@ -276,7 +277,7 @@ module.exports = function build(K) {
     }
 
     let bestOwnT = Infinity, bestOwnNonDefT = Infinity, bestOwnBehindNonDefT = Infinity;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < tr.count; i++) {
       const ob = state.bodies[ownStart + i];
       if (ob.carded || ob.stunned) continue;
       const d = Math.max(0, Math.hypot(ob.x - ball.x, ob.y - ball.y) - contactRadius(ob) - (ball.radius || 18));
@@ -284,7 +285,7 @@ module.exports = function build(K) {
       const isBeh = behindBall(ob, ball, team);
       const t = rawT + (isBeh ? 0 : 0.06);
       if (t < bestOwnT) bestOwnT = t;
-      if (i !== ownDefIdx) {
+      if (i !== ownDefIdx || tr.count === 1) {
         if (t < bestOwnNonDefT) bestOwnNonDefT = t;
         if (isBeh && rawT < bestOwnBehindNonDefT) bestOwnBehindNonDefT = rawT;
       }
@@ -303,7 +304,7 @@ module.exports = function build(K) {
 
     let oppReceiver = null, oppReceiverIdx = -1, bestRecvScore = Infinity;
     if (oppStriker && !pressingTheirZone && !weClearFirst) {
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < tr.oppCount; i++) {
         if (i === oppStrikerIdx) continue;
         const mate = state.bodies[oppStart + i];
         if (mate.carded || mate.stunned) continue;
@@ -339,16 +340,14 @@ module.exports = function build(K) {
     };
   }
 
-  const projOpponentsBuf = [
-    { x: 0, y: 0, radius: 25, carded: false, body: null },
-    { x: 0, y: 0, radius: 25, carded: false, body: null },
-    { x: 0, y: 0, radius: 25, carded: false, body: null }
-  ];
+  const projOpponentsPool = Array.from({ length: 8 }, () => ({ x: 0, y: 0, radius: 25, carded: false, body: null }));
+  const projOpponentsByLen = Array.from({ length: 9 }, (_, n) => projOpponentsPool.slice(0, n));
 
   // Scans open goal lanes against velocity-projected defenders (~0.18s lead + goalie crease recovery),
   // keeping corner targets >= 21 px inside posts so shots never clip the 18 px post circle.
   function scanGoalAperture(ball, goalX, opponents) {
-    const nOpp = Math.min(3, opponents.length), goal = goalAt(goalX), gy = goal.mid, shotYs = SAFE_SHOT_YS[goalX < RINK_CX ? 0 : 1];
+    const nOpp = Math.min(8, opponents.length), projOpponentsBuf = projOpponentsByLen[nOpp];
+    const goal = goalAt(goalX), gy = goal.mid, shotYs = SAFE_SHOT_YS[goalX < RINK_CX ? 0 : 1];
     const tFlight = Math.min(0.22, Math.max(0.10, Math.abs(goalX - ball.x) / 1500));
     for (let i = 0; i < nOpp; i++) {
       const op = opponents[i], slot = projOpponentsBuf[i];

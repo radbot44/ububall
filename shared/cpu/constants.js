@@ -54,8 +54,24 @@ module.exports = function build(K) {
   const WALL_RESTITUTION = P?.SURFACES?.wall?.restitution ?? 0.82;
   const SHOT_DRIVE = 2400;
 
+  function teamRange(bodies, team) {
+    const n = bodies.length;
+    if (n === 7 && bodies[6].team === -1 && bodies[0].team === 0 && bodies[2].team === 0 && bodies[3].team === 1 && bodies[5].team === 1) {
+      return team ? { start: 3, count: 3, oppStart: 0, oppCount: 3, ball: 6, skaters: 6 }
+        : { start: 0, count: 3, oppStart: 3, oppCount: 3, ball: 6, skaters: 6 };
+    }
+    const skaters = n > 0 && bodies[n - 1].team === -1 ? n - 1 : n;
+    let n0 = 0;
+    while (n0 < skaters && bodies[n0].team === 0) n0++;
+    const n1 = skaters - n0;
+    return team
+      ? { start: n0, count: n1, oppStart: 0, oppCount: n0, ball: skaters, skaters }
+      : { start: 0, count: n0, oppStart: n0, oppCount: n1, ball: skaters, skaters };
+  }
+
   function decided(bodies) {
-    const ball = bodies[6];
+    const tr = teamRange(bodies, 0);
+    const ball = bodies[tr.ball];
     if (ball.vx || ball.vy || ball.onFire || P.holder(bodies)) return false;
     if (M.cornerOf(P, ball.x, ball.y) !== null) return false;
     if (M.camping(P, bodies, 0) || M.camping(P, bodies, 1)) return false;
@@ -63,15 +79,16 @@ module.exports = function build(K) {
     const baseCut = P.TAILGATE?.frictionCut ?? .4;
     const maxPackCut = P.PACK_DRAFT?.maxCut ?? baseCut;
     const packExp = P.PACK_DRAFT?.exp ?? 0.5;
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < tr.skaters; i++) {
       const b = bodies[i];
       if (b.superActive) return false;
       const speed2 = b.vx * b.vx + b.vy * b.vy;
       if (!speed2) continue;
       const speed = Math.sqrt(speed2);
       let maxTeamSyn = 1;
-      const tStart = b.team === 0 ? 0 : 3;
-      for (let k = tStart; k < tStart + 3; k++) {
+      const tStart = b.team === 0 ? 0 : tr.oppStart;
+      const tEnd = b.team === 0 ? tr.count : tr.skaters;
+      for (let k = tStart; k < tEnd; k++) {
         if (k !== i && bodies[k] && !bodies[k].carded && (bodies[k].synergyMult ?? 1) > maxTeamSyn) {
           maxTeamSyn = bodies[k].synergyMult ?? 1;
         }
@@ -94,8 +111,9 @@ module.exports = function build(K) {
       const stopX = b.x + (b.vx / speed) * stopDist;
       const oppAz = b.team ? az0 : az1;
       if ((b.x - oppAz) * (stopX - oppAz) <= 0) return false;
-      const oStart = b.team === 0 ? 3 : 0;
-      for (let j = oStart; j < oStart + 3; j++) {
+      const oStart = b.team === 0 ? tr.oppStart : 0;
+      const oEnd = b.team === 0 ? tr.skaters : tr.count;
+      for (let j = oStart; j < oEnd; j++) {
         const o = bodies[j];
         if (o.carded) continue;
         const dx = o.x - b.x, dy = o.y - b.y;
@@ -185,19 +203,26 @@ module.exports = function build(K) {
   }
 
   function roles(state, team) {
-    const ball = state.bodies[6], body = i => state.bodies[team * 3 + i];
-    const active = [0, 1, 2].filter(i => !body(i).carded && !body(i).stunned);
-    const defPool = active.length ? active : [0, 1, 2];
+    const tr = teamRange(state.bodies, team);
+    const ball = state.bodies[tr.ball], body = i => state.bodies[tr.start + i];
+    const slots = Array.from({ length: tr.count }, (_, i) => i);
+    if (tr.count === 1) {
+      const b = body(0), ownGoalX = team ? RINK_RIGHT : RINK_LEFT;
+      const danger = Math.abs(ball.x - ownGoalX) < RINK_SPAN * 0.36 && !behindBall(b, ball, team);
+      return [danger ? 'defend' : 'attack'];
+    }
+    const active = slots.filter(i => !body(i).carded && !body(i).stunned);
+    const defPool = active.length ? active : slots;
     const nearest = (list, x, y) => list.reduce((a, b) => Math.hypot(body(b).x - x, body(b).y - y) < Math.hypot(body(a).x - x, body(a).y - y) ? b : a);
     const defender = nearest(defPool, team ? RINK_RIGHT : RINK_LEFT, GOALS[team].mid);
     const restActive = active.filter(i => i !== defender);
-    const rest = restActive.length ? restActive : [0, 1, 2].filter(i => i !== defender);
+    const rest = restActive.length ? restActive : slots.filter(i => i !== defender);
     const attacker = nearest(rest, ball.x, ball.y);
-    return [0, 1, 2].map(i => i === defender ? 'defend' : i === attacker ? 'attack' : 'support');
+    return slots.map(i => i === defender ? 'defend' : i === attacker ? 'attack' : 'support');
   }
 
   return {
-    roles,
+    teamRange, roles,
     P, M, HOLD, GUARD, LEVEL_LABELS, LEVELS, WEIGHTS, SUPER_RESERVE_BONUS, WOBBLE, COMPLEX, ROLE_INTENTS, SEARCH_TICKS, TWO_PI, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, RINK_SPAN, GOALS, goalAt, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, WALL_RESTITUTION, SHOT_DRIVE, decided, randomSource, contactRadius, skaterDrive, segmentBlocked, creativityOf, behindBall, isPointBlank, bReach, INTENT, MOVE_ID, tag, getIntent, copy, fitsRole
   };
 };

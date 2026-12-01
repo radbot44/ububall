@@ -1681,7 +1681,7 @@
         {
           id: 'goal-fireworks',
           title: 'Goal Fireworks & Aerial Shell Pops',
-          when: 'Post-goal firework shells ascend with ember trails and reach fuse zero (`explodeShell`, `crackle`, `playFirework`).',
+          when: 'After a goal, shells launch below the boards on the scoring end and rise in proportion to the rink height (`celebrate`, `explodeShell`, `playFirework`).',
           visual: 'Comet-tailed shells burst with bright core flashes into dual-layer Peony or Ring + Pistil stars with glowing tails and secondary strobe crackle sparks, paired with mortar pops and discrete impulse star crackles.',
           soundLabel: 'Play firework pop',
           variants: [

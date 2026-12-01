@@ -67,7 +67,7 @@ test('rules files refuse unknown, out-of-range and newer settings', () => {
     bad(d => { d.extra = 1; }),
     bad(d => { d.type = 'ububall-replay'; }),
     bad(d => { d.format = 2; }),
-    bad(d => { d.defaults = 2; }),
+    bad(d => { d.defaults = Rules.DEFAULTS + 1; }),
     bad(d => { d.defaults = 0; }),
     bad(d => { d.name = 5; }),
     JSON.stringify(good).replace('"victory":{', '"victory":{"__proto__":{"goals":1},'),
@@ -75,4 +75,43 @@ test('rules files refuse unknown, out-of-range and newer settings', () => {
   ]) assert.throws(() => Rules.fromFile(text), Error, text.slice(0, 80));
   assert.throws(() => Rules.fromFile(bad(d => { d.format = 2; })), /newer version/);
   assert.equal(Rules.fromFile(bad(d => { d.name = `  ${'x'.repeat(80)} `; })).name.length, Rules.MAX_NAME);
+});
+
+test('roster counts 1 through 8 produce legal automatic formations, validate manual spots and rotate for seat 1', () => {
+  const stdRink = Rules.rinkGeometry(Rules.builtIn('standard').settings);
+  for (let count = 1; count <= 8; count++) {
+    for (const team of [0, 1]) {
+      const spots = Rules.autoFormation(stdRink, team, count);
+      assert.ok(spots && spots.length === count, `team ${team} count ${count} auto formation`);
+      assert.equal(Rules.validateFormation(stdRink, team, count, spots).ok, true, `team ${team} count ${count} legal`);
+    }
+    const rules = Rules.resolve({ settings: { roster: { left: { count }, right: { count: 9 - count } } } });
+    const layout = Rules.rosterLayout(rules);
+    assert.deepEqual(layout.counts, [count, 9 - count]);
+    assert.equal(layout.starts[0], 0);
+    assert.equal(layout.starts[1], count);
+    assert.equal(layout.ball, 9);
+    assert.equal(layout.total, 10);
+  }
+  // Impossible fit: 8 max-size (radius 37.5) ubus cannot fit inside a tiny 440x240 rink with 90px corners.
+  const tiny = Rules.resolve({ settings: { rink: { width: 440, height: 240, corner: 90 }, goals: { left: { width: 40, offset: 0, depth: 20, crease: 40 }, right: { width: 40, offset: 0, depth: 20, crease: 40 } }, roster: { left: { count: 8 }, right: { count: 1 } } } });
+  const tinyFit = Rules.problems(tiny.settings, { radii: [Array(8).fill(37.5), [25]] });
+  assert.ok(tinyFit.some(p => p.keys.includes('roster.left.count')), 'tiny rink refuses 8 max-size ubus');
+  // Manual formations validate own half, boards, ball clearance, overlap and count, and rotate 180 deg for seat 1.
+  assert.throws(() => Rules.resolve({ settings: { roster: { left: { count: 2, formation: [{ x: 200, y: 300 }] } } } }), /place 2/);
+  assert.throws(() => Rules.resolve({ settings: { roster: { left: { count: 1, formation: [{ x: 520, y: 300 }] } } } }), /centre line/);
+  assert.throws(() => Rules.resolve({ settings: { roster: { left: { count: 2, formation: [{ x: 250, y: 300 }, { x: 260, y: 300 }] } } } }), /overlap/);
+  const asym = Rules.resolve({ settings: {
+    goals: { left: { offset: 50 }, right: { offset: -20 } },
+    roster: { left: { count: 1, formation: [{ x: 240, y: 210 }] }, right: { count: 8 } }
+  } });
+  const roundTrip = Rules.fromFile(Rules.toFile(asym, '1v8 Custom'));
+  assert.ok(Rules.same(roundTrip.rules, asym));
+  const rotated = M.rulesForSeat(asym, 1);
+  assert.equal(rotated.settings.roster.left.count, 8);
+  assert.equal(rotated.settings.roster.right.count, 1);
+  assert.equal(rotated.settings.roster.left.formation, null);
+  assert.deepEqual(rotated.settings.roster.right.formation, [{ x: 760, y: 390 }]);
+  assert.equal(rotated.settings.goals.left.offset, 20);
+  assert.equal(rotated.settings.goals.right.offset, -50);
 });
