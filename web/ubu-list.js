@@ -47,12 +47,12 @@
     name: { label: 'Name', words: ['A–Z', 'Z–A'], ascending: true, compare: (a, b) => a.model.parts.fullName.localeCompare(b.model.parts.fullName) },
     archetype: { label: 'Archetype', words: ['A–Z', 'Z–A'], ascending: true, compare: (a, b) => (itemArchetype(a)?.fullName || '').localeCompare(itemArchetype(b)?.fullName || '') },
     random: { label: 'Random', words: ['Shuffle', 'Shuffle'] },
-    all: { label: 'All stats (average)', value: item => average(item, STATS), show: item => average(item, STATS).toFixed(1) },
+    all: { label: 'All stats (average)', cacheSortValue: true, value: item => average(item, STATS), show: item => average(item, STATS).toFixed(1) },
     grade: { label: 'Grade', value: item => GRADES.indexOf(item.model.grade), show: item => item.model.grade },
     mastery: { label: 'Mastery', value: mastery }
   };
   for (const [group, color, keys] of STAT_GROUPS) {
-    METRICS[group.toLowerCase()] = { label: group + ' (average)', color, value: item => average(item, keys), show: item => average(item, keys).toFixed(1) };
+    METRICS[group.toLowerCase()] = { label: group + ' (average)', color, cacheSortValue: true, value: item => average(item, keys), show: item => average(item, keys).toFixed(1) };
     for (const stat of keys) METRICS[stat] = { label: label(stat), color, stat, value: item => item.model.stats[stat] };
   }
   for (const trait of TRAITS) METRICS[trait] = { label: label(trait), value: item => item.model.personality[trait] };
@@ -74,7 +74,21 @@
     let compare;
     if (key === 'random') compare = (a, b) => shuffleKey(a.serial, seed) - shuffleKey(b.serial, seed);
     else if (metric.compare) compare = metric.compare;
-    else compare = metric.ascending ? (a, b) => metric.value(a) - metric.value(b) : (a, b) => metric.value(b) - metric.value(a);
+    else {
+      let value = metric.value;
+      if (metric.cacheSortValue) {
+        // One sort owns this cache. Secondary keys are only read when earlier keys tie.
+        const values = new WeakMap();
+        value = item => {
+          const cached = values.get(item);
+          if (cached !== undefined) return cached;
+          const result = metric.value(item);
+          values.set(item, result);
+          return result;
+        };
+      }
+      compare = metric.ascending ? (a, b) => value(a) - value(b) : (a, b) => value(b) - value(a);
+    }
     return reverse ? (a, b) => -compare(a, b) : compare;
   }
   // YYYY, YYYY-MM or YYYY-MM-DD in local time, as its [start, end) span in seconds.
