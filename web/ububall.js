@@ -36,6 +36,8 @@
   let online = null, onlineRoster = '', onlineTurn = 0, onlineReplay = null, onlineDisconnected = false, onlinePhase = '';
   const cpuClient = createCPUClient();
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
+  // cpuRules: the custom rules of the CPU match (New match → Custom), or null for cpuMode's built-in ones.
+  let cpuRules = null;
   let cpuGeneration = 0, cpuReady = Promise.resolve(), cpuDone = false, cpuLevel = 'medium', cpuMode = 'standard', cpuMatchSeed = (Math.random() * 0x100000000) >>> 0;
   // The home screen demo (CPU against CPU) plays silently.
   let demo = false, demoLevels = ['medium', 'hard'], demoRun = 0, demoGame = 0;
@@ -250,8 +252,13 @@
     const saved = JSON.parse(localStorage.getItem(quickPlayKey));
     if (saved && VALID_CPU_LEVELS.includes(saved.level) && ububallMatch.MODES.includes(saved.mode) &&
         Array.isArray(saved.team) && saved.team.length === 3 &&
-        saved.team.every(entry => entry && typeof entry.key === 'string')) lastCpuSetup = saved;
+        saved.team.every(entry => entry && typeof entry.key === 'string')) {
+      saved.rules = saved.rules ? ububallRules.resolve(saved.rules) : null;
+      lastCpuSetup = saved;
+    }
   } catch {}
+  // The rules a CPU setup plays: its custom rules, or its mode's built-in ones.
+  const setupRules = setup => setup?.rules ?? ububallRules.builtIn(setup?.mode ?? 'standard');
   const state = createMatchSession({
     $, P, ubu, ububallMatch, ububallReplay, gameUi, bench, VALID_CPU_LEVELS,
     guestTeam, demoClient, starterEntries, idlePlan, normalStats, classicMode,
@@ -337,6 +344,7 @@
     get cpuGeneration() { return cpuGeneration; }, set cpuGeneration(v) { cpuGeneration = v; },
     get cpuLevel() { return cpuLevel; }, set cpuLevel(v) { cpuLevel = v; },
     get cpuMode() { return cpuMode; }, set cpuMode(v) { cpuMode = v; },
+    get cpuRules() { return cpuRules; }, set cpuRules(v) { cpuRules = v; },
     get cpuDone() { return cpuDone; }, set cpuDone(v) { cpuDone = v; },
     get cpuReady() { return cpuReady; }, set cpuReady(v) { cpuReady = v; },
     get cpuMatchSeed() { return cpuMatchSeed; }, set cpuMatchSeed(v) { cpuMatchSeed = v; },
@@ -527,7 +535,7 @@
     get teamIndex() { return teamIndex; }, set teamIndex(v) { teamIndex = v; },
     get rosterSlot() { return rosterSlot; }, set rosterSlot(v) { rosterSlot = v; },
     get lastCpuSetup() { return lastCpuSetup; }, set lastCpuSetup(v) { lastCpuSetup = v; },
-    get ballisticAvailable() { return lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(lastCpuSetup.mode); },
+    get ballisticAvailable() { return lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(setupRules(lastCpuSetup)); },
     get rulesGameNumber() { return rulesGameNumber; }, set rulesGameNumber(v) { rulesGameNumber = v; },
     get fullscreenRequest() { return fullscreenRequest; }, set fullscreenRequest(v) { fullscreenRequest = v; },
     get videoCancelled() { return videoCancelled; }, set videoCancelled(v) { videoCancelled = v; },
@@ -545,6 +553,7 @@
     toggleGuard: (...a) => toggleGuard(...a),
     scheduleSaveActiveMatch: (...a) => scheduleSaveActiveMatch(...a),
     chosenMode: (...a) => chosenMode(...a),
+    chosenRules: (...a) => chosenRules(...a),
     signedIn: (...a) => signedIn(...a),
     teamSlotsOf: (...a) => teamSlotsOf(...a),
     sameSlots: (...a) => sameSlots(...a),
@@ -2000,7 +2009,7 @@
   const node = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
   const teamLocked = () => setupFor === 'lobby' && Boolean(lobbyView?.ready);
   const fixedTeam = () => setupFor === 'lobby' ? Boolean(lobbyView?.guestTeam) : !signedIn();
-  const setupClassic = () => ububallMatch.rule(setupFor === 'lobby' && lobbyView ? lobbyView.state.mode : chosenMode(), 'classic');
+  const setupClassic = () => setupFor === 'lobby' && lobbyView ? ububallMatch.rule(lobbyView.state.mode, 'classic') : !ububallMatch.supersOn(chosenRules() ?? ububallRules.builtIn('standard'));
   const superBonus = s => s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)} s, +${s.bonusRefund}% meter refund)` : '';
   const nextEmpty = from => { for (let i = 1; i <= 3; i++) if (!draft[(from + i) % 3]) return (from + i) % 3; return from; };
   function changed(slot) { changedSlot = slot; rosterSlots(); }
@@ -2431,7 +2440,39 @@
   // scrolls. Online play borrows the mode screen, and its lobby is the same team screen with the
   // invite on top and Ready in place of Start.
   const chosenMode = () => ububallMatch.RULES.filter(rule => $('rule-' + rule).checked).join('-') || 'standard';
-  const modeSummary = () => { $('mode-summary').textContent = ububallMatch.modeName(chosenMode()); };
+  // Custom (CPU matches only) replaces the three rules with the rules editor.
+  const customToggle = $('rule-custom'), customBox = $('custom-rules');
+  const customOn = () => setupFor === 'cpu' && customToggle.checked;
+  const rulesEditor = ububallRulesEditor.createRulesEditor({
+    host: customBox, Rules: ububallRules, drawPreview: drawRulesPreview,
+    onChange: () => { if (customOn()) { modeSummary(); syncBallisticOption(); } }
+  });
+  // The rules New match would play, or null while custom rules have problems.
+  const chosenRules = () => customOn() ? rulesEditor.rules() : ububallRules.builtIn(chosenMode());
+  const modeSummary = () => {
+    const rules = chosenRules();
+    $('mode-summary').textContent = rules ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
+    $('sheet-next').disabled = !rules;
+  };
+  customToggle.addEventListener('change', () => {
+    if (customToggle.checked) rulesEditor.load(ububallRules.builtIn(chosenMode()));
+    customBox.hidden = !customToggle.checked;
+    modeSummary();
+    syncBallisticOption();
+  });
+  // The rink of rules being edited, with its kickoff spots.
+  function drawRulesPreview(canvas, rules) {
+    const W = P.forWorld(ububallRules.world(rules)), k = W.rink, g = canvas.getContext('2d'), colors = getThemeColors();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    ububallPresentation.setFrameTransform(g, canvas.width, canvas.height, k.frame);
+    drawRinkSurface(g, colors, k);
+    for (const b of W.kickoff()) {
+      g.beginPath(); g.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      g.fillStyle = b.team < 0 ? '#ffffff' : b.team === 0 ? colors.home : colors.away;
+      g.fill();
+    }
+  }
   const cpuLevels = $('cpu-levels');
   const ballisticTier = cpuLevels.querySelector('[data-tier="ballistic"]');
   const ballisticRadio = ballisticTier.querySelector('input');
@@ -2440,17 +2481,20 @@
   let preferBallistic = false;
   cpuLevels.addEventListener('change', () => { preferBallistic = ballisticRadio.checked; });
 
-  function hasBallisticWeights(mode) {
-    return availableModels.has(ububallMatch.rule(mode, 'pulse'));
+  // Ballistic's models know only the standard rink, goals and ice, in timed (Pulse) or settled turns.
+  const neuralWorld = rules => P.forWorld(ububallRules.world(rules)) === P;
+  function hasBallisticWeights(rules) {
+    return Boolean(rules) && neuralWorld(rules) && availableModels.has(ububallMatch.timedTurns(rules));
   }
   function syncBallisticOption() {
-    const available = hasBallisticWeights(chosenMode());
+    const available = hasBallisticWeights(chosenRules());
     ballisticTier.hidden = !available;
     if (available && preferBallistic) ballisticRadio.checked = true;
     if (!available && ballisticRadio.checked) godRadio.checked = true;
   }
-  function checkBallistic(mode) {
-    const pulse = ububallMatch.rule(mode, 'pulse');
+  function checkBallistic(rules) {
+    if (!neuralWorld(rules)) return Promise.resolve(false);
+    const pulse = ububallMatch.timedTurns(rules);
     if (!checkedModels.has(pulse)) {
       checkedModels.set(pulse, cpuClient.hasNeuralWeights(pulse).then(available => {
         if (available) availableModels.add(pulse);
@@ -2465,13 +2509,16 @@
     modeSummary();
     if (rule === 'pulse' && setupFor === 'cpu') {
       syncBallisticOption();
-      void checkBallistic(chosenMode());
+      void checkBallistic(chosenRules());
     }
   });
-  function openSetup(step, purpose = 'cpu', mode = cpuMode, level = cpuLevel, team = roster) {
+  function openSetup(step, purpose = 'cpu', mode = cpuMode, level = cpuLevel, team = roster, rules = purpose === 'cpu' ? cpuRules : null) {
     setQuickPlayStatus('');
     setupFor = purpose; resetSetupSlots();
     for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(mode, rule);
+    customToggle.checked = Boolean(rules) && purpose === 'cpu';
+    customBox.hidden = !customToggle.checked;
+    if (customToggle.checked) rulesEditor.load(rules);
     modeSummary();
     $('rules-status').textContent = '';
     if (purpose === 'rules') rulesGameNumber = online.state.gameNumber;
@@ -2484,7 +2531,7 @@
     void loadCollection();
     setupStep(step);
     openSheet();
-    if (purpose === 'cpu') void checkBallistic(mode);
+    if (purpose === 'cpu') void checkBallistic(chosenRules() ?? ububallRules.builtIn(mode));
   }
   // The online lobby. A guest seat fields the room's own three ubus; otherwise the player
   // picks from their collection, starting from their current, last or favorite team.
@@ -2582,8 +2629,8 @@
   $('sheet-start').onclick = () => startFromSetup($('sheet-start'));
   async function startFromSetup(button) {
     if (button.disabled || draft.some(entry => !entry)) return;
-    const team = [...draft], mode = chosenMode(), level = document.querySelector('input[name="cpu-level"]:checked').value;
-    if (level === 'ballistic' && !hasBallisticWeights(mode)) return;
+    const team = [...draft], mode = chosenMode(), rules = chosenRules(), level = document.querySelector('input[name="cpu-level"]:checked').value;
+    if (!rules || (level === 'ballistic' && !hasBallisticWeights(rules))) return;
     button.disabled = true;
     try {
       if (online?.active) {
@@ -2595,19 +2642,20 @@
       if (isSetupShot()) handoffToMatch = true;
       closeSheet();
       $('pause-menu').close();
-      startCpuMatch(team, mode, level);
+      startCpuMatch(team, mode, level, customOn() ? rules : null);
     } finally { button.disabled = false; }
   }
-  function startCpuMatch(team, mode, level) {
+  function startCpuMatch(team, mode, level, rules = null) {
     clearReplayViewer();
     stopDemo();
     draft = team.map((entry, idx) => ({ ...entry, key: entry.key || `custom-${idx}`, label: entry.label || 'Custom ubu' }));
     roster = [...draft];
     rememberTeam();
     cpuMode = mode;
+    cpuRules = rules;
     cpuLevel = level;
     lastCpuSetup = {
-      mode, level,
+      mode, level, rules,
       team: draft.map(entry => ({
         key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, label: entry.label,
         equippedSuper: entry.equippedSuper ? { id: entry.equippedSuper.id } : null
@@ -2726,7 +2774,7 @@
         try {
           [verified, canQuickPlay] = await Promise.all([
             ubuList.verifyTeam(saved.team.map(entry => entry.key)),
-            saved.level === 'ballistic' ? checkBallistic(saved.mode).catch(() => false) : true
+            saved.level === 'ballistic' ? checkBallistic(setupRules(saved)).catch(() => false) : true
           ]);
         } catch (error) {
           if (!stillValid()) return;
@@ -2739,7 +2787,7 @@
         if (!stillValid() || verified.stale) return;
         if (!verified.complete) {
           setQuickPlayStatus('');
-          openSetup('team', 'cpu', saved.mode, saved.level);
+          openSetup('team', 'cpu', saved.mode, saved.level, roster, saved.rules);
           $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
           return;
         }
@@ -2748,26 +2796,26 @@
         const { team } = restoreTeam(slots, serial => bySerial.get(serial), { ownedOwner: startOwner });
         if (team.some(entry => !entry)) {
           setQuickPlayStatus('');
-          openSetup('team', 'cpu', saved.mode, saved.level);
+          openSetup('team', 'cpu', saved.mode, saved.level, roster, saved.rules);
           $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
           return;
         }
         setQuickPlayStatus('');
-        if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team); return; }
-        startCpuMatch(team, saved.mode, saved.level);
+        if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team, saved.rules); return; }
+        startCpuMatch(team, saved.mode, saved.level, saved.rules);
         return;
       }
-      const canQuickPlay = saved.level !== 'ballistic' || await checkBallistic(saved.mode).catch(() => false);
+      const canQuickPlay = saved.level !== 'ballistic' || await checkBallistic(setupRules(saved)).catch(() => false);
       if (!stillValid()) return;
       const team = guestSetup && signedIn() ? roster : saved.team.map(entry => entry.dna ? restoreEntry(entry)
         : signedIn() ? restoreTeam([{ serial: entry.key, super: entry.equippedSuper?.id ?? null }]).team[0] : null);
       if (team.some(entry => !entry)) {
-        openSetup('team', 'cpu', saved.mode, saved.level);
+        openSetup('team', 'cpu', saved.mode, saved.level, roster, saved.rules);
         $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
         return;
       }
-      if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team); return; }
-      startCpuMatch(team, saved.mode, saved.level);
+      if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team, saved.rules); return; }
+      startCpuMatch(team, saved.mode, saved.level, saved.rules);
     } catch {
       if (stillValid()) {
         openSetup('team', 'cpu', lastCpuSetup?.mode, lastCpuSetup?.level);
@@ -2836,7 +2884,7 @@
     restoredMatch = restoreActiveMatch();
     if (!restoredMatch) newMatch(false, draft, { standby: true });
     if (isMatchShot()) fitOrientation();
-    if (!restoredMatch && lastCpuSetup?.level === 'ballistic') void checkBallistic(lastCpuSetup.mode);
+    if (!restoredMatch && lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(lastCpuSetup));
   } else if (history.state?.match) {
     // Discord opens the friends queue. Online matches and watch links resume through their URLs.
     const { match, ...homeState } = history.state;

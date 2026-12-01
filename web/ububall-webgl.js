@@ -40,6 +40,10 @@ in vec4 v_ext;
 in vec2 v_aux;
 uniform float u_pxScale;
 uniform float u_portraitLen;
+uniform vec4 u_rink;
+uniform float u_rinkCorner;
+uniform vec4 u_goalL;
+uniform vec4 u_goalR;
 uniform float u_time;
 uniform sampler2D u_tex0;
 uniform sampler2D u_tex1;
@@ -64,21 +68,24 @@ vec4 sampleSlot(int slot, vec2 uv) {
   }
 }
 
+// The rink and its goal pockets (setRink): u_rink is the centre and the half-size inside the
+// corners, u_goalL / u_goalR each pocket's centre and half-size.
+float rinkBoxDist(vec2 p) {
+  vec2 rq = abs(p - u_rink.xy) - u_rink.zw;
+  return length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - u_rinkCorner;
+}
+float goalBoxDist(vec2 p, vec4 g) {
+  vec2 gq = abs(p - g.xy) - g.zw;
+  return length(max(gq, 0.0)) + min(max(gq.x, gq.y), 0.0);
+}
 float rinkSignedDist(vec2 p, int clipMode) {
   if (clipMode == 3) {
     float halfH = max(0.0, (u_portraitLen - 120.0) * 0.5 - 100.0);
     vec2 pq = abs(p - vec2(300.0, u_portraitLen * 0.5)) - vec2(140.0, halfH);
     return length(max(pq, 0.0)) + min(max(pq.x, pq.y), 0.0) - 100.0;
   }
-  vec2 rq = abs(p - vec2(500.0, 300.0)) - vec2(340.0, 140.0);
-  float dRink = length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - 100.0;
-  if (clipMode == 2) {
-    vec2 gqL = abs(p - vec2(41.0, 300.0)) - vec2(19.0, 70.0);
-    float dGoalL = length(max(gqL, 0.0)) + min(max(gqL.x, gqL.y), 0.0);
-    vec2 gqR = abs(p - vec2(959.0, 300.0)) - vec2(19.0, 70.0);
-    float dGoalR = length(max(gqR, 0.0)) + min(max(gqR.x, gqR.y), 0.0);
-    return min(dRink, min(dGoalL, dGoalR));
-  }
+  float dRink = rinkBoxDist(p);
+  if (clipMode == 2) return min(dRink, min(goalBoxDist(p, u_goalL), goalBoxDist(p, u_goalR)));
   return dRink;
 }
 
@@ -408,16 +415,24 @@ uniform int u_heatCount;
 uniform vec4 u_heat[6];
 uniform vec4 u_heatMeta[6];
 uniform float u_enableChroma;
+uniform vec4 u_rink;
+uniform float u_rinkCorner;
+uniform vec4 u_goalL;
+uniform vec4 u_goalR;
 out vec4 outColor;
 
+// The rink and its goal pockets (setRink): u_rink is the centre and the half-size inside the
+// corners, u_goalL / u_goalR each pocket's centre and half-size.
+float rinkBoxDist(vec2 p) {
+  vec2 rq = abs(p - u_rink.xy) - u_rink.zw;
+  return length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - u_rinkCorner;
+}
+float goalBoxDist(vec2 p, vec4 g) {
+  vec2 gq = abs(p - g.xy) - g.zw;
+  return length(max(gq, 0.0)) + min(max(gq.x, gq.y), 0.0);
+}
 float rinkDomainDist(vec2 p) {
-  vec2 rq = abs(p - vec2(500.0, 300.0)) - vec2(340.0, 140.0);
-  float dRink = length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - 100.0;
-  vec2 gqL = abs(p - vec2(41.0, 300.0)) - vec2(19.0, 70.0);
-  float dGoalL = length(max(gqL, 0.0)) + min(max(gqL.x, gqL.y), 0.0);
-  vec2 gqR = abs(p - vec2(959.0, 300.0)) - vec2(19.0, 70.0);
-  float dGoalR = length(max(gqR, 0.0)) + min(max(gqR.x, gqR.y), 0.0);
-  return min(dRink, min(dGoalL, dGoalR));
+  return min(rinkBoxDist(p), min(goalBoxDist(p, u_goalL), goalBoxDist(p, u_goalR)));
 }
 
 void computeWarpDisp(vec2 p, vec4 h, vec4 meta, out vec2 disp, out float chroma, out float cyanTint) {
@@ -1038,11 +1053,11 @@ void main() {
     function initGpuResources() {
       maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
       batchProg = compileProgram(BATCH_VERT, BATCH_FRAG, [
-        'u_view', 'u_pxScale', 'u_portraitLen', 'u_time',
+        'u_view', 'u_pxScale', 'u_portraitLen', 'u_time', 'u_rink', 'u_rinkCorner', 'u_goalL', 'u_goalR',
         'u_tex0', 'u_tex1', 'u_tex2', 'u_tex3', 'u_tex4', 'u_tex5', 'u_tex6', 'u_tex7'
       ]);
       warpProg = compileProgram(WARP_VERT, WARP_FRAG, [
-        'u_quad', 'u_view', 'u_scene', 'u_heatCount', 'u_enableChroma',
+        'u_quad', 'u_view', 'u_scene', 'u_heatCount', 'u_enableChroma', 'u_rink', 'u_rinkCorner', 'u_goalL', 'u_goalR',
         'u_heat[0]', 'u_heat[1]', 'u_heat[2]', 'u_heat[3]', 'u_heat[4]', 'u_heat[5]',
         'u_heatMeta[0]', 'u_heatMeta[1]', 'u_heatMeta[2]', 'u_heatMeta[3]', 'u_heatMeta[4]', 'u_heatMeta[5]'
       ]);
@@ -1212,6 +1227,7 @@ void main() {
       gl.uniform4f(batchProg.u.u_view, logicalW, logicalH, viewOffX, viewOffY);
       gl.uniform1f(batchProg.u.u_pxScale, logicalW / Math.max(1, curW));
       gl.uniform1f(batchProg.u.u_portraitLen, portraitLen);
+      uploadRink(batchProg);
       gl.uniform1f(batchProg.u.u_time, curTime);
 
       for (let i = 0; i < MAX_SLOTS; i++) {
@@ -1396,6 +1412,25 @@ void main() {
       }
     }
 
+    // The rink that clip modes 1 and 2 and the heat warp keep to: a shown rink (left, right, top,
+    // bottom, corner, and goals[0] / goals[1] with top, bottom and depth). Standard until set.
+    const rinkU = new Float32Array([500, 300, 340, 140, 100, 41, 300, 19, 70, 959, 300, 19, 70]);
+    function setRink(k) {
+      const c = k.corner, [lg, rg] = k.goals;
+      const next = [(k.left + k.right) / 2, (k.top + k.bottom) / 2, (k.right - k.left) / 2 - c, (k.bottom - k.top) / 2 - c, c,
+        k.left - lg.depth / 2, (lg.top + lg.bottom) / 2, lg.depth / 2, (lg.bottom - lg.top) / 2,
+        k.right + rg.depth / 2, (rg.top + rg.bottom) / 2, rg.depth / 2, (rg.bottom - rg.top) / 2];
+      if (next.every((v, i) => v === rinkU[i])) return;
+      if (vertCount > 0) flush();
+      rinkU.set(next);
+    }
+    function uploadRink(prog) {
+      gl.uniform4f(prog.u.u_rink, rinkU[0], rinkU[1], rinkU[2], rinkU[3]);
+      gl.uniform1f(prog.u.u_rinkCorner, rinkU[4]);
+      gl.uniform4f(prog.u.u_goalL, rinkU[5], rinkU[6], rinkU[7], rinkU[8]);
+      gl.uniform4f(prog.u.u_goalR, rinkU[9], rinkU[10], rinkU[11], rinkU[12]);
+    }
+
     function setClip(mode, pLen = portraitLen) {
       if (pLen !== portraitLen && vertCount > 0) flush();
       portraitLen = pLen;
@@ -1505,6 +1540,7 @@ void main() {
       gl.uniform4f(warpProg.u.u_quad, minX, minY, maxX - minX, maxY - minY);
       gl.uniform1i(warpProg.u.u_heatCount, valid.length);
       gl.uniform1f(warpProg.u.u_enableChroma, enableChroma ? 1 : 0);
+      uploadRink(warpProg);
       for (let i = 0; i < valid.length; i++) {
         const s = valid[i];
         const kind = s.kind ?? 0;
@@ -2280,6 +2316,7 @@ void main() {
       scale,
       setBlend,
       setClip,
+      setRink,
       drawTexture,
       fillRect,
       fillRoundRect,
