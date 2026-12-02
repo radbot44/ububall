@@ -7,9 +7,15 @@
  *   1. Sweep `nnScale` and `nnWeight` on trained `.bin` weights without retraining.
  *   2. Gate new Standard / Pulse specialist weights before promoting them into `web/assets/`.
  *
+ * With `--mode custom-v3`, pairs cycle through the eight Custom curriculum families on the sweep seed
+ * range (or `--held-out` for the final report range) and the report breaks results down by family,
+ * including capped games, fallbacks to God, planning time and how many neural policy proposals and
+ * value evaluations actually ran.
+ *
  * Examples:
  *   node scripts/nn-eval.cjs --weights web/assets/ububall-net-standard.bin --mode standard-pack --pairs 24
  *   node scripts/nn-eval.cjs --weights web/assets/ububall-net-pulse.bin --mode pulse-pack --scales 900,1200,1600 --nn-weights 0.45,0.55,0.70 --preset balanced --pairs 16
+ *   node scripts/nn-eval.cjs --weights web/assets/ububall-net-custom.bin --mode custom-v3 --pairs 64 --preset balanced
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,15 +24,12 @@ const { Worker, isMainThread, parentPort, workerData } = require('node:worker_th
 
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
+const Rules = require('../shared/ububall-rules.js');
 const C = require('../shared/ububall-cpu.js');
-const NN = require('../shared/cpu/nn.js');
-const { makeMatchState } = require('./nn-generate.cjs');
+const X = require('./nn-custom.cjs');
 
-const KICKOFF_POS = Object.freeze([
-  { x: 180, y: 300 }, { x: 310, y: 180 }, { x: 310, y: 420 },
-  { x: 820, y: 300 }, { x: 690, y: 180 }, { x: 690, y: 420 },
-  { x: 500, y: 300 }
-]);
+// A planning call slower than the browser worker's timeout would have fallen back in play.
+const WORKER_TIMEOUT_MS = 10000;
 const RESOLVE_OPTS = Object.freeze({ effects: false, fastSearch: true, fastTick: false });
 
 const EVAL_PRESETS = Object.freeze({
@@ -36,24 +39,11 @@ const EVAL_PRESETS = Object.freeze({
   god: Object.freeze({ level: 'god' })
 });
 
-function resetKickoff(state) {
-  for (let i = 0; i < state.bodies.length; i++) {
-    const b = state.bodies[i];
-    b.x = KICKOFF_POS[i].x; b.y = KICKOFF_POS[i].y;
-    b.vx = b.vy = b.omega = 0;
-    if (i < 6) {
-      b.daze = 0;
-      b.meterTick = -Infinity;
-      b.guarding = false;
-      b.ironGuard = false;
-      b.ironCooldownTicks = 0;
-      P.syncEffectiveStats(b);
-    }
-  }
-  state.phase = 'plan';
+function jobRules({ mode, family, seed }) {
+  return family ? X.sampleCustomRuleset(seed, family).rules : Rules.builtIn(mode);
 }
 
-function playSingleMatch({ seed, mode, maxTurns, nnTeam, nnModel, nnScale, nnWeight, presetName }) {
+function playSingleMatch({ seed, mode, family, maxTurns, nnTeam, nnModel, nnScale, nnWeight, presetName, tracePolicy = false }) {
   const basePreset = EVAL_PRESETS[presetName] || EVAL_PRESETS.god;
   const godCfg = basePreset.level === 'god'
     ? { level: 'god', nn: false }
@@ -62,23 +52,30 @@ function playSingleMatch({ seed, mode, maxTurns, nnTeam, nnModel, nnScale, nnWei
     ? { level: 'ballistic', nn: true, nnModel, nnScale, nnWeight, nnPolicy: true, nnOpponent: true }
     : { ...basePreset, nn: true, nnModel, nnScale, nnWeight, nnPolicy: true, nnOpponent: true };
 
-  let state = makeMatchState(seed, mode);
+  let state = X.makeMatchState(seed, jobRules({ mode, family, seed }));
   const history = [];
   let turns = 0;
-  let nnMs = 0, godMs = 0;
+  let nnMs = 0, godMs = 0, nnProposals = 0, nnEvaluations = 0, policyChosen = 0, fallbacks = 0, timeouts = 0;
 
-  while (state.winner === null && turns < maxTurns) {
+  while (state.phase !== 'over' && turns < maxTurns) {
     const seed0 = (seed * 131 + turns * 17) >>> 0;
     const seed1 = (seed * 131 + turns * 17 + 1) >>> 0;
     const histOpt = history.length ? { history } : {};
 
     const cfg0 = nnTeam === 0 ? nnCfg : godCfg;
     const cfg1 = nnTeam === 1 ? nnCfg : godCfg;
-    const dec0 = C.plan(state, 0, { ...cfg0, seed: seed0, ...histOpt });
-    const dec1 = C.plan(state, 1, { ...cfg1, seed: seed1, ...histOpt });
+    const trace = tracePolicy ? { tracePolicy: true } : {};
+    const dec0 = C.plan(state, 0, { ...cfg0, seed: seed0, ...histOpt, ...(nnTeam === 0 ? trace : {}) });
+    const dec1 = C.plan(state, 1, { ...cfg1, seed: seed1, ...histOpt, ...(nnTeam === 1 ? trace : {}) });
 
-    nnMs += (nnTeam === 0 ? dec0 : dec1).diagnostics.milliseconds || 0;
+    const nnDiag = (nnTeam === 0 ? dec0 : dec1).diagnostics;
+    nnMs += nnDiag.milliseconds || 0;
     godMs += (nnTeam === 0 ? dec1 : dec0).diagnostics.milliseconds || 0;
+    if (!nnDiag.nn) fallbacks++;
+    if ((nnDiag.milliseconds || 0) > WORKER_TIMEOUT_MS) timeouts++;
+    nnProposals += nnDiag.nnProposals || 0;
+    nnEvaluations += nnDiag.nnEvaluations || 0;
+    if (nnDiag.policy?.selectedFrom) policyChosen++;
 
     const allMoves = [...dec0.plans, ...dec1.plans];
     history.push({
@@ -91,13 +88,14 @@ function playSingleMatch({ seed, mode, maxTurns, nnTeam, nnModel, nnScale, nnWei
     const result = M.resolveTurn(P, state, allMoves, RESOLVE_OPTS);
     state = result.state;
     turns++;
-    if (result.replay.goal !== null && state.phase === 'goal') resetKickoff(state);
+    if (result.replay.goal !== null && state.phase === 'goal') X.resetKickoff(state);
   }
 
   const nnGoals = state.scores[nnTeam];
   const godGoals = state.scores[1 - nnTeam];
-  const outcome = state.winner === null ? null : state.winner === nnTeam ? 1 : -1;
-  return { outcome, nnGoals, godGoals, turns, nnMs, godMs };
+  // A finished match is a win, loss or formal draw; one stopped by the safety cap is "capped".
+  const outcome = state.phase !== 'over' ? null : state.winner === null ? 0 : state.winner === nnTeam ? 1 : -1;
+  return { outcome, nnGoals, godGoals, turns, nnMs, godMs, nnProposals, nnEvaluations, policyChosen, fallbacks, timeouts };
 }
 
 function playPair(job, nnModel) {
@@ -106,6 +104,7 @@ function playPair(job, nnModel) {
   return {
     comboKey: job.comboKey,
     mode: job.mode,
+    group: job.family || job.mode,
     nnScale: job.nnScale,
     nnWeight: job.nnWeight,
     wins: (m0.outcome === 1 ? 1 : 0) + (m1.outcome === 1 ? 1 : 0),
@@ -116,13 +115,18 @@ function playPair(job, nnModel) {
     godGoals: m0.godGoals + m1.godGoals,
     turns: m0.turns + m1.turns,
     nnMs: m0.nnMs + m1.nnMs,
-    godMs: m0.godMs + m1.godMs
+    godMs: m0.godMs + m1.godMs,
+    nnProposals: m0.nnProposals + m1.nnProposals,
+    nnEvaluations: m0.nnEvaluations + m1.nnEvaluations,
+    policyChosen: m0.policyChosen + m1.policyChosen,
+    fallbacks: m0.fallbacks + m1.fallbacks,
+    timeouts: m0.timeouts + m1.timeouts
   };
 }
 
 if (!isMainThread && require.main === module && workerData && workerData.sharedCtrl) {
   const { sharedCtrl, jobs, weightsPath } = workerData;
-  const nnModel = NN.parseWeights(fs.readFileSync(weightsPath));
+  const nnModel = C.parseWeights(fs.readFileSync(weightsPath));
   if (!nnModel) throw new Error(`Incompatible weights (physics version mismatch): ${weightsPath}`);
   const ctrl = new Int32Array(sharedCtrl);
   const results = [];
@@ -139,10 +143,11 @@ if (!isMainThread && require.main === module && workerData && workerData.sharedC
 }
 
 function resolveModes(modeArg) {
+  if (modeArg === 'custom-v3') return ['custom-v3'];
   if (modeArg === 'standard-pack') return ['standard', 'classic'];
   if (modeArg === 'pulse-pack') return ['pulse', 'classic-pulse'];
   if (modeArg === 'all') return ['standard', 'classic', 'pulse', 'classic-pulse'];
-  if (!M.MODES.includes(modeArg)) throw new Error(`Unknown --mode: ${modeArg}`);
+  if (!Rules.BUILT_INS.some(b => b.id === modeArg)) throw new Error(`Unknown --mode: ${modeArg}`);
   return [modeArg];
 }
 
@@ -164,15 +169,21 @@ function parseCli(argv) {
     preset: 'god',
     scales: [1200],
     nnWeights: [C.LEVELS.ballistic.nnWeight],
-    seed: 7001,
+    seed: null,
+    heldOut: false,
+    family: null,
+    tracePolicy: false,
     threads: Math.max(1, typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length),
     out: null
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === '--held-out') { opts.heldOut = true; continue; }
+    if (arg === '--trace-policy') { opts.tracePolicy = true; continue; }
     const val = argv[++i];
     if (val === undefined) throw new Error(`Missing value for ${arg}`);
     if (arg === '--weights') opts.weights = path.resolve(val);
+    else if (arg === '--family') opts.family = val;
     else if (arg === '--mode') opts.mode = val;
     else if (arg === '--pairs') opts.pairs = Number(val);
     else if (arg === '--turns') opts.turns = Number(val);
@@ -188,8 +199,15 @@ function parseCli(argv) {
   if (opts.turns !== null && (!Number.isInteger(opts.turns) || opts.turns < 5)) throw new Error('Invalid --turns.');
   if (!Object.hasOwn(EVAL_PRESETS, opts.preset)) throw new Error(`Invalid --preset: ${opts.preset}`);
   if (opts.nnWeights.some(w => w > 1)) throw new Error('--nn-weights values must be in [0, 1].');
+  const custom = opts.mode === 'custom-v3';
+  if (opts.family !== null && (!custom || !X.FAMILY_NAMES.includes(opts.family))) throw new Error(`--family needs --mode custom-v3 and one of: ${X.FAMILY_NAMES.join(', ')}`);
+  // Custom evaluations use seeds disjoint from training: the sweep range, or the held-out report range.
+  opts.seed ??= custom ? (opts.heldOut ? X.SEED_RANGES.heldOut[0] : X.SEED_RANGES.sweep[0]) : 7001;
+  if (!Number.isInteger(opts.seed) || opts.seed < 0) throw new Error('Invalid --seed.');
 
-  if (!opts.weights) {
+  if (!opts.weights && custom) {
+    opts.weights = path.join(root, 'web', 'assets', 'ububall-net-custom.bin');
+  } else if (!opts.weights) {
     const isPulse = opts.mode.includes('pulse');
     const specialist = path.join(root, 'web', 'assets', isPulse ? 'ububall-net-pulse.bin' : 'ububall-net-standard.bin');
     const general = path.join(root, 'web', 'assets', 'ububall-net.bin');
@@ -200,10 +218,13 @@ function parseCli(argv) {
 
 function summarizeGroup(rows) {
   let wins = 0, draws = 0, losses = 0, nnGoals = 0, godGoals = 0, turns = 0, nnMs = 0, godMs = 0;
+  let nnProposals = 0, nnEvaluations = 0, policyChosen = 0, fallbacks = 0, timeouts = 0;
   for (const r of rows) {
     wins += r.wins; draws += r.draws; losses += r.losses;
     nnGoals += r.nnGoals; godGoals += r.godGoals;
     turns += r.turns; nnMs += r.nnMs; godMs += r.godMs;
+    nnProposals += r.nnProposals || 0; nnEvaluations += r.nnEvaluations || 0; policyChosen += r.policyChosen || 0;
+    fallbacks += r.fallbacks || 0; timeouts += r.timeouts || 0;
   }
   const capped = rows.reduce((sum, row) => sum + (row.capped ?? 0), 0);
   const finished = wins + draws + losses;
@@ -221,7 +242,10 @@ function summarizeGroup(rows) {
     nnGoals, godGoals,
     goalDiff: nnGoals - godGoals,
     nnMsPerTurn: Number((nnMs / Math.max(1, turns)).toFixed(2)),
-    godMsPerTurn: Number((godMs / Math.max(1, turns)).toFixed(2))
+    godMsPerTurn: Number((godMs / Math.max(1, turns)).toFixed(2)),
+    // Evidence that the neural paths ran: policy proposals seeded, chosen plans descended from one,
+    // learned value evaluations, and turns that fell back to God (incompatible weights) or timed out.
+    nnProposals, policyChosen, nnEvaluations, fallbacks, timeouts
   };
 }
 
@@ -230,7 +254,7 @@ async function main() {
   if (!fs.existsSync(opts.weights)) {
     throw new Error(`Weights file not found: ${opts.weights}`);
   }
-  const parsed = NN.parseWeights(fs.readFileSync(opts.weights));
+  const parsed = C.parseWeights(fs.readFileSync(opts.weights));
   if (!parsed) throw new Error(`Incompatible weights (physics version mismatch): ${opts.weights}`);
 
   const modes = resolveModes(opts.mode);
@@ -240,10 +264,14 @@ async function main() {
       const comboKey = `scale=${nnScale},weight=${nnWeight}`;
       for (let p = 0; p < opts.pairs; p++) {
         const mode = modes[p % modes.length];
-        const maxTurns = opts.turns ?? (M.rule(mode, 'pulse') ? 180 : 70);
+        const seed = opts.seed + p;
+        const family = mode === 'custom-v3' ? (opts.family || X.stratifiedFamily(p)) : null;
+        const maxTurns = opts.turns ?? (M.timedTurns(jobRules({ mode, family, seed })) ? 180 : 70);
         jobs.push({
           comboKey,
-          seed: opts.seed + p,
+          seed,
+          family,
+          tracePolicy: opts.tracePolicy,
           mode,
           maxTurns,
           nnScale,
@@ -294,10 +322,7 @@ async function main() {
   for (const [comboKey, rows] of byCombo.entries()) {
     const overall = summarizeGroup(rows);
     const byMode = {};
-    for (const m of modes) {
-      const mRows = rows.filter(r => r.mode === m);
-      if (mRows.length) byMode[m] = summarizeGroup(mRows);
-    }
+    for (const g of [...new Set(rows.map(r => r.group))].sort()) byMode[g] = summarizeGroup(rows.filter(r => r.group === g));
     table.push({
       nnScale: rows[0].nnScale,
       nnWeight: rows[0].nnWeight,
@@ -329,6 +354,8 @@ async function main() {
     physVersion: parsed.physVersion,
     preset: opts.preset,
     modes,
+    seed: opts.seed,
+    heldOut: opts.heldOut,
     pairsPerConfig: opts.pairs,
     elapsedSeconds: elapsedSec,
     results: table

@@ -4,11 +4,11 @@
 module.exports = function build(K) {
   const { P, M, WEIGHTS, SUPER_RESERVE_BONUS, COMPLEX, TWO_PI, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, RINK_SPAN, GOALS, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, WALL_RESTITUTION, contactRadius, creativityOf, teamRange } = K;
   const { GOAL_APERTURE_DYS, shotConePoint, goalPocketPoint, guardReachRadius } = K;
-  const { NN_INPUT_DIM, encodeObservation, forward } = K;
+  const { NN_MAX_INPUT_DIM, encodeObservation, forward } = K;
 
   const slideX = new Float64Array(16), slideY = new Float64Array(16);
-  const evalObsBuf = new Float32Array(NN_INPUT_DIM);
-  const evalPermBuf = [0, 1, 2];
+  const evalObsBuf = new Float32Array(NN_MAX_INPUT_DIM);
+  const evalPermBuf = [0, 1, 2, -1, -1, -1, -1, -1];
   const FEATURE_NAMES = Object.freeze(['progress', 'access', 'cover', 'chance', 'meter', 'stun', 'daze']);
   const FEATURES = new Float64Array(FEATURE_NAMES.length);
   const FEATURE_CAP = 600, WRONG_SIDE = 60;
@@ -426,6 +426,11 @@ module.exports = function build(K) {
 
     if (nnCtx && nnCtx.model && nnCtx.weight > 0 && Math.abs(impendingGoalBonus) < weights.goal * 0.5) {
       encodeObservation(bodies, fouls, team, {
+        format: nnCtx.format,
+        rules: nnCtx.rules,
+        clock: nnCtx.clock,
+        turn: nnCtx.turn,
+        overtime: nnCtx.overtime,
         classic: nnCtx.classic,
         pulse: isPulse,
         blitz: nnCtx.blitz,
@@ -444,6 +449,7 @@ module.exports = function build(K) {
       }, evalObsBuf, evalPermBuf);
       const nnRes = forward(evalObsBuf, false, nnCtx.model);
       if (nnRes) {
+        (nnCtx.counter || nnCtx).evaluations++;
         const hPositional =
           FEATURES[0] * weights.progress +
           FEATURES[1] * weights.access +

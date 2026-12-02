@@ -11,8 +11,9 @@ const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const S = require('./cpu-simulation.cjs');
 const { runReply } = require('./nn-policy-study.cjs');
-const { buildOpponentResponses } = require('../shared/cpu/opponent.js');
-const { planBasinKey } = require('../shared/cpu/evaluate.js');
+// The shared/cpu modules are per-world factories; use the CPU of the state's own world.
+const buildOpponentResponses = (state, ...args) => C.forRules(state.rules).buildOpponentResponses(state, ...args);
+const { planBasinKey } = C;
 
 const variants = [
   { name: 'uniform', focus: 'uniform' },

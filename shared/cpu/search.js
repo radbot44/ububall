@@ -13,7 +13,9 @@ module.exports = function build(K) {
   const { legacy } = K;
   const { options, jointTeamPlays, wobble } = K;
   const { syncSlidesFromBodies, strikeAccess, coneCover, evaluateBodies, planBasinKey } = K;
-  const { NN_INPUT_DIM, encodeState, decodePolicyPlans, getModel, forward } = K;
+  const { encodeState, decodePolicyPlans, getModel, forward, modelSupportsRules } = K;
+  // Role-ranked slot buffers for v2 (three slots) and v3 (eight slots) observations.
+  const newPerm = () => [0, 1, 2, -1, -1, -1, -1, -1];
   const { buildOpponentResponses, sanitizePredictedMove, learnedOpponentResponses } = K;
   const { runMultiTurnLookahead } = K;
 
@@ -102,7 +104,9 @@ module.exports = function build(K) {
 
     if (level === 'ballistic' && settings.nn !== true) throw new Error('Ballistic requires hybrid neural search.');
     const layout = M.rosterLayout(input.rules);
-    const nnModel = layout.standard && !M.victoryActive(input.rules) ? getModel(settings) : null;
+    // v2 specialists play only the standard 3v3 game; a v3 model plays the rules its capabilities cover.
+    const configuredModel = getModel(settings);
+    const nnModel = configuredModel && modelSupportsRules(configuredModel, input.rules) ? configuredModel : null;
     if (level === 'ballistic' && !nnModel) return plan(input, team, { ...config, level: 'god', nn: false });
 
     const started = performance.now(), random = randomSource(config.seed ?? 1);
@@ -172,16 +176,17 @@ module.exports = function build(K) {
     if (settings.nn === 'only') {
       if (!nnModel) throw new Error('Neural weights are required for nn: "only" mode.');
       syncSlidesFromBodies(state.bodies);
-      const ball0 = state.bodies[6], ballR0 = ball0.radius || 18;
-      const permOnly = [0, 1, 2];
+      const ball0 = state.bodies[tr.ball], ballR0 = ball0.radius || 18;
+      const permOnly = newPerm();
       const obsOnly = encodeState(state, team, {
+        format: nnModel.format,
         strikeOwn: strikeAccess(state.bodies, team, ball0.x, ball0.y, ballR0),
         strikeOther: strikeAccess(state.bodies, 1 - team, ball0.x, ball0.y, ballR0),
         coneOwn: coneCover(state.bodies, team, ball0.x, ball0.y, state.fouls),
         coneOther: coneCover(state.bodies, 1 - team, ball0.x, ball0.y, state.fouls)
-      }, new Float32Array(NN_INPUT_DIM), permOnly);
+      }, new Float32Array(nnModel.D), permOnly);
       const nnOut = forward(obsOnly, true, nnModel);
-      const onlyPlans = M.validatePlans(decodePolicyPlans(nnOut.polOut, state, team, permOnly, classic, 0, random));
+      const onlyPlans = M.validatePlans(decodePolicyPlans(nnOut.polOut, state, team, permOnly, classic, 0, random), ownCount);
       return {
         plans: onlyPlans,
         diagnostics: {
@@ -204,8 +209,16 @@ module.exports = function build(K) {
       stats: state.stats,
       blitz: M.planningMilliseconds(state.rules) !== null,
       scores: state.scores,
-      roundTurns: (state.roundTurns || 0) + 1
+      roundTurns: (state.roundTurns || 0) + 1,
+      // v3 match context for positions after this turn resolves.
+      format: nnModel.format,
+      rules: state.rules,
+      clock: (state.clock || 0) + fullTurnTicks,
+      turn: (state.turn || 1) + 1,
+      overtime: state.overtime || null,
+      evaluations: 0
     } : null;
+    let nnProposals = 0;
     const baseHorizon = settings.searchTicks || SEARCH_TICKS;
     const searchTicks = startCreaseWarned ? fullTurnTicks : baseHorizon;
     const needSettledCache = (settings.lookaheadTop || 0) > 0;
@@ -256,18 +269,19 @@ module.exports = function build(K) {
     }
     if (nnModel && settings.nnOpponent !== false && settings.opponents >= 3 && (level === 'ballistic' || responses.length < 5)) {
       syncSlidesFromBodies(state.bodies);
-      const ball0 = state.bodies[6], ballR0 = ball0.radius || 18, oppT = 1 - team;
-      const oppPerm = [0, 1, 2];
+      const ball0 = state.bodies[tr.ball], ballR0 = ball0.radius || 18, oppT = 1 - team;
+      const oppPerm = newPerm();
       const oppObs = encodeState(state, oppT, {
+        format: nnModel.format,
         strikeOwn: strikeAccess(state.bodies, oppT, ball0.x, ball0.y, ballR0),
         strikeOther: strikeAccess(state.bodies, team, ball0.x, ball0.y, ballR0),
         coneOwn: coneCover(state.bodies, oppT, ball0.x, ball0.y, state.fouls),
         coneOther: coneCover(state.bodies, team, ball0.x, ball0.y, state.fouls)
-      }, new Float32Array(NN_INPUT_DIM), oppPerm);
+      }, new Float32Array(nnModel.D), oppPerm);
       const oppOut = forward(oppObs, true, nnModel);
       if (oppOut) {
         const oppPred = decodePolicyPlans(oppOut.polOut, state, oppT, oppPerm, classic, 0, random)
-          .map((mv, k) => sanitizePredictedMove(state.bodies[oppT * 3 + k], mv, classic));
+          .map((mv, k) => sanitizePredictedMove(state.bodies[tr.oppStart + k], mv, classic));
         const pKey = planKey(oppPred, 0);
         if (!responses.some(r => planKey(r, 0) === pKey)) responses.push(oppPred);
       }
@@ -603,7 +617,7 @@ module.exports = function build(K) {
     function considerPolicy(moves, primaryStrike) {
       const source = policyTrace ? { proposal: policyTrace.proposals.length, refined: false } : null;
       const submitted = consider(moves, primaryStrike, false, source);
-      if (source) policyTrace.proposals.push({ plans: M.validatePlans(moves), submitted });
+      if (source) policyTrace.proposals.push({ plans: M.validatePlans(moves, ownCount), submitted });
     }
 
     function policyRefinement(base) {
@@ -614,16 +628,18 @@ module.exports = function build(K) {
     // 1.5 Neural Policy Candidate Seeding
     if (nnModel && settings.nnPolicy !== false && evaluated < settings.candidates && !isGoalLockedExit()) {
       syncSlidesFromBodies(state.bodies);
-      const ball0 = state.bodies[6], ballR0 = ball0.radius || 18;
-      const ownPerm = [0, 1, 2];
+      const ball0 = state.bodies[tr.ball], ballR0 = ball0.radius || 18;
+      const ownPerm = newPerm();
       const ownObs = encodeState(state, team, {
+        format: nnModel.format,
         strikeOwn: strikeAccess(state.bodies, team, ball0.x, ball0.y, ballR0),
         strikeOther: strikeAccess(state.bodies, 1 - team, ball0.x, ball0.y, ballR0),
         coneOwn: coneCover(state.bodies, team, ball0.x, ball0.y, state.fouls),
         coneOther: coneCover(state.bodies, 1 - team, ball0.x, ball0.y, state.fouls)
-      }, new Float32Array(NN_INPUT_DIM), ownPerm);
+      }, new Float32Array(nnModel.D), ownPerm);
       const polRes = forward(ownObs, true, nnModel);
       if (polRes) {
+        nnProposals += settings.candidates >= 36 ? 2 : 1;
         considerPolicy(decodePolicyPlans(polRes.polOut, state, team, ownPerm, classic, 0, random), true);
         if (settings.candidates >= 36) {
           considerPolicy(decodePolicyPlans(polRes.polOut, state, team, ownPerm, classic, 0.20, random), false);
@@ -1281,7 +1297,7 @@ module.exports = function build(K) {
     }
     return {
       plans: M.validatePlans(chosen.moves, ownCount),
-      diagnostics: { level, ...(nnModel ? { nn: true } : {}), ...(policyTrace ? { policy } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
+      diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
     };
   }
 

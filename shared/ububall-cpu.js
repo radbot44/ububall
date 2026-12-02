@@ -4,6 +4,7 @@
    one is Standard's, and `plan` plans on the world of the state's rules. */
 const P = typeof globalThis.ububallPhysics === 'object' && globalThis.ububallPhysics ? globalThis.ububallPhysics : require('./ububall-physics.js');
 const M = typeof globalThis.ububallMatch === 'object' && globalThis.ububallMatch ? globalThis.ububallMatch : require('./ububall-match.js');
+const Rules = typeof globalThis.ububallRules === 'object' && globalThis.ububallRules ? globalThis.ububallRules : require('./ububall-rules.js');
 const MODULES = [
   require('./cpu/constants.js'), require('./cpu/kinematics.js'), require('./cpu/threat.js'), require('./cpu/nn.js'),
   require('./cpu/baseline.js'), require('./cpu/candidates.js'), require('./cpu/evaluate.js'), require('./cpu/opponent.js'),
@@ -18,12 +19,16 @@ function mirrored(physics) {
   return physics.forWorld({ width: w.width, height: w.height, corner: w.corner, goals: [w.goals[1], w.goals[0]], ballFriction: w.ballFriction, ubuFriction: w.ubuFriction, tuning: w.tuning });
 }
 function build(physics) {
-  const K = { P: physics, M, nnStore, mirror: () => forWorld(mirrored(physics)) };
+  const K = { P: physics, M, Rules, nnStore, mirror: () => forWorld(mirrored(physics)) };
   for (const make of MODULES) Object.assign(K, make(K));
   return Object.freeze({
     LEVELS: K.LEVELS, LEVEL_LABELS: K.LEVEL_LABELS, WEIGHTS: K.WEIGHTS, WOBBLE: K.WOBBLE, COMPLEX: K.COMPLEX, SEARCH_TICKS: K.SEARCH_TICKS, HOLD: K.HOLD, GUARD: K.GUARD,
     NN_MAGIC: K.NN_MAGIC, NN_FORMAT: K.NN_FORMAT, NN_INPUT_DIM: K.NN_INPUT_DIM, NN_HIDDEN_DIM: K.NN_HIDDEN_DIM, NN_VALUE_DIM: K.NN_VALUE_DIM,
     NN_POLICY_DIM: K.NN_POLICY_DIM, NN_ROW_FLOATS: K.NN_ROW_FLOATS, Y_FLIP_OBS_INDICES: K.Y_FLIP_OBS_INDICES, Y_FLIP_POL_INDICES: K.Y_FLIP_POL_INDICES,
+    NN_FORMAT_V3: K.NN_FORMAT_V3, NN_V3_INPUT_DIM: K.NN_V3_INPUT_DIM, NN_V3_POLICY_DIM: K.NN_V3_POLICY_DIM, NN_V3_ROW_FLOATS: K.NN_V3_ROW_FLOATS,
+    NN_MAX_INPUT_DIM: K.NN_MAX_INPUT_DIM, NN_CAPS: K.NN_CAPS, MAX_SLOTS: K.MAX_SLOTS, Y_FLIP_OBS_V3: K.Y_FLIP_OBS_V3, Y_FLIP_POL_V3: K.Y_FLIP_POL_V3,
+    roleOrderV3: K.roleOrderV3, encodePlansV3: K.encodePlansV3, modelSupportsRules: K.modelSupportsRules, rulesCapabilities: K.rulesCapabilities,
+    teamRange: K.teamRange, roles: K.roles, buildOpponentResponses: K.buildOpponentResponses, planBasinKey: K.planBasinKey,
     randomSource: K.randomSource, legacy: K.legacy, decided: K.decided, plan: K.plan, aim: K.aim, strike: K.strike, goalStrike: K.goalStrike,
     behindBall: K.behindBall, isPointBlank: K.isPointBlank, evaluate: K.evaluate, features: K.features, FEATURE_NAMES: K.FEATURE_NAMES,
     options: K.options, segmentBlocked: K.segmentBlocked, cpuPlans: K.cpuPlans, baseline: K.cpuPlans,

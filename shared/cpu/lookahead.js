@@ -12,10 +12,10 @@ module.exports = function build(K) {
   const { legacy } = K;
   const { jointTeamPlays } = K;
   const { syncSlidesFromBodies, strikeAccess, coneCover, evaluateBodies, planBasinKey } = K;
-  const { NN_INPUT_DIM, encodeState, decodePolicyPlans, forward } = K;
+  const { NN_MAX_INPUT_DIM, encodeState, decodePolicyPlans, forward } = K;
 
-  const t2ObsBuf = new Float32Array(NN_INPUT_DIM);
-  const t2PermBuf = [0, 1, 2];
+  const t2ObsBuf = new Float32Array(NN_MAX_INPUT_DIM);
+  const t2PermBuf = [0, 1, 2, -1, -1, -1, -1, -1];
 
   function runMultiTurnLookahead(ctx) {
     const {
@@ -53,7 +53,12 @@ module.exports = function build(K) {
         function neuralContext(sNode, resolvingTurn) {
           return nnCtx && {
             ...nnCtx, stats: sNode.stats, scores: sNode.scores,
-            roundTurns: (sNode.roundTurns || 0) + resolvingTurn
+            roundTurns: (sNode.roundTurns || 0) + resolvingTurn,
+            rules: sNode.rules, overtime: sNode.overtime || null,
+            clock: (sNode.clock || 0) + (resolvingTurn ? fullTurnTicks : 0),
+            turn: (sNode.turn || 1) + resolvingTurn,
+            // Count this node's evaluations with the search's own context.
+            counter: nnCtx.counter || nnCtx
           };
         }
 
@@ -137,9 +142,11 @@ module.exports = function build(K) {
           addPlay(lockdown);
 
           const usePolicy = side === team ? settings.nnPolicy !== false : settings.nnOpponent !== false;
-          if (nodeNN?.model && sOwnCount === 3 && sOppCount === 3 && usePolicy && portfolio.length < cap) {
+          // v2 specialists know three slots a side; v3 models any roster their rules cover.
+          if (nodeNN?.model && (nodeNN.model.format === 3 || (sOwnCount === 3 && sOppCount === 3)) && usePolicy && portfolio.length < cap) {
             syncSlidesFromBodies(sNode.bodies);
             encodeState(sNode, side, {
+              format: nodeNN.model.format,
               strikeOwn: strikeAccess(sNode.bodies, side, sBall.x, sBall.y, sBallR),
               strikeOther: strikeAccess(sNode.bodies, 1 - side, sBall.x, sBall.y, sBallR),
               coneOwn: coneCover(sNode.bodies, side, sBall.x, sBall.y, sNode.fouls),

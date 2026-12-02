@@ -1,0 +1,82 @@
+{
+  "taskGroups": [
+    {
+      "taskCount": 8,
+      "parallelism": 8,
+      "taskSpec": {
+        "maxRetryCount": 2,
+        "maxRunDuration": "36000s",
+        "computeResource": {
+          "cpuMilli": 16000,
+          "memoryMib": 28672
+        },
+        "volumes": [
+          {
+            "gcs": {
+              "remotePath": "__BUCKET_NAME__"
+            },
+            "mountPath": "/mnt/disks/shards"
+          }
+        ],
+        "environment": {
+          "variables": {
+            "UBUBALL_RUN_ID": "__RUN_ID__",
+            "UBUBALL_GCS_MOUNT": "/mnt/disks/shards"
+          }
+        },
+        "runnables": [
+          {
+            "container": {
+              "imageUri": "__IMAGE_URI__",
+              "commands": [
+                "--matches",
+                "__MATCHES_PER_TASK__",
+                "--seed",
+                "__BASE_SEED__",
+                "--mode",
+                "__MODE__",
+                "--preset",
+                "__PRESET__",
+                "--threads",
+                "__THREADS__"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "allocationPolicy": {
+    "location": {
+      "allowedLocations": [
+        "regions/__REGION__"
+      ]
+    },
+    "instances": [
+      {
+        "policy": {
+          "machineType": "__MACHINE_TYPE__",
+          "provisioningModel": "SPOT",
+          "bootDisk": {
+            "type": "pd-balanced",
+            "sizeGb": 30
+          }
+        }
+      }
+    ],
+    "network": {
+      "networkInterfaces": [
+        {
+          "noExternalIpAddress": false
+        }
+      ]
+    }
+  },
+  "labels": {
+    "project": "ububall",
+    "component": "ballistic-nn"
+  },
+  "logsPolicy": {
+    "destination": "CLOUD_LOGGING"
+  }
+}

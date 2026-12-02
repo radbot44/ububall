@@ -93,8 +93,9 @@ test('worker client snapshots public state, cancels stale work, probes neural we
   workers[0].onmessage({ data: { result: { plans: ['stale'] } } });
 
   // Concurrent neural-weight probe during active plan uses a separate worker
-  const probeOk = client.hasNeuralWeights(true);
-  assert.deepEqual(workers[2].data, { checkNeuralWeights: true, pulse: true });
+  const pulseRules = state.rules;
+  const probeOk = client.hasNeuralWeights(pulseRules);
+  assert.deepEqual(workers[2].data, { checkNeuralWeights: true, rules: pulseRules });
   workers[2].onmessage({ data: { hasNeuralWeights: true } });
   assert.equal(await probeOk, true);
   assert.equal(workers[2].terminated, true);
@@ -105,9 +106,9 @@ test('worker client snapshots public state, cancels stale work, probes neural we
   assert.equal(workers[1].terminated, undefined, 'completed worker stays pooled while idle');
 
   // Idle probe error, onerror, onmessageerror, and non-cloneable state recovery
-  const probeErr = client.hasNeuralWeights();
+  const probeErr = client.hasNeuralWeights(null);
   assert.equal(workers.length, 3);
-  assert.deepEqual(workers[1].data, { checkNeuralWeights: true, pulse: false });
+  assert.deepEqual(workers[1].data, { checkNeuralWeights: true, rules: null });
   workers[1].onerror();
   assert.equal(await probeErr, false);
   assert.equal(workers[1].terminated, true);
