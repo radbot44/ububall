@@ -2223,7 +2223,7 @@
   function slotView(entry, i, classic, locked, fixed) {
     const labelText = slotLabel(i, draft.length);
     const slot = node('div', { className: 'formation-slot' });
-    slot.dataset.position = draft.length === 3 ? POSITIONS[i].toLowerCase() : `slot-${i}`;
+    if (draft.length === 3) slot.dataset.position = POSITIONS[i].toLowerCase();
     slot.classList.toggle('is-selected', i === rosterSlot);
     slot.classList.toggle('is-empty', !entry);
     slot.classList.toggle('just-changed', i === changedSlot);
@@ -2309,6 +2309,19 @@
     }
     return slot;
   }
+  // Lineup cards stand on their kickoff spots; when any two would overlap, all of them shed text
+  // (compact, tight, then minimal) so every ubu stays visible where it starts.
+  function fitSlots() {
+    const box = $('roster-slots'), cards = [...box.children];
+    for (const density of ['', 'compact', 'tight', 'minimal']) {
+      if (density) box.dataset.density = density; else delete box.dataset.density;
+      const rects = cards.map(card => card.getBoundingClientRect());
+      const overlap = rects.some((a, i) => rects.some((b, j) => j > i
+        && a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2));
+      if (!overlap) return;
+    }
+  }
+  new ResizeObserver(() => fitSlots()).observe($('roster-slots'));
   function superChoices() {
     const entry = draft[rosterSlot];
     if (!entry) return;
@@ -2333,6 +2346,7 @@
     $('roster-dialog').toggleAttribute('data-locked', locked);
     $('roster-slots').dataset.count = String(draft.length);
     $('roster-slots').replaceChildren(...draft.map((entry, i) => slotView(entry, i, classic, locked, fixed)));
+    fitSlots();
     changedSlot = -1;
     teamHint(classic);
     rosterList.refreshRoles();
@@ -2670,8 +2684,11 @@
       syncingSetupLineup = false;
     }
   }
+  // Custom edits on top of the Classic, Pulse and Blitz rules turned on beside it.
+  const baseOf = mode => ({ rules: ububallRules.builtIn(mode), name: mode === 'standard' ? 'Standard' : ububallMatch.modeName(mode) });
   const rulesEditor = ububallRulesEditor.createRulesEditor({
     host: customBox, Rules: ububallRules, drawPreview: drawRulesPreview, getRadii: editorRadii,
+    getBase: () => baseOf(chosenMode()),
     onChange: () => { if (customOn()) syncSetupLineup(); }
   });
   // The rules New match would play, or null while custom rules have problems.
@@ -2682,7 +2699,13 @@
     $('mode-summary').textContent = rules && !fitBad ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
     $('sheet-next').disabled = !rules || fitBad;
     $('sheet-start').disabled = !rules || fitBad;
+    startLabel();
   };
+  // The CPU shortcut names its opponent: "Start vs Hard CPU", "Start vs Ububall God".
+  function startLabel() {
+    const level = $('cpu-levels').querySelector('input:checked')?.nextElementSibling?.textContent ?? 'Medium';
+    $('sheet-start-label').textContent = `Start vs ${level.startsWith('Ububall') ? level : `${level} CPU`}`;
+  }
   customToggle.addEventListener('change', () => {
     if (customToggle.checked) rulesEditor.load(ububallRules.builtIn(chosenMode()));
     customBox.hidden = !customToggle.checked;
@@ -2738,7 +2761,7 @@
   const godRadio = cpuLevels.querySelector('[value="god"]');
   const checkedModels = new Map(), availableModels = new Map();
   let preferBallistic = false;
-  cpuLevels.addEventListener('change', () => { preferBallistic = ballisticRadio.checked; });
+  cpuLevels.addEventListener('change', () => { preferBallistic = ballisticRadio.checked; startLabel(); });
 
   // Ballistic plays the standard 3v3 game with its Standard and Pulse specialists and other rules with the
   // custom model when that model's capabilities cover them. The CPU worker answers for the exact rules.
@@ -2753,6 +2776,7 @@
     ballisticTier.hidden = !available;
     if (available && preferBallistic) ballisticRadio.checked = true;
     if (!available && ballisticRadio.checked) godRadio.checked = true;
+    startLabel();
   }
   function checkBallistic(rules) {
     if (!rules) return Promise.resolve(false);
@@ -2788,10 +2812,16 @@
     });
   }
   for (const rule of ububallMatch.RULES) $('rule-' + rule).addEventListener('change', () => {
+    if (customOn()) {
+      const before = ububallMatch.RULES.filter(r => r === rule ? !$('rule-' + r).checked : $('rule-' + r).checked).join('-') || 'standard';
+      rulesEditor.rebase(ububallRules.builtIn(before));
+    }
     syncSetupLineup();
     if (setupFor === 'cpu') void checkBallistic(chosenRules());
   });
-  function openSetup(step, purpose = 'cpu', mode = cpuMode, level = cpuLevel, team = roster, rules = purpose === 'cpu' ? cpuRules : null) {
+  // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
+  function openSetup(step, purpose = 'cpu', mode = cpuRules || !lastCpuSetup?.rules ? cpuMode : lastCpuSetup.mode, level = cpuLevel,
+    team = roster, rules = purpose === 'cpu' ? cpuRules ?? lastCpuSetup?.rules ?? null : null) {
     setQuickPlayStatus('');
     setupFor = purpose; resetSetupSlots();
     setupOpponents = purpose === 'cpu' ? starterEntries('cpu', 'CPU ubu', ububallRules.MAX_TEAM_SIZE) : null;

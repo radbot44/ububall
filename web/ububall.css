@@ -1354,8 +1354,17 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .team-sheet:not([data-for="cpu"]) .mode-option[data-rule="custom"] { display: none; }
 .team-sheet:not([data-for="cpu"]) .mode-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mode-option[data-rule="custom"] { --mode: #2FBF9B; --mode-ink: #052b21; }
-.mode-step:has(#rule-custom:checked) .mode-option:not([data-rule="custom"]) { opacity: .4; pointer-events: none; }
+/* With Custom on, the cards shrink to a strip of switches: the rules stay live and set the base
+   the editor below starts from. */
 .mode-step:has(#rule-custom:checked) { justify-content: flex-start; }
+.mode-step:has(#rule-custom:checked) :is(.mode-intro, .mode-option small) { display: none; }
+.mode-step:has(#rule-custom:checked) .mode-logo img { max-height: clamp(2.5rem, calc(100dvh * 0.09), 4.5rem); }
+.mode-step:has(#rule-custom:checked) .mode-option { padding: .5rem .25rem; border-radius: .875rem; }
+.mode-step:has(#rule-custom:checked) .mode-option strong { font-size: clamp(1rem, 16cqi, 1.5rem); }
+@media (max-width: 520px), (max-height: 520px) {
+  .team-sheet .mode-step:has(#rule-custom:checked) .mode-logo img { max-height: 2rem; }
+  .mode-step:has(#rule-custom:checked) .cpu-levels span { white-space: normal; }
+}
 .mode-option[data-rule="classic"] { --mode: #E8CA48; --mode-ink: #1d1600; }
 .mode-option[data-rule="pulse"] { --mode: #DA4DB5; --mode-ink: #fff; }
 .mode-option[data-rule="blitz"] { --mode: #0066FF; --mode-ink: #fff; }
@@ -1410,14 +1419,16 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .roster-slots { position: absolute; inset: 0; z-index: 6; display: block; pointer-events: none; }
 .roster-slots:empty { display: none; }
 .formation-slot {
-  --art: calc(var(--r, 5) * 1cqw); --head: 1.375rem;
-  position: absolute; left: var(--x); top: var(--y); translate: -50% calc(-.375rem - var(--head) - var(--art) / 2);
+  --art: calc(var(--r, 5) * 1cqw); --head: 1.375rem; --pad: .375rem;
+  position: absolute; left: var(--x); top: var(--y); translate: -50% calc(-.125rem - var(--pad) - var(--head) - var(--art) / 2);
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: center;
-  gap: .25rem; width: 12.5cqw; min-width: 0; padding: .375rem .375rem .5rem;
+  gap: .25rem; width: 12.5cqw; min-width: 0; padding: var(--pad) .375rem .5rem;
   border: .125rem solid var(--border); border-radius: 1.25rem;
   background: color-mix(in srgb, var(--elevated) 55%, transparent); pointer-events: auto;
   transition: border-color .15s, background .15s;
 }
+/* Lineups other than 3v3 keep their full cards readable on small rinks; fitSlots sheds detail if they crowd. */
+.roster-slots .formation-slot:not([data-position]) { width: max(12.5cqw, 7.5rem); }
 .formation-slot.is-selected { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
 .formation-slot.is-empty { border-style: dashed; }
 .formation-slot.drop-target { border-color: var(--team-home); background: color-mix(in srgb, var(--elevated), var(--team-home) 18%); }
@@ -1604,7 +1615,7 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   .roster-slots .formation-slot[data-position="back"] .formation-tools { top: .1875rem; right: .1875rem; display: flex; gap: .125rem; }
   .roster-slots .formation-slot[data-position="back"] .formation-tool { width: 1.1875rem; height: 1.1875rem; }
   .roster-slots .formation-slot[data-position="back"] .formation-tool svg { width: .9375rem; height: .9375rem; }
-  .roster-slots .formation-slot:not([data-position="back"]) {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) {
     --slot-art: clamp(1.875rem, 8.5cqw, 2.375rem);
     left: 39%; width: 54.5%; max-width: 19.5rem; translate: 0 -50%;
     display: grid; grid-template-columns: minmax(0, 1fr);
@@ -1613,44 +1624,44 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   }
   .roster-slots .formation-slot[data-position="top"] { top: 29.5%; }
   .roster-slots .formation-slot[data-position="bottom"] { top: 70.5%; }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-pick {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-pick {
     grid-column: 1; grid-row: 1;
     display: grid; grid-template-columns: var(--slot-art) minmax(0, 1fr); grid-template-rows: auto auto;
     column-gap: .375rem; row-gap: .0625rem; align-items: center; justify-items: stretch;
     width: 100%; overflow: visible; text-align: left;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-art {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-art {
     grid-column: 1; grid-row: 1 / span 2;
     width: var(--slot-art); height: var(--slot-art);
   }
-  .roster-slots .formation-slot:not([data-position="back"]):has(> .formation-super) .formation-art {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]):has(> .formation-super) .formation-art {
     translate: 0 .5rem;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-pos {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-pos {
     grid-column: 2; grid-row: 1; height: auto; line-height: 1.1; font-size: .5625rem;
     padding-right: 2.625rem;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-name {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-name {
     grid-column: 2; grid-row: 2; margin-top: 0; width: 100%; min-width: 0; justify-items: stretch; overflow: hidden;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-name strong {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-name strong {
     display: block; overflow: hidden; text-overflow: ellipsis;
     font-size: clamp(.6875rem, 2.2cqw, .875rem); line-height: 1.15; white-space: nowrap;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-name small { display: none; }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-tools {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-name small { display: none; }
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-tools {
     position: absolute; top: .1875rem; right: .25rem; z-index: 2; display: flex; gap: .125rem;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-tool { width: 1.1875rem; height: 1.1875rem; }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-tool svg { width: .9375rem; height: .9375rem; }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-super {
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-tool { width: 1.1875rem; height: 1.1875rem; }
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-tool svg { width: .9375rem; height: .9375rem; }
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super {
     grid-column: 1; grid-row: 2; justify-self: start;
     margin-left: calc(var(--slot-art) + .375rem);
     max-width: calc(100% - var(--slot-art) - .375rem);
     padding: .125rem .375rem .125rem .1875rem; font-size: .625rem; gap: .1875rem;
   }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-super img { width: 1rem; height: 1rem; }
-  .roster-slots .formation-slot:not([data-position="back"]) .formation-super svg { width: .75rem; height: .75rem; }
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super img { width: 1rem; height: 1rem; }
+  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super svg { width: .75rem; height: .75rem; }
 }
 @media (max-width: 34rem) {
   .team-sheet .roster-grid {
@@ -2343,17 +2354,122 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
   .export-options small { font-size: .8125rem; }
 }
 
-/* Custom rules editor (web/ububall-rules-editor.js): presets and file tools, the rink preview,
-   then every setting by group, each with its value, unit and reset. */
-.custom-rules { display: grid; gap: .75rem; }
-.rules-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
-.rules-tools { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
-.rules-status { margin: 0; min-height: 1em; color: var(--muted); font-size: .8125rem; text-align: center; }
+/* Custom rules editor (web/ububall-rules-editor.js): a header with the base, the change count and
+   the presets menu; then the rink preview beside (wide) or above (narrow) folding groups of rows
+   that share one grid: label, control, reset. */
+.custom-rules { display: grid; gap: .625rem; container-type: inline-size; text-align: left; }
+.rules-head { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.rules-title { flex: none; color: #2FBF9B; font: 700 1.125rem var(--font-display); }
+.rules-from { min-width: 0; overflow: hidden; color: var(--muted); font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+.rules-head-gap { flex: 1; }
+.rules-changes { flex: none; min-height: 0; padding: .25rem .625rem; border: .0625rem solid var(--border); border-radius: 999px; background: var(--background); color: var(--muted); font-size: .8125rem; white-space: nowrap; box-shadow: none; }
+.rules-changes.some { border-color: var(--primary); background: color-mix(in srgb, var(--background), var(--primary) 20%); color: var(--text); }
+.rules-menu-button { flex: none; width: 2.25rem; height: 2.25rem; }
+.rules-menu:popover-open, .rules-changes-panel:popover-open { display: grid; gap: .5rem; min-width: 15rem; max-width: min(24rem, calc(100vw - 2rem)); max-height: 60vh; overflow: auto; }
+.rules-menu-label { margin: 0; color: var(--muted); font: 700 .75rem var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.rules-menu-actions { display: grid; gap: .375rem; padding-top: .5rem; border-top: .0625rem solid var(--border); }
+.rules-menu-actions button { justify-content: flex-start; text-align: left; }
+.rules-saved-list, .rules-changes-list { display: grid; gap: .25rem; }
+.rules-saved-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .25rem; }
+.rules-saved-load { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.rules-change-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; padding: .375rem .5rem; font-size: .8125rem; text-align: left; }
+.rules-change-item strong { color: var(--primary); }
+.rules-change-item small { grid-column: 1 / -1; color: var(--muted); font-size: .75rem; }
+.rules-status { margin: 0; color: var(--muted); font-size: .8125rem; text-align: center; }
 .rules-status:empty { display: none; }
-.rules-preview { width: 100%; aspect-ratio: 5 / 3; border-radius: .75rem; background: var(--background); cursor: grab; touch-action: none; }
+
+.rules-body { display: grid; gap: .75rem; align-items: start; }
+.rules-side { display: grid; gap: .25rem; justify-items: center; }
+.rules-preview { width: min(100%, calc(30dvh * 5 / 3)); aspect-ratio: 5 / 3; border-radius: .75rem; background: var(--background); cursor: grab; touch-action: none; }
 .rules-preview.dragging { cursor: grabbing; }
 .rules-preview.invalid { opacity: .65; outline: .125rem solid #ffb020; }
-.rules-preview-hint { text-align: center; margin-top: -.375rem; }
+@container (min-width: 40rem) {
+  .rules-body { grid-template-columns: minmax(0, 1fr) minmax(11rem, 28%); }
+  .rules-side { position: sticky; top: 0; grid-column: 2; grid-row: 1; }
+  .rules-fields { grid-column: 1; grid-row: 1; }
+  .rules-preview { width: 100%; }
+}
+
+.rules-fields, .rules-fine-groups { display: grid; gap: .5rem; }
+.rules-group { position: relative; border: .0625rem solid var(--border); border-radius: .875rem; background: var(--elevated); }
+.rules-group[hidden] { display: none; }
+.rules-group-head { margin: 0; font: inherit; }
+.rules-group-toggle {
+  display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2.75rem; padding: .5rem 2.75rem .5rem .75rem;
+  border: 0; border-radius: .875rem; background: none; color: var(--text); text-align: left; box-shadow: none;
+}
+.rules-group:has(> .rules-reset[hidden]) .rules-group-toggle { padding-right: .75rem; }
+.rules-group-toggle .icon { flex: none; width: 1rem; height: 1rem; color: var(--muted); transition: rotate .15s; }
+.rules-group-toggle[aria-expanded="true"] .icon { rotate: 90deg; }
+.rules-group-name { flex: none; font: 700 .9375rem var(--font-display); }
+.rules-badge { flex: none; min-width: 1.25rem; padding: 0 .375rem; border-radius: 999px; background: color-mix(in srgb, var(--primary) 25%, transparent); color: var(--primary); font-size: .75rem; font-weight: 700; text-align: center; }
+.rules-badge.warn { background: color-mix(in srgb, #ffb020 22%, transparent); color: #ffb020; }
+.rules-badge[hidden] { display: none; }
+.rules-summary { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: .8125rem; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.rules-group > .rules-reset { position: absolute; top: .375rem; right: .375rem; }
+.rules-group > .rules-reset[hidden] { display: none; }
+.rules-group-body { display: grid; gap: .375rem; padding: 0 .375rem .625rem; }
+.rules-group-body[hidden] { display: none; }
+.rules-group-rows { display: grid; }
+.rules-more, .rules-fine { min-height: 0; padding: .375rem .75rem; border: .0625rem dashed var(--border); border-radius: .625rem; background: none; color: var(--muted); font-size: .8125rem; box-shadow: none; }
+.rules-more { justify-self: start; margin-left: .5rem; }
+.rules-more[hidden] { display: none; }
+
+.rules-row {
+  display: grid; grid-template-columns: minmax(7.5rem, 10.5rem) minmax(0, 1fr) 2rem; align-items: center; gap: .5rem;
+  min-height: 2.5rem; padding: .25rem .25rem .25rem .5rem; border-left: .1875rem solid transparent;
+}
+.rules-row[hidden] { display: none; }
+.rules-row.changed { border-left-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.rules-row.flash { animation: rules-flash 1.2s ease-out; }
+@keyframes rules-flash { from { background: color-mix(in srgb, var(--primary) 35%, transparent); } }
+.rules-label { display: flex; align-items: center; gap: .125rem; min-width: 0; font-size: .875rem; }
+.rules-label-text { display: grid; min-width: 0; }
+.rules-was { color: var(--muted); font-size: .6875rem; }
+.rules-was:empty { display: none; }
+.rules-row.changed .rules-name { font-weight: 700; }
+.rules-row.invalid .rules-name, .rules-row.invalid .rules-number { color: #ffb020; }
+.rules-help { flex: none; width: 1.75rem; height: 1.75rem; padding: .3125rem; }
+.rules-help .icon { width: 1.125rem; height: 1.125rem; }
+.rules-control { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 0; }
+.rules-value { display: flex; align-items: center; gap: .375rem; }
+.rules-value[hidden], .rules-off[hidden] { display: none; }
+.rules-value-wide { flex: 1; min-width: 10rem; }
+.rules-value-wide .game-slider { flex: 1; min-width: 0; }
+.rules-value-wide .rules-number { width: 4.5rem; }
+.rules-number { padding: .25rem .375rem; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.rules-stepper { display: inline-flex; align-items: stretch; overflow: hidden; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); }
+.rules-step { display: grid; place-items: center; width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: 0; background: var(--card); color: var(--text); box-shadow: none; }
+.rules-step .icon { width: .875rem; height: .875rem; }
+.rules-step:disabled { opacity: .35; }
+.rules-stepper .rules-number { width: 3.25rem; border: 0; border-radius: 0; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.rules-stepper .rules-number::-webkit-inner-spin-button, .rules-stepper .rules-number::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+.rules-unit, .rules-off { color: var(--muted); font-size: .8125rem; }
+.rules-reset { width: 2rem; height: 2rem; }
+.rules-row > .rules-reset:disabled { visibility: hidden; }
+.rules-choices { display: flex; flex: 1; flex-wrap: wrap; gap: .375rem; }
+.rules-choice { flex: 1 1 auto; padding: .375rem .5rem; white-space: nowrap; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); color: var(--muted); font-size: .8125rem; }
+.rules-choice[aria-pressed="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--background), var(--primary) 18%); color: var(--text); }
+/* On means on: a switch, never a box ticked to say "Off". */
+.rules-switch {
+  position: relative; flex: none; width: 2.5rem; height: 1.375rem; margin: 0; border-radius: 999px;
+  background: var(--border); cursor: pointer; transition: background .15s; appearance: none;
+}
+.rules-switch::after { content: ""; position: absolute; top: .1875rem; left: .1875rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--text); transition: translate .15s; }
+.rules-switch:checked { background: var(--primary); }
+.rules-switch:checked::after { translate: 1.125rem 0; }
+.rules-switch:focus-visible { outline: .125rem solid var(--primary); outline-offset: .125rem; }
+.rules-link { display: inline-flex; align-items: center; gap: .5rem; padding: .25rem .5rem; color: var(--muted); font-size: .8125rem; cursor: pointer; }
+.rules-note { margin: 0; padding: 0 .5rem; color: var(--muted); font-size: .75rem; }
+.rules-alert { display: inline-grid; flex: none; place-items: center; width: 1.5rem; height: 1.5rem; color: #ffb020; }
+.rules-alert[hidden] { display: none; }
+.rules-alert .icon { width: 1.125rem; height: 1.125rem; }
+@container (max-width: 30rem) {
+  .rules-row { grid-template-columns: minmax(0, 1fr) 2rem; }
+  .rules-row > .rules-reset { grid-column: 2; grid-row: 1; }
+  .rules-control { grid-column: 1 / -1; grid-row: 2; }
+  .rules-summary { display: none; }
+}
 
 /* Selected-ubu switcher inside shot-controls: gives phones (portrait & landscape) and
    sidebar-hidden or >3v3 custom games one-tap access to every slot 1..8. */
@@ -2414,119 +2530,30 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 }
 .portrait-roster-group[data-many="true"]::-webkit-scrollbar { display: none; }
 
-/* Variable-count lineup cards on the rink stage (any count other than 3v3 uses a clean non-overlapping grid).
-   On wide screens `.team-sheet` docks over the right half (`left: 50%`), so keep all 1..8 cards in the visible left half. */
-.roster-slots[data-count]:not([data-count="3"]) {
-  inset: 0 50% 0 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: safe center;
-  gap: .375rem;
-  padding: .5rem;
-  overflow-y: auto;
-  pointer-events: auto;
-}
-.roster-slots[data-count="1"] {
-  grid-template-columns: minmax(0, 14rem);
-  justify-content: center;
-}
-@media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  .roster-slots[data-count]:not([data-count="3"]) {
-    inset: 0;
-    grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 45%), 1fr));
-  }
-  .roster-slots[data-count="1"] {
-    grid-template-columns: minmax(0, 13rem);
-    justify-content: center;
-  }
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-slot {
-  position: relative; left: auto; top: auto; translate: none;
-  width: auto; max-width: none;
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: .1875rem;
-  padding: .3125rem .4375rem;
-  border-radius: .75rem;
-  background: color-mix(in srgb, var(--elevated) 82%, transparent);
-  backdrop-filter: blur(.25rem);
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-pick {
-  display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); grid-template-rows: auto auto;
-  column-gap: .375rem; align-items: center; text-align: left; width: 100%;
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-art {
-  grid-column: 1; grid-row: 1 / span 2; width: 2.25rem; height: 2.25rem;
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-pos {
-  grid-column: 2; grid-row: 1; font-size: .625rem; padding-right: 2.5rem;
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-name {
-  grid-column: 2; grid-row: 2; min-width: 0; margin: 0; overflow: hidden;
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-name strong {
-  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem;
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-name small { display: none; }
-.roster-slots[data-count]:not([data-count="3"]) .formation-tools {
-  position: absolute; top: .1875rem; right: .25rem; display: flex; gap: .125rem;
-}
-.roster-slots[data-count]:not([data-count="3"]) .formation-super {
-  justify-self: start; margin-left: 2.625rem; max-width: calc(100% - 2.625rem);
-  padding: .125rem .375rem .125rem .1875rem; font-size: .6875rem;
-}
+/* Crowded lineups (any team size or rink): the cards stay on their kickoff spots with their art at
+   real size, and shed text until none overlap. fitSlots in ububall.js picks the density. */
+.roster-slots[data-density] .formation-slot { --pad: .25rem; gap: .125rem; padding: var(--pad) .25rem .3125rem; border-radius: .875rem; }
+.roster-slots[data-density="compact"] .formation-slot { --head: .875rem; width: max(calc(var(--art) + 1rem), clamp(5rem, 9cqw, 8.5rem)); }
+.roster-slots[data-density="compact"] .formation-pos { font-size: .5625rem; letter-spacing: .08em; }
+.roster-slots[data-density="tight"] .formation-slot { --head: 0rem; width: max(calc(var(--art) + .75rem), clamp(4.25rem, 7cqw, 7rem)); }
+.roster-slots[data-density="tight"] .formation-pos { display: none; }
+.roster-slots[data-density] .formation-name { margin-top: .125rem; }
+.roster-slots[data-density] .formation-name strong { font-size: .6875rem; }
+.roster-slots[data-density] .formation-name small,
+.roster-slots[data-density] .formation-super > span,
+.roster-slots[data-density] .formation-super > svg { display: none; }
+.roster-slots[data-density] .formation-super { padding: .125rem; }
+.roster-slots[data-density] .formation-super img { width: 1rem; height: 1rem; }
+/* Tools appear on the card in use, so crowded cards keep their art clear. */
+.roster-slots[data-density] .formation-tools { top: -.5rem; right: -.5rem; z-index: 2; display: none; gap: .125rem; padding: .125rem; border-radius: .5rem; background: var(--card); box-shadow: var(--panel-shadow); }
+.roster-slots[data-density] .formation-slot:is(:hover, :focus-within, .is-selected) { z-index: 1; }
+.roster-slots[data-density] .formation-slot:is(:hover, :focus-within) .formation-tools:not(:empty) { display: flex; }
+.roster-slots[data-density] .formation-tool { width: 1.25rem; height: 1.25rem; }
+.roster-slots[data-density] .formation-tool svg { width: 1rem; height: 1rem; }
+.roster-slots[data-density="minimal"] .formation-slot { --head: 0rem; --pad: .1875rem; width: auto; padding: var(--pad); border-radius: 50%; }
+.roster-slots[data-density="minimal"] :is(.formation-pos, .formation-name) { display: none; }
+.roster-slots[data-density="minimal"] .formation-super { position: absolute; right: -.3125rem; bottom: -.3125rem; padding: .0625rem; border-radius: 50%; }
+.roster-slots[data-density="minimal"] .formation-super img { width: clamp(.625rem, calc(var(--art) * .4), 1rem); height: clamp(.625rem, calc(var(--art) * .4), 1rem); }
 .home-lineup:has(> :nth-child(4)) {
   grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr));
-}
-.rules-fields { display: grid; gap: .875rem; }
-.rules-group { display: grid; gap: .375rem; padding: .75rem; border: .0625rem solid var(--border); border-radius: .875rem; background: var(--elevated); }
-.rules-group[hidden] { display: none; }
-.rules-group-head, .rules-saved-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .375rem; }
-.rules-saved-panel { max-width: calc(100vw - 2rem); }
-.rules-saved-list { display: grid; gap: .5rem; max-height: 50vh; overflow: auto; }
-.rules-group h3 { margin: 0 0 .25rem; font: 700 .8125rem var(--font-display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.rules-note { margin: 0; color: var(--muted); font-size: .75rem; }
-.rules-problem { margin: 0; color: #ffb020; font-size: .8125rem; line-height: 1.3; }
-.rules-row { display: grid; grid-template-columns: minmax(7rem, 1.2fr) minmax(0, 2fr) 4.5rem 2.25rem 2rem; align-items: center; gap: .5rem; min-height: 2.25rem; }
-.rules-row[hidden] { display: none; }
-.rules-row:has(.rules-choices), .rules-row:has(.rules-toggle) { grid-template-columns: minmax(7rem, 1.2fr) minmax(0, 1fr) 2rem; }
-.rules-row:has(.rules-switch input:not(.rules-toggle)) { grid-template-columns: minmax(7rem, 1.2fr) auto minmax(0, 2fr) 4.5rem 2.25rem 2rem; }
-.rules-label { display: flex; align-items: center; justify-content: space-between; gap: .25rem; font-size: .875rem; }
-.rules-help { width: 1.75rem; height: 1.75rem; padding: .3125rem; }
-.rules-help .icon { width: 1.125rem; height: 1.125rem; }
-.rules-row.changed .rules-label { color: var(--text); font-weight: 700; }
-.rules-row.invalid .rules-label, .rules-row.invalid .rules-number { color: #ffb020; }
-.rules-number { width: 100%; padding: .25rem .375rem; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
-.rules-unit { color: var(--muted); font-size: .75rem; }
-.rules-reset { width: 2rem; height: 2rem; }
-.rules-reset:disabled { visibility: hidden; }
-.rules-row :is(.game-slider, .rules-number):disabled, .rules-row:has(.rules-number:disabled) .rules-unit { visibility: hidden; }
-.rules-choices { display: flex; gap: .375rem; flex-wrap: wrap; }
-.rules-choice { flex: 1; padding: .375rem .5rem; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--background); color: var(--muted); font-size: .8125rem; }
-.rules-choice[aria-pressed="true"] { border-color: var(--primary); color: var(--text); background: color-mix(in srgb, var(--background), var(--primary) 18%); }
-.rules-switch, .rules-link { display: inline-flex; align-items: center; gap: .375rem; font-size: .8125rem; color: var(--muted); cursor: pointer; }
-@media (max-width: 520px), (max-height: 520px) {
-  .team-sheet .mode-step:has(#rule-custom:checked) .mode-logo img { max-height: 2rem; }
-  .mode-step:has(#rule-custom:checked) .mode-intro { display: none; }
-  .mode-step:has(#rule-custom:checked) .mode-option:not([data-rule="custom"]),
-  .mode-step:has(#rule-custom:checked) .mode-option small { display: none; }
-  .mode-step:has(#rule-custom:checked) .mode-option[data-rule="custom"] { grid-column: 1 / -1; padding: .5rem; }
-  .mode-step:has(#rule-custom:checked) .mode-option strong { font-size: 1.125rem; }
-  .mode-step:has(#rule-custom:checked) .cpu-levels span { white-space: normal; }
-  .rules-row:has(.rules-number) {
-    grid-template-columns: minmax(0, 1fr) 4rem 2.25rem 2rem;
-    grid-template-areas: "label number unit reset" "slider slider slider slider";
-  }
-  .rules-row:has(.rules-switch input:not(.rules-toggle)) {
-    grid-template-columns: minmax(0, 1fr) 4rem 2.25rem 2rem;
-    grid-template-areas: "label switch switch reset" "slider number unit .";
-  }
-  .rules-row:has(.rules-number:disabled) {
-    grid-template-areas: "label switch switch reset";
-  }
-  .rules-row:has(.rules-number:disabled) :is(.game-slider, .rules-number, .rules-unit) { display: none; }
-  .rules-row:has(.rules-number) .rules-label { grid-area: label; }
-  .rules-row:has(.rules-number) .rules-switch { grid-area: switch; }
-  .rules-row:has(.rules-number) .game-slider { grid-area: slider; }
-  .rules-row:has(.rules-number) .rules-number { grid-area: number; }
-  .rules-row:has(.rules-number) .rules-unit { grid-area: unit; }
-  .rules-row:has(.rules-number) .rules-reset { grid-area: reset; }
 }

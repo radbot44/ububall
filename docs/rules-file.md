@@ -86,7 +86,7 @@ A rules file is UTF-8 JSON of at most 16 KiB. This example shows a defaults 2 Pu
 
 ## Defaults 3 field inventory
 
-Basic and Advanced edit the same rules. Basic shows match setup controls. Advanced adds the remaining fields below. A per-setting or group reset uses the standard value for the editor’s rules version. Loading a defaults 1 or 2 rules file in the editor fills the new settings from defaults 3. Replay Rules compares against the replay’s own recorded defaults version.
+The New match editor starts from the Classic, Pulse and Blitz rules turned on beside Custom (standard when none is), and marks, counts and resets each setting against that base. Turning one of those rules on or off while editing moves every setting still at the old base value to the new one and keeps the others. Each group shows its match setup fields first and the rest on request; groups with only fine tuning sit under a Fine tuning toggle. Edits stop at the edge of what `problems` allows: a change that would add a problem is refused, a number moves only as far as stays legal, and a dragged kickoff spot goes to the nearest legal place. Settings involved in a problem (from a loaded file, say) show an alert icon. With "Same setup for both teams" on, the right team takes the left team's count and its formation mirrored across the centre line. Loading a defaults 1 or 2 rules file in the editor fills the new settings from defaults 3. Replay Rules compares against the replay’s own recorded defaults version.
 
 Distances use rink pixels, and tick fields use 240 ticks per second. A multiplier of 1 preserves the input value. Restitution is the share of normal motion returned by a collision. Spin decay uses radians per second squared. The rules engine applies hard bounds before simulation and checks fit against the ball and actual roster radii at match setup.
 
@@ -107,7 +107,7 @@ Guard and Iron have separate switches. Checks, daze and the Knockout super also 
 | `victory.deuce` | Deuce / Advantage | — | Off | On, Off | `victory.goals` is enabled |
 | `victory.tiebreak` | Tied at the cap | — | sudden-death | sudden-death, draw, margin | a cap expires with tied scores |
 
-### Collectible stats
+### Ubu stats
 
 | Setting | Meaning | Units | Standard | Range | Applies when |
 | --- | --- | --- | --- | --- | --- |

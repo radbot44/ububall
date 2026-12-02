@@ -25,7 +25,9 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
 - `#roster-dialog` is a plain docked `.team-sheet` `<section>` (not a `<dialog>`) that slides over
   the away half on wide screens and stacks below the landscape rink on phones, while `#roster-slots`
   (`.roster-slots`) lives permanently inside `.rink-stage` with `.formation-slot` cards over your
-  three kickoff positions (`Back`, `Top`, `Bottom`). All legacy modal setup fallbacks (`canDock`,
+  kickoff positions (`Back`, `Top`, `Bottom` in 3v3), art at real size. With other team sizes or
+  rinks every card still stands on its real kickoff spot; when cards would overlap, `fitSlots` sheds
+  detail for all of them (compact, tight without slot labels, then art only). All legacy modal setup fallbacks (`canDock`,
   `sheetDocked`, `showModal`) and CSS half-rink `.formation` rules are removed.
 - `.site-header` is styled as the arena's overhead scoreboard strip: a 3-zone beveled slate gantry
   with Saffron home and Amethyst away end-caps and a recessed centre tab bay over the rink on

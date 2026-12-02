@@ -48,9 +48,9 @@
   // switched on, and `end` / `team` name the goal a setting belongs to and the team defending it.
   const FIELDS = Object.freeze([
     { key: 'victory.goals', group: 'Clock and victory', label: 'Goals to win', unit: 'goals', kind: 'int', min: 1, max: 25, basic: true, nullable: true, nullSince: 3, nullLabel: 'Off', onValue: 5,
-      standard: { 1: 5 }, help: 'Reach the target with the required lead.' },
+      standard: { 1: 5 } },
     number('victory.time', victoryGroup, 'Match clock', 'ticks', null, 1, 864000, { help: "How much live play the match gets. The clock pauses while you plan.", kind: 'int', nullable: true, nullLabel: 'Off', onValue: 72000, show: tickDisplay, basic: true }),
-    number('victory.turns', victoryGroup, 'Turn limit', 'turns', null, 1, 5000, { help: "How many launches both teams get before the score decides the match.", kind: 'int', nullable: true, nullLabel: 'Off', onValue: 30, basic: true }),
+    number('victory.turns', victoryGroup, 'Turn limit', 'turns', null, 1, 5000, { kind: 'int', nullable: true, nullLabel: 'Off', onValue: 30, basic: true }),
     number('victory.margin', victoryGroup, 'Winning margin', 'goals', 1, 1, 5, { help: "How many goals ahead a team must be to win by reaching the goal target.", kind: 'int', basic: true }),
     { ...toggle('victory.deuce', victoryGroup, 'Deuce / Advantage', { help: "When both teams are one goal short of the target, a team needs at least a two-goal lead to win.", basic: true, requires: 'victory.goals' }), standard: { 3: false } },
     { key: 'victory.tiebreak', group: victoryGroup, label: 'Tied at the cap', help: 'What happens if the score is tied when time or turns run out.', kind: 'choice', basic: true,
@@ -61,43 +61,43 @@
       standard: { 1: 'settle' }, help: 'Let the ball and ubus come to rest, or pause after a set time and pick up their movement next turn.' },
     { key: 'turn.ticks', group: 'Clock and victory', label: 'Simulation time', unit: 'ticks', kind: 'int', min: 24, max: 2880, step: 24, when: { 'turn.end': 'time' }, show: { unit: 's', scale: 1 / 240 }, basic: true,
       standard: { 1: 240 }, help: 'How long the ball and ubus can move before you plan the next turn.' },
-    { key: 'stats.mode', group: 'Collectible stats', label: 'Stats', kind: 'choice', choices: ['dna', 'equal'], choiceLabels: { dna: 'From DNA', equal: 'Equalized' }, basic: true,
+    { key: 'stats.mode', group: 'Ubu stats', label: 'Stats', kind: 'choice', choices: ['dna', 'equal'], choiceLabels: { dna: 'From DNA', equal: 'Equalized' }, basic: true,
       standard: { 1: 'dna' }, help: 'Equalized plays every ubu with standard stats, keeping looks and voices.' },
     { key: 'supers.enabled', group: 'Supers', label: 'Supers', kind: 'bool', basic: true,
-      standard: { 1: true }, help: 'Off removes the meter and every super.' },
+      standard: { 1: true } },
     ...['left', 'right'].flatMap((end, team) => {
       const where = `${end[0].toUpperCase()}${end.slice(1)} team`;
       return [
         { key: `roster.${end}.count`, group: 'Rosters and kickoff', end, team, label: `${where} ubus`, unit: 'ubus', kind: 'int', min: MIN_TEAM_SIZE, max: MAX_TEAM_SIZE, step: 1, basic: true,
-          standard: { 1: 3 }, help: `Number of ubus fielded by the ${end} team.` },
+          standard: { 1: 3 } },
         { key: `roster.${end}.formation`, group: 'Rosters and kickoff', end, team, label: `${where} formation`, kind: 'formation', nullable: true, nullLabel: 'Automatic', basic: true,
-          standard: { 1: null }, help: `Choose where the ${end} team starts, or let the game place them.` }
+          standard: { 1: null } }
       ];
     }),
     { key: 'rink.width', group: 'Rink', label: 'Width', unit: 'px', kind: 'int', min: 440, max: 1760, step: 10, basic: true,
-      standard: { 1: 880 }, help: 'Playable length between the end boards. Ubus and the ball keep their size.' },
+      standard: { 1: 880 } },
     { key: 'rink.height', group: 'Rink', label: 'Height', unit: 'px', kind: 'int', min: 240, max: 960, step: 10, basic: true,
-      standard: { 1: 480 }, help: 'Playable width between the side boards.' },
+      standard: { 1: 480 } },
     { key: 'rink.corner', group: 'Rink', label: 'Corner radius', unit: 'px', kind: 'int', min: 0, max: 480, step: 5, basic: true,
-      standard: { 1: 100 }, help: 'Higher values round off more of each corner.' },
+      standard: { 1: 100 } },
     ...['left', 'right'].flatMap((end, team) => {
       const where = `${end[0].toUpperCase()}${end.slice(1)} goal`;
       return [
         { key: `goals.${end}.width`, group: 'Goals', end, team, label: `${where} opening`, unit: 'px', kind: 'int', min: 40, max: 960, step: 2, basic: true,
-          standard: { 1: 140 }, help: 'Distance between the posts.' },
+          standard: { 1: 140 } },
         { key: `goals.${end}.offset`, group: 'Goals', end, team, label: `${where} position`, unit: 'px', kind: 'int', min: -480, max: 480, step: 2, basic: true,
           standard: { 1: 0 }, help: 'Moves the goal up or down along the end boards. Higher values move it down.' },
         { key: `goals.${end}.depth`, group: 'Goals', end, team, label: `${where} depth`, unit: 'px', kind: 'int', min: 20, max: 120, step: 1,
-          standard: { 1: 38 }, help: 'Depth of the net behind the goal line.' },
+          standard: { 1: 38 } },
         { key: `goals.${end}.crease`, group: 'Goals', end, team, label: `${where} crease`, unit: 'px', kind: 'int', min: 40, max: 300, step: 2,
           standard: { 1: 80 }, help: 'Sets the size of the area in front of the goal where the crease rule applies.' }
       ];
     }),
-    { key: 'ice.ballFriction', group: 'Ball and ice', label: 'Ball friction', unit: 'px/sÂ²', kind: 'int', min: 0, max: 400, step: 5, basic: true,
-      standard: { 1: 85 }, help: 'How quickly the ice slows the ball.' },
+    { key: 'ice.ballFriction', group: 'Ball and ice', label: 'Ball friction', unit: 'px/s²', kind: 'int', min: 0, max: 400, step: 5, basic: true,
+      standard: { 1: 85 } },
     { key: 'ice.ubuFriction', group: 'Ball and ice', label: 'Ubu friction', unit: '%', kind: 'int', min: 25, max: 400, step: 5, basic: true,
       standard: { 1: 100 }, help: 'Higher values make ubus slow down and stop sooner.' },
-    number('stats.strength', 'Collectible stats', 'Stat difference strength', '%', 100, 0, 150, { help: "How much each ubu’s own stats affect play. At zero, they all play with the same stats.", when: { 'stats.mode': 'dna' } }),
+    number('stats.strength', 'Ubu stats', 'Stat difference strength', '%', 100, 0, 150, { help: "How much each ubu’s own stats affect play. At zero, they all play with the same stats.", when: { 'stats.mode': 'dna' } }),
     ...tuningFields('ball', 'Ball and ice', [
       ['radius', 'Ball radius', 'px', 18, 4, 32, "How big the ball is. A smaller ball fits through tighter gaps."], ['mass', 'Ball mass', 'mass', 1, .25, 6, "How heavy the ball is. A heavier ball is harder to knock away."],
       ['grip', 'Ball grip', '×', .3, 0, 1, "How much friction the ball has when it rubs against an ubu or the boards."], ['bounce', 'Ball contact restitution multiplier', '×', 1, 0, 1.5, "How bouncy collisions with the ball are."],
