@@ -3,7 +3,7 @@
   End-to-end Cloud Batch Spot runner + shard downloader + local RTX 4090 trainer for Ububall Ballistic NN.
   Compatible with both Windows PowerShell 5.1 and PowerShell 7+.
 .EXAMPLE
-  .\scripts\cloud-nn-run.ps1 -ProjectId "ububall-nn" -RunId "m5-v3-gen1" -BuildImage -Tasks 8 -MatchesPerTask 5000 -TrainAfterDownload
+  .\scripts\cloud-nn-run.ps1 -ProjectId "<your-project-id>" -RunId "m5-v3-gen1" -Tasks 24 -Parallelism 2 -MatchesPerTask 1000 -MachineType "e2-highcpu-16" -TrainAfterDownload
 #>
 [CmdletBinding()]
 param(
@@ -20,7 +20,7 @@ param(
   [string]$ImageTag = "latest",
 
   [int]$Tasks = 8,
-  [int]$Parallelism = 8,
+  [int]$Parallelism = 2,
   [int]$MatchesPerTask = 5000,
   [int]$Seed = 100001,
   [string]$Mode = "custom-v3",
@@ -83,11 +83,15 @@ if ([string]::IsNullOrWhiteSpace($BucketName)) {
 }
 
 if ($MachineType -notmatch '-(\d+)$') {
-  throw "Could not parse vCPU count from MachineType '$MachineType' (expected e.g. c4a-highcpu-16 or c4-highcpu-16)."
+  throw "Could not parse vCPU count from MachineType '$MachineType' (expected e.g. c4a-highcpu-16, c4-highcpu-16, or e2-highcpu-16)."
 }
 $Vcpus = [int]$Matches[1]
 $CpuMilli = $Vcpus * 1000
-$MemoryMib = [Math]::Max(2048, $Vcpus * 1792)
+# e2/n2/n2d/n1/c2d highcpu families carry ~1 GiB RAM/vCPU; c4a/c4/c3/n4 highcpu and all standard families carry >= 2 GiB/vCPU.
+$MibPerVcpu = if ($MachineType -match '^(e2|n2|n2d|n1|c2d)-highcpu-') { 768 } else { 1536 }
+$MemoryMib = [Math]::Max(1536, $Vcpus * $MibPerVcpu)
+# Gen-3/Gen-4 families (c3, c4, c4a, c4d, n4, h3, h4d, a3, a4, m3, m4, z3) require hyperdisk-balanced boot disks; older families use pd-balanced.
+$BootDiskType = if ($MachineType -match '^(c3|c4|n4|h3|h4|a3|a4|m3|m4|z3)') { "hyperdisk-balanced" } else { "pd-balanced" }
 
 $ImageUri = "$Region-docker.pkg.dev/$ProjectId/$RepoName/shard-gen:$ImageTag"
 $GcsRunUri = "gs://$BucketName/runs/$RunId"
@@ -129,8 +133,9 @@ if (-not $DownloadOnly) {
 
   $TemplatePath = Join-Path $RepoRoot "cloud/nn-batch/batch-job.template.json"
   $JobObj = Get-Content $TemplatePath -Raw | ConvertFrom-Json
+  $EffParallelism = [Math]::Min($Tasks, $Parallelism)
   $JobObj.taskGroups[0].taskCount = $Tasks
-  $JobObj.taskGroups[0].parallelism = [Math]::Min($Tasks, $Parallelism)
+  $JobObj.taskGroups[0].parallelism = $EffParallelism
   $JobObj.taskGroups[0].taskSpec.computeResource.cpuMilli = $CpuMilli
   $JobObj.taskGroups[0].taskSpec.computeResource.memoryMib = $MemoryMib
   $JobObj.taskGroups[0].taskSpec.volumes[0].gcs.remotePath = $BucketName
@@ -146,6 +151,7 @@ if (-not $DownloadOnly) {
   $JobObj.taskGroups[0].taskSpec.runnables[0].container.commands = $BaseCmds
   $JobObj.allocationPolicy.location.allowedLocations = @("regions/$Region")
   $JobObj.allocationPolicy.instances[0].policy.machineType = $MachineType
+  $JobObj.allocationPolicy.instances[0].policy.bootDisk.type = $BootDiskType
 
   $JobDir = Join-Path $RepoRoot "personal/cloud-jobs"
   New-Item -ItemType Directory -Force -Path $JobDir | Out-Null
@@ -156,8 +162,8 @@ if (-not $DownloadOnly) {
 
   $JobName = "ububall-$RunId-$(Get-Date -Format 'MMdd-HHmm')"
   $TotalMatches = $Tasks * $MatchesPerTask
-  $TotalVcpus = [Math]::Min($Tasks, $Parallelism) * $Vcpus
-  Write-Host "==> Submitting Cloud Batch Spot job '$JobName': $TotalMatches matches across $Tasks tasks ($TotalVcpus concurrent Spot vCPUs on $MachineType)..." -ForegroundColor Cyan
+  $TotalVcpus = $EffParallelism * $Vcpus
+  Write-Host "==> Submitting Cloud Batch Spot job '$JobName': $TotalMatches matches across $Tasks tasks ($EffParallelism concurrent VMs = $TotalVcpus Spot vCPUs on $MachineType / $BootDiskType)..." -ForegroundColor Cyan
 
   Invoke-GcloudStream -ArgsList @(
     "batch", "jobs", "submit", $JobName,
@@ -171,14 +177,15 @@ if (-not $DownloadOnly) {
     Start-Sleep -Seconds 20
     $StatusJson = Invoke-GcloudJson -ArgsList @("batch", "jobs", "describe", $JobName, "--project=$ProjectId", "--location=$Region", "--format=json")
     $State = $StatusJson.status.state
-    $Counts = $StatusJson.status.taskGroups.'group0'.counts
-    $Succeeded = if ($Counts.SUCCEEDED) { $Counts.SUCCEEDED } else { 0 }
-    $Running = if ($Counts.RUNNING) { $Counts.RUNNING } else { 0 }
-    $Failed = if ($Counts.FAILED) { $Counts.FAILED } else { 0 }
+    $Group0 = if ($StatusJson.status -and $StatusJson.status.taskGroups) { $StatusJson.status.taskGroups.'group0' } else { $null }
+    $Counts = if ($Group0) { $Group0.counts } else { $null }
+    $Succeeded = if ($Counts -and $Counts.SUCCEEDED) { $Counts.SUCCEEDED } else { 0 }
+    $Running = if ($Counts -and $Counts.RUNNING) { $Counts.RUNNING } else { 0 }
+    $Failed = if ($Counts -and $Counts.FAILED) { $Counts.FAILED } else { 0 }
     Write-Host ("  [{0}] state={1} | succeeded={2}/{3} | running={4} | failed={5}" -f (Get-Date -Format "HH:mm:ss"), $State, $Succeeded, $Tasks, $Running, $Failed)
     if ($State -eq "SUCCEEDED") { break }
     if ($State -in @("FAILED", "CANCELLED", "DELETION_IN_PROGRESS")) {
-      throw "Cloud Batch job '$JobName' ended in state '$State'. Inspect logs: gcloud logging read 'labels.job_uid=""$($StatusJson.uid)""' --project=$ProjectId --limit=50"
+      throw "Cloud Batch job '$JobName' ended in state '$State'. Inspect logs: gcloud.cmd logging read ""labels.job_uid='$($StatusJson.uid)'"" --project=$ProjectId --limit=50"
     }
   }
 }
@@ -187,12 +194,16 @@ New-Item -ItemType Directory -Force -Path $LocalShardDir | Out-Null
 Write-Host "==> Downloading compressed shards & manifests from $GcsRunUri to $LocalShardDir..." -ForegroundColor Cyan
 Invoke-GcloudStream -ArgsList @("storage", "cp", "$GcsRunUri/*", "$LocalShardDir/", "--project=$ProjectId")
 
-$ZstFiles = Get-ChildItem -Path $LocalShardDir -Filter "*.bin.zst"
-if ($ZstFiles.Count -gt 0 -and (Get-Command zstd -ErrorAction SilentlyContinue)) {
-  Write-Host "==> Decompressing $($ZstFiles.Count) .bin.zst shards locally via zstd..." -ForegroundColor Cyan
-  foreach ($zf in $ZstFiles) {
-    $OutBin = $zf.FullName.Substring(0, $zf.FullName.Length - 4)
-    & zstd -d -f -q $zf.FullName -o $OutBin
+$ZstFiles = @(Get-ChildItem -Path $LocalShardDir -Filter "*.bin.zst" -ErrorAction SilentlyContinue)
+if ($ZstFiles.Count -gt 0) {
+  if (Get-Command zstd -ErrorAction SilentlyContinue) {
+    Write-Host "==> Decompressing $($ZstFiles.Count) .bin.zst shards locally via zstd CLI..." -ForegroundColor Cyan
+    foreach ($zf in $ZstFiles) {
+      $OutBin = $zf.FullName.Substring(0, $zf.FullName.Length - 4)
+      & zstd -d -f -q $zf.FullName -o $OutBin
+    }
+  } else {
+    Write-Host "==> Note: 'zstd' CLI not on PATH; train-nn.py will decompress .bin.zst via Python 'zstandard' package (run 'pip install zstandard' if not yet installed)." -ForegroundColor Yellow
   }
 }
 
