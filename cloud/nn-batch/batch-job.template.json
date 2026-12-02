@@ -2,13 +2,13 @@
   "taskGroups": [
     {
       "taskCount": 8,
-      "parallelism": 8,
+      "parallelism": 2,
       "taskSpec": {
         "maxRetryCount": 2,
         "maxRunDuration": "36000s",
         "computeResource": {
           "cpuMilli": 16000,
-          "memoryMib": 28672
+          "memoryMib": 24576
         },
         "volumes": [
           {
@@ -58,7 +58,7 @@
           "machineType": "__MACHINE_TYPE__",
           "provisioningModel": "SPOT",
           "bootDisk": {
-            "type": "pd-balanced",
+            "type": "hyperdisk-balanced",
             "sizeGb": 30
           }
         }

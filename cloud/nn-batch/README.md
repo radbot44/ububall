@@ -19,44 +19,57 @@ Stateless horizontal shard-generation suite pairing cheap **Google Cloud Batch S
 
 ## 2. Canary Verification (< $0.10 of Credit, ~3 Minutes)
 
+Add `-BuildImage` on the first run (or whenever `shared/` or `scripts/` change) to build and push the shard-generator image.
+
 ```powershell
 pwsh scripts/cloud-nn-run.ps1 `
   -ProjectId "<your-project-id>" `
   -RunId "canary-v3" `
   -BuildImage `
   -Tasks 2 `
+  -Parallelism 2 `
   -MatchesPerTask 32 `
-  -MachineType "c4a-highcpu-4" `
+  -MachineType "e2-highcpu-4" `
   -Epochs 5 `
   -TrainAfterDownload
 ```
 
-## 3. Full 40,000-Match Custom Ballistic Production Run (~5 Hours on 128 Spot vCPUs, ~$14.71 Credit)
+## 3. Full Custom Ballistic Production Run (Gen-1, 24,000 Matches)
 
 ```powershell
 # Gen-1 (heuristic mixed teacher across all 8 Custom Game families)
 pwsh scripts/cloud-nn-run.ps1 `
   -ProjectId "<your-project-id>" `
   -RunId "m5-v3-gen1" `
-  -Tasks 8 `
-  -MatchesPerTask 5000 `
+  -Tasks 24 `
+  -Parallelism 2 `
+  -MatchesPerTask 1000 `
   -Seed 100001 `
   -Mode "custom-v3" `
   -Preset "mixed" `
-  -MachineType "c4a-highcpu-16" `
+  -MachineType "e2-highcpu-16" `
+  -Epochs 25 `
   -TrainAfterDownload
+```
 
-# Optional Gen-2 (self-play / hybrid Ballistic teacher distillation on disjoint seeds 200001+)
+- `-MatchesPerTask 1000` makes each task finish (and write its shards and `manifest_tNNN.json`) roughly every 2 hours, well under the template's 10-hour `maxRunDuration`, so a preempted Spot VM loses at most one task's work.
+- `-Parallelism 2` (32 concurrent vCPUs) fits the default regional quota. Once `CPUS_ALL_REGIONS` is raised to 128, `-Parallelism 8` runs the same job four times as fast.
+- Each task plays its own disjoint seed range (`Seed + taskIndex * MatchesPerTask`), so the 24 tasks cover seeds 100,001 to 124,000.
+
+```powershell
+# Optional Gen-2 (hybrid Ballistic teacher distillation on disjoint seeds 200001+)
 pwsh scripts/cloud-nn-run.ps1 `
   -ProjectId "<your-project-id>" `
   -RunId "m5-v3-gen2" `
-  -Tasks 8 `
-  -MatchesPerTask 5000 `
+  -Tasks 24 `
+  -Parallelism 2 `
+  -MatchesPerTask 1000 `
   -Seed 200001 `
   -Mode "custom-v3" `
   -Preset "strong" `
   -TeacherWeights "web/assets/ububall-net-custom.bin" `
-  -MachineType "c4a-highcpu-16" `
+  -MachineType "e2-highcpu-16" `
+  -Epochs 25 `
   -TrainAfterDownload
 ```
 

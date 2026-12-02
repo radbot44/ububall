@@ -1,9 +1,17 @@
 # Builds a multi-architecture (linux/amd64 + linux/arm64) image in Cloud Build so jobs can run on
-# either Google Axion ARM64 Spot VMs (c4a-highcpu, lowest $/vCPU-hr) or Intel x86 Spot VMs (c4-highcpu).
+# either Google Axion ARM64 Spot VMs (c4a-highcpu, lowest $/vCPU-hr) or x86 Spot VMs (c4-highcpu, e2-highcpu, n2d-highcpu).
 steps:
   - name: 'gcr.io/cloud-builders/docker'
+    id: 'setup-qemu'
+    args: ['run', '--privileged', '--rm', 'tonistiigi/binfmt', '--install', 'all']
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'create-builder'
     args: ['buildx', 'create', '--name', 'multiarch', '--driver', 'docker-container', '--use']
   - name: 'gcr.io/cloud-builders/docker'
+    id: 'bootstrap-builder'
+    args: ['buildx', 'inspect', '--bootstrap']
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-and-push'
     args:
       - 'buildx'
       - 'build'
@@ -14,6 +22,7 @@ steps:
       - '${_IMAGE_URI}'
       - '--push'
       - '.'
+timeout: '1800s'
 options:
   machineType: 'E2_HIGHCPU_8'
   logging: CLOUD_LOGGING_ONLY
