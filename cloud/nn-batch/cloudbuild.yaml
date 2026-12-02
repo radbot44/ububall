@@ -1,0 +1,19 @@
+# Builds a multi-architecture (linux/amd64 + linux/arm64) image in Cloud Build so jobs can run on
+# either Google Axion ARM64 Spot VMs (c4a-highcpu, lowest $/vCPU-hr) or Intel x86 Spot VMs (c4-highcpu).
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['buildx', 'create', '--name', 'multiarch', '--driver', 'docker-container', '--use']
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'buildx'
+      - 'build'
+      - '--platform=linux/amd64,linux/arm64'
+      - '-f'
+      - 'cloud/nn-batch/Dockerfile'
+      - '-t'
+      - '${_IMAGE_URI}'
+      - '--push'
+      - '.'
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: CLOUD_LOGGING_ONLY

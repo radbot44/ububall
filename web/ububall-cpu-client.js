@@ -16,7 +16,8 @@
     return {
       cancel() { cancel(); },
       dispose() { disposed = true; cancel(); dropIdle(); },
-      hasNeuralWeights(pulse = false) {
+      // Whether a Ballistic model covers `rules` (resolved match rules).
+      hasNeuralWeights(rules) {
         return new Promise(resolve => {
           let worker, timer, done = false;
           const finish = (available, keep = false) => {
@@ -39,7 +40,7 @@
             worker.onmessage = ({ data }) => finish(data?.hasNeuralWeights === true, true);
             worker.onerror = worker.onmessageerror = failed;
             timer = setTimeout(failed, TIMEOUT_MS);
-            worker.postMessage({ checkNeuralWeights: true, pulse });
+            worker.postMessage({ checkNeuralWeights: true, rules });
           } catch { failed(); }
         });
       },

@@ -1,0 +1,15 @@
+.git
+.github
+.claude
+node_modules
+personal
+dist
+mobile
+web
+server
+test
+docs
+*.ps1
+*.ububall
+*.zip
+.dev.vars*

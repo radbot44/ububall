@@ -10,9 +10,10 @@ const Rules = require('../shared/ububall-rules.js');
 const R = require('../shared/ububall-replay.js');
 const U = require('../shared/ubu.js');
 const S = require('./cpu-simulation.cjs');
-const { roles } = require('../shared/cpu/constants.js');
-const { buildOpponentResponses } = require('../shared/cpu/opponent.js');
-const { planBasinKey } = require('../shared/cpu/evaluate.js');
+// The shared/cpu modules are per-world factories; use the CPU of the state's own world.
+const roles = (state, ...args) => C.forRules(state.rules).roles(state, ...args);
+const buildOpponentResponses = (state, ...args) => C.forRules(state.rules).buildOpponentResponses(state, ...args);
+const { planBasinKey } = C;
 
 const origins = ['god', 'policy', 'ballistic'];
 const ablations = {

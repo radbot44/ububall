@@ -2736,39 +2736,60 @@
   const ballisticTier = cpuLevels.querySelector('[data-tier="ballistic"]');
   const ballisticRadio = ballisticTier.querySelector('input');
   const godRadio = cpuLevels.querySelector('[value="god"]');
-  const checkedModels = new Map(), availableModels = new Set();
+  const checkedModels = new Map(), availableModels = new Map();
   let preferBallistic = false;
   cpuLevels.addEventListener('change', () => { preferBallistic = ballisticRadio.checked; });
 
-  // Ballistic's models know only the standard 3v3 roster, rink, goals and ice, in timed (Pulse) or settled turns.
-  const neuralWorld = rules => Boolean(rules) && P.forWorld(ububallRules.world(rules)) === P && ububallRules.rosterLayout(rules).standard && !ububallMatch.victoryActive(rules);
+  // Ballistic plays the standard 3v3 game with its Standard and Pulse specialists and other rules with the
+  // custom model when that model's capabilities cover them. The CPU worker answers for the exact rules.
+  const ballisticKey = rules => JSON.stringify([rules.defaults, rules.settings]);
   function hasBallisticWeights(rules) {
-    return Boolean(rules) && neuralWorld(rules) && availableModels.has(ububallMatch.timedTurns(rules));
+    return Boolean(rules) && availableModels.get(ballisticKey(rules)) === true;
   }
   function syncBallisticOption() {
-    const available = hasBallisticWeights(chosenRules());
+    const rules = chosenRules();
+    if (rules && !checkedModels.has(ballisticKey(rules))) void checkBallistic(rules);
+    const available = hasBallisticWeights(rules);
     ballisticTier.hidden = !available;
     if (available && preferBallistic) ballisticRadio.checked = true;
     if (!available && ballisticRadio.checked) godRadio.checked = true;
   }
   function checkBallistic(rules) {
-    if (!neuralWorld(rules)) return Promise.resolve(false);
-    const pulse = ububallMatch.timedTurns(rules);
-    if (!checkedModels.has(pulse)) {
-      checkedModels.set(pulse, cpuClient.hasNeuralWeights(pulse).then(available => {
-        if (available) availableModels.add(pulse);
+    if (!rules) return Promise.resolve(false);
+    const key = ballisticKey(rules);
+    if (!checkedModels.has(key)) {
+      // Custom rules can change on every edit; keep the answers bounded.
+      if (checkedModels.size >= 64) { checkedModels.clear(); availableModels.clear(); }
+      checkedModels.set(key, cpuClient.hasNeuralWeights(rules).then(available => {
+        availableModels.set(key, available);
         if (setupFor === 'cpu') syncBallisticOption();
         updateHome();
         return available;
       }));
     }
-    return checkedModels.get(pulse);
+    return checkedModels.get(key);
+  }
+  // A resumed Ballistic match whose rules no model here covers asks before playing on against Ububall God.
+  async function confirmResumedBallistic() {
+    if (cpuLevel !== 'ballistic' || await checkBallistic(fieldView.rules).catch(() => false) || cpuLevel !== 'ballistic') return;
+    const dialog = gameUi.blocking({
+      title: 'Ballistic unavailable',
+      message: 'This match was against Ballistic, but no Ballistic model on this device covers its rules. Continue the match against Ububall God?',
+      confirmLabel: 'Continue with Ububall God',
+      onConfirm: () => {
+        dialog.close();
+        dialog.remove();
+        cpuLevel = 'god';
+        const radio = document.querySelector('input[name="cpu-level"][value="god"]');
+        if (radio) radio.checked = true;
+        if (phase === 'plan') saveActiveMatch();
+        updateHome();
+      }
+    });
   }
   for (const rule of ububallMatch.RULES) $('rule-' + rule).addEventListener('change', () => {
     syncSetupLineup();
-    if (rule === 'pulse' && setupFor === 'cpu') {
-      void checkBallistic(chosenRules());
-    }
+    if (setupFor === 'cpu') void checkBallistic(chosenRules());
   });
   function openSetup(step, purpose = 'cpu', mode = cpuMode, level = cpuLevel, team = roster, rules = purpose === 'cpu' ? cpuRules : null) {
     setQuickPlayStatus('');
@@ -3154,6 +3175,7 @@
     restoredMatch = restoreActiveMatch();
     if (!restoredMatch) newMatch(false, draft, { standby: true });
     else if (phase === 'plan') maybeAutoIdleTurn();
+    if (restoredMatch) void confirmResumedBallistic();
     if (isMatchShot()) fitOrientation();
     if (!restoredMatch && lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(lastCpuSetup));
   } else if (history.state?.match) {

@@ -138,11 +138,40 @@ foreach ($mode in @('standard', 'pulse')) {
 }
 ```
 
-Any ruleset with Pulse uses `ububall-net-pulse.bin`. Other rulesets use `ububall-net-standard.bin`. If that specialist is missing or incompatible, the browser tries the general `ububall-net.bin`. To compare a specialist with parallel simulator workers, set `weightsPath` on the Ballistic profile and pass the matching `--mode`.
+In the standard 3v3 game (standard rink, goals, ice and tuning, no clock, turn limit, margin or Deuce), any ruleset with Pulse uses `ububall-net-pulse.bin` and other rulesets use `ububall-net-standard.bin`. If that specialist is missing or incompatible, the browser tries the general `ububall-net.bin`, then the custom model below. Every other ruleset uses `ububall-net-custom.bin` when its declared capabilities cover the rules. To compare a specialist with parallel simulator workers, set `weightsPath` on the Ballistic profile and pass the matching `--mode`.
 
 Regenerate v1 shards before training v2. The trainer requires the v2 shard manifest, and the worker requires a v2 model with the current physics version and finite weights. After training, restart `npm run dev` to copy the model assets to the public directory, then reload the game.
 
 The optional `--policy-focus pulse` setting emphasizes Pulse examples with an immediate goal for either side, a moving loose-ball race, a defensive Guard, or a charged Super use. It caps the combined policy weight at twice the normal weight. Value targets and validation loss use the same settings as the default `--policy-focus uniform`. Train both variants on the same shards and use separate output paths before comparing them in Ballistic.
+
+## Custom Ballistic (UBNN format 3)
+
+UBNN format 3 plays custom games with 1 to 8 ubus a side. `shared/cpu/nn.js` keeps format 2 for the shipped Standard and Pulse specialists unchanged and adds format 3 beside it; `C.modelSupportsRules(model, rules)` decides which model may play a ruleset. Weight files, shards and their manifests carry their own format number, independent of the replay format and physics version.
+
+**Weights.** A 24-byte header (`UBNN`, format 3, hidden width, 944 inputs, 3 layers, physics version, rules defaults, capability mask) is followed by the same float16 trunk as format 2 with a 48-output policy head. The capability mask names the rules families the model was trained on: `1` rosters and formations, `2` rink and goal geometry, `4` ball, ubu, ice, contact, surface and stat-balance physics, `8` Supers and mechanics, `16` clock, turn limit, margin, Deuce and tiebreak. A model plays a ruleset only if its physics version matches, the ruleset's defaults version is no newer than the model's, and every changed setting's family is in the mask. Classic, Pulse and Blitz need no bit. Blitz's planning clock is not an input, so Blitz shares weights.
+
+**Observation (944).** Each team has eight ranked slots `[attacker, defender, support_0..support_5]`: the defender is the available ubu nearest its own goal's mouth, the attacker the available ubu nearest the ball, then supports by ball distance. Each slot has 52 channels: occupied and can-act masks, position, motion, card and stun (projected through multi-turn penalties and Knockout stuns when the search evaluates a settled position), daze, meter, Super readiness under the threshold and per-Super switches, all stats and personality, the goal it attacks, its kickoff spot, its role, and whether it may Guard where it stands. Empty slots are all zero. The ball block measures distances to each goal's actual mouth. The context block holds both goals' width, offset, depth and crease, the rink's size and corners, score, goals still needed under the margin and Deuce, overtime, the live clock and turn limit, the tiebreak, crease warnings and corner fouls. The last 60 channels encode the effective movement and mechanic rules relative to Standard. The policy decodes one move per controllable ubu back to its own slot. Disabled Guard and unavailable or disabled Supers are never emitted, and stunned or carded ubus hold.
+
+**Symmetry.** The encoding is a horizontal reflection: the encoded team always attacks `+x` and its own goal keeps its offset sign. A seat-1 view (`M.rulesForSeat`, a 180-degree rotation) therefore equals the seat-0 encoding composed with the vertical reflection. Training reflects the 89 observation and 16 policy channels listed as `Y_FLIP_OBS_V3` and `Y_FLIP_POL_V3`, which include the goal offsets, the kickoff spots and the corner's side. `test/ububall-nn.test.js` checks all three identities exactly on uneven rosters with asymmetric goals and manual formations.
+
+**Value targets.** Rows are labeled per scoreless segment: `+1`/`-1` for the side that scores next, `+0.65`/`-0.65` when a clock or turn cap ends the match on a lead, `0` for a formal draw or a stalemate of at least 30 settled or 90 timed turns, and masked (`-2`) for shorter truncated segments and for turns with exploration noise (whose policy target is still the unperturbed teacher plan). The trainer turns a label `s` and its turns to resolution `t` into `[win, loss, draw]` with `edge = s (0.5 + 0.5 gamma^t)`. Policy sub-losses are masked per slot by can-act, may-Guard and Super-ready.
+
+**Curriculum and seeds.** `--mode custom-v3` stratifies matches over eight families: anchor Standard and Pulse games (18%), small rosters (12%), large rosters (14%), uneven rosters (14%), offset and asymmetric goals (14%), extreme physics (10%), tuned or disabled Supers and mechanics (10%), and clock, turn limit and Deuce games (8%). Training seeds start at 100,000 (task `t` of `M` matches per task uses `100000 + tM` onward), hyperparameter sweeps use 800,000 to 849,999 and the final held-out report uses 900,000 to 949,999 (`nn-eval.cjs --held-out`).
+
+```powershell
+# One task of a Cloud Batch or Cloud Run Jobs array (or pass --task-index / --task-count):
+# writes shard_t003_w00.bin ... and manifest_t003.json beside the other tasks' files.
+$env:BATCH_TASK_INDEX = 3; $env:BATCH_TASK_COUNT = 64
+node scripts/nn-generate.cjs --mode custom-v3 --matches 500 --preset balanced --out personal/nn-custom-shards
+
+# Train on every task's manifest (.bin or .bin.zst shards); writes web/assets/ububall-net-custom.bin
+python scripts/train-nn.py --shards personal/nn-custom-shards --hidden 384 --epochs 25 --batch-size 4096
+
+# Paired, side-swapped Custom Ballistic versus Ububall God by family, with neural-path evidence
+node scripts/nn-eval.cjs --weights web/assets/ububall-net-custom.bin --mode custom-v3 --pairs 64 --preset god --trace-policy --held-out
+```
+
+`nn-generate.cjs --format 2` (the default outside `custom-v3`) still writes the 3v3 shards for the Standard and Pulse specialists. The evaluation report gives wins, losses, formal draws and safety-capped games by family, planning time per turn, turns over the 10-second worker timeout, turns that fell back to God, policy proposals seeded, chosen plans descended from a proposal, and learned value evaluations.
 
 ## Sweep trainer settings on existing Pulse shards
 

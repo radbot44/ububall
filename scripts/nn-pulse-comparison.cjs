@@ -8,11 +8,12 @@ const { spawnSync } = require('node:child_process');
 const C = require('../shared/ububall-cpu.js');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
-const NN = require('../shared/cpu/nn.js');
 const S = require('./cpu-simulation.cjs');
 const { makeMatchState, geomHintsFor } = require('./nn-generate.cjs');
 const { runReply } = require('./nn-policy-study.cjs');
-const { buildOpponentResponses } = require('../shared/cpu/opponent.js');
+// The shared/cpu modules are per-world factories; use the CPU of the state's own world.
+const NN = C;
+const buildOpponentResponses = (state, ...args) => C.forRules(state.rules).buildOpponentResponses(state, ...args);
 
 function observation(state, team, perm = [0, 1, 2]) {
   return Array.from(NN.encodeState(state, team, geomHintsFor(state, team), new Float32Array(NN.NN_INPUT_DIM), perm));

@@ -2,10 +2,16 @@
 """
 VRAM-Resident RTX 4090 PyTorch Trainer (+ Portable NumPy Fallback) for Ububall Neural CPU.
 
-Reads UBNN v2 binary shards from `personal/nn-shards/` (written by `scripts/nn-generate.cjs`),
-applies 2x vertical rink reflection augmentation (yielding 4x effective samples per simulated turn),
-trains `UbuballNet` (315 -> 256 -> 256 -> 256 residual LayerNorm + SiLU trunk -> Value[3] + Policy[18]),
-and exports little-endian float16 `UBNN` weights to `web/assets/ububall-net.bin`.
+Reads UBNN binary shards written by `scripts/nn-generate.cjs` (a single `manifest.json`, or the
+`manifest_t*.json` files of a Cloud Batch task array, with `.bin` or `.bin.zst` shards), applies
+vertical rink reflection augmentation, trains `UbuballNet` (residual LayerNorm + SiLU trunk ->
+Value[3] + Policy) and exports little-endian float16 `UBNN` weights.
+
+The weight format follows the shards' manifest:
+  - v2 (`--format 2`): standard 3v3 specialists, 315 inputs, 18 policy outputs, 16-byte header,
+    written to `web/assets/ububall-net.bin` by default.
+  - v3 (`--format 3`): custom games with 1..8 ubus a side, 944 inputs, 48 policy outputs, 24-byte
+    header with the rules defaults and capability mask, written to `web/assets/ububall-net-custom.bin`.
 
 Usage on RTX 4090 desktop:
   python scripts/train-nn.py --shards personal/nn-shards --epochs 25 --batch-size 4096
@@ -19,58 +25,136 @@ import argparse
 import json
 import math
 import os
+import shutil
 import struct
+import subprocess
 import time
 from pathlib import Path
 import numpy as np
 
 NN_MAGIC = b"UBNN"
-NN_FORMAT = 2
-SKATER_FLOATS = 47
-BALL_START = 6 * SKATER_FLOATS
-MATCH_START = BALL_START + 17
-INPUT_DIM = MATCH_START + 16
-POLICY_DIM = 18
 VALUE_DIM = 3
+
+# UBNN v2: standard 3v3 specialists.
+V2_SKATER_FLOATS = 47
+V2_BALL_START = 6 * V2_SKATER_FLOATS
+V2_MATCH_START = V2_BALL_START + 17
+V2_INPUT_DIM = V2_MATCH_START + 16
+V2_POLICY_DIM = 18
+# Exact signed channels negated under vertical reflection (y -> 600 - y)
+Y_FLIP_OBS_V2 = [
+    *(i * V2_SKATER_FLOATS + k for i in range(6) for k in (1, 3, 4)),
+    *(V2_BALL_START + k for k in (1, 3, 4, 16)),
+]
+Y_FLIP_POL_V2 = [1, 3, 7, 9, 13, 15]
+
+# UBNN v3: custom games, eight ranked slots a side (shared/cpu/nn.js, docs/cpu-simulation.md).
+V3_SLOTS = 8
+V3_SKATER_FLOATS = 52
+V3_BALL_START = 2 * V3_SLOTS * V3_SKATER_FLOATS  # 832
+V3_INPUT_DIM = 944
+V3_POLICY_DIM = 48
+CAP_ALL_FAMILIES = 0x1F
+# Signed channels negated by a vertical reflection about the rink's centre line, goals and formations included.
+Y_FLIP_OBS_V3 = [3, 5, 6, 45, 47, 55, 57, 58, 97, 99, 107, 109, 110, 149, 151, 159, 161, 162, 201, 203, 211, 213, 214, 253, 255, 263, 265, 266, 305, 307, 315, 317, 318, 357, 359, 367, 369, 370, 409, 411, 419, 421, 422, 461, 463, 471, 473, 474, 513, 515, 523, 525, 526, 565, 567, 575, 577, 578, 617, 619, 627, 629, 630, 669, 671, 679, 681, 682, 721, 723, 731, 733, 734, 773, 775, 783, 785, 786, 825, 827, 833, 835, 836, 843, 845, 849, 856, 860, 879]
+Y_FLIP_POL_V3 = [1, 3, 7, 9, 13, 15, 19, 21, 25, 27, 31, 33, 37, 39, 43, 45]
+
+# The active layout, set by configure_format() from the shard manifest.
+NN_FORMAT = 2
+SLOTS = 3
+SKATER_FLOATS = V2_SKATER_FLOATS
+BALL_START = V2_BALL_START
+MATCH_START = V2_MATCH_START
+INPUT_DIM = V2_INPUT_DIM
+POLICY_DIM = V2_POLICY_DIM
 NEXT_GOAL = INPUT_DIM + POLICY_DIM
 TURNS_TO_GOAL = NEXT_GOAL + 1
 ROW_FLOATS = TURNS_TO_GOAL + 1
-
-# Exact signed channels negated under vertical reflection (y -> 600 - y)
-Y_FLIP_OBS = [
-    *(i * SKATER_FLOATS + k for i in range(6) for k in (1, 3, 4)),
-    *(BALL_START + k for k in (1, 3, 4, 16)),
-]
-Y_FLIP_POL = [1, 3, 7, 9, 13, 15]
+Y_FLIP_OBS = Y_FLIP_OBS_V2
+Y_FLIP_POL = Y_FLIP_POL_V2
 
 
-def load_shards(shard_dir: Path):
-    manifest_path = shard_dir / "manifest.json"
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"Missing {manifest_path}. Generate UBNN v{NN_FORMAT} shards with npm run nn:gen.")
-    meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+def configure_format(fmt: int) -> None:
+    global NN_FORMAT, SLOTS, SKATER_FLOATS, BALL_START, INPUT_DIM, POLICY_DIM, NEXT_GOAL, TURNS_TO_GOAL, ROW_FLOATS, Y_FLIP_OBS, Y_FLIP_POL
+    if fmt == 2:
+        NN_FORMAT, SLOTS, SKATER_FLOATS, BALL_START = 2, 3, V2_SKATER_FLOATS, V2_BALL_START
+        INPUT_DIM, POLICY_DIM, Y_FLIP_OBS, Y_FLIP_POL = V2_INPUT_DIM, V2_POLICY_DIM, Y_FLIP_OBS_V2, Y_FLIP_POL_V2
+    elif fmt == 3:
+        NN_FORMAT, SLOTS, SKATER_FLOATS, BALL_START = 3, V3_SLOTS, V3_SKATER_FLOATS, V3_BALL_START
+        INPUT_DIM, POLICY_DIM, Y_FLIP_OBS, Y_FLIP_POL = V3_INPUT_DIM, V3_POLICY_DIM, Y_FLIP_OBS_V3, Y_FLIP_POL_V3
+    else:
+        raise ValueError(f"Unsupported UBNN format {fmt}.")
+    NEXT_GOAL = INPUT_DIM + POLICY_DIM
+    TURNS_TO_GOAL = NEXT_GOAL + 1
+    ROW_FLOATS = TURNS_TO_GOAL + 1
+
+
+def _ensure_decompressed(shard_dir: Path, filename: str) -> Path:
+    raw_path = shard_dir / filename
+    if raw_path.is_file():
+        return raw_path
+    zst_path = shard_dir / (filename + ".zst")
+    if not zst_path.is_file():
+        raise FileNotFoundError(f"Missing shard {raw_path} (and {zst_path})")
+    try:
+        import zstandard as zstd  # type: ignore
+        with open(zst_path, "rb") as src, open(raw_path, "wb") as dst:
+            zstd.ZstdDecompressor().copy_stream(src, dst)
+    except ImportError:
+        zstd_bin = shutil.which("zstd")
+        if not zstd_bin:
+            raise RuntimeError(f"Found compressed {zst_path} but neither `pip install zstandard` nor the `zstd` CLI is installed.")
+        subprocess.run([zstd_bin, "-d", "-f", "-q", str(zst_path), "-o", str(raw_path)], check=True)
+    return raw_path
+
+
+def load_shards(shard_dir: Path, fmt_arg: int | None = None):
+    """Loads `manifest.json` or the merged `manifest_t*.json` of a task array; configures the format."""
+    task_manifests = sorted(shard_dir.glob("manifest_t*.json"))
+    single = shard_dir / "manifest.json"
+    manifest_paths = task_manifests if task_manifests else ([single] if single.is_file() else [])
+    if not manifest_paths:
+        raise FileNotFoundError(f"No manifest.json or manifest_t*.json in {shard_dir}. Generate shards with scripts/nn-generate.cjs.")
+    first = json.loads(manifest_paths[0].read_text(encoding="utf-8"))
+    fmt = int(first.get("format", 0))
+    if fmt_arg is not None and fmt_arg != fmt:
+        raise ValueError(f"--format {fmt_arg} does not match the UBNN v{fmt} shards in {shard_dir}.")
+    configure_format(fmt)
     expected = {"format": NN_FORMAT, "rowFloats": ROW_FLOATS, "inputDim": INPUT_DIM, "policyDim": POLICY_DIM}
-    if any(meta.get(key) != value for key, value in expected.items()):
-        raise ValueError(f"Incompatible UBNN shard manifest. Generate UBNN v{NN_FORMAT} shards with npm run nn:gen.")
-    phys_version = meta.get("physVersion")
+    phys_version = first.get("physVersion")
     if type(phys_version) is not int or not 0 < phys_version <= 0xFFFFFFFF:
-        raise ValueError(f"Invalid physics version in {manifest_path}.")
+        raise ValueError(f"Invalid physics version in {manifest_paths[0]}.")
+    rules_defaults = int(first.get("rulesDefaults", 3 if fmt >= 3 else 1))
+    capabilities = 0
+    modes = set()
 
-    entries = meta.get("shards")
-    if entries is None:
-        entries = [{"file": file.name} for file in shard_dir.glob("*.bin")]
-    entries = sorted(entries, key=lambda entry: entry["file"])
-    files = [shard_dir / entry["file"] for entry in entries]
-    if not files:
-        raise FileNotFoundError(f"No .bin shards found in {shard_dir}. Run `npm run nn:gen` first.")
-
-    arrays = []
-    for fpath in files:
-        mm = np.memmap(fpath, dtype="<f4", mode="r")
-        if mm.size % ROW_FLOATS != 0:
-            raise ValueError(f"Shard {fpath} float count {mm.size} is not divisible by {ROW_FLOATS}.")
-        arrays.append(np.array(mm.reshape(-1, ROW_FLOATS), dtype=np.float32, copy=True))
-    return arrays, phys_version, str(meta.get("mode", "mixed")), entries
+    entries, arrays, seen = [], [], set()
+    for mpath in manifest_paths:
+        meta = json.loads(mpath.read_text(encoding="utf-8"))
+        if any(meta.get(key) != value for key, value in expected.items()) or meta.get("physVersion") != phys_version:
+            raise ValueError(f"Incompatible UBNN shard manifest {mpath}; every task must share format, shape and physics version.")
+        rules_defaults = max(rules_defaults, int(meta.get("rulesDefaults", rules_defaults)))
+        capabilities |= int(meta.get("capabilitiesMask", 0))
+        modes.add(str(meta.get("mode", "mixed")))
+        task_entries = meta.get("shards")
+        if task_entries is None:
+            task_entries = [{"file": file.name} for file in shard_dir.glob("*.bin")]
+        for entry in sorted(task_entries, key=lambda e: e["file"]):
+            for game in entry.get("games", []):
+                if game["seed"] in seen:
+                    raise ValueError(f"Duplicate match seed {game['seed']} across manifests ({mpath}); check the --task-index seed offsets.")
+                seen.add(game["seed"])
+            fpath = _ensure_decompressed(shard_dir, entry["file"])
+            mm = np.memmap(fpath, dtype="<f4", mode="r")
+            if mm.size % ROW_FLOATS != 0:
+                raise ValueError(f"Shard {fpath} float count {mm.size} is not divisible by {ROW_FLOATS}.")
+            arrays.append(np.array(mm.reshape(-1, ROW_FLOATS), dtype=np.float32, copy=True))
+            entries.append(entry)
+    if not arrays:
+        raise FileNotFoundError(f"No .bin shards listed in {shard_dir}. Run scripts/nn-generate.cjs first.")
+    mode = modes.pop() if len(modes) == 1 else "mixed"
+    meta = {"format": fmt, "rulesDefaults": rules_defaults, "capabilitiesMask": capabilities, "manifests": len(manifest_paths)}
+    return arrays, phys_version, mode, entries, meta
 
 
 def split_train_val(shards: list[np.ndarray], val_frac: float = 0.10, entries=None) -> tuple[np.ndarray, np.ndarray]:
@@ -111,9 +195,18 @@ def split_train_val(shards: list[np.ndarray], val_frac: float = 0.10, entries=No
     return data[:train_n], data[train_n:]
 
 
+EXPORT_META = {"rulesDefaults": 1, "capabilitiesMask": 0}
+
+
 def export_ubnn_tensors(tensors_f32: list[np.ndarray], out_path: Path, hidden_dim: int, phys_version: int) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    header = struct.pack("<4sHHHHI", NN_MAGIC, NN_FORMAT, hidden_dim, INPUT_DIM, 3, phys_version)
+    if NN_FORMAT == 3:
+        # 24-byte v3 header: the rules defaults and capability families the model was trained on.
+        header = struct.pack("<4sHHHHIII", NN_MAGIC, NN_FORMAT, hidden_dim, INPUT_DIM, 3, phys_version,
+                             EXPORT_META["rulesDefaults"], EXPORT_META["capabilitiesMask"])
+        assert len(header) == 24
+    else:
+        header = struct.pack("<4sHHHHI", NN_MAGIC, NN_FORMAT, hidden_dim, INPUT_DIM, 3, phys_version)
     total_params = 0
     with open(out_path, "wb") as f:
         f.write(header)
@@ -126,30 +219,27 @@ def export_ubnn_tensors(tensors_f32: list[np.ndarray], out_path: Path, hidden_di
 
 def build_soft_value_targets(next_goal: np.ndarray, turns_to_goal: np.ndarray, gamma: float = 0.985) -> tuple[np.ndarray, np.ndarray]:
     """
-    Smooths discounted next-goal outcomes into a 3-class distribution [p_score, p_concede, p_draw]
+    Smooths a signed outcome in [-1, +1] (+/-1 next goal, +/-0.65 a clock or turn cap won on score,
+    0 a formal draw or stalemate) discounted by turns to resolution into [p_score, p_concede, p_draw],
     so faster goals earn strictly higher value than long scrambles, plus a validity mask excluding
-    censored/perturbed rows marked with next_goal <= -1.5.
+    censored/perturbed rows marked with outcome <= -1.5. Exact for the v2 +/-1 and 0 labels.
     """
     n = len(next_goal)
     targets = np.zeros((n, 3), dtype=np.float32)
     valid = (next_goal > -1.5) & np.isfinite(next_goal)
     disc = np.power(gamma, np.clip(turns_to_goal, 0.0, 240.0)).astype(np.float32)
-    win = valid & (next_goal > 0.5)
-    loss = valid & (next_goal < -0.5)
-    draw = valid & ~(win | loss)
-
-    targets[win, 0] = 0.5 + 0.5 * disc[win]
-    targets[win, 2] = 1.0 - targets[win, 0]
-
-    targets[loss, 1] = 0.5 + 0.5 * disc[loss]
-    targets[loss, 2] = 1.0 - targets[loss, 1]
-
-    targets[draw, 2] = 1.0
+    s = np.clip(np.where(valid, next_goal, 0.0), -1.0, 1.0)
+    edge = np.where(valid, s * (0.5 + 0.5 * disc), 0.0).astype(np.float32)
+    targets[:, 0] = np.maximum(0.0, edge)
+    targets[:, 1] = np.maximum(0.0, -edge)
+    targets[:, 2] = np.where(valid, 1.0 - np.abs(edge), 0.0)
     return targets, valid.astype(np.float32)
 
 
 def pulse_policy_weights(data: np.ndarray, focus: str = "pulse") -> np.ndarray:
     """Upweight tactical Pulse rows using only UBNN v2 observations and labels."""
+    if NN_FORMAT != 2:
+        raise ValueError("--policy-focus applies to UBNN v2 Pulse shards only.")
     skaters = data[:, :BALL_START].reshape(-1, 6, SKATER_FLOATS)
     own = skaters[:, :3]
     plans = data[:, INPUT_DIM:NEXT_GOAL].reshape(-1, 3, 6)
@@ -266,17 +356,23 @@ def train_pytorch(
         val_per_row = -(y_val * log_probs).sum(dim=-1)
         val_loss = (val_per_row * y_vmask).sum() / y_vmask.sum().clamp_min(1.0)
 
-        p_pred = p_out.view(-1, 3, 6)
-        p_true = y_pol.view(-1, 3, 6)
-        own_sk = bx_in[:, : 3 * SKATER_FLOATS].view(-1, 3, SKATER_FLOATS)
-        active_bool = own_sk[:, :, 5] > 0.5
-        classic_bool = bx_in[:, BALL_START + 17 : BALL_START + 18] > 0.5
-        charged_bool = own_sk[:, :, 9] >= 0.999
-
-        grd_mask = active_bool.float()
+        p_pred = p_out.view(-1, SLOTS, 6)
+        p_true = y_pol.view(-1, SLOTS, 6)
+        own_sk = bx_in[:, : SLOTS * SKATER_FLOATS].view(-1, SLOTS, SKATER_FLOATS)
         not_guard = p_true[:, :, 5] < 0.5
+        if NN_FORMAT == 3:
+            # Per-slot masks from the observation: empty, stunned and carded slots cannot act; Guard and
+            # Supers count only where the rules and the meter allow them.
+            active_bool = own_sk[:, :, 1] > 0.5
+            grd_mask = (own_sk[:, :, 51] > 0.5).float()
+            sup_mask = (own_sk[:, :, 12] > 0.5).float()
+        else:
+            active_bool = own_sk[:, :, 5] > 0.5
+            classic_bool = bx_in[:, BALL_START + 17 : BALL_START + 18] > 0.5
+            charged_bool = own_sk[:, :, 9] >= 0.999
+            grd_mask = active_bool.float()
+            sup_mask = (active_bool & (~classic_bool) & charged_bool).float()
         pwr_mask = (active_bool & not_guard).float()
-        sup_mask = (active_bool & (~classic_bool) & charged_bool).float()
         moving_mask = (active_bool & not_guard & (p_true[:, :, 2] > 0.02)).float()
 
         if row_weights is not None:
@@ -391,8 +487,8 @@ def train_pytorch(
                     dec_correct += float(((pred_edge[decided_mask] * vrg[decided_mask]) > 0).float().sum())
                     dec_total += float(decided_mask.sum())
 
-                p_va_3 = p_va.float().view(-1, 3, 6)
-                p_true_3 = vbp.view(-1, 3, 6)
+                p_va_3 = p_va.float().view(-1, SLOTS, 6)
+                p_true_3 = vbp.view(-1, SLOTS, 6)
                 mv_m = (p_true_3[:, :, 5] < 0.5) & (p_true_3[:, :, 2] > 0.05)
                 if mv_m.any():
                     p_norm = F.normalize(p_va_3[:, :, 0:2], dim=-1)
@@ -562,17 +658,21 @@ def train_numpy_fallback(
         val_per_row = -np.sum(bv * np.log(np.clip(v_probs, 1e-7, 1.0)), axis=-1)
         val_loss = float((val_per_row * bm).sum() / vm_sum)
 
-        p3 = p_out.reshape(N, 3, 6)
-        t3 = bp.reshape(N, 3, 6)
-        own_sk = bx[:, : 3 * SKATER_FLOATS].reshape(N, 3, SKATER_FLOATS)
-        active = own_sk[:, :, 5] > 0.5
-        classic_m = bx[:, BALL_START + 17 : BALL_START + 18] > 0.5
-        charged = own_sk[:, :, 9] >= 0.999
-
-        grd_m = active.astype(np.float32)
+        p3 = p_out.reshape(N, SLOTS, 6)
+        t3 = bp.reshape(N, SLOTS, 6)
+        own_sk = bx[:, : SLOTS * SKATER_FLOATS].reshape(N, SLOTS, SKATER_FLOATS)
         not_grd = t3[:, :, 5] < 0.5
+        if NN_FORMAT == 3:
+            active = own_sk[:, :, 1] > 0.5
+            grd_m = (own_sk[:, :, 51] > 0.5).astype(np.float32)
+            sup_m = (own_sk[:, :, 12] > 0.5).astype(np.float32)
+        else:
+            active = own_sk[:, :, 5] > 0.5
+            classic_m = bx[:, BALL_START + 17 : BALL_START + 18] > 0.5
+            charged = own_sk[:, :, 9] >= 0.999
+            grd_m = active.astype(np.float32)
+            sup_m = (active & (~classic_m) & charged).astype(np.float32)
         pwr_m = (active & not_grd).astype(np.float32)
-        sup_m = (active & (~classic_m) & charged).astype(np.float32)
         mv = (active & not_grd & (t3[:, :, 2] > 0.02)).astype(np.float32)
 
         if row_weights is not None:
@@ -702,8 +802,8 @@ def train_numpy_fallback(
         dec_m = (np.abs(va_goal) > 0.5) & (va_goal > -1.5)
         sign_acc = float(np.mean((pred_edge[dec_m] * va_goal[dec_m]) > 0)) if dec_m.any() else 0.0
 
-        p3 = va_pout.reshape(-1, 3, 6)
-        t3 = va_pol.reshape(-1, 3, 6)
+        p3 = va_pout.reshape(-1, SLOTS, 6)
+        t3 = va_pol.reshape(-1, SLOTS, 6)
         mv_m = (t3[:, :, 5] < 0.5) & (t3[:, :, 2] > 0.05)
         if mv_m.any():
             pn = p3[:, :, 0:2] / np.maximum(1e-6, np.linalg.norm(p3[:, :, 0:2], axis=-1, keepdims=True))
@@ -757,7 +857,8 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description="Train Ububall Neural CPU model and export UBNN fp16 weights.")
     parser.add_argument("--shards", type=Path, default=root / "personal" / "nn-shards", help="Directory containing .bin shards")
-    parser.add_argument("--out", type=Path, default=root / "web" / "assets" / "ububall-net.bin", help="Output .bin weight path")
+    parser.add_argument("--out", type=Path, default=None, help="Output .bin weight path (default: web/assets/ububall-net.bin for v2, ububall-net-custom.bin for v3)")
+    parser.add_argument("--format", type=int, choices=[2, 3], default=None, help="Expected UBNN format (default: the shard manifest's)")
     parser.add_argument("--report", type=Path, default=root / "personal" / "nn-train-report.json", help="Training metrics JSON output")
     parser.add_argument("--hidden", type=int, default=256, help="Hidden trunk dimension (default: 256)")
     parser.add_argument("--epochs", type=int, default=20, help="Training epochs (default: 20)")
@@ -769,12 +870,17 @@ def main() -> None:
     parser.add_argument("--backend", choices=["auto", "torch", "numpy"], default="auto", help="Training backend")
     args = parser.parse_args()
 
-    shards, phys_version, shard_mode, entries = load_shards(args.shards)
+    shards, phys_version, shard_mode, entries, shard_meta = load_shards(args.shards, args.format)
+    if args.out is None:
+        args.out = root / "web" / "assets" / ("ububall-net-custom.bin" if NN_FORMAT == 3 else "ububall-net.bin")
+    EXPORT_META["rulesDefaults"] = shard_meta["rulesDefaults"]
+    EXPORT_META["capabilitiesMask"] = shard_meta["capabilitiesMask"]
     gamma = args.gamma if args.gamma is not None else (0.993 if "pulse" in shard_mode.lower() else 0.985)
     train_data, val_data = split_train_val(shards, val_frac=0.10, entries=entries)
     policy_weights = None if args.policy_focus == "uniform" else pulse_policy_weights(train_data, args.policy_focus)
     total_rows = len(train_data) + len(val_data)
-    print(f"[train-nn] Loaded {total_rows:,} rows across {len(shards)} shards ({len(train_data):,} train, {len(val_data):,} val), mode={shard_mode}, gamma={gamma}, physVersion={phys_version}")
+    print(f"[train-nn] Loaded UBNN v{NN_FORMAT}: {total_rows:,} rows across {len(shards)} shards from {shard_meta['manifests']} manifest(s) ({len(train_data):,} train, {len(val_data):,} val), mode={shard_mode}, gamma={gamma}, physVersion={phys_version}"
+          + (f", rulesDefaults={EXPORT_META['rulesDefaults']}, capabilities=0x{EXPORT_META['capabilitiesMask']:02x}" if NN_FORMAT == 3 else ""))
 
     use_torch = False
     if args.backend in ("auto", "torch"):
@@ -795,6 +901,10 @@ def main() -> None:
     res["trainRows"] = int(len(train_data))
     res["valRows"] = int(len(val_data))
     res["physVersion"] = phys_version
+    res["format"] = NN_FORMAT
+    if NN_FORMAT == 3:
+        res["rulesDefaults"] = EXPORT_META["rulesDefaults"]
+        res["capabilitiesMask"] = EXPORT_META["capabilitiesMask"]
     res["policyFocus"] = args.policy_focus
     if policy_weights is not None:
         res["policyWeights"] = {"upweightedRows": int((policy_weights > 1).sum()), "mean": float(policy_weights.mean())}

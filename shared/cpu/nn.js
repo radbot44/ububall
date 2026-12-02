@@ -3,7 +3,7 @@
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
   const {
-    P, M, HOLD, TWO_PI, RINK_LEFT, RINK_RIGHT, RINK_CX, RINK_CY
+    P, M, Rules, HOLD, TWO_PI, RINK_LEFT, RINK_RIGHT, RINK_CX, RINK_CY, teamRange
   } = K;
 
   const NN_MAGIC = 0x4e4e4255; // ASCII "UBNN" little-endian
@@ -143,7 +143,10 @@ module.exports = function build(K) {
    * Encodes any match state (or rollout projected state) into a canonical observation
    * where `team` always attacks toward +x, with zero heap allocations.
    */
-  function encodeObservation(bodies, fouls, team, hints, out = sharedObs, permOut = sharedPerm) {
+  function encodeObservation(bodies, fouls, team, hints, out = null, permOut = null) {
+    if (hints?.format === NN_FORMAT_V3) return encodeObservationV3(bodies, fouls, team, hints, out || sharedObsV3, permOut || sharedPermV3);
+    out ||= sharedObs;
+    permOut ||= sharedPerm;
     const dir = team === 0 ? 1 : -1;
     const rules = hints?.rules;
     const classic = hints?.classic !== undefined ? Boolean(hints.classic) : Boolean(rules && !M.supersOn(rules));
@@ -221,12 +224,15 @@ module.exports = function build(K) {
     return out;
   }
 
-  function encodeState(state, team, geomHints = null, out = sharedObs, permOut = sharedPerm) {
+  function encodeState(state, team, geomHints = null, out = null, permOut = null) {
     return encodeObservation(state.bodies, state.fouls, team, {
       rules: state.rules,
       stats: state.stats,
       scores: state.scores,
       roundTurns: state.roundTurns || 0,
+      clock: state.clock || 0,
+      turn: state.turn || 1,
+      overtime: state.overtime || null,
       ...(geomHints || {})
     }, out, permOut);
   }
@@ -254,6 +260,7 @@ module.exports = function build(K) {
   }
 
   function decodePolicyPlans(polOut, state, team, perm, classic = false, jitter = 0, random = Math.random) {
+    if (polOut.length === NN_V3_POLICY_DIM) return decodePolicyPlansV3(polOut, state, team, perm, classic, jitter, random);
     const dir = team === 0 ? 1 : -1;
     const ownStart = team * 3;
     const creaseWarned = Boolean(state.fouls?.crease?.[team]);
@@ -334,22 +341,29 @@ module.exports = function build(K) {
     const D = dv.getUint16(8, true);
     const layers = dv.getUint16(10, true);
     const physVersion = dv.getUint32(12, true);
-    if (format !== NN_FORMAT || D !== NN_INPUT_DIM || layers !== 3 || H < 16 || H > 2048) {
+    // v2: 16-byte header, standard 3v3 specialists. v3: 24-byte header adding the rules defaults and capabilities.
+    const v3 = format === NN_FORMAT_V3;
+    if (!(format === NN_FORMAT && D === NN_INPUT_DIM) && !(v3 && D === NN_V3_INPUT_DIM) || layers !== 3 || H < 16 || H > 2048) {
       throw new Error('Unsupported UBNN model shape.');
     }
+    const headerBytes = v3 ? 24 : 16;
+    if (ab.byteLength < headerBytes) throw new Error('Truncated UBNN weight file.');
+    const rulesDefaults = v3 ? dv.getUint32(16, true) : 1;
+    const capabilitiesMask = v3 ? dv.getUint32(20, true) : 0;
     if (!opts.ignorePhysVersion && physVersion !== P.VERSION) {
       return null;
     }
+    const polDim = v3 ? NN_V3_POLICY_DIM : NN_POLICY_DIM;
     const expectedParams =
       (D * H + H * 3) +
       2 * (H * H + H * 3) +
       (H * NN_VALUE_DIM + NN_VALUE_DIM) +
-      (H * NN_POLICY_DIM + NN_POLICY_DIM);
-    if (ab.byteLength < 16 + expectedParams * 2) {
+      (H * polDim + polDim);
+    if (ab.byteLength < headerBytes + expectedParams * 2) {
       throw new Error('Truncated UBNN weight file.');
     }
 
-    let off = 16;
+    let off = headerBytes;
     const take = n => {
       const arr = decodeF16Slice(dv, off, n, Boolean(opts.forceBitwise));
       if (!arr.every(Number.isFinite)) throw new Error('Non-finite UBNN weights.');
@@ -357,16 +371,16 @@ module.exports = function build(K) {
       return arr;
     };
     return {
-      format, D, H, layers, physVersion, paramCount: expectedParams,
+      format, D, H, layers, physVersion, rulesDefaults, capabilitiesMask, polDim, paramCount: expectedParams,
       sW: take(D * H), sb: take(H), sg: take(H), sbe: take(H),
       b1W: take(H * H), b1b: take(H), b1g: take(H), b1be: take(H),
       b2W: take(H * H), b2b: take(H), b2g: take(H), b2be: take(H),
       vW: take(H * NN_VALUE_DIM), vb: take(NN_VALUE_DIM),
-      pW: take(H * NN_POLICY_DIM), pb: take(NN_POLICY_DIM),
+      pW: take(H * polDim), pb: take(polDim),
       h0: new Float32Array(H),
       h1: new Float32Array(H),
       valLogits: new Float32Array(NN_VALUE_DIM),
-      polOut: new Float32Array(NN_POLICY_DIM)
+      polOut: new Float32Array(polDim)
     };
   }
 
@@ -379,10 +393,9 @@ module.exports = function build(K) {
     store.model = null;
   }
 
-  // Current models know only the standard rink, goals and ice; other worlds plan without them.
-  const NN_WORLD = P.forWorld(P.STANDARD_WORLD) === P;
+  // The configured or loaded model; search checks it against the match rules (modelSupportsRules).
   function getModel(config = null) {
-    if (!NN_WORLD || (config && config.nn === false)) return null;
+    if (config && config.nn === false) return null;
     if (config && config.nnModel) return config.nnModel;
     return store.model;
   }
@@ -449,18 +462,482 @@ module.exports = function build(K) {
 
     if (needPolicy) {
       polOut.set(model.pb);
-      const pW = model.pW;
+      const pW = model.pW, PD = polOut.length;
       for (let i = 0; i < H; i++) {
-        const hi = h0[i], r = i * NN_POLICY_DIM;
-        for (let j = 0; j < NN_POLICY_DIM; j++) polOut[j] += hi * pW[r + j];
+        const hi = h0[i], r = i * PD;
+        for (let j = 0; j < PD; j++) polOut[j] += hi * pW[r + j];
       }
     }
     return { value, pScore, pConcede, pDraw, polOut };
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // UBNN v3 (NN_FORMAT = 3): custom games with 1..8 ubus per side. See docs/cpu-simulation.md.
+  // Eight ranked slots per team [attacker, defender, support_0..support_5] with occupied/canAct
+  // masks, both goals, effective rules, and live score/clock/turn/deuce/overtime context.
+  // ---------------------------------------------------------------------------------------------
+  const NN_FORMAT_V3 = 3;
+  const MAX_SLOTS = 8;
+  const SKATER_V3_FLOATS = 52;
+  const BALL_V3_START = 2 * MAX_SLOTS * SKATER_V3_FLOATS; // 832
+  const CONTEXT_V3_START = BALL_V3_START + 20; // 852
+  const RULES_V3_START = CONTEXT_V3_START + 32; // 884
+  const NN_V3_INPUT_DIM = RULES_V3_START + 60; // 944
+  const NN_V3_POLICY_DIM = MAX_SLOTS * 6; // 48
+  const NN_V3_ROW_FLOATS = NN_V3_INPUT_DIM + NN_V3_POLICY_DIM + 2; // outcome, turnsToResolution
+  const NN_MAX_INPUT_DIM = Math.max(NN_INPUT_DIM, NN_V3_INPUT_DIM);
+  // Capability bits a v3 model declares for the rules families it was trained on.
+  const NN_CAPS = Object.freeze({ rosters: 1, rink: 2, physics: 4, supers: 8, victory: 16, all: 31 });
+  // Exact signed indices negated under vertical reflection about the rink's centre line (shared with train-nn.py).
+  const Y_FLIP_OBS_V3 = Object.freeze([3, 5, 6, 45, 47, 55, 57, 58, 97, 99, 107, 109, 110, 149, 151, 159, 161, 162, 201, 203, 211, 213, 214, 253, 255, 263, 265, 266, 305, 307, 315, 317, 318, 357, 359, 367, 369, 370, 409, 411, 419, 421, 422, 461, 463, 471, 473, 474, 513, 515, 523, 525, 526, 565, 567, 575, 577, 578, 617, 619, 627, 629, 630, 669, 671, 679, 681, 682, 721, 723, 731, 733, 734, 773, 775, 783, 785, 786, 825, 827, 833, 835, 836, 843, 845, 849, 856, 860, 879]);
+  const Y_FLIP_POL_V3 = Object.freeze([1, 3, 7, 9, 13, 15, 19, 21, 25, 27, 31, 33, 37, 39, 43, 45]);
+
+  const RINK_W = RINK_RIGHT - RINK_LEFT, RINK_H = P.rink.bottom - P.rink.top;
+  const HALF_W = RINK_W * 0.5, HALF_H = RINK_H * 0.5;
+  const RINK_DIAG = Math.hypot(RINK_W, RINK_H);
+  const GOALS_V3 = P.rink.goals;
+  const sharedPermV3 = new Int8Array(MAX_SLOTS);
+  const sharedOppPermV3 = new Int8Array(MAX_SLOTS);
+  const roleD = new Float64Array(MAX_SLOTS), roleI = new Int8Array(MAX_SLOTS);
+
+  function sitsOutNext(b) {
+    return Math.max(0, (b.penaltyTurns || 0) - 1) > 0 || Boolean(b.stunnedNext) || (b.stunTurns || 0) > 0;
+  }
+  // Next turn's card and stun once the ice settles (finishTurn's multi-turn penalties and Knockout stuns).
+  function cardedOf(b, projectSettled) { return projectSettled ? Math.max(0, (b.penaltyTurns || 0) - 1) > 0 : Boolean(b.carded); }
+  function stunnedOf(b, projectSettled) {
+    return projectSettled ? cardedOf(b, true) || Boolean(b.stunnedNext) || (b.stunTurns || 0) > 0 : Boolean(b.stunned);
+  }
+
+  /** Ranked slots for `side`: permOut[r] is a local index 0..count-1, or -1 for an empty slot. */
+  function roleOrderV3(bodies, side, start, count, slideX, slideY, bx, by, permOut, projectSettled = false) {
+    for (let r = 0; r < MAX_SLOTS; r++) permOut[r] = -1;
+    if (count <= 0) return permOut;
+    permOut[0] = 0;
+    if (count === 1) return permOut;
+    const all = (1 << count) - 1;
+    let activeMask = 0;
+    for (let i = 0; i < count; i++) {
+      const b = bodies[start + i];
+      if (projectSettled ? !sitsOutNext(b) : (!b.carded && !b.stunned)) activeMask |= 1 << i;
+    }
+    const pool = activeMask || all;
+    const gx = side ? RINK_RIGHT : RINK_LEFT, gy = GOALS_V3[side].mid;
+    let def = -1, bestDef = Infinity;
+    for (let i = 0; i < count; i++) {
+      if (!(pool & (1 << i))) continue;
+      const x = slideX ? slideX[start + i] : bodies[start + i].x, y = slideY ? slideY[start + i] : bodies[start + i].y;
+      const d = Math.hypot(x - gx, y - gy);
+      if (d < bestDef) { bestDef = d; def = i; }
+    }
+    let rest = pool & ~(1 << def);
+    if (!rest) rest = all & ~(1 << def);
+    let atk = -1, bestAtk = Infinity;
+    for (let i = 0; i < count; i++) {
+      if (!(rest & (1 << i))) continue;
+      const x = slideX ? slideX[start + i] : bodies[start + i].x, y = slideY ? slideY[start + i] : bodies[start + i].y;
+      const d = Math.hypot(x - bx, y - by);
+      if (d < bestAtk) { bestAtk = d; atk = i; }
+    }
+    permOut[0] = atk;
+    permOut[1] = def;
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      if (i === atk || i === def) continue;
+      const x = slideX ? slideX[start + i] : bodies[start + i].x, y = slideY ? slideY[start + i] : bodies[start + i].y;
+      const d = Math.hypot(x - bx, y - by);
+      let k = n++;
+      while (k > 0 && roleD[k - 1] > d) { roleD[k] = roleD[k - 1]; roleI[k] = roleI[k - 1]; k--; }
+      roleD[k] = d; roleI[k] = i;
+    }
+    for (let k = 0; k < n; k++) permOut[2 + k] = roleI[k];
+    return permOut;
+  }
+
+  // Kickoff formation spots for the rules (default radii), computed once per ruleset.
+  const kickoffCache = new WeakMap();
+  function kickoffSpotsOf(rules) {
+    let spots = kickoffCache.get(rules);
+    if (spots === undefined) {
+      try { spots = M.kickoffSpots(P, rules, null); } catch { spots = null; }
+      kickoffCache.set(rules, spots);
+    }
+    return spots;
+  }
+
+  // The 60 effective-rules channels (team-symmetric, reflection invariant; Blitz's planning clock excluded).
+  const rulesBlockCache = new WeakMap();
+  function rulesBlockOf(rules) {
+    let block = rulesBlockCache.get(rules);
+    if (block) return block;
+    block = new Float32Array(60);
+    const s = rules.settings;
+    const sp = s.supers || {}, mech = s.mechanics || {};
+    const ball = s.ball || {}, ubu = s.ubu || {}, ct = s.contact || {}, sf = s.surfaces || {}, bal = s.balance || {};
+    const on = (g, dflt = true) => (g?.enabled ?? dflt);
+    const supersOn = sp.enabled !== false;
+    let k = 0;
+    block[k++] = s.turn?.end === 'time' ? 1 : 0; // 884
+    block[k++] = 0; // 885: live turn ticks, written per observation
+    const equal = s.stats?.mode === 'equal';
+    block[k++] = equal ? 1 : 0;
+    block[k++] = equal ? -1 : ((s.stats?.strength ?? 100) - 100) / 100;
+    block[k++] = ((s.ice?.ballFriction ?? 85) - 85) / 160;
+    block[k++] = ((s.ice?.ubuFriction ?? 100) - 100) / 150;
+    block[k++] = ((ball.grip ?? 0.3) - 0.3) / 0.5; // 890
+    block[k++] = (ball.bounce ?? 1) - 1;
+    block[k++] = ((ball.drag ?? 0.00015) - 0.00015) / 0.0005;
+    block[k++] = ((ball.curve ?? 0.06) - 0.06) / 0.12;
+    block[k++] = ((ball.spinDecay ?? 5) - 5) / 20;
+    block[k++] = ((ubu.launch ?? 720) - 720) / 540; // 895
+    block[k++] = ((ubu.traction ?? 150) - 150) / 150;
+    block[k++] = ((ubu.grip ?? 0.3) - 0.3) / 0.5;
+    block[k++] = ((ubu.maxSpin ?? 20) - 20) / 20;
+    block[k++] = ((ubu.spinDecay ?? 5) - 5) / 20;
+    block[k++] = ((ubu.settledSpinDecay ?? 30) - 30) / 40;
+    block[k++] = ((ubu.curve ?? 0.06) - 0.06) / 0.12;
+    block[k++] = ((ct.bounce ?? 0.88) - 0.88) / 0.5; // 902
+    block[k++] = (ct.spinTransfer ?? 1) - 1;
+    block[k++] = (ct.strikePower ?? 0.5) - 0.5;
+    block[k++] = ((ct.strikeGain ?? 1) - 1) / 2;
+    block[k++] = ((ct.closeSpinGain ?? 2) - 2) / 3;
+    block[k++] = on(mech.spinStrike) ? 0 : -1;
+    const wall = sf.wall || {}, post = sf.post || {}, net = sf.net || {};
+    block[k++] = (wall.restitution ?? 0.82) - 0.82; // 908
+    block[k++] = ((wall.gripScale ?? 1) - 1) / 2;
+    block[k++] = (wall.meteorBank ?? true) ? 0 : -1;
+    block[k++] = (post.restitution ?? 0.96) - 0.96;
+    block[k++] = (net.restitution ?? 0.6) - 0.6;
+    block[k++] = (net.meteorBank ?? false) ? 1 : 0;
+    const meter = sp.meter || {};
+    block[k++] = supersOn ? 0 : -1; // 914
+    block[k++] = ((meter.spent ?? 100) - 100) / 100;
+    block[k++] = ((meter.threshold ?? 100) - 100) / 100;
+    block[k++] = ((meter.rate ?? 0.85) - 0.85) / 1.5;
+    block[k++] = (meter.durationScale ?? 1) - 1;
+    block[k++] = (meter.refundScale ?? 1) - 1;
+    block[k++] = ((meter.cooldownTicks ?? 360) - 360) / 720;
+    const superPower = [
+      ['stalwart', g => ((g.friction ?? 3) - 3) / 4],
+      ['knockout', g => ((g.stunTurns ?? 1) - 1) / 4],
+      ['sticky', g => ((g.holdTicks ?? 480) - 480) / 720],
+      ['cannonball', g => ((g.impulse ?? 1) - 1) / 2],
+      ['magnet', g => ((g.pull ?? 1000) - 1000) / 2000],
+      ['colossus', g => ((g.radius ?? 56.25) - 56.25) / 30],
+      ['shockwave', g => ((g.force ?? 1100) - 1100) / 2000],
+      ['ghost', g => ((g.ticks ?? 720) - 720) / 720]
+    ];
+    for (const [key, power] of superPower) { // 921..928
+      const g = sp[key] || {};
+      block[k++] = !supersOn || g.enabled === false ? -1 : power(g);
+    }
+    const m = key => mech[key] || {};
+    block[k++] = on(m('guard')) ? (m('guard').boost ?? 1.25) - 1.25 : -1; // 929
+    block[k++] = on(m('iron')) ? (m('iron').boost ?? 1.5) - 1.5 : -1;
+    block[k++] = on(m('fire')) ? ((m('fire').strength ?? 2.8) - 2.8) / 4 : -1;
+    block[k++] = on(m('fire')) ? (m('fire').threshold ?? 840 / 720) - 840 / 720 : 0;
+    block[k++] = on(m('drafting')) ? (m('drafting').frictionCut ?? 0.4) - 0.4 : -1;
+    block[k++] = on(m('daze')) ? (m('daze').max ?? 0.4) - 0.4 : -1;
+    block[k++] = on(m('passing')) ? (m('passing').redirect ?? 0.35) - 0.35 : -1;
+    block[k++] = on(m('checks')) ? (m('checks').gripBoost ?? 0.55) - 0.55 : -1;
+    block[k++] = on(m('rim')) ? (m('rim').bounceScale ?? 0.35) - 0.35 : -1;
+    block[k++] = on(m('crease')) ? ((m('crease').allowance ?? 1) - 1) / 4 : -1;
+    block[k++] = on(m('crease')) ? ((m('crease').penaltyTurns ?? 1) - 1) / 6 : 0; // 939
+    block[k++] = on(m('corner')) ? ((m('corner').stallTurns ?? 2) - 2) / 8 : -1;
+    block[k++] = (bal.size?.launch ?? -0.16) + 0.16;
+    block[k++] = (bal.carveDrive?.boost ?? 0.2) - 0.2;
+    block[k++] = (bal.temperedShot?.powerExp ?? 0.75) - 0.75;
+    if (k !== 60) throw new Error('UBNN v3 rules block size.');
+    rulesBlockCache.set(rules, block);
+    return block;
+  }
+
+  function writeSkaterV3(b, raw, side, slot, count, rank, dir, classic, sx, sy, projectSettled, fouls, rules, bx, by, out, base) {
+    const carded = cardedOf(b, projectSettled);
+    const stunned = stunnedOf(b, projectSettled);
+    const canAct = !carded && !stunned;
+    const halfDaze = Math.max(0.05, P.DAZE?.max || 0.4);
+    out[base] = 1;
+    out[base + 1] = canAct ? 1 : 0;
+    out[base + 2] = dir * (sx - RINK_CX) / HALF_W;
+    out[base + 3] = (sy - RINK_CY) / HALF_H;
+    out[base + 4] = dir * (projectSettled ? 0 : (b.vx || 0)) / 900;
+    out[base + 5] = (projectSettled ? 0 : (b.vy || 0)) / 900;
+    out[base + 6] = dir * (projectSettled ? 0 : (b.omega || 0)) / 30;
+    out[base + 7] = carded ? 1 : 0;
+    out[base + 8] = stunned ? 1 : 0;
+    const cardRem = projectSettled ? Math.max(0, (b.penaltyTurns || 0) - 1) : (b.carded ? Math.max(1, b.penaltyTurns || 1) : 0);
+    const stunRem = projectSettled ? ((b.stunnedNext || (b.stunTurns || 0) > 0) ? Math.max(1, b.stunTurns || 0) : 0)
+      : (b.stunned ? 1 + (b.stunTurns || 0) : 0);
+    out[base + 9] = Math.min(1, Math.max(cardRem, stunRem) / 6);
+    out[base + 10] = P.option('mechanics.daze.enabled', true) ? (b.daze || 0) / halfDaze : 0;
+    let meter = b.meter || 0;
+    if (projectSettled && !classic && (b.superActive || b.usedSuperThisTurn) && !b.superRefunded) {
+      const bonusRefund = (b.equippedSuper?.bonusRefund ?? b.superBonusRefund ?? 0) * P.option('supers.meter.masteryRefund', 1);
+      const whiff = !b.superHit ? (P.SUPER?.whiffRefund ?? 25) * P.option('supers.meter.refundScale', 1) : 0;
+      meter = Math.min(100, meter + bonusRefund + whiff);
+    }
+    const supKey = b.equippedSuper?.key;
+    const supEnabled = !classic && Boolean(b.equippedSuper) && P.superEnabled(supKey);
+    const superReady = canAct && supEnabled && meter >= P.option('supers.meter.threshold', 100);
+    out[base + 11] = classic ? 0 : meter / 100;
+    out[base + 12] = superReady ? 1 : 0;
+    out[base + 13] = (!projectSettled && b.holding) ? 1 : 0;
+    out[base + 14] = (!projectSettled && b.guarding) ? 1 : 0;
+    out[base + 15] = projectSettled ? 0 : Math.min(1, (b.ironCooldownTicks || 0) / Math.max(1, P.IRON_COOLDOWN_TICKS || 48));
+    out[base + 16] = (!projectSettled && !classic && b.superActive) ? Math.min(1, (b.superTicks || 0) / 720) : 0;
+    out[base + 17] = ((b.baseRadius ?? b.radius ?? 25) - 25) / 15;
+    out[base + 18] = Math.log2(Math.max(0.25, b.baseMass ?? b.mass ?? 3) / 3);
+    out[base + 19] = (P.launchSpeed(b) - 720) / 540;
+    out[base + 20] = ((b.baseReach ?? b.reach ?? 25) - 25) / 15;
+    out[base + 21] = (b.power ?? 1) - 1;
+    out[base + 22] = (b.curveMult ?? 1) - 1;
+    for (let s = 0; s < 8; s++) out[base + 23 + s] = 0;
+    if (supEnabled) {
+      const rawId = b.equippedSuper.id;
+      const sId = Number.isInteger(rawId) && rawId >= 0 && rawId < 8 ? rawId : SUPER_KEYS[supKey];
+      if (Number.isInteger(sId)) {
+        const activeBonus = (!projectSettled && SUPER_KEYS[b.superActive] === sId) ? 0.2 : 0;
+        out[base + 23 + sId] = 0.6 + 0.1 * (b.equippedSuper.level || 1) + activeBonus;
+      }
+    }
+    out[base + 31] = ((b.baseFriction ?? b.friction ?? 150) - 150) / 150;
+    out[base + 32] = ((b.maxSpin ?? 20) - 20) / 20;
+    out[base + 33] = ((b.grip ?? 0.3) - 0.3) / 0.3;
+    out[base + 34] = (b.baseBounciness ?? b.bounciness ?? 1) - 1;
+    out[base + 35] = (b.baseStrength ?? b.strength ?? 1) - 1;
+    out[base + 36] = (b.baseStability ?? b.stability ?? 1) - 1;
+    out[base + 37] = classic ? 0 : M.superStat(P, raw?.efficiency) - 1;
+    out[base + 38] = (b.synergyMult ?? 1) - 1;
+    out[base + 39] = (b.chemistryMult ?? 1) - 1;
+    const pers = b.personality;
+    out[base + 40] = (pers?.aggression ?? 31.5) / 63;
+    out[base + 41] = (pers?.creativity ?? 31.5) / 63;
+    out[base + 42] = (pers?.teamwork ?? 31.5) / 63;
+    out[base + 43] = (pers?.clutch ?? 31.5) / 63;
+    const atkGoalX = side ? RINK_LEFT : RINK_RIGHT;
+    out[base + 44] = dir * (atkGoalX - sx) / RINK_W;
+    out[base + 45] = (GOALS_V3[1 - side].mid - sy) / RINK_H;
+    const spot = kickoffSpotsOf(rules)?.[side]?.[slot];
+    out[base + 46] = spot ? dir * (spot.x - RINK_CX) / HALF_W : 0;
+    out[base + 47] = spot ? (spot.y - RINK_CY) / HALF_H : 0;
+    let atk = 0, def = 0;
+    if (count === 1) {
+      const ownGoalX = side ? RINK_RIGHT : RINK_LEFT;
+      const behind = side === 0 ? sx <= bx + 12 : sx >= bx - 12;
+      const danger = Math.abs(bx - ownGoalX) < RINK_W * 0.36 && !behind;
+      def = danger ? 1 : 0; atk = danger ? 0 : 1;
+    } else {
+      atk = rank === 0 ? 1 : 0; def = rank === 1 ? 1 : 0;
+    }
+    out[base + 48] = atk;
+    out[base + 49] = def;
+    out[base + 50] = count === 1 ? 1 : 0;
+    let inCrease = false;
+    if (fouls?.crease?.[side] && !carded && b.superActive !== 'stalwart') {
+      const g = GOALS_V3[side];
+      inCrease = Math.hypot(sx - (side ? RINK_RIGHT : RINK_LEFT), sy - g.mid) < g.crease;
+    }
+    const isStalwart = String(supKey || '').toLowerCase() === 'stalwart';
+    out[base + 51] = (canAct && P.option('mechanics.guard.enabled', true) && !(inCrease && !(superReady && isStalwart))) ? 1 : 0;
+  }
+
+  /** Team-canonical v3 observation (`team` attacks +x), zero allocations once a ruleset is cached. */
+  function encodeObservationV3(bodies, fouls, team, hints, out, permOut) {
+    const rules = hints.rules;
+    const s = rules.settings, v = s.victory;
+    const dir = team === 0 ? 1 : -1;
+    const classic = hints.classic !== undefined ? Boolean(hints.classic) : !M.supersOn(rules);
+    const slideX = hints.slideX || null, slideY = hints.slideY || null;
+    const projectSettled = Boolean(hints.zeroSettledVel);
+    const tr = teamRange(bodies, team);
+    const ball = bodies[tr.ball];
+    const bx = hints.pbx !== undefined ? hints.pbx : ball.x;
+    const by = hints.pby !== undefined ? hints.pby : ball.y;
+    roleOrderV3(bodies, team, tr.start, tr.count, slideX, slideY, bx, by, permOut, projectSettled);
+    roleOrderV3(bodies, 1 - team, tr.oppStart, tr.oppCount, slideX, slideY, bx, by, sharedOppPermV3, projectSettled);
+    const stats = hints.stats;
+    for (let r = 0; r < 2 * MAX_SLOTS; r++) {
+      const own = r < MAX_SLOTS, rank = own ? r : r - MAX_SLOTS;
+      const local = own ? permOut[rank] : sharedOppPermV3[rank];
+      const base = r * SKATER_V3_FLOATS;
+      if (local < 0) { out.fill(0, base, base + SKATER_V3_FLOATS); continue; }
+      const side = own ? team : 1 - team, count = own ? tr.count : tr.oppCount;
+      const idx = (own ? tr.start : tr.oppStart) + local;
+      const b = bodies[idx];
+      writeSkaterV3(b, stats?.[idx], side, local, count, rank, dir, classic,
+        slideX ? slideX[idx] : b.x, slideY ? slideY[idx] : b.y, projectSettled, fouls, rules, bx, by, out, base);
+    }
+
+    const B = BALL_V3_START;
+    const bvx = projectSettled ? 0 : (ball.vx || 0), bvy = projectSettled ? 0 : (ball.vy || 0), bom = projectSettled ? 0 : (ball.omega || 0);
+    const ownG = GOALS_V3[team], oppG = GOALS_V3[1 - team];
+    const ownGoalX = team ? RINK_RIGHT : RINK_LEFT, oppGoalX = team ? RINK_LEFT : RINK_RIGHT;
+    out[B] = dir * (bx - RINK_CX) / HALF_W;
+    out[B + 1] = (by - RINK_CY) / HALF_H;
+    out[B + 2] = dir * bvx / 1200;
+    out[B + 3] = bvy / 1200;
+    out[B + 4] = dir * bom / 25;
+    out[B + 5] = (!projectSettled && ball.onFire) ? 1 : 0;
+    out[B + 6] = projectSettled ? 0 : Math.min(1, (ball.fireTicks || 0) / Math.max(1, P.FIRE_TICKS || 60));
+    out[B + 7] = projectSettled ? 0 : (ball.pace || 0) / 1200;
+    out[B + 8] = projectSettled ? 0 : (ball.curveMult ?? 1) - 1;
+    out[B + 9] = projectSettled ? 0 : (ball.strikerPower ?? 1) - 1;
+    out[B + 10] = Math.hypot(oppGoalX - bx, oppG.mid - by) / RINK_DIAG;
+    out[B + 11] = (oppG.mid - by) / RINK_H;
+    out[B + 12] = Math.hypot(ownGoalX - bx, ownG.mid - by) / RINK_DIAG;
+    out[B + 13] = (ownG.mid - by) / RINK_H;
+    out[B + 14] = projectSettled ? 0 : (ball.strikerTeam === team ? 1 : ball.strikerTeam === 1 - team ? -1 : 0);
+    out[B + 15] = (!projectSettled && ball.openingShot) ? 1 : 0;
+    const stickOffset = (!projectSettled && ball.stickOffset && P.holder(bodies)) ? ball.stickOffset : null;
+    out[B + 16] = stickOffset ? dir * stickOffset.x / 50 : 0;
+    out[B + 17] = stickOffset ? stickOffset.y / 50 : 0;
+    out[B + 18] = ((ball.radius ?? 18) - 18) / 14;
+    out[B + 19] = Math.log2(Math.max(0.25, ball.mass ?? 1));
+
+    const C0 = CONTEXT_V3_START;
+    const scores = hints.scores || [0, 0];
+    const ownScore = scores[team] || 0, oppScore = scores[1 - team] || 0;
+    const clock = hints.clock || 0, turn = hints.turn || 1, overtime = hints.overtime || null;
+    const ownEnd = team === 0 ? s.goals.left : s.goals.right, oppEnd = team === 0 ? s.goals.right : s.goals.left;
+    const vic = M.victory(rules, [scores[0] || 0, scores[1] || 0], clock, Math.max(0, turn - 1), overtime);
+    const reqMargin = Math.max(v.margin ?? 1, vic.deuce ? 2 : 1);
+    out[C0] = tr.count / 8;
+    out[C0 + 1] = tr.oppCount / 8;
+    out[C0 + 2] = (tr.count - tr.oppCount) / 7;
+    out[C0 + 3] = ownEnd.width / s.rink.height;
+    out[C0 + 4] = ownEnd.offset / HALF_H;
+    out[C0 + 5] = ownEnd.depth / 120;
+    out[C0 + 6] = ownEnd.crease / HALF_W;
+    out[C0 + 7] = oppEnd.width / s.rink.height;
+    out[C0 + 8] = oppEnd.offset / HALF_H;
+    out[C0 + 9] = oppEnd.depth / 120;
+    out[C0 + 10] = oppEnd.crease / HALF_W;
+    out[C0 + 11] = Math.log2(s.rink.width / 880);
+    out[C0 + 12] = Math.log2(s.rink.height / 480);
+    out[C0 + 13] = (s.rink.width / s.rink.height) / (880 / 480) - 1;
+    out[C0 + 14] = (2 * s.rink.corner) / Math.min(s.rink.width, s.rink.height);
+    out[C0 + 15] = Math.max(-1, Math.min(1, (ownScore - oppScore) / 5));
+    out[C0 + 16] = v.goals !== null ? 1 : 0;
+    out[C0 + 17] = v.goals === null ? 1 : Math.min(1, Math.max(1, Math.max(v.goals - ownScore, oppScore + reqMargin - ownScore)) / 8);
+    out[C0 + 18] = v.goals === null ? 1 : Math.min(1, Math.max(1, Math.max(v.goals - oppScore, ownScore + reqMargin - oppScore)) / 8);
+    out[C0 + 19] = ((v.margin ?? 1) - 1) / 4;
+    out[C0 + 20] = vic.deuce ? 1 : (v.deuce && v.goals !== null ? 0.35 : 0);
+    out[C0 + 21] = overtime === 'sudden-death' ? 1 : overtime === 'margin' ? 0.5 : 0;
+    out[C0 + 22] = v.time != null && !overtime ? Math.min(1, Math.max(0, v.time - clock) / 14400) : 1;
+    out[C0 + 23] = v.turns != null && !overtime ? Math.min(1, Math.max(0, v.turns - (turn - 1)) / 40) : 1;
+    out[C0 + 24] = v.tiebreak === 'draw' ? -1 : v.tiebreak === 'margin' ? 0.5 : 0;
+    out[C0 + 25] = fouls?.crease?.[team] ? 1 : 0;
+    out[C0 + 26] = fouls?.crease?.[1 - team] ? 1 : 0;
+    const corner = fouls && fouls.corner !== null && fouls.corner !== undefined ? fouls.corner : M.cornerOf(P, bx, by);
+    out[C0 + 27] = corner === null ? 0 : ((corner & 2) ? 1 : -1);
+    out[C0 + 28] = corner === null ? 0 : ((corner & 1) === team ? 1 : -1);
+    out[C0 + 29] = corner === null ? 0 : Math.min(1, (fouls?.cornerTurns || 0) / Math.max(1, P.option('mechanics.corner.stallTurns', 2)));
+    out[C0 + 30] = ((hints.strikeOther ?? 300) - (hints.strikeOwn ?? 300)) / 600;
+    out[C0 + 31] = ((hints.coneOther ?? 300) - (hints.coneOwn ?? 300)) / 600;
+
+    out.set(rulesBlockOf(rules), RULES_V3_START);
+    out[RULES_V3_START + 1] = (M.liveTurnTicks(rules, clock, overtime) - 240) / 2640;
+    return out;
+  }
+
+  function encodePlansV3(plans, team, perm, out, offset = 0) {
+    const dir = team === 0 ? 1 : -1;
+    for (let r = 0; r < MAX_SLOTS; r++) {
+      const base = offset + r * 6;
+      const slot = perm[r];
+      if (slot === undefined || slot < 0) { out.fill(0, base, base + 6); continue; }
+      const m = plans[slot] || HOLD;
+      const moving = !m.guard && (m.power || 0) > 0.01;
+      out[base] = moving ? dir * Math.cos(m.angle || 0) : 1;
+      out[base + 1] = moving ? Math.sin(m.angle || 0) : 0;
+      out[base + 2] = m.guard ? 0 : Math.max(0, Math.min(1, m.power || 0));
+      out[base + 3] = moving ? Math.max(-1, Math.min(1, dir * (m.spin || 0))) : 0;
+      out[base + 4] = m.superArm ? 1 : 0;
+      out[base + 5] = m.guard ? 1 : 0;
+    }
+    return out;
+  }
+
+  // One move per controllable ubu, mapped back to its own slot; disabled Guard and unavailable Supers never emitted.
+  function decodePolicyPlansV3(polOut, state, team, perm, classic, jitter, random) {
+    const dir = team === 0 ? 1 : -1;
+    const tr = teamRange(state.bodies, team);
+    const creaseWarned = Boolean(state.fouls?.crease?.[team]);
+    const guardEnabled = P.option('mechanics.guard.enabled', true);
+    const out = Array.from({ length: tr.count }, () => ({ ...HOLD }));
+    for (let r = 0; r < MAX_SLOTS; r++) {
+      const slot = perm[r];
+      if (slot === undefined || slot < 0 || slot >= tr.count) continue;
+      const b = state.bodies[tr.start + slot];
+      if (!b || b.carded || b.stunned) continue;
+      const base = r * 6;
+      const cosA = polOut[base], sinA = polOut[base + 1];
+      const pwrProb = sigmoid(polOut[base + 2]);
+      const spinRaw = Math.tanh(polOut[base + 3]);
+      const supProb = sigmoid(polOut[base + 4]);
+      const grdProb = sigmoid(polOut[base + 5]);
+      const canSuper = !classic && Boolean(b.equippedSuper) && M.superAvailable(P, b);
+      const isStalwart = canSuper && String(b.equippedSuper.key || '').toLowerCase() === 'stalwart';
+      const superArm = canSuper && supProb > (jitter > 0 ? 0.5 + (random() - 0.5) * jitter : 0.5);
+      const forbidGuardInCrease = creaseWarned && M.inCrease(P, b, team) && !(superArm && isStalwart);
+      if (guardEnabled && grdProb > 0.52 && !forbidGuardInCrease) {
+        out[slot] = { angle: 0, power: 0, spin: 0, superArm: Boolean(superArm && isStalwart), guard: true };
+        continue;
+      }
+      let power = pwrProb;
+      if (jitter > 0) power = Math.max(0, Math.min(1, power + (random() - 0.5) * jitter * 0.6));
+      if (power < 0.03 && !forbidGuardInCrease) continue;
+      if (forbidGuardInCrease && power < 0.25) power = 0.35;
+      let angle = Math.atan2(sinA, dir * cosA);
+      if (!Number.isFinite(angle)) angle = team ? Math.PI : 0;
+      if (jitter > 0) angle += (random() - 0.5) * jitter * 0.45;
+      angle = ((angle % TWO_PI) + TWO_PI) % TWO_PI;
+      let spin = dir * spinRaw;
+      if (jitter > 0) spin += (random() - 0.5) * jitter * 0.5;
+      spin = Math.max(-1, Math.min(1, spin));
+      out[slot] = { angle, power, spin, superArm, guard: false };
+    }
+    return out;
+  }
+
+  // Capability bit for each rules group a v3 model must have trained on (base settings need none).
+  function capabilityOf(key) {
+    if (key.startsWith('roster.')) return NN_CAPS.rosters;
+    if (key.startsWith('rink.') || key.startsWith('goals.')) return NN_CAPS.rink;
+    if (/^(ball|ubu|ice|contact|surfaces|balance)\./.test(key) || key === 'stats.strength') return NN_CAPS.physics;
+    if (key === 'supers.enabled') return 0;
+    if (key.startsWith('supers.') || key.startsWith('mechanics.')) return NN_CAPS.supers;
+    if (key.startsWith('victory.')) return NN_CAPS.victory;
+    return 0; // turn.*, planning.*, stats.mode: the built-in Classic, Pulse and Blitz modes
+  }
+  // The capability bits a ruleset needs from a v3 model.
+  function rulesCapabilities(rules) {
+    let mask = 0;
+    for (const change of Rules.changes(rules)) mask |= capabilityOf(change.key);
+    return mask;
+  }
+  const STANDARD_P = P.forWorld(P.STANDARD_WORLD);
+  /** Whether `model` can play `rules`: v2 specialists only the standard 3v3 game, v3 what its capabilities cover. */
+  function modelSupportsRules(model, rules) {
+    if (!model || !rules?.settings) return false;
+    if (model.format === NN_FORMAT) {
+      return M.physics(P, rules) === STANDARD_P && M.rosterLayout(rules).standard && !M.victoryActive(rules);
+    }
+    if (model.format !== NN_FORMAT_V3 || model.physVersion !== P.VERSION) return false;
+    if (!Number.isInteger(rules.defaults) || rules.defaults > model.rulesDefaults) return false;
+    const need = rulesCapabilities(rules);
+    return (need & (model.capabilitiesMask >>> 0)) === need;
+  }
+
+  const sharedObsV3 = new Float32Array(NN_V3_INPUT_DIM);
+
   return {
     NN_MAGIC, NN_FORMAT, NN_INPUT_DIM, NN_HIDDEN_DIM, NN_VALUE_DIM, NN_POLICY_DIM, NN_ROW_FLOATS,
     Y_FLIP_OBS_INDICES, Y_FLIP_POL_INDICES,
+    NN_FORMAT_V3, NN_V3_INPUT_DIM, NN_V3_POLICY_DIM, NN_V3_ROW_FLOATS, NN_MAX_INPUT_DIM, NN_CAPS, MAX_SLOTS,
+    SKATER_V3_FLOATS, BALL_V3_START, CONTEXT_V3_START, RULES_V3_START, Y_FLIP_OBS_V3, Y_FLIP_POL_V3,
+    roleOrderV3, encodeObservationV3, encodePlansV3, decodePolicyPlansV3, modelSupportsRules, rulesCapabilities,
     roleOrderFromCoords, roleOrderIndices, encodeObservation, encodeState, encodePlans, decodePolicyPlans,
     decodeF16Slice, parseWeights, loadWeights, clearWeights, getModel, hasWeights, forward
   };
