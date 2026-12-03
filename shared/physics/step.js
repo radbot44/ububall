@@ -2,12 +2,13 @@
 // One 240 Hz tick of one world's physics (constants.js `build`).
 module.exports = function build(C, X) {
   const {
-    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, DRIBBLE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearStriker, emitCollide, getResolved, holder
+    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, DRIBBLE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearStriker, emitCollide, getResolved, getBallResolved, holder
   } = C;
   const { walls, triggerShockwave, triggerIronShockwave, endSuper, collide } = X;
   const LG = rink.goals[0], RG = rink.goals[1];
 
   let spareRadii = new Float64Array(17), spareDrafts = new Float64Array(17);
+  let spareFlags = new Uint8Array(17), spareSlow = new Uint8Array(17);
   let sparePre = {
     x: new Float64Array(17), y: new Float64Array(17),
     vx: new Float64Array(17), vy: new Float64Array(17),
@@ -83,14 +84,21 @@ module.exports = function build(C, X) {
     return 1;
   }
 
-  // Returns 2 when swept contact needs 16x substeps, 1 when passive overlap / Sticky carrier needs 1x resolveContacts,
-  // and 0 when all bodies are in clean free flight (safe to skip resolveContacts entirely).
-  function classifyContactStep(bodies, count, std7, ball, skaterEnd, ballIdx, stdRink, preX, preY, preVx, preVy, hit, host) {
-    let mode = host ? 1 : 0;
+  // Marks each body in `flags`: 2 when its swept wall or body contact needs 16x substeps, 1 when a
+  // passive overlap, boundary or Sticky carrier needs one resolveContacts pass, 0 in clean free flight.
+  // Returns the highest mark.
+  function classifyContactStep(bodies, count, std7, ball, skaterEnd, ballIdx, stdRink, preX, preY, preVx, preVy, hit, host, flags) {
+    let mode = 0;
     for (let i = 0; i < count; i++) {
       const wm = bodyWallStepMode(bodies[i], preX[i], preY[i], stdRink);
-      if (wm === 2) return 2;
-      if (wm === 1) mode = 1;
+      flags[i] = wm;
+      if (wm > mode) mode = wm;
+    }
+    if (host && ball) {
+      const hi = bodies.indexOf(host);
+      if (flags[hi] < 1) flags[hi] = 1;
+      if (flags[ballIdx] < 1) flags[ballIdx] = 1;
+      if (mode < 1) mode = 1;
     }
     for (let i = 0; i < skaterEnd; i++) {
       if (!std7 && i === ballIdx) continue;
@@ -110,10 +118,12 @@ module.exports = function build(C, X) {
             (sy0 > reach && dy0 > reach) || (sy0 < -reach && dy0 < -reach)) continue;
         const r2 = reach * reach;
         if (segMinDist2(sx0, sy0, dx0, dy0) <= r2) {
-          if (sx0 * sx0 + sy0 * sy0 > r2 ||
+          const m = (sx0 * sx0 + sy0 * sy0 > r2 ||
               (dx0 - sx0) * sx0 + (dy0 - sy0) * sy0 < 0 ||
-              (preVx[j] - avx0) * sx0 + (preVy[j] - avy0) * sy0 < 0) return 2;
-          mode = 1;
+              (preVx[j] - avx0) * sx0 + (preVy[j] - avy0) * sy0 < 0) ? 2 : 1;
+          if (flags[i] < m) flags[i] = m;
+          if (flags[j] < m) flags[j] = m;
+          if (m > mode) mode = m;
         }
       }
     }
@@ -131,14 +141,55 @@ module.exports = function build(C, X) {
             (sy0 > reach && dy1 > reach) || (sy0 < -reach && dy1 < -reach)) continue;
         const r2 = reach * reach;
         if (segMinDist2(sx0, sy0, dx1, dy1) <= r2) {
-          if (sx0 * sx0 + sy0 * sy0 > r2 ||
+          const m = (sx0 * sx0 + sy0 * sy0 > r2 ||
               (dx1 - sx0) * sx0 + (dy1 - sy0) * sy0 < 0 ||
-              (bvx0 - preVx[i]) * sx0 + (bvy0 - preVy[i]) * sy0 < 0) return 2;
-          mode = 1;
+              (bvx0 - preVx[i]) * sx0 + (bvy0 - preVy[i]) * sy0 < 0) ? 2 : 1;
+          if (flags[i] < m) flags[i] = m;
+          if (flags[ballIdx] < m) flags[ballIdx] = m;
+          if (m > mode) mode = m;
         }
       }
     }
     return mode;
+  }
+
+  // Grows the substepped island (flags === 2) to every body whose swept box this tick comes within
+  // ISLAND_MARGIN (plus travel, for rebounds) of an island body's, plus the ball and its Sticky
+  // carrier together, and any skater inside an active Iron Save blast when a guarding skater and the
+  // ball are both in the island. Bodies left out cannot touch the island this tick, so they keep
+  // their single-step motion and nothing that happens to the island changes how they are integrated.
+  const ISLAND_MARGIN = 2;
+  const ironBlastRadius = option('mechanics.iron.blastRadius', 85);
+  function expandIsland(bodies, count, flags, preX, preY, hit, ballIdx, hostIdx) {
+    for (let grew = true; grew;) {
+      grew = false;
+      if (hostIdx >= 0 && ballIdx >= 0 && (flags[hostIdx] === 2) !== (flags[ballIdx] === 2)) {
+        flags[hostIdx] = flags[ballIdx] = 2; grew = true;
+      }
+      const ballIn = ballIdx >= 0 && flags[ballIdx] === 2;
+      for (let i = 0; i < count; i++) {
+        if (flags[i] !== 2) continue;
+        const a = bodies[i];
+        const travel = Math.abs(a.x - preX[i]) + Math.abs(a.y - preY[i]);
+        const baseR = (a.radius > hit[i] ? a.radius : hit[i]) + travel + ISLAND_MARGIN;
+        const ar = (ballIn && a.guarding && ironBlastRadius > baseR) ? ironBlastRadius : baseR;
+        const ax0 = Math.min(preX[i], a.x) - ar, ax1 = Math.max(preX[i], a.x) + ar;
+        const ay0 = Math.min(preY[i], a.y) - ar, ay1 = Math.max(preY[i], a.y) + ar;
+        for (let j = 0; j < count; j++) {
+          if (flags[j] === 2) continue;
+          const c = bodies[j], cr = c.radius > hit[j] ? c.radius : hit[j];
+          if (Math.min(preX[j], c.x) - cr > ax1 || Math.max(preX[j], c.x) + cr < ax0 ||
+              Math.min(preY[j], c.y) - cr > ay1 || Math.max(preY[j], c.y) + cr < ay0) continue;
+          flags[j] = 2; grew = true;
+        }
+      }
+    }
+  }
+
+  // Whether body i takes part in a masked pass: everything without a mask, else the island (inside)
+  // or the rest of the rink (!inside).
+  function picked(mask, inside, i) {
+    return mask === null || (mask[i] === 2) === inside;
   }
 
   function advanceBallHeatTick(ball, checkSustain = true) {
@@ -160,8 +211,12 @@ module.exports = function build(C, X) {
   const dribbleEnabled = option('mechanics.dribble.enabled', true);
   const baseUbuGrip = option('ubu.grip', .3) || .3;
   const strikeSpinCap = option('contact.strikeSpinCap', 24);
-  function integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts) {
+  // Moves the bodies one dt. `mask` limits it to the substepped island; `slow` marks bodies whose linear
+  // motion had settled at the start of the tick, which lose spin at SETTLED_SPIN_DECAY.
+  function integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, ballIdx, host, slow, drafts, mask = null) {
+    const ballOn = ball !== undefined && ball !== null && (mask === null || mask[ballIdx] === 2);
     for (let i = 0; i < skaterEnd; i++) {
+      if (mask !== null && mask[i] !== 2) continue;
       const b = bodies[i];
       if (!std7 && b === ball) {
         if (host) continue;
@@ -172,7 +227,7 @@ module.exports = function build(C, X) {
             b.vx = vx * cos - b.vy * sin; b.vy = vx * sin + b.vy * cos;
           }
           b.rotation += b.omega * dt;
-          b.omega = Math.sign(b.omega) * Math.max(0, Math.abs(b.omega) - ballSpinDecay * dt);
+          b.omega = Math.sign(b.omega) * Math.max(0, Math.abs(b.omega) - (slow !== null && slow[i] ? SETTLED_SPIN_DECAY : BALL_SPIN_DECAY) * dt);
         }
         if (b.vx !== 0 || b.vy !== 0) { b.x += b.vx * dt; b.y += b.vy * dt; }
         continue;
@@ -191,20 +246,20 @@ module.exports = function build(C, X) {
           b.vx = vx * cos - b.vy * sin; b.vy = vx * sin + b.vy * cos;
         }
         b.rotation += b.omega * dt;
-        b.omega = Math.sign(b.omega) * Math.max(0, Math.abs(b.omega) - spinDecay * dt);
+        b.omega = Math.sign(b.omega) * Math.max(0, Math.abs(b.omega) - (slow !== null && slow[i] ? SETTLED_SPIN_DECAY : SPIN_DECAY) * dt);
       }
       if (b.vx !== 0 || b.vy !== 0) {
         b.x += b.vx * dt; b.y += b.vy * dt;
       }
     }
-    if (std7 && !host && (ball.vx !== 0 || ball.vy !== 0 || ball.omega !== 0)) {
+    if (std7 && ballOn && !host && (ball.vx !== 0 || ball.vy !== 0 || ball.omega !== 0)) {
       if (ball.omega !== 0) {
         if (ball.vx !== 0 || ball.vy !== 0) {
           const angle = ball.omega * ballCurveFactor(ball) * dt, cos = Math.cos(angle), sin = Math.sin(angle), vx = ball.vx;
           ball.vx = vx * cos - ball.vy * sin; ball.vy = vx * sin + ball.vy * cos;
         }
         ball.rotation += ball.omega * dt;
-        ball.omega = Math.sign(ball.omega) * Math.max(0, Math.abs(ball.omega) - ballSpinDecay * dt);
+        ball.omega = Math.sign(ball.omega) * Math.max(0, Math.abs(ball.omega) - (slow !== null && slow[ballIdx] ? SETTLED_SPIN_DECAY : BALL_SPIN_DECAY) * dt);
       }
       if (ball.vx !== 0 || ball.vy !== 0) {
         ball.x += ball.vx * dt; ball.y += ball.vy * dt;
@@ -212,6 +267,7 @@ module.exports = function build(C, X) {
     }
 
     for (let i = 0; i < skaterEnd; i++) {
+      if (mask !== null && mask[i] !== 2) continue;
       const b = bodies[i];
       if (!std7 && b === ball) {
         if (host) {
@@ -239,7 +295,7 @@ module.exports = function build(C, X) {
         }
       }
     }
-    if (std7) {
+    if (std7 && ballOn) {
       if (host) {
         const off = ball.stickOffset || { x: host.radius + ball.radius, y: 0 };
         ball.x = host.x + off.x; ball.y = host.y + off.y;
@@ -255,7 +311,7 @@ module.exports = function build(C, X) {
         }
       }
     }
-    if (dribbleEnabled && ball && !host && !ballOnFire(ball) &&
+    if (dribbleEnabled && ballOn && !host && !ballOnFire(ball) &&
         ball.strikerTeam >= 0 && ball.strikerSlot >= 0 && (ball.vx !== 0 || ball.vy !== 0)) {
       const bSpeed2 = ball.vx * ball.vx + ball.vy * ball.vy;
       const maxW = DRIBBLE.wakeMaxSpeed;
@@ -303,21 +359,25 @@ module.exports = function build(C, X) {
         }
       }
     }
-    if (ball && (ball.vx !== 0 || ball.vy !== 0 || ball.pace)) {
+    if (ballOn && (ball.vx !== 0 || ball.vy !== 0 || ball.pace)) {
       const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy), pace = ball.pace || 0;
       ball.pace = Math.max(speed, pace - (ball.friction + AIR_DRAG * pace * pace) * dt);
     }
   }
 
-  function resolveContacts(bodies, std7, ball, skaterEnd, count, ballIdx, stdRink, hit, host, onCollide, onWall, onShockwave, guardedOnSuper) {
+  // `mask`/`inside` limit the pass to the substepped island or to the rest of the rink (see picked).
+  function resolveContacts(bodies, std7, ball, skaterEnd, count, ballIdx, stdRink, hit, host, onCollide, onWall, onShockwave, guardedOnSuper, mask = null, inside = true) {
+    const ballOn = ball !== undefined && ball !== null && picked(mask, inside, ballIdx);
     for (let pass = 0; pass < 3; pass++) {
       const resolvedBefore = getResolved();
       // 1. Skater-vs-skater contacts.
       for (let i = 0; i < skaterEnd; i++) {
         if (!std7 && i === ballIdx) continue;
+        if (!picked(mask, inside, i)) continue;
         const a = bodies[i], ax = a.x, ay = a.y, ar = a.radius;
         for (let j = i + 1; j < skaterEnd; j++) {
           if (!std7 && j === ballIdx) continue;
+          if (!picked(mask, inside, j)) continue;
           const c = bodies[j], reach = ar + c.radius;
           const dx = ax - c.x, dy = ay - c.y;
           if (dx * dx + dy * dy > reach * reach) continue;
@@ -325,7 +385,7 @@ module.exports = function build(C, X) {
         }
       }
       // 2. Skater-vs-ball contacts.
-      if (ball) {
+      if (ballOn) {
         if (getResolved() !== resolvedBefore) {
           host = holder(bodies);
           if (std7) {
@@ -342,7 +402,7 @@ module.exports = function build(C, X) {
         for (let i = 0; i < skaterEnd; i++) {
           if (!std7 && i === ballIdx) continue;
           const s = bodies[i];
-          if (s.carded || s.holding) continue;
+          if (s.carded || s.holding || !picked(mask, inside, i)) continue;
           const reach = hit[i] + bh, dx = s.x - ball.x, dy = s.y - ball.y;
           if (dx * dx + dy * dy > reach * reach) continue;
           if (firstIdx < 0) firstIdx = i;
@@ -457,10 +517,11 @@ module.exports = function build(C, X) {
       for (let i = 0; i < skaterEnd; i++) {
         const b = bodies[i];
         if (!std7 && b.team === -1) continue;
+        if (!picked(mask, inside, i)) continue;
         const r = b.radius;
         if (!stdRink || r > 90 || b.x < 150 || b.x > 850 || b.y < 60 + r || b.y > 540 - r) walls(b, onWall);
       }
-      if (ball) {
+      if (ballOn) {
         if (getResolved() !== resolvedBefore) host = holder(bodies);
         if (host) {
           const off = ball.stickOffset || { x: host.radius + ball.radius, y: 0 };
@@ -777,16 +838,15 @@ module.exports = function build(C, X) {
       }
     }
 
-    let spinDecay = SPIN_DECAY, ballSpinDecay = BALL_SPIN_DECAY;
+    // A body whose linear motion has settled sheds its remaining spin faster, unless a Magnet is active.
+    let slow = null;
     if (!hasMagnet) {
-      let allSlow = true;
-      for (let j = 0; j < skaterEnd; j++) {
+      slow = spareSlow && spareSlow.length >= count ? spareSlow : new Uint8Array(count);
+      spareSlow = null;
+      for (let j = 0; j < count; j++) {
         const o = bodies[j];
-        if (!std7 && o.team < 0) continue;
-        if (o.vx * o.vx + o.vy * o.vy >= 4) { allSlow = false; break; }
+        slow[j] = o.vx * o.vx + o.vy * o.vy < 4 ? 1 : 0;
       }
-      if (allSlow && ball && ball.vx * ball.vx + ball.vy * ball.vy >= 4) allSlow = false;
-      if (allSlow) spinDecay = ballSpinDecay = SETTLED_SPIN_DECAY;
     }
 
     let drafts = null;
@@ -868,30 +928,51 @@ module.exports = function build(C, X) {
       if (ball) preBallPace = ball.pace || 0;
     }
 
-    integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts);
+    integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, ballIdx, host, slow, drafts);
 
     let goal = null;
+    let flags = null;
+    if (doAdaptive) {
+      flags = spareFlags && spareFlags.length >= count ? spareFlags : new Uint8Array(count);
+      spareFlags = null;
+    }
     const stepMode = doAdaptive
-      ? classifyContactStep(bodies, count, std7, ball, skaterEnd, ballIdx, stdRink, preX, preY, preVx, preVy, hit, host)
+      ? classifyContactStep(bodies, count, std7, ball, skaterEnd, ballIdx, stdRink, preX, preY, preVx, preVy, hit, host, flags)
       : 1;
     if (stepMode === 2) {
+      // Only the island of bodies that can touch a swept contact this tick is re-run in substeps; the
+      // rest keep the single step they just took, exactly as on a tick with no swept contact anywhere.
+      expandIsland(bodies, count, flags, preX, preY, hit, ballIdx, host ? bodies.indexOf(host) : -1);
+      let whole = true, restMode = 0;
       for (let i = 0; i < count; i++) {
-        const b = bodies[i];
-        b.x = preX[i]; b.y = preY[i]; b.vx = preVx[i]; b.vy = preVy[i]; b.omega = preOmega[i]; b.rotation = preRot[i];
+        if (flags[i] === 2) {
+          const b = bodies[i];
+          b.x = preX[i]; b.y = preY[i]; b.vx = preVx[i]; b.vy = preVy[i]; b.omega = preOmega[i]; b.rotation = preRot[i];
+        } else {
+          whole = false;
+          if (flags[i] === 1) restMode = 1;
+        }
       }
-      if (ball) ball.pace = preBallPace;
+      const mask = whole ? null : flags;
+      const ballIn = !!ball && flags[ballIdx] === 2;
+      if (ballIn) ball.pace = preBallPace;
+      else advanceBallHeatTick(ball, true);
       const subDt = dt / SUBSTEPS;
-      const resAtTickStart = getResolved();
+      const ballResAtTickStart = getBallResolved();
       for (let sub = 0; sub < SUBSTEPS; sub++) {
-        integrateMotionAndFriction(bodies, subDt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts);
-        if (ball && ball.onFire && getResolved() === resAtTickStart && goal === null) {
-          if (ball.pace / BASE_LAUNCH_SPEED <= HEAT.sustain) { ball.onFire = false; ball.fireTicks = 0; }
+        integrateMotionAndFriction(bodies, subDt, std7, ball, skaterEnd, ballIdx, host, slow, drafts, mask);
+        if (ballIn) {
+          if (ball.onFire && getBallResolved() === ballResAtTickStart && goal === null) {
+            if (ball.pace / BASE_LAUNCH_SPEED <= HEAT.sustain) { ball.onFire = false; ball.fireTicks = 0; }
+          }
+          if (sub === SUBSTEPS - 1 && !ball.onFire) advanceBallHeatTick(ball, false);
         }
-        if (sub === SUBSTEPS - 1 && (!ball || !ball.onFire)) {
-          advanceBallHeatTick(ball, false);
-        }
-        host = resolveContacts(bodies, std7, ball, skaterEnd, count, ballIdx, stdRink, hit, host, onCollide, onWall, onShockwave, guardedOnSuper);
-        if (goal === null && ball) goal = checkGoal(ball);
+        host = resolveContacts(bodies, std7, ball, skaterEnd, count, ballIdx, stdRink, hit, host, onCollide, onWall, onShockwave, guardedOnSuper, mask, true);
+        if (goal === null && ballIn) goal = checkGoal(ball);
+      }
+      if (!whole) {
+        if (restMode) resolveContacts(bodies, std7, ball, skaterEnd, count, ballIdx, stdRink, hit, host, onCollide, onWall, onShockwave, guardedOnSuper, flags, false);
+        if (ball && !ballIn && (!stdRink || ball.x < 78 || ball.x > 922)) goal = checkGoal(ball);
       }
     } else {
       advanceBallHeatTick(ball, true);
@@ -902,6 +983,8 @@ module.exports = function build(C, X) {
     }
 
     if (pre) sparePre = pre;
+    if (flags) spareFlags = flags;
+    if (slow) spareSlow = slow;
     if (drafts) spareDrafts = drafts;
     spareRadii = hit;
     return goal;

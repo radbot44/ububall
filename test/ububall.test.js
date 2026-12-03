@@ -482,3 +482,23 @@ test('Ball control: Soft Touch, Cradle Cut mixup, Nose Slipstream, and Guard Sel
     { ...still, power: 0.40 });
   assert.ok(raw.gap > 140, `expected un-cushioned bounce when dribble disabled, got gap=${raw.gap}`);
 });
+
+test('non-interacting bodies are unaffected by another ubu triggering substepped contacts or settling', () => {
+  const bodies = P.kickoff();
+  const still = { angle: 0, power: 0, spin: 0 };
+  const run = (bPlan) => P.predictTurn(bodies, [
+    { angle: 0.02, power: 1, spin: 0.5 },
+    bPlan,
+    still, still, still, still
+  ]);
+  const base = run({ angle: -1.9, power: 1, spin: 0.3 });
+  for (const bPlan of [
+    still,
+    { angle: -1.75, power: 1, spin: -0.6 },
+    { angle: -2.05, power: 0.85, spin: 0.9 }
+  ]) {
+    const cur = run(bPlan);
+    assert.deepEqual(cur.paths[0], base.paths[0], 'unrelated ubu path must be bit-identical');
+    assert.deepEqual(cur.paths[6], base.paths[6], 'unrelated ball path must be bit-identical');
+  }
+});

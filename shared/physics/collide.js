@@ -17,7 +17,7 @@ module.exports = function build(C) {
   const LG = rink.goals[0], RG = rink.goals[1], STD_RINK = rink.standard;
 
   function reflect(b, nx, ny, penetration, wallType = 'wall', onWall = null, isCorner = false, hostCarrier = null) {
-    bumpResolved();
+    bumpResolved(b);
     b.x -= nx * penetration; b.y -= ny * penetration;
     const velocity = b.vx * nx + b.vy * ny;
     if (velocity > 0) {
@@ -242,7 +242,7 @@ module.exports = function build(C) {
     const dx = b.x - a.x, dy = b.y - a.y, radius = ra + rb;
     const d2 = dx * dx + dy * dy;
     if (d2 > radius * radius) return;
-    bumpResolved();
+    bumpResolved(a, b);
     const d = Math.sqrt(d2);
     const preNx = d ? dx / d : 1, preNy = d ? dy / d : 0;
     const preClosing = (b.vx - a.vx) * preNx + (b.vy - a.vy) * preNy;
