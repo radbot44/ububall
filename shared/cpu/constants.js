@@ -33,7 +33,7 @@ module.exports = function build(K) {
   const COMPLEX = Object.freeze({ simple: 1, creative: .002 });
   const ROLE_INTENTS = Object.freeze({
     attack: ['shoot', 'pass', 'carry', 'magnet'],
-    support: ['chase', 'clear', 'receive', 'check', 'pass', 'shoot', 'rim', 'draft', 'magnet'],
+    support: ['chase', 'clear', 'receive', 'check', 'pass', 'shoot', 'carry', 'rim', 'draft', 'magnet'],
     defend: ['cover', 'guard', 'hold', 'clear', 'rim', 'magnet']
   });
   const SEARCH_TICKS = 420;

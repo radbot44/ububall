@@ -13,6 +13,7 @@ module.exports = function build(C) {
   const passing = option('mechanics.passing.enabled', true), checks = option('mechanics.checks.enabled', true);
   const iron = option('mechanics.iron.enabled', true), spinTransfer = option('contact.spinTransfer', 1);
   const dribbleEnabled = option('mechanics.dribble.enabled', true);
+  const wallSnapEnabled = dribbleEnabled && option('mechanics.dribble.wallSnap', true);
   const baseUbuGrip = option('ubu.grip', .3) || .3;
   const LG = rink.goals[0], RG = rink.goals[1], STD_RINK = rink.standard;
 
@@ -23,6 +24,7 @@ module.exports = function build(C) {
     if (velocity > 0) {
       const surface = SURFACES[wallType];
       const carrier = b.team === -1 ? hostCarrier : null;
+      if (b.team === -1 && !carrier && (wallType === 'wall' || wallType === 'post')) b.wallBanked = true;
       const isMeteor = b.team === -1 && !carrier && ballOnFire(b) && surface.meteorBank;
       const preSpeed = isMeteor ? Math.hypot(b.vx, b.vy) : 0;
       const tx = -ny, ty = nx;
@@ -639,16 +641,22 @@ module.exports = function build(C) {
     const pSlot = player ? (player.slot ?? -1) : -1;
     const prevStrikerTeam = isBall ? ball.strikerTeam : -1;
     const prevStrikerSlot = isBall ? (ball.strikerSlot ?? -1) : -1;
-    if (passing && isBall && closing < 0 && fireWin < 0 && !ironSave && !hot &&
+    const preWallBanked = isBall && Boolean(ball.wallBanked);
+    if (isBall) ball.wallBanked = false;
+    const isTeammateSnap = isBall && ball.strikerSlot !== pSlot;
+    const isWallGiveAndGo = wallSnapEnabled && isBall && ball.strikerSlot === pSlot && preWallBanked;
+    if (passing && isBall && closing < 0 && fireWin < 0 && !ironSave && !selfTrap && !hot &&
         player.superActive !== 'sticky' && !player.guarding && !crowdedBall &&
         ball.strikerTeam === player.team && ball.strikerSlot !== undefined &&
-        ball.strikerSlot >= 0 && pSlot >= 0 && ball.strikerSlot !== pSlot &&
+        ball.strikerSlot >= 0 && pSlot >= 0 && (isTeammateSnap || isWallGiveAndGo) &&
         preBallSpeed >= SNAP.minPassSpeed && drive >= SNAP.minDrive) {
       const curBallSpeed = Math.hypot(ball.vx, ball.vy);
       const away = ball === b ? 1 : -1;
       const ux = curBallSpeed ? ball.vx / curBallSpeed : nx * away;
       const uy = curBallSpeed ? ball.vy / curBallSpeed : ny * away;
-      const tapeMult = ((ball.strikerSynergy || 1) * (player.chemistryMult || 1)) ** TAPE_TO_TAPE.snapExp;
+      const tapeMult = isTeammateSnap
+        ? (((ball.strikerSynergy || 1) * (player.chemistryMult || 1)) ** TAPE_TO_TAPE.snapExp)
+        : 1;
       const targetBallSpeed = curBallSpeed + SNAP.redirect * preBallSpeed * (player.power || 1) * tapeMult;
       let playerTransKE = .5 * player.mass * (player.vx * player.vx + player.vy * player.vy);
       const playerRotKE = .25 * player.mass * player.radius * player.radius * player.omega * player.omega;
@@ -723,7 +731,9 @@ module.exports = function build(C) {
       preBallSpeed >= TAPE_TO_TAPE.minPassSpeed) ? prevStrikerSlot : -1;
     const graze = relSpeed > 1e-3 ? Math.min(1, Math.abs(rvt) / relSpeed) : 0;
     const tangentSign = (rvt || tangent) < 0 ? -1 : 1;
-    emitCollide(onCollide, a, b, -closing, baseImpulse, fireWin >= 0, ironSave, checker, snapped, spinStruck, Math.abs(tangent), passerSlot, struck, graze, tangentSign, pokeFrac, knockA, knockB);
+    const softOut = (!snapped && !struck && softW >= .35) ? softW : 0;
+    const cradleOut = (!snapped && !struck && cradleW >= .22) ? cradleW : 0;
+    emitCollide(onCollide, a, b, -closing, baseImpulse, fireWin >= 0, ironSave, checker, snapped, spinStruck, Math.abs(tangent), passerSlot, struck, graze, tangentSign, pokeFrac, knockA, knockB, softOut, cradleOut, selfTrap, usedWrist);
   }
 
   return { reflect, walls, triggerShockwave, triggerIronShockwave, applyDoubledGuard, endSuper, collide };

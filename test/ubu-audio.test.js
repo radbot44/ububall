@@ -249,6 +249,9 @@ test('null AudioContext safely no-ops across playback entrypoints', () => {
   assert.doesNotThrow(() => audio.playCarve({ brake: true, speed: 500 }));
   assert.doesNotThrow(() => audio.playSave({ own: false }));
   assert.doesNotThrow(() => audio.playFirework({ ring: true, pan: -0.3 }));
+  for (const kind of ['soft', 'cradle', 'trap', 'wrist']) {
+    assert.doesNotThrow(() => audio.playDribbleTouch({ kind, spin: 14, volume: 0.75, x: 480, y: 300 }));
+  }
   assert.doesNotThrow(() => audio.stopMotion());
 });
 
@@ -298,6 +301,9 @@ test('all synthesis entrypoints satisfy WebAudio AudioParam spec invariants', ()
   audio.playWallHit({ ctx, volume: 0.72, speed: 350, spinBite: 0, scuff: 0.88, x: 110, y: 90 });
   audio.playBodyBump({ ctx, speed: 380, massA: 4.8, massB: 2.3, asymmetry: 0.78, x: 500, y: 300 });
   audio.playBodyBump({ ctx, speed: 260, massA: 2.2, massB: 2.3, asymmetry: 0.05, x: 500, y: 300 });
+  for (const kind of ['soft', 'cradle', 'trap', 'wrist']) {
+    audio.playDribbleTouch({ ctx, kind, spin: 16, volume: 0.8, x: 480, y: 300 });
+  }
   audio.playGuardToggle(true, { ctx, volume: 0.8, x: 180, y: 300 });
   audio.playGuardToggle(false, { ctx, volume: 0.8, x: 180, y: 300 });
   audio.playGuardHit({ ctx, strength: 0.15, graze: 0.6, volume: 0.5, x: 300, y: 300 });

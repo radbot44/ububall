@@ -12,7 +12,7 @@ const {
 } = require('./audio/buses.js');
 const { playVoice, playCollision, playBallHit, playCoin, playPack, playUnwrap, playSizzle } = require('./audio/pack-sfx.js');
 const { playUbuMove, playSpin, playPuckSlide, playLaunchPush, playSpinTick, playCarve, playSlipstream, playSpinStrike, playSpinTwirl } = require('./audio/skating-sfx.js');
-const { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart } = require('./audio/impact-sfx.js');
+const { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch } = require('./audio/impact-sfx.js');
 const { scalePitches, chordFor, loopVariations, playFanfare } = require('./audio/anthem.js');
 
 const api = Object.freeze({
@@ -23,7 +23,7 @@ const api = Object.freeze({
   setAudioMode, getAudioMode, isStereo, setOrientation, isPortrait, setFieldBounds, getFieldBounds, panFromField, shareMasterChain,
   playVoice, playCollision, playBallHit, playCoin, playPack, playUnwrap, playUbuMove, playSpin,
   playPuckSlide, playLaunchPush, playSpinTick, playCarve, playSlipstream, playSpinStrike, playSpinTwirl, playWallHit,
-  playBodyBump, playFireImpact, playSave, playFirework, playSizzle, playGoalHit, playFoul, playGuardToggle, playGuardHit, playIronSave,
+  playBodyBump, playFireImpact, playSave, playFirework, playSizzle, playGoalHit, playFoul, playGuardToggle, playGuardHit, playIronSave, playDribbleTouch,
   playSuper, playGameStart, playFanfare, scalePitches, chordFor, loopVariations, stopMotion, stop: stopAll
 });
 

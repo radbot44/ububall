@@ -18,6 +18,13 @@ module.exports = function build(K) {
   const HEAT_SUSTAIN = P?.HEAT?.sustain ?? 0.70;
   const FIRE_TICKS = P?.FIRE_TICKS ?? 60;
   const BASE_SPD = P?.BASE_LAUNCH_SPEED ?? 720;
+  const DRIBBLE_ON = P.option('mechanics.dribble.enabled', true);
+  const BASE_GRIP = P.option('ubu.grip', 0.3) || 0.3;
+  const POCKET_MAX_GAP = P.DRIBBLE?.pocketMaxGap ?? P.option('mechanics.dribble.pocketMaxGap', 24);
+  const SOFT_MAX_CLOSING = P.DRIBBLE?.softMaxClosing ?? P.option('mechanics.dribble.softMaxClosing', 360);
+  const WAKE_MAX_SPEED = P.DRIBBLE?.wakeMaxSpeed ?? P.option('mechanics.dribble.wakeMaxSpeed', 380);
+  const WRIST_POWER_MIN = P.DRIBBLE?.wristPowerMin ?? P.option('mechanics.dribble.wristPowerMin', 0.50);
+  const WRIST_MAX_DEG = P.DRIBBLE?.wristMaxDeg ?? P.option('mechanics.dribble.wristMaxDeg', 55);
 
   function integrateSpinArc(v0, effFriction, arcDist, omega0, curveF) {
     if (v0 <= 1e-6 || arcDist <= 1e-6) return { chordAngle: 0, chordRatio: 1, endTheta: 0, endSpeed: v0, endOmega: omega0 };
@@ -204,6 +211,30 @@ module.exports = function build(K) {
     return r - Math.PI;
   }
 
+  function wristSnapWeight(body, ball, hitR, effR, angle, power, superKey) {
+    if (!DRIBBLE_ON || !body || !ball || ball.stickOffset || P.ballOnFire?.(ball)) return 0;
+    const sa = superKey || body.superActive;
+    if (sa === 'stalwart' || sa === 'sticky' || body.guarding) return 0;
+    const ballR = ball.radius || 18;
+    const gap = Math.hypot(ball.x - body.x, ball.y - body.y) - hitR - ballR;
+    if (gap > POCKET_MAX_GAP) return 0;
+    const gripScale = ((body.grip || BASE_GRIP) / BASE_GRIP) ** 0.3;
+    const softCeiling = SOFT_MAX_CLOSING * gripScale;
+    const ballSpeed = Math.hypot(ball.vx || 0, ball.vy || 0);
+    const preRelSpeed = Math.hypot((ball.vx || 0) - (body.vx || 0), (ball.vy || 0) - (body.vy || 0));
+    if (Math.min(ballSpeed, preRelSpeed) > softCeiling || ballSpeed > WAKE_MAX_SPEED * 1.25) return 0;
+    if (sa !== 'cannonball' && power < WRIST_POWER_MIN) return 0;
+    const dx = ball.x - body.x, dy = ball.y - body.y;
+    const bearAngle = (dx !== 0 || dy !== 0) ? Math.atan2(dy, dx) : angle;
+    const absDiff = Math.abs(wrapSignedAngle(angle - bearAngle));
+    const reachMult = hitR / Math.max(1, effR);
+    const wristFullRad = (WRIST_MAX_DEG * Math.PI / 180) * Math.min(1.18, (gripScale * reachMult) ** 0.25);
+    const wristCutoffRad = Math.min(Math.PI * 0.46, wristFullRad + (20 * Math.PI / 180));
+    if (absDiff >= wristCutoffRad) return 0;
+    const tW = absDiff <= wristFullRad ? 1 : (wristCutoffRad - absDiff) / Math.max(1e-6, wristCutoffRad - wristFullRad);
+    return tW * tW * (3 - 2 * tW);
+  }
+
   function strike(body, ball, x, y, superKey = null, spin = 0, drive = null) {
     const effRadius = superKey === 'colossus' && body.superActive !== 'colossus'
       ? Math.max(body.baseRadius ?? body.radius, P.SUPER.colossusRadius)
@@ -254,6 +285,34 @@ module.exports = function build(K) {
     const hitR = Math.max(effRadius, body.reach || effRadius);
     const launchGap = Math.hypot(ball.x - body.x, ball.y - body.y) - hitR - ball.radius;
     const prox = launchGap < 4 * ball.radius ? Math.max(0, Math.min(1, 1 - launchGap / (4 * ball.radius))) : 0;
+    if (DRIBBLE_ON && launchGap <= POCKET_MAX_GAP) {
+      const { maxV, effFriction } = skaterDrive(body, superKey, clampedSpin);
+      const strikeDrive = clampedSpin ? Math.max(1200, effDrive) : effDrive;
+      const stepDist = Math.max(8, launchGap + 14);
+      const v0 = Math.min(maxV, Math.sqrt(2 * effFriction * Math.max(0, stepDist + strikeDrive)));
+      const candPwr = maxV > 0 ? Math.min(1, v0 / maxV) : 0;
+      let candAng = Math.atan2(uy, ux);
+      if (clampedSpin) {
+        const omega0 = clampedSpin * (body.maxSpin || P.BASE_MAX_SPIN || 20);
+        const spinStrikeGain = (P.STRIKE_GAIN ?? 1) + ((P.CLOSE_SPIN_GAIN ?? 2) - (P.STRIKE_GAIN ?? 1)) * prox * prox * (3 - 2 * prox);
+        const small = (body.sizeMult || 1) ** (P.SIZE?.strike ?? -0.5);
+        const wBall = Math.max(-24, Math.min(24, -spinStrikeGain * omega0 * small * (body.curveMult ?? 1)));
+        const mP = body.mass || 3, mB = ball.mass || 1, invSum = 1 / mP + 1 / mB;
+        const baseImp = (1 + CONTACT_REST) * v0 / invSum;
+        const dvnB = Math.min((2 * mP / (mP + mB)) * v0, (baseImp * (body.power || 1)) / mB);
+        const strikeBoost = v0 >= (P.STRIKE_MIN_SPEED ?? 180) ? small * (P.STRIKE_POWER ?? 0.5) * (spinStrikeGain - 1) * v0 : 0;
+        const postSpeed = Math.max(160, dvnB + strikeBoost);
+        const burning = postSpeed >= HEAT_FIRE * BASE_SPD * 0.96 || superKey === 'cannonball' || Boolean(ball.onFire);
+        const ballFric = (ball.friction ?? 85) + AIR_DRAG * postSpeed * postSpeed * 0.6;
+        const bCurveF = (burning ? BALL_CURVE_FIRE : BALL_CURVE_COLD) * (body.curveMult ?? 1);
+        const bPass1 = integrateSpinArc(postSpeed, ballFric, d, wBall, bCurveF);
+        const bArc = integrateSpinArc(postSpeed, ballFric, d / bPass1.chordRatio, wBall, bCurveF);
+        candAng = wrapSignedAngle(candAng - bArc.chordAngle);
+      }
+      if (wristSnapWeight(body, ball, hitR, effRadius, candAng, candPwr, superKey) >= 0.55) {
+        return aim(body, body.x + Math.cos(candAng) * stepDist, body.y + Math.sin(candAng) * stepDist, strikeDrive, superKey, clampedSpin);
+      }
+    }
     const approxCx = leadX - ux * contact, approxCy = leadY - uy * contact;
     const appDx = approxCx - body.x, appDy = approxCy - body.y;
     const appDist = Math.hypot(appDx, appDy);
@@ -340,6 +399,9 @@ module.exports = function build(K) {
     const launchGap = Math.max(0, Math.hypot(ball.x - body.x, ball.y - body.y) - contactR);
     const prox = Math.max(0, 1 - launchGap / (4 * ballR));
     const spinStrike = (P.STRIKE_GAIN ?? 1) + ((P.CLOSE_SPIN_GAIN ?? 2) - (P.STRIKE_GAIN ?? 1)) * prox * prox * (3 - 2 * prox);
+    const mB = ball.mass || 1;
+    let wristWeight = wristSnapWeight(body, ball, hitR, effR, angle, pwr, superKey);
+    let wristTicks = wristWeight > 0 ? 9 : 0;
 
     let sx = body.x, sy = body.y;
     let bx = ball.x, by = ball.y, bvx = ball.vx || 0, bvy = ball.vy || 0, bw = ball.omega || 0;
@@ -359,8 +421,8 @@ module.exports = function build(K) {
         sw = Math.sign(sw) * Math.max(0, Math.abs(sw) - SPIN_DECAY * dt);
       }
       sx += svx * dt; sy += svy * dt;
-      if (sy < RINK_TOP + effR && svy < 0) { sy = 2 * (RINK_TOP + effR) - sy; svy = -svy * 0.66; sw = 0; }
-      else if (sy > RINK_BOTTOM - effR && svy > 0) { sy = 2 * (RINK_BOTTOM - effR) - sy; svy = -svy * 0.66; sw = 0; }
+      if (sy < RINK_TOP + effR && svy < 0) { sy = 2 * (RINK_TOP + effR) - sy; svy = -svy * 0.66; sw = 0; wristTicks = 0; wristWeight = 0; }
+      else if (sy > RINK_BOTTOM - effR && svy > 0) { sy = 2 * (RINK_BOTTOM - effR) - sy; svy = -svy * 0.66; sw = 0; wristTicks = 0; wristWeight = 0; }
       const ssp = Math.hypot(svx, svy);
       if (ssp > 0) {
         const f = Math.max(0, ssp - effFriction * dt) / ssp;
@@ -390,7 +452,7 @@ module.exports = function build(K) {
       const qc = rx0 * rx0 + ry0 * ry0 - contactR2;
       let tau = -1;
       if (qc <= 0) {
-        if (qb < 0) tau = 0;
+        if (qb < 0 || wristWeight > 0) tau = 0;
       } else if (qa > 1e-9) {
         const disc = qb * qb - 4 * qa * qc;
         if (disc >= 0) {
@@ -404,16 +466,73 @@ module.exports = function build(K) {
         hit = true;
         break;
       }
+      if (wristTicks > 0 && wristWeight > 0) {
+        wristTicks--;
+        const wdx = bx - sx, wdy = by - sy, wd = Math.hypot(wdx, wdy);
+        if (wd > contactR + POCKET_MAX_GAP + 14) {
+          wristTicks = 0; wristWeight = 0;
+        } else if (wd > contactR - 0.5) {
+          const wnx = wd > 1e-6 ? wdx / wd : Math.cos(angle);
+          const wny = wd > 1e-6 ? wdy / wd : Math.sin(angle);
+          const wtx = -wny, wty = wnx;
+          const rGather = Math.max(effR + ballR - 0.5, contactR - 1);
+          const diff = wrapSignedAngle(angle - Math.atan2(wny, wnx));
+          const relTanGoal = Math.max(-420, Math.min(420, diff * rGather * 16));
+          const relRadGoal = Math.max(-360, Math.min(-40, (rGather - wd) * 24));
+          const goalRelVx = relRadGoal * wnx + relTanGoal * wtx;
+          const goalRelVy = relRadGoal * wny + relTanGoal * wty;
+          const blend = Math.min(1, 22 * wristWeight * dt);
+          const mTot = effM + mB, mu = (effM * mB) / mTot;
+          const vcmX = (effM * svx + mB * bvx) / mTot, vcmY = (effM * svy + mB * bvy) / mTot;
+          let nextRelVx = (bvx - svx) + (goalRelVx - (bvx - svx)) * blend;
+          let nextRelVy = (bvy - svy) + (goalRelVy - (bvy - svy)) * blend;
+          const rotKE = 0.25 * effM * effR * effR * sw * sw + 0.25 * mB * ballR * ballR * bw * bw;
+          const pairKE = 0.5 * effM * (svx * svx + svy * svy) + 0.5 * mB * (bvx * bvx + bvy * bvy) + rotKE;
+          const availTrans = Math.max(0, pairKE - rotKE);
+          let relKE = 0.5 * mu * (nextRelVx * nextRelVx + nextRelVy * nextRelVy);
+          if (relKE > availTrans && relKE > 0) {
+            const rSc = Math.sqrt(availTrans / relKE);
+            nextRelVx *= rSc; nextRelVy *= rSc;
+            relKE = 0.5 * mu * (nextRelVx * nextRelVx + nextRelVy * nextRelVy);
+          }
+          const curCmKE = 0.5 * mTot * (vcmX * vcmX + vcmY * vcmY);
+          const maxCmKE = Math.max(0, availTrans - relKE);
+          const cmSc = curCmKE > maxCmKE && curCmKE > 0 ? Math.sqrt(maxCmKE / curCmKE) : 1;
+          const nCmX = vcmX * cmSc, nCmY = vcmY * cmSc;
+          svx = nCmX - (mB / mTot) * nextRelVx; svy = nCmY - (mB / mTot) * nextRelVy;
+          bvx = nCmX + (effM / mTot) * nextRelVx; bvy = nCmY + (effM / mTot) * nextRelVy;
+        }
+      }
       if (ssp < 5 && bvx === 0 && bvy === 0) break;
     }
     if (!hit) return null;
 
     const dx = bx - sx, dy = by - sy, d = Math.hypot(dx, dy) || 1;
-    const nx = dx / d, ny = dy / d;
-    const closing = (bvx - svx) * nx + (bvy - svy) * ny;
+    let nx = dx / d, ny = dy / d;
+    let closing = (bvx - svx) * nx + (bvy - svy) * ny;
+    let wristDrive = 0;
+    if (wristWeight > 0) {
+      wristDrive = svx * Math.cos(angle) + svy * Math.sin(angle);
+      const wx = Math.cos(angle), wy = Math.sin(angle);
+      let stx = nx * (1 - wristWeight) + wx * wristWeight;
+      let sty = ny * (1 - wristWeight) + wy * wristWeight;
+      const sLen = Math.hypot(stx, sty) || 1;
+      stx /= sLen; sty /= sLen;
+      const minCos = 0.22;
+      if (stx * nx + sty * ny < minCos) {
+        const cross = nx * sty - ny * stx;
+        const sign = cross >= 0 ? 1 : -1;
+        const maxSin = Math.sqrt(1 - minCos * minCos) * sign;
+        stx = nx * minCos - ny * maxSin;
+        sty = ny * minCos + nx * maxSin;
+      }
+      const effClosing = (bvx - svx) * stx + (bvy - svy) * sty;
+      if (effClosing < 0) {
+        nx = stx; ny = sty;
+        closing = effClosing;
+      }
+    }
     if (closing >= 0) return null;
-
-    const mB = ball.mass || 1;
     const invA = isStalwart && svx === 0 && svy === 0 ? 0 : 1 / effM;
     const invB = 1 / mB;
     const invSum = invA + invB;
@@ -459,7 +578,7 @@ module.exports = function build(K) {
       const small = (body.sizeMult || 1) ** (P.SIZE?.strike ?? -0.5);
       const closeSpin = -spinStrike * prePlayerOmega * small * bCurveMult;
       bw = Math.max(-24, Math.min(24, bw + closeSpin));
-      if (spinStrike > (P.STRIKE_GAIN ?? 1) && prePlayerSpd >= (P.STRIKE_MIN_SPEED ?? 180) && preDrive > 0) {
+      if (spinStrike > (P.STRIKE_GAIN ?? 1) && prePlayerSpd >= (P.STRIKE_MIN_SPEED ?? 180) && (preDrive > 0 || wristDrive > 0)) {
         const boost = small * (P.STRIKE_POWER ?? 0.5) * (spinStrike - (P.STRIKE_GAIN ?? 1)) * prePlayerSpd;
         const sp = Math.hypot(bvx, bvy);
         if (sp > 0) { bvx += (bvx / sp) * boost; bvy += (bvy / sp) * boost; }

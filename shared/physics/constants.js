@@ -1,7 +1,7 @@
 'use strict';
 // Bump VERSION with any change to how a turn plays out (startTurn, step and their tuning): saved
 // replays re-simulate their turns and refuse a different version (docs/ububall-file.md).
-const VERSION = 34;
+const VERSION = 35;
 
 // The physics of one world (rink, goals and ice, from ububall-physics.js `world`). Every match
 // builds its own, so matches with different rules never share mutable state.
@@ -344,7 +344,7 @@ function build(world) {
       radius: ballRadius, mass: option('ball.mass', 1), friction: BALL_FRICTION, grip: option('ball.grip', .3), maxSpin: 8, curveMult: 1,
       fireTicks: 0, onFire: false, pace: 0,
       strikerPower: 1, strikerSynergy: 1, strikerTeam: -1, strikerSlot: -1,
-      openingShot: false, stuckTicks: 0, stickOffset: null
+      openingShot: false, wallBanked: false, stuckTicks: 0, stickOffset: null
     };
   }
   function setStriker(ball, player) {
@@ -353,6 +353,7 @@ function build(world) {
     ball.strikerTeam = player.team;
     ball.strikerSlot = player.slot ?? -1;
     ball.curveMult = player.curveMult ?? 1;
+    ball.wallBanked = false;
   }
   function clearStriker(ball) {
     ball.strikerPower = 1;
@@ -360,6 +361,7 @@ function build(world) {
     ball.strikerTeam = -1;
     ball.strikerSlot = -1;
     ball.curveMult = 1;
+    ball.wallBanked = false;
   }
   function clearHeat(ball) {
     ball.fireTicks = 0;
@@ -369,9 +371,10 @@ function build(world) {
   const contactEvent = {
     a: null, b: null, speed: 0, impulse: 0, plow: false, iron: false,
     checker: null, snapped: false, spinStruck: false, tangentImpulse: 0, passerSlot: -1, struck: false,
-    graze: 0, tangentSign: 1, pokeFrac: 0, knockA: 0, knockB: 0
+    graze: 0, tangentSign: 1, pokeFrac: 0, knockA: 0, knockB: 0,
+    softCarry: 0, cradle: 0, selfTrapped: false, wristSnapped: false
   };
-  function emitCollide(onCollide, a, b, speed, impulse = 0, plow = false, iron = false, checker = null, snapped = false, spinStruck = false, tangentImpulse = 0, passerSlot = -1, struck = false, graze = 0, tangentSign = 1, pokeFrac = 0, knockA = 0, knockB = 0) {
+  function emitCollide(onCollide, a, b, speed, impulse = 0, plow = false, iron = false, checker = null, snapped = false, spinStruck = false, tangentImpulse = 0, passerSlot = -1, struck = false, graze = 0, tangentSign = 1, pokeFrac = 0, knockA = 0, knockB = 0, softCarry = 0, cradle = 0, selfTrapped = false, wristSnapped = false) {
     if (typeof onCollide !== 'function') return;
     contactEvent.a = a;
     contactEvent.b = b;
@@ -390,6 +393,10 @@ function build(world) {
     contactEvent.pokeFrac = pokeFrac;
     contactEvent.knockA = knockA;
     contactEvent.knockB = knockB;
+    contactEvent.softCarry = softCarry;
+    contactEvent.cradle = cradle;
+    contactEvent.selfTrapped = selfTrapped;
+    contactEvent.wristSnapped = wristSnapped;
     onCollide(contactEvent);
   }
   function kickoff(roster = null) {

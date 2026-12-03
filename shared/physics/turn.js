@@ -85,6 +85,7 @@ module.exports = function build(C, X, S) {
     const ball = tailBall ? bodies[skaterEnd] : bodies.find(b => b.team === -1);
     if (ball) {
       if (tailBall) ball.spinStrike = 0;
+      ball.wallBanked = false;
       let anySpinStrike = false;
       for (let i = 0; i < skaterEnd; i++) {
         const b = bodies[i];
@@ -194,6 +195,7 @@ module.exports = function build(C, X, S) {
       syncEffectiveStats(b);
     }
     const ball = tailBall ? bodies[count - 1] : bodies.find(b => b.team === -1);
+    if (ball) ball.wallBanked = false;
     if (ball && !keepMotion) {
       ball.stickOffset = null;
       clearHeat(ball);

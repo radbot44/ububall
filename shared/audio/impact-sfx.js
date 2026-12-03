@@ -912,4 +912,106 @@ function playGameStart(options = {}) {
 // Fanfare & Anthem finishing: deterministic room impulses per acoustic stage, gentle bus
 // compression, and clean ConstantSource release timers so OfflineAudioContext MP4 exports match live playback.
 
-module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart };
+// Tactile ball-control feedback: cushioned blade brush ('soft'), spinning cup swish ('cradle'),
+// muffled heel dead-stop ('trap'), and composite shaft whip-snap ('wrist').
+function playDribbleTouch(options = {}) {
+  const ctx = options.ctx || getAudioContext();
+  if (!ctx) return;
+  const kind = options.kind || 'soft';
+  const dur = kind === 'cradle' ? 0.13 : kind === 'trap' ? 0.11 : 0.09;
+  const master = createMasterChain(ctx, null, dur + 0.04);
+  const dest = routePanner(ctx, master, options);
+  const now = ctx.currentTime;
+  const volume = Math.max(0.04, Math.min(1.0, options.volume ?? 0.65));
+
+  if (kind === 'cradle') {
+    const spinNorm = Math.min(1, Math.max(0.2, Math.abs(Number(options.spin) || 10) / 20));
+    const swishDur = 0.072 + 0.024 * spinNorm;
+    const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
+    src.buffer = grainNoise(ctx);
+    band.type = 'bandpass';
+    band.Q.setValueAtTime(2.6, now);
+    band.frequency.setValueAtTime(980, now);
+    band.frequency.exponentialRampToValueAtTime(1780 + 480 * spinNorm, now + swishDur * 0.45);
+    band.frequency.exponentialRampToValueAtTime(820, now + swishDur);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * volume, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + swishDur);
+    src.connect(band); band.connect(gain); gain.connect(dest);
+    src.start(now, 0.12); src.stop(now + swishDur + 0.015);
+
+    const cup = ctx.createOscillator(), cupFilter = ctx.createBiquadFilter(), cupGain = ctx.createGain();
+    cup.type = 'triangle';
+    cup.frequency.setValueAtTime(220, now);
+    cup.frequency.exponentialRampToValueAtTime(315 + 65 * spinNorm, now + 0.032);
+    cup.frequency.exponentialRampToValueAtTime(165, now + swishDur);
+    cupFilter.type = 'lowpass';
+    cupFilter.frequency.setValueAtTime(760, now);
+    strike(cupGain, 0.22 * volume, now, now + swishDur, 0.004);
+    cup.connect(cupFilter); cupFilter.connect(cupGain); cupGain.connect(dest);
+    cup.start(now); cup.stop(now + swishDur + 0.015);
+    return;
+  }
+
+  if (kind === 'trap') {
+    const thud = ctx.createOscillator(), thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(168, now);
+    thud.frequency.exponentialRampToValueAtTime(54, now + 0.062);
+    strike(thudGain, 0.42 * volume, now, now + 0.072, 0.0015);
+    thud.connect(thudGain); thudGain.connect(dest);
+    thud.start(now); thud.stop(now + 0.084);
+
+    noiseGrain(ctx, dest, now, 0.030, {
+      type: 'bandpass', freq: 1180, to: 340, q: 2.1,
+      level: 0.22 * volume
+    });
+    return;
+  }
+
+  if (kind === 'wrist') {
+    const shaft = ctx.createOscillator(), shaftFilter = ctx.createBiquadFilter(), shaftGain = ctx.createGain();
+    shaft.type = 'triangle';
+    shaft.frequency.setValueAtTime(295, now);
+    shaft.frequency.exponentialRampToValueAtTime(660, now + 0.016);
+    shaft.frequency.exponentialRampToValueAtTime(240, now + 0.044);
+    shaftFilter.type = 'bandpass';
+    shaftFilter.Q.setValueAtTime(2.4, now);
+    shaftFilter.frequency.setValueAtTime(880, now);
+    strike(shaftGain, 0.28 * volume, now, now + 0.048, 0.0012);
+    shaft.connect(shaftFilter); shaftFilter.connect(shaftGain); shaftGain.connect(dest);
+    shaft.start(now); shaft.stop(now + 0.058);
+
+    const whip = ctx.createOscillator(), whipGain = ctx.createGain();
+    whip.type = 'sine';
+    whip.frequency.setValueAtTime(1520, now + 0.004);
+    whip.frequency.exponentialRampToValueAtTime(410, now + 0.028);
+    strike(whipGain, 0.24 * volume, now + 0.004, now + 0.032, 0.001);
+    whip.connect(whipGain); whipGain.connect(dest);
+    whip.start(now + 0.004); whip.stop(now + 0.040);
+
+    noiseGrain(ctx, dest, now + 0.003, 0.022, {
+      type: 'bandpass', freq: 2650, to: 980, q: 2.8,
+      level: 0.20 * volume
+    });
+    return;
+  }
+
+  // Default: 'soft' cushioned tape/blade pocket brush
+  const felt = ctx.createOscillator(), feltFilter = ctx.createBiquadFilter(), feltGain = ctx.createGain();
+  felt.type = 'sine';
+  felt.frequency.setValueAtTime(205, now);
+  felt.frequency.exponentialRampToValueAtTime(104, now + 0.046);
+  feltFilter.type = 'lowpass';
+  feltFilter.frequency.setValueAtTime(520, now);
+  strike(feltGain, 0.28 * volume, now, now + 0.054, 0.0025);
+  felt.connect(feltFilter); feltFilter.connect(feltGain); feltGain.connect(dest);
+  felt.start(now); felt.stop(now + 0.066);
+
+  noiseGrain(ctx, dest, now, 0.036, {
+    type: 'bandpass', freq: 920, to: 440, q: 2.2,
+    level: 0.16 * volume
+  });
+}
+
+module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };

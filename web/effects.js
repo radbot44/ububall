@@ -866,6 +866,97 @@
           }
         },
         {
+          id: 'ball-control-dribble',
+          title: 'Ball Control: Soft Touch, Rim Orbit, Cradle Cut, Wrist Snap & Wall Give-and-Go',
+          when: 'Carrying or positioning an uncontested non-burning ball (`< 50%` Soft Touch / Rim Orbit hip-tuck, spinning Cradle Cut, `>= 50%` `±55°` Wrist Snap, Guard Self-Trap, or banked Wall Give-and-Go self-Snap).',
+          visual: 'Planning aim shows an inner pocket cradle arc on the ball, hip-orbit target dot below 50%, and crisp 50% Wrist-Snap threshold notch; live play pairs cushioned felt brushes, cupping blade swishes, `"Trap!"` dead-stops, whip-flex Wrist Snaps, and `"ONE-TIMER!"` Wall Give-and-Go redirects.',
+          soundLabel: 'Play touch / snap',
+          variants: [
+            { id: 'wrist-plan', label: 'Pocket Aim UI -> 42° Wrist Snap Snipe' },
+            { id: 'soft', label: 'Soft Touch + Rim Orbit Hip-Tuck' },
+            { id: 'cradle', label: 'Spinning Cradle Cut (Co-Curve Carry)' },
+            { id: 'wall-snap', label: '1v1 Wall Give-and-Go Self-Snap' },
+            { id: 'self-trap', label: 'Guard Self-Trap ("Trap!" Dead-Stop)' }
+          ],
+          duration: 2.8,
+          playSound: (ctx, variant = 'wrist-plan') => {
+            if (variant === 'soft') {
+              ctx.audio()?.playDribbleTouch?.({ kind: 'soft', volume: 0.72, x: 460, y: 300 });
+            } else if (variant === 'cradle') {
+              ctx.audio()?.playDribbleTouch?.({ kind: 'cradle', spin: 15, volume: 0.84, x: 460, y: 300 });
+            } else if (variant === 'self-trap') {
+              ctx.audio()?.playDribbleTouch?.({ kind: 'trap', volume: 0.80, x: 460, y: 300 });
+            } else if (variant === 'wall-snap') {
+              ctx.audio()?.playWallHit?.({ volume: 0.62, speed: 390, x: 500, y: 78 });
+              setTimeout(() => ctx.audio()?.playBallHit?.({ volume: 1.0, snap: true, x: 610, y: 210 }), 340);
+            } else {
+              ctx.audio()?.playDribbleTouch?.({ kind: 'wrist', volume: 0.90, x: 480, y: 300 });
+              ctx.audio()?.playBallHit?.({ volume: 0.88, snap: false, x: 480, y: 300 });
+            }
+          },
+          run: (ctx, variant = 'wrist-plan') => {
+            if (variant === 'wrist-plan') {
+              ctx.resetStage({ phase: 'plan', mode: 'standard' });
+              ctx.place(0, 480, 300);
+              ctx.place(1, 220, 140);
+              ctx.place(2, 220, 460);
+              ctx.place(3, 860, 300);
+              ctx.place(4, 780, 120);
+              ctx.place(5, 780, 480);
+              ctx.place(6, 526, 300, { strikerTeam: 0, strikerSlot: 0 });
+              ctx.plans[0] = { angle: 0.18, power: 0.34, spin: -0.85, guard: false };
+              ctx.presenter.dirtyPrediction();
+              let launched = false;
+              ctx.setPlanDriver(t => {
+                if (t < 0.75) {
+                  const u = t / 0.75;
+                  ctx.plans[0] = { angle: -0.72 * u, power: 0.30 + 0.62 * u, spin: -0.85 * (1 - u), guard: false };
+                  ctx.presenter.dirtyPrediction();
+                } else if (!launched) {
+                  launched = true;
+                  ctx.setPlanDriver(null);
+                  ctx.plans[0] = { angle: -0.16, power: 0.94, spin: 0, guard: false };
+                  ctx.launchPlans(ctx.plans);
+                }
+              });
+              return;
+            }
+            ctx.resetStage({ phase: 'play', mode: 'standard' });
+            ctx.place(1, 200, 130);
+            ctx.place(2, 200, 470);
+            ctx.place(3, 860, 140);
+            ctx.place(4, 860, 460);
+            ctx.place(5, 880, 300);
+            if (variant === 'soft') {
+              ctx.place(0, 420, 300);
+              ctx.place(6, 466, 300, { strikerTeam: 0, strikerSlot: 0 });
+              const plans = ctx.idlePlans();
+              plans[0] = { angle: 0.08, power: 0.36, spin: -0.85, guard: false };
+              ctx.launchPlans(plans);
+            } else if (variant === 'cradle') {
+              ctx.place(0, 360, 336);
+              ctx.place(6, 455, 300);
+              const plans = ctx.idlePlans();
+              plans[0] = { angle: -0.26, power: 0.44, spin: -0.85, guard: false };
+              ctx.launchPlans(plans);
+            } else if (variant === 'self-trap') {
+              ctx.bodies[0].guarding = true;
+              ctx.P.syncEffectiveStats(ctx.bodies[0]);
+              ctx.place(0, 520, 300, { vx: 25, vy: 0 });
+              ctx.place(6, 430, 300, { vx: 230, vy: 0, strikerTeam: 0, strikerSlot: 0 });
+              ctx.play.last = 0;
+            } else {
+              // Wall Give-and-Go: Skater 0 banks its own pass off the top boards and drives into the rebound for a self-One-Timer!
+              ctx.place(0, 405, 138, { vx: 430, vy: 135 });
+              ctx.place(6, 500, 84, { vx: 185, vy: -340, pace: 390, strikerTeam: 0, strikerSlot: 0 });
+              ctx.play.last = 0;
+              ctx.play.lastTouch[0] = 0;
+              ctx.play.shotX[0] = 600;
+              ctx.play.credit = { 0: 1 };
+            }
+          }
+        },
+        {
           id: 'weight-class-bumps',
           title: 'Weight-Class Shoulder Bumps & Asymmetric Stonewall',
           when: 'Skaters jostle or check in open ice (`playBodyBump`, asymmetric `knockA`/`knockB` `ubuRecoils` squash & brace).',

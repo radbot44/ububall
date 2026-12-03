@@ -14,6 +14,10 @@ module.exports = function build(K) {
   const passing = P.option('mechanics.passing.enabled', true);
   const drafting = P.option('mechanics.drafting.enabled', true);
   const guardEnabled = P.option('mechanics.guard.enabled', true);
+  const dribbleEnabled = P.option('mechanics.dribble.enabled', true);
+  const wallSnapEnabled = dribbleEnabled && P.option('mechanics.dribble.wallSnap', true);
+  const pocketMaxGap = P.DRIBBLE?.pocketMaxGap ?? P.option('mechanics.dribble.pocketMaxGap', 24);
+  const wristPowerMin = P.DRIBBLE?.wristPowerMin ?? P.option('mechanics.dribble.wristPowerMin', 0.50);
   const allowed = move => {
     const intent = getIntent(move);
     return (checks || intent !== 'check' || move.superArm) &&
@@ -364,6 +368,83 @@ module.exports = function build(K) {
           moves.push(tag({ ...aim(body, backX, arcY, 140, superArmKey, 0), superArm: arm }, 'chase'));
           const wrapSpin = (side < 0 ? 0.65 : -0.65) * (team ? 1 : -1);
           moves.push(tag({ ...aim(body, backX, arcY, 140, superArmKey, wrapSpin), superArm: arm }, 'chase'));
+        }
+      }
+
+      if (!skipGoalieOffense && dribbleEnabled && !body.holding && !P.ballOnFire?.(ball)) {
+        const ballSpd = Math.hypot(ball.vx || 0, ball.vy || 0);
+        let oppNearGap = Infinity;
+        for (let oi = 0; oi < nOpp; oi++) {
+          const op = opponents[oi];
+          if (op.carded) continue;
+          const og = Math.hypot(op.x - ball.x, op.y - ball.y) - contactRadius(op) - (ball.radius || 18);
+          if (og < oppNearGap) oppNearGap = og;
+        }
+        let mateInPocket = false;
+        for (let k = 0; k < tr.count; k++) {
+          if (k === index) continue;
+          const mb = state.bodies[tr.start + k];
+          if (!mb.carded && !mb.stunned && Math.hypot(mb.x - ball.x, mb.y - ball.y) - contactRadius(mb) - (ball.radius || 18) <= pocketMaxGap) {
+            mateInPocket = true;
+            break;
+          }
+        }
+        const canCarrySuper = !arm || superArmKey === 'ghost' || superArmKey === 'colossus' || superArmKey === 'shockwave';
+        const inUncontestedPocket = launchGap <= pocketMaxGap && !mateInPocket && oppNearGap > Math.max(pocketMaxGap, 18) && ballSpd <= 320;
+        if (inUncontestedPocket && canCarrySuper) {
+          const carryTx = Math.max(RINK_LEFT + 70, Math.min(RINK_RIGHT - 70, goal + (team ? 155 : -155)));
+          const carryTy = Math.max(RINK_TOP + 55, Math.min(RINK_BOTTOM - 55, aperture.open ? aperture.y : AG.mid));
+          const moveAng = Math.atan2(carryTy - body.y, carryTx - body.x);
+          let shieldSpin = 0;
+          if (threat) {
+            const threatAng = Math.atan2(threat.y - body.y, threat.x - body.x);
+            const cross = Math.sin(threatAng - moveAng);
+            if (Math.abs(cross) > 1e-4) shieldSpin = cross > 0 ? -0.85 : 0.85;
+            else if (Math.abs(body.y - RINK_CY) > 1) shieldSpin = (body.y < RINK_CY ? 1 : -1) * (team ? -0.85 : 0.85);
+          }
+          const orbitCarry = { angle: moveAng, power: Math.min(wristPowerMin - 0.08, 0.34), spin: shieldSpin, superArm: arm, guard: false };
+          moves.push(tag(orbitCarry, 'carry'));
+
+          if (!aperture.open || bestEDist < 190) {
+            let latSign = 0;
+            if (threat && Math.abs(threat.y - body.y) > 4) latSign = threat.y > body.y ? -1 : 1;
+            else if (Math.abs(body.y - AG.mid) > 4) latSign = body.y > AG.mid ? -1 : 1;
+            if (latSign !== 0) {
+              const pivotX = Math.max(RINK_LEFT + 60, Math.min(RINK_RIGHT - 60, body.x + (team ? -42 : 42)));
+              const pivotY = Math.max(RINK_TOP + 52, Math.min(RINK_BOTTOM - 52, body.y + latSign * 78));
+              const pivotMv = { angle: Math.atan2(pivotY - body.y, pivotX - body.x), power: Math.min(wristPowerMin - 0.14, 0.28), spin: 0, superArm: arm, guard: false };
+              extraShots.push(tag(pivotMv, 'carry'));
+            }
+          }
+        } else if (canCarrySuper && isBehind && launchGap > pocketMaxGap && launchGap < 165 && oppNearGap > launchGap + 55 && ballSpd < 220 && Math.abs(ball.x - goal) > 250) {
+          const walkMv = strike(body, ball, goal, aperture.open ? aperture.y : AG.mid, superArmKey, 0, 45);
+          walkMv.power = Math.min(walkMv.power, wristPowerMin - 0.06, 0.42);
+          if (walkMv.power >= 0.14) extraShots.push(tag({ ...walkMv, superArm: arm }, 'carry'));
+
+          let cutSide = 0;
+          if (aperture.blocker && Math.abs(aperture.blocker.body.y - ball.y) > 4) cutSide = aperture.blocker.body.y >= ball.y ? -1 : 1;
+          else if (Math.abs(ball.y - RINK_CY) > 4) cutSide = ball.y > RINK_CY ? -1 : 1;
+          if (cutSide !== 0) {
+            const flankY = Math.max(RINK_TOP + 48, Math.min(RINK_BOTTOM - 48, ball.y - cutSide * 16));
+            const cradleSpin = cutSide * (team ? -0.78 : 0.78);
+            const cradleMv = aim(body, ball.x, flankY, 130, superArmKey, cradleSpin);
+            cradleMv.power = Math.min(cradleMv.power, 0.44);
+            if (cradleMv.power >= 0.18) extraShots.push(tag({ ...cradleMv, superArm: arm }, 'carry'));
+          }
+        }
+
+        if (wallSnapEnabled && passing && (tr.count === 1 || (!aperture.open && Math.abs(ball.x - goal) < 620)) &&
+            isBehind && launchGap <= 95 && ballSpd < 220 && (!arm || superArmKey === 'ghost')) {
+          let bankSide = 0;
+          if (threat && Math.abs(threat.y - ball.y) > 6) bankSide = threat.y >= ball.y ? -1 : 1;
+          else if (Math.abs(ball.y - RINK_CY) > 6) bankSide = ball.y <= RINK_CY ? -1 : 1;
+          if (bankSide !== 0) {
+            const wallY = bankSide < 0 ? RINK_TOP + (ball.radius || 18) : RINK_BOTTOM - (ball.radius || 18);
+            const bankAimX = Math.max(RINK_LEFT + 140, Math.min(RINK_RIGHT - 140, ball.x + (goal - ball.x) * 0.55));
+            const bankMv = strike(body, ball, bankAimX, wallY, superArmKey, 0, 520);
+            bankMv.power = Math.max(0.62, Math.min(0.78, bankMv.power));
+            extraShots.push(tag({ ...bankMv, superArm: arm }, 'pass'));
+          }
         }
       }
 

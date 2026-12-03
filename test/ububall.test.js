@@ -502,3 +502,75 @@ test('non-interacting bodies are unaffected by another ubu triggering substepped
     assert.deepEqual(cur.paths[6], base.paths[6], 'unrelated ball path must be bit-identical');
   }
 });
+
+test('Wall Give-and-Go triggers energy-clamped self-Snap after a board bounce without pass-meter farming', () => {
+  const M = require('../shared/ububall-match.js');
+  const Rules = require('../shared/ububall-rules.js');
+  const rules1v1 = Rules.resolve({ settings: { roster: { left: { count: 1, formation: null }, right: { count: 1, formation: null } } } });
+  const W = M.physics(P, rules1v1);
+  const ke = x => 0.5 * x.mass * (x.vx * x.vx + x.vy * x.vy) + 0.25 * x.mass * x.radius * x.radius * x.omega * x.omega;
+
+  const runSelfBank = (worldPhys, useWallBounce = true) => {
+    const b = worldPhys.kickoff({ counts: [1, 1] });
+    Object.assign(b[1], { x: 860, y: 490, vx: 0, vy: 0 });
+    if (useWallBounce) {
+      Object.assign(b[0], { x: 450, y: 185, vx: 420, vy: -25 });
+      Object.assign(b[2], { x: 545, y: 84, vx: 190, vy: -320, pace: 370, strikerTeam: 0, strikerSlot: 0 });
+    } else {
+      Object.assign(b[0], { x: 450, y: 185, vx: 420, vy: -25 });
+      Object.assign(b[2], { x: 562, y: 145, vx: 190, vy: 260, pace: 322, strikerTeam: 0, strikerSlot: 0, wallBanked: false });
+    }
+    let snapped = false, passerSlot = -1, maxKeGain = 0, peakSpeed = 0, fireTicksAfter = 0;
+    for (let t = 0; t < 180; t++) {
+      const keBefore = ke(b[0]) + ke(b[2]);
+      worldPhys.step(b, worldPhys.DT, ev => {
+        if (ev.a === b[2] || ev.b === b[2]) {
+          if (ev.snapped) snapped = true;
+          passerSlot = ev.passerSlot;
+          peakSpeed = Math.max(peakSpeed, Math.hypot(b[2].vx, b[2].vy));
+          fireTicksAfter = Math.max(fireTicksAfter, b[2].fireTicks || 0);
+        }
+      });
+      const keAfter = ke(b[0]) + ke(b[2]);
+      if (keAfter - keBefore > maxKeGain) maxKeGain = keAfter - keBefore;
+      if (snapped) break;
+    }
+    return { snapped, passerSlot, maxKeGain, peakSpeed, fireTicksAfter };
+  };
+
+  const banked = runSelfBank(W, true);
+  assert.equal(banked.snapped, true, 'expected self-banked pass to trigger Wall Give-and-Go Snap');
+  assert.equal(banked.passerSlot, -1, 'self-Snap must never award teammate Tape-to-Tape pass meter');
+  assert.ok(banked.fireTicksAfter >= 30, `expected +30 Snap pre-heat ticks, got ${banked.fireTicksAfter}`);
+  assert.ok(banked.maxKeGain <= 1e-6, `Wall Give-and-Go must never create kinetic energy, got +${banked.maxKeGain}`);
+
+  const unbanked = runSelfBank(W, false);
+  assert.equal(unbanked.snapped, false, 'unbanked self-touch must not trigger Snap');
+
+  const noWallSnapRules = Rules.resolve({ settings: {
+    roster: { left: { count: 1, formation: null }, right: { count: 1, formation: null } },
+    mechanics: { dribble: { wallSnap: false } }
+  } });
+  const disabled = runSelfBank(M.physics(P, noWallSnapRules), true);
+  assert.equal(disabled.snapped, false, 'disabling mechanics.dribble.wallSnap must turn off self-Snap');
+
+  // Scoring directly off a Wall Give-and-Go calls "ONE-TIMER!" with null assist
+  const bodies = W.kickoff({ counts: [1, 1] });
+  Object.assign(bodies[0], { x: 405, y: 138, vx: 430, vy: 135 });
+  Object.assign(bodies[1], { x: 200, y: 470, vx: 0, vy: 0 });
+  Object.assign(bodies[2], { x: 560, y: 84, vx: 185, vy: -340, pace: 390, strikerTeam: 0, strikerSlot: 0 });
+  const play = M.newPlay({ last: 0, lastTouch: [0, null], shotX: [600, null], credit: { 0: 1 } }, 2);
+  const tally = M.newTally(2);
+  let scoredGoal = null, sawSnap = false;
+  for (let t = 0; t < 420; t++) {
+    const tick = M.playTick(W, bodies, play, {}, tally, false);
+    if (tick.snapped) sawSnap = true;
+    if (tick.goal !== null) { scoredGoal = tick.goal; break; }
+  }
+  assert.equal(sawSnap, true);
+  assert.equal(scoredGoal, 0);
+  const call = M.callGoal(W, bodies, play, tally, 0, false);
+  assert.equal(call.label, 'ONE-TIMER!');
+  assert.equal(call.scorer, 0);
+  assert.equal(call.assist, null);
+});

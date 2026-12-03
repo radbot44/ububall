@@ -4,7 +4,7 @@
   // FORMAT is the rules file layout. DEFAULTS names the standard value of every setting: bump it
   // when a setting is added or its standard value changes, recording the new value against the new
   // version so older rules keep resolving to what they meant.
-  const FORMAT = 1, DEFAULTS = 5;
+  const FORMAT = 1, DEFAULTS = 6;
   const MAX_FILE_LENGTH = 16384, MAX_NAME = 60;
   const MIN_TEAM_SIZE = 1, MAX_TEAM_SIZE = 8;
   const BALL_RADIUS = 18, UBU_RADIUS = 25, EPS = 1e-6;
@@ -224,7 +224,8 @@
         ['orbitRate', 'Rim Orbit roll rate', '×', 8.5, 0, 30, "How quickly a pocketed ball rolls around the skater’s circumference toward the target angle.", 5, {}],
         ['orbitHipDeg', 'Spin hip-tuck angle', '°', 78, 0, 135, "How far full launch spin offsets a carried ball onto the skater’s left or right hip.", 5, {}],
         ['wristPowerMin', 'Wrist Snap minimum power', '×', .50, .10, 1, "Launch power threshold separating Soft Touch / Rim Orbit from a crisp Wrist Snap release.", 5, {}],
-        ['wristMaxDeg', 'Wrist Snap max steer angle', '°', 55, 0, 80, "Base angle cone within which a hard launch from close possession steers the shot along the aim arrow.", 5, {}]
+        ['wristMaxDeg', 'Wrist Snap max steer angle', '°', 55, 0, 80, "Base angle cone within which a hard launch from close possession steers the shot along the aim arrow.", 5, {}],
+        ['wallSnap', 'Wall Give-and-Go self-Snap', '', true, null, null, "Lets an ubu Snap-redirect its own fast pass after a clean bounce off the boards or goalposts.", 6, {}]
       ], 4],
       ['crease', "Penalizes defenders who crowd their own goal for too long.", 'Crease and corner fouls', [
         ['allowance', 'Defenders allowed in own crease', 'ubus', 1, 0, 8, "The usual number of defenders allowed in front of their goal. Nearby attackers can raise it."], ['penaltyTurns', 'Crease penalty duration', 'turns', 1, 1, 12, "How many turns a defender sits out after a crease penalty."],
@@ -237,7 +238,9 @@
     ].flatMap(([key, help, group, values, since = 3]) => [
       toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key === 'dribble' ? 'ball control' : key}`, { help, standard: { [since]: true } }),
       ...values.map(([k, label, unit, value, min, max, h, fieldSince = since, extra = null]) =>
-        number(`mechanics.${key}.${k}`, group, label, unit, value, min, max, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [fieldSince]: value }, ...extra }))
+        typeof value === 'boolean'
+          ? toggle(`mechanics.${key}.${k}`, group, label, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [fieldSince]: value }, ...extra })
+          : number(`mechanics.${key}.${k}`, group, label, unit, value, min, max, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [fieldSince]: value }, ...extra }))
     ]),
     ...tuningFields('mechanics.saves', 'Guard and Iron saves', [
       ['range', 'Save credit range from goal', 'px', 300, 1, 900, "How close a stop needs to be to the goal to count as a save."], ['ticks', 'Save flight horizon', 'ticks', 240, 1, 720, "How far ahead the game looks to decide whether a stopped shot would have gone in."]

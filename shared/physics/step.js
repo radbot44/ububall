@@ -458,7 +458,7 @@ module.exports = function build(C, X) {
                 a, c,
                 ev => {
                   if (ev.iron) ironSavers.push(s);
-                  if (onCollide) collideEvents.push([ev.a === bClone ? ball : ev.a, ev.b === bClone ? ball : ev.b, ev.speed, ev.impulse, ev.plow, ev.iron, ev.checker, ev.snapped, ev.spinStruck, ev.tangentImpulse, ev.passerSlot, ev.struck]);
+                  if (onCollide) collideEvents.push([ev.a === bClone ? ball : ev.a, ev.b === bClone ? ball : ev.b, ev.speed, ev.impulse, ev.plow, ev.iron, ev.checker, ev.snapped, ev.spinStruck, ev.tangentImpulse, ev.passerSlot, ev.struck, ev.graze, ev.tangentSign, ev.pokeFrac, ev.knockA, ev.knockB, ev.softCarry, ev.cradle, ev.selfTrapped, ev.wristSnapped]);
                 },
                 bodies,
                 null,
@@ -480,6 +480,7 @@ module.exports = function build(C, X) {
               }
             }
             ball.openingShot = false;
+            ball.wallBanked = false;
             ball.x = ball0.x + sumDx; ball.y = ball0.y + sumDy;
             ball.vx = ball0.vx + sumDvx; ball.vy = ball0.vy + sumDvy;
             ball.omega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, ball0.omega + sumDomega));

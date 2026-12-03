@@ -433,6 +433,7 @@
       saved: from.saved ? { ...from.saved } : null, big: Boolean(from.big),
       lastPass: from.lastPass ? { ...from.lastPass } : null,
       passOrigin: from.passOrigin ? { ...from.passOrigin } : null,
+      selfSnap: from.selfSnap ? { ...from.selfSnap } : null,
       shot: from.shot ? { ...from.shot } : null,
       checks,
       postCounted: Boolean(from.postCounted) };
@@ -456,7 +457,7 @@
     if (big && P.ballRun([ball], { ticks: 960 }).goal !== null) ms = HIT_STOP.goal;
     return ms;
   }
-  function applyBallPossession(bodies, play, ball, i, impulse, preBallSpeed, age, fx, deferPasses = null, repeatTouch = false, tickState = null) {
+  function applyBallPossession(bodies, play, ball, i, impulse, preBallSpeed, age, fx, deferPasses = null, repeatTouch = false, tickState = null, snapped = false) {
     const team = bodies[i].team, last = play.last;
     let passSender = -1;
     if (last !== null && bodies[last].team !== team) {
@@ -464,6 +465,7 @@
         play.assist[1 - team] = null;
         play.assist[team] = null;
         play.lastPass = null;
+        play.selfSnap = null;
         play.last = i;
         play.banked = false;
         play.postCounted = false;
@@ -473,6 +475,7 @@
       play.shotX[team] = ball.x;
     } else {
       if (last !== null && last !== i) {
+        play.selfSnap = null;
         play.assist[team] = last;
         const origin = play.passOrigin?.from === last ? play.passOrigin : null;
         play.lastPass = {
@@ -491,6 +494,9 @@
       } else if (last === i && !repeatTouch) {
         if (play.lastPass && play.lastPass.to === i) play.lastPass.touches = (play.lastPass.touches || 1) + 1;
         if (play.assist[team] === i) play.assist[team] = null;
+        play.selfSnap = snapped ? { scorer: i, at: age } : null;
+      } else if (last === i && snapped) {
+        play.selfSnap = { scorer: i, at: age };
       }
       play.last = i;
       play.lastTouch[team] = i;
@@ -553,7 +559,7 @@
     if (player && !plow) {
       const { bodies, play } = t, i = findSkaterIdx(bodies, player);
       const repeatTouch = i >= 0 && t.touched.has(i);
-      const ps = applyBallPossession(bodies, play, t.ball, i, impulse, getTickPreBallSpeed(t), play.age, t.fx, play.checks?.[i] ? t.deferredPasses : null, repeatTouch, t);
+      const ps = applyBallPossession(bodies, play, t.ball, i, impulse, getTickPreBallSpeed(t), play.age, t.fx, play.checks?.[i] ? t.deferredPasses : null, repeatTouch, t, snapped);
       if (ps >= 0) t.passSender = ps;
       t.touched.add(i);
       if (iron) t.ironSaver = i;
@@ -726,6 +732,7 @@
             if (responsibleTeam(at.bodies, next) === body.team) {
               at.play.assist[1 - body.team] = null;
               at.play.lastPass = null;
+              at.play.selfSnap = null;
               if (at.play.assist[body.team] === bi) at.play.assist[body.team] = null;
               at.play.last = bi; at.play.lastTouch[body.team] = bi; at.play.shotX[body.team] = at.ball.x;
               at.magnetTeam = body.team;
@@ -794,7 +801,7 @@
       if (t.wallBumped.size) for (const bi of t.wallBumped) play.checks[bi] = null;
     }
     if (s1a && preCheckPlay && ball) {
-      play.assist[0] = null; play.assist[1] = null; play.lastPass = null;
+      play.assist[0] = null; play.assist[1] = null; play.lastPass = null; play.selfSnap = null;
       play.last = s1a.checker;
       play.lastTouch[0] = preCheckPlay.lt0; play.lastTouch[1] = preCheckPlay.lt1;
       play.shotX[0] = preCheckPlay.sx0; play.shotX[1] = preCheckPlay.sx1;
@@ -952,10 +959,12 @@
     const ball = ballOf(bodies);
     const fireball = Boolean(ball?.onFire);
     const oneTimer = Boolean(
-      assist !== null && play.lastPass && play.lastPass.from === assist &&
-      (play.lastPass.to === undefined || play.lastPass.to === scorer) &&
-      (play.lastPass.touches ?? 1) === 1 &&
-      play.age - play.lastPass.at <= 288 && play.lastPass.speed >= 180
+      (assist !== null && play.lastPass && play.lastPass.from === assist &&
+        (play.lastPass.to === undefined || play.lastPass.to === scorer) &&
+        (play.lastPass.touches ?? 1) === 1 &&
+        play.age - play.lastPass.at <= 288 && play.lastPass.speed >= 180) ||
+      (scorer !== null && play.selfSnap && play.selfSnap.scorer === scorer &&
+        play.age - play.selfSnap.at <= 288)
     );
     const label = own ? 'OWN GOAL' : hatTrick ? 'HAT TRICK!' : fireball ? 'FIREBALL!' : oneTimer ? 'ONE-TIMER!' : banked ? 'BANK SHOT!' : snipe ? 'SNIPE!' : rebound ? 'REBOUND!' : ace ? 'ACE!' : 'GOAL';
     const badges = [!own && hatTrick && 'HAT TRICK!', !own && ace && 'ACE!'].filter(Boolean);

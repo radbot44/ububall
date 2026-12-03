@@ -180,3 +180,32 @@ test('CPU plans legal moves for 1v1, 1v8, 8v1, and 8v8 on both sides, handles pe
   assert.equal(fallback.diagnostics.level, 'god');
   assert.equal(fallback.plans.length, 1);
 });
+
+test('CPU goalStrike solves wide Wrist-Snap shots from close pocket possession and preserves symmetry', () => {
+  const Rules = require('../shared/ububall-rules.js');
+  const rules1v1 = M.checkRules({
+    ...Rules.builtIn('standard'),
+    settings: { ...Rules.builtIn('standard').settings, roster: { left: { count: 1, formation: null }, right: { count: 1, formation: null } } }
+  });
+  const PW = M.physics(P, rules1v1);
+  const CW = C.forRules(rules1v1);
+  const bodies = PW.kickoff({ counts: [1, 1] });
+  // Place ball 4 px in front of Skater 0 in the attacking zone so corner shots require ~28-35 deg Wrist Snap
+  Object.assign(bodies[0], { x: 760, y: 300, vx: 0, vy: 0, omega: 0 });
+  Object.assign(bodies[1], { x: 200, y: 300, vx: 0, vy: 0, omega: 0 });
+  Object.assign(bodies[2], { x: 807, y: 300, vx: 0, vy: 0, omega: 0, strikerTeam: 0, strikerSlot: 0 });
+
+  const topShot = CW.goalStrike(bodies[0], bodies[2], PW.rink.right, PW.rink.goals[1].top + 22, null, 0);
+  const botShot = CW.goalStrike(bodies[0], bodies[2], PW.rink.right, PW.rink.goals[1].bottom - 22, null, 0);
+  assert.equal(topShot.valid, true, 'expected top-corner Wrist Snap from 4px pocket to be valid');
+  assert.equal(botShot.valid, true, 'expected bottom-corner Wrist Snap from 4px pocket to be valid');
+  const sumAng = ((topShot.angle + botShot.angle) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+  assert.ok(Math.min(sumAng, 2 * Math.PI - sumAng) < 1e-6, `expected exact Y-symmetry on Wrist-Snap goalStrike, got ${topShot.angle} vs ${botShot.angle}`);
+
+  // Verify the calibrated Wrist-Snap move actually scores when simulated in canonical physics
+  const sim = structuredClone(bodies);
+  PW.startTurn(sim, [topShot, C.HOLD]);
+  let goal = null;
+  for (let t = 0; t < 240 && goal === null; t++) goal = PW.step(sim, PW.DT);
+  assert.equal(goal, 0, 'calibrated pocket Wrist Snap should score cleanly');
+});

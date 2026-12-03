@@ -75,6 +75,7 @@
       playFoul: (kind, o) => A.playFoul(kind, into(o)),
       playGuardHit: o => A.playGuardHit?.(into(o)),
       playIronSave: o => A.playIronSave?.(into(o)),
+      playDribbleTouch: o => A.playDribbleTouch?.(into(o)),
       playFanfare: (voice, _customCtx, onNote, o) => A.playFanfare?.(voice, ctx, onNote || null, { ...o, loop: false })
     };
   }
