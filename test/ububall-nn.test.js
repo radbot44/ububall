@@ -254,7 +254,7 @@ test('Shipped UBNN v2 Standard and Pulse specialists keep deterministic plans by
     }
   }
   const digest = createHash('sha256').update(JSON.stringify(result)).digest('hex');
-  assert.equal(digest, '1cae97854c4d89f1237301514a1047d573551aba6ec4ae85dd01c8da7afcfbec');
+  assert.equal(digest, '859dff5be8d7b4a714eb1246c6fc0e97330e4952a29118d4f75724d176512c5a');
 });
 
 // ---- UBNN v3 (custom games) ----

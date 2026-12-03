@@ -9,6 +9,7 @@ module.exports = function build(C, X) {
 
   let spareRadii = new Float64Array(17), spareDrafts = new Float64Array(17);
   let spareFlags = new Uint8Array(17), spareSlow = new Uint8Array(17);
+  let islandPeak = new Float64Array(17), islandCannon = new Uint8Array(17);
   let sparePre = {
     x: new Float64Array(17), y: new Float64Array(17),
     vx: new Float64Array(17), vy: new Float64Array(17),
@@ -153,34 +154,52 @@ module.exports = function build(C, X) {
     return mode;
   }
 
-  // Grows the substepped island (flags === 2) to every body whose swept box this tick comes within
-  // ISLAND_MARGIN (plus travel, for rebounds) of an island body's, plus the ball and its Sticky
-  // carrier together, and any skater inside an active Iron Save blast when a guarding skater and the
-  // ball are both in the island. Bodies left out cannot touch the island this tick, so they keep
-  // their single-step motion and nothing that happens to the island changes how they are integrated.
+  // Grows each substepped island (flags === 2) to every body whose swept box this tick comes within
+  // ISLAND_MARGIN plus its island's transferred-travel bound (so a stationary ball or skater struck
+  // early in the tick pulls in defenders behind it, without leaking speed across separate islands),
+  // plus the ball and its Sticky carrier together, and any skater inside an active Iron Save blast
+  // when a guarding skater and the ball are both in the island.
   const ISLAND_MARGIN = 2;
   const ironBlastRadius = option('mechanics.iron.blastRadius', 85);
   function expandIsland(bodies, count, flags, preX, preY, hit, ballIdx, hostIdx) {
+    if (islandPeak.length < count) {
+      islandPeak = new Float64Array(count);
+      islandCannon = new Uint8Array(count);
+    }
+    for (let i = 0; i < count; i++) {
+      islandPeak[i] = Math.abs(bodies[i].x - preX[i]) + Math.abs(bodies[i].y - preY[i]);
+      islandCannon[i] = bodies[i].superActive === 'cannonball' ? 1 : 0;
+    }
     for (let grew = true; grew;) {
       grew = false;
-      if (hostIdx >= 0 && ballIdx >= 0 && (flags[hostIdx] === 2) !== (flags[ballIdx] === 2)) {
-        flags[hostIdx] = flags[ballIdx] = 2; grew = true;
+      if (hostIdx >= 0 && ballIdx >= 0 && (flags[hostIdx] === 2 || flags[ballIdx] === 2)) {
+        if (flags[hostIdx] !== 2 || flags[ballIdx] !== 2) {
+          flags[hostIdx] = flags[ballIdx] = 2; grew = true;
+        }
+        if (islandPeak[hostIdx] > islandPeak[ballIdx]) { islandPeak[ballIdx] = islandPeak[hostIdx]; grew = true; }
+        else if (islandPeak[ballIdx] > islandPeak[hostIdx]) { islandPeak[hostIdx] = islandPeak[ballIdx]; grew = true; }
+        if (islandCannon[hostIdx] > islandCannon[ballIdx]) { islandCannon[ballIdx] = 1; grew = true; }
+        else if (islandCannon[ballIdx] > islandCannon[hostIdx]) { islandCannon[hostIdx] = 1; grew = true; }
       }
       const ballIn = ballIdx >= 0 && flags[ballIdx] === 2;
       for (let i = 0; i < count; i++) {
         if (flags[i] !== 2) continue;
         const a = bodies[i];
-        const travel = Math.abs(a.x - preX[i]) + Math.abs(a.y - preY[i]);
-        const baseR = (a.radius > hit[i] ? a.radius : hit[i]) + travel + ISLAND_MARGIN;
+        const mult = i === ballIdx ? (islandCannon[i] ? 3.2 : 2.2) : 1.6;
+        const baseR = (a.radius > hit[i] ? a.radius : hit[i]) + islandPeak[i] * mult + ISLAND_MARGIN;
         const ar = (ballIn && a.guarding && ironBlastRadius > baseR) ? ironBlastRadius : baseR;
         const ax0 = Math.min(preX[i], a.x) - ar, ax1 = Math.max(preX[i], a.x) + ar;
         const ay0 = Math.min(preY[i], a.y) - ar, ay1 = Math.max(preY[i], a.y) + ar;
         for (let j = 0; j < count; j++) {
-          if (flags[j] === 2) continue;
+          if (j === i) continue;
           const c = bodies[j], cr = c.radius > hit[j] ? c.radius : hit[j];
           if (Math.min(preX[j], c.x) - cr > ax1 || Math.max(preX[j], c.x) + cr < ax0 ||
               Math.min(preY[j], c.y) - cr > ay1 || Math.max(preY[j], c.y) + cr < ay0) continue;
-          flags[j] = 2; grew = true;
+          if (flags[j] !== 2) { flags[j] = 2; grew = true; }
+          if (islandPeak[i] > islandPeak[j]) { islandPeak[j] = islandPeak[i]; grew = true; }
+          else if (islandPeak[j] > islandPeak[i]) { islandPeak[i] = islandPeak[j]; grew = true; }
+          if (islandCannon[i] > islandCannon[j]) { islandCannon[j] = 1; grew = true; }
+          else if (islandCannon[j] > islandCannon[i]) { islandCannon[i] = 1; grew = true; }
         }
       }
     }
