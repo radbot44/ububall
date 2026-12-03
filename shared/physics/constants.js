@@ -1,7 +1,7 @@
 'use strict';
 // Bump VERSION with any change to how a turn plays out (startTurn, step and their tuning): saved
 // replays re-simulate their turns and refuse a different version (docs/ububall-file.md).
-const VERSION = 32;
+const VERSION = 33;
 
 // The physics of one world (rink, goals and ice, from ububall-physics.js `world`). Every match
 // builds its own, so matches with different rules never share mutable state.
@@ -62,7 +62,9 @@ function build(world) {
     cradleMinOmega: 4, cradleMinGlance: .20, cradleMaxNormal: 420, cradleBounceScale: .25,
     cradleSpinShare: .78, cradleSpinKeep: .92, cradleTangential: .62,
     wakeMaxGap: 54, wakeMaxSpeed: 380, wakeDrag: 1.5,
-    selfTrapMinSpeed: 40, selfTrapKeep: .10
+    selfTrapMinSpeed: 40, selfTrapKeep: .10,
+    pocketMaxGap: 24, orbitTicks: 240, orbitRate: 8.5, orbitHipDeg: 78,
+    wristPowerMin: .50, wristMaxDeg: 55
   });
 
   const TAILGATE_MIN_LEAD2 = TAILGATE.minLeadSpeed * TAILGATE.minLeadSpeed - 1e-6;
@@ -327,6 +329,7 @@ function build(world) {
       grip: baseUbuGrip, maxSpin: BASE_MAX_SPIN, impulse: IMPULSE, curveMult: 1, curveFactor: SKATER_CURVE, power: 1,
       synergyMult: 1, chemistryMult: 1,
       meter: 0, daze: 0, spinStrike: 0, launchSpin: 0,
+      pocketTicks: 0, pocketAngle: 0, pocketHip: 0, wristTicks: 0, wristAngle: 0, wristWeight: 0,
       superTicks: 0, superHoldTicks: 0, superBonusTicks: 0, superBonusRefund: 0, ironCooldownTicks: 0,
       guarding: false, ironGuard: false,
       usedSuperThisTurn: false, superHit: false, superRefunded: false, shockwaveFired: false,

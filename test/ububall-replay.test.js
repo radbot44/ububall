@@ -166,7 +166,7 @@ function scripted(each = () => {}) {
 
 // The physics this version of the replay format plays back. A change to how turns play out must
 // bump P.VERSION, which makes older replays refuse to play; then record the new fingerprint here.
-const FINGERPRINTS = { 1: '25fc28df601f6fcd', 2: '010e56666f6547fd', 3: '554a0eeae1fd368f', 4: 'acb65e3b3be77ac8', 5: 'b40578a293ecbf1e', 6: 'e06866ac1d001c31', 7: '37a23456c784360a', 8: '83873175fc525045', 9: '09b47d9873e6c0d2', 10: 'c4a526d87f85f50d', 11: 'c149d32f71adb8f2', 12: 'a685065b99430f89', 13: 'dc91a880c4ee68be', 14: '2ac13b21775f0ea2', 15: '248086ed8e0fd514', 16: '9d8b34db2268210c', 17: '972e69182193ab24', 18: 'ae483586854f6d31', 19: '204a59c696047c0b', 20: '7a6a6fce3eaf5650', 21: '5062c20061903979', 22: '0ee5630f69ba5d66', 23: '5a3b47bd871862e7', 24: '2a3f920af1689fe1', 25: '9da10598a7eb12a9', 26: '9a31e6fbed5fe191', 27: '48448020ef8eeb55', 28: '130fc9e43b8c2555', 29: '19c7029a508d02c0', 30: 'e89fe11b138afa97', 31: 'c3e0dd21cfa0ca80', 32: '130185c50a6f969d' };
+const FINGERPRINTS = { 1: '25fc28df601f6fcd', 2: '010e56666f6547fd', 3: '554a0eeae1fd368f', 4: 'acb65e3b3be77ac8', 5: 'b40578a293ecbf1e', 6: 'e06866ac1d001c31', 7: '37a23456c784360a', 8: '83873175fc525045', 9: '09b47d9873e6c0d2', 10: 'c4a526d87f85f50d', 11: 'c149d32f71adb8f2', 12: 'a685065b99430f89', 13: 'dc91a880c4ee68be', 14: '2ac13b21775f0ea2', 15: '248086ed8e0fd514', 16: '9d8b34db2268210c', 17: '972e69182193ab24', 18: 'ae483586854f6d31', 19: '204a59c696047c0b', 20: '7a6a6fce3eaf5650', 21: '5062c20061903979', 22: '0ee5630f69ba5d66', 23: '5a3b47bd871862e7', 24: '2a3f920af1689fe1', 25: '9da10598a7eb12a9', 26: '9a31e6fbed5fe191', 27: '48448020ef8eeb55', 28: '130fc9e43b8c2555', 29: '19c7029a508d02c0', 30: 'e89fe11b138afa97', 31: 'c3e0dd21cfa0ca80', 32: '130185c50a6f969d', 33: '0cd4ff6a8f46b41d' };
 test('the physics fingerprint matches P.VERSION', () => {
   const { replay } = record(11, 'pulse', 16), standard = record(12, 'standard', 4).replay;
   const ends = [...[...replay.turns, ...standard.turns].map(replayTurn), ...scripted()];
@@ -195,10 +195,10 @@ function matchPrint(mode, seed, turns) {
   }
   return { print: createHash('sha256').update(JSON.stringify(log)).digest('hex').slice(0, 16), winner: state.winner, turns: log.length };
 }
-// Recorded at physics v32. Blitz only sets a planning deadline, so it plays as the mode without it.
+// Recorded at physics v33. Blitz only sets a planning deadline, so it plays as the mode without it.
 const MODE_PRINTS = {
-  standard: '9c85e1126fe3010f', classic: '2ab37966994d2651', pulse: '8605819f820c9ad5', 'classic-pulse': '9574923f76610c9d',
-  blitz: '9c85e1126fe3010f', 'classic-blitz': '2ab37966994d2651', 'pulse-blitz': '8605819f820c9ad5', 'classic-pulse-blitz': '9574923f76610c9d'
+  standard: '14609c64a342cdf9', classic: '2db87e93e214c3df', pulse: '8bcaba18d1630431', 'classic-pulse': '14eda6ef233ec0cc',
+  blitz: '14609c64a342cdf9', 'classic-blitz': '2db87e93e214c3df', 'pulse-blitz': '8bcaba18d1630431', 'classic-pulse-blitz': '14eda6ef233ec0cc'
 };
 test('every mode plays its matches as recorded, through to the winner', () => {
   const got = {};

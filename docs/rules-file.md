@@ -16,7 +16,7 @@ Bump `DEFAULTS` when a setting is added or a standard value changes. Each field 
 
 | Key | Meaning | Units | Standard | Range | Applies when |
 | --- | --- | --- | --- | --- | --- |
-| `victory.goals` | Score target, subject to the required lead | goals | 5 | 1–25 or Off (defaults 3) | |
+| `victory.goals` | Score target, subject to the required lead | goals | 5 | 1–25 or Off (defaults 3+) | |
 | `planning.milliseconds` | Time each player has to plan; CPUs are not timed | ms | `null` (untimed) | 1,000–600,000 or `null` | |
 | `turn.end` | `settle`: the turn runs until the ice settles (at most 2,880 ticks). `time`: it stops after `turn.ticks` and carries all motion into the next turn | | `settle` | `settle`, `time` | |
 | `turn.ticks` | Simulated time per timed turn | ticks (1/240 s) | 240 | 24–2,880 | `turn.end` is `time` |
@@ -32,7 +32,7 @@ Bump `DEFAULTS` when a setting is added or a standard value changes. Each field 
 
 `problems(settings, { radii })` lists combinations no single range can refuse, naming the settings involved: corners too big for the rink, a goal off the straight end boards or too narrow for the ball, a crease reaching the middle, an automatic roster that cannot fit legally in its half for the actual collision radii, or a manual formation with wrong length, out-of-bounds/wrong-half placement, ball clearance violation or overlapping ubus. `resolve` refuses rules with any of them.
 
-The defaults 3 inventory below adds the expanded victory, physics, super, and foul settings.
+The defaults 3–5 inventory below adds the expanded victory, physics, ball-control, super, and foul settings.
 
 ## Worlds
 
@@ -51,7 +51,7 @@ Classic, Pulse and Blitz combine freely, in that order (`classic-pulse`, `pulse-
 
 ## Rules file
 
-A rules file is UTF-8 JSON of at most 16 KiB. This example shows a defaults 2 Pulse file. Current exports use defaults 3 and include every applicable field.
+A rules file is UTF-8 JSON of at most 16 KiB. This example shows a defaults 2 Pulse file. Current exports use defaults 5 and include every applicable field.
 
 ```json
 {
@@ -84,7 +84,7 @@ A rules file is UTF-8 JSON of at most 16 KiB. This example shows a defaults 2 Pu
 - `name` is optional display text (at most 60 characters, whitespace collapsed). It is not an identifier.
 - `changes(rules)` lists the settings that differ from the standard game of the rules' own defaults version, by effective value. A setting edited and then reset counts as unchanged. `same(a, b)` compares two rulesets by effective value.
 
-## Defaults 3 field inventory
+## Defaults 3–5 field inventory
 
 The New match editor starts from the Classic, Pulse and Blitz rules turned on beside Custom (standard when none is), and marks, counts and resets each setting against that base. Turning one of those rules on or off while editing moves every setting still at the old base value to the new one and keeps the others. Each group shows its match setup fields first and the rest on request; groups with only fine tuning sit under a Fine tuning toggle. Edits stop at the edge of what `problems` allows: a change that would add a problem is refused, a number moves only as far as stays legal, and a dragged kickoff spot goes to the nearest legal place. Settings involved in a problem (from a loaded file, say) show an alert icon. With "Same setup for both teams" on, the right team takes the left team's count and its formation mirrored across the centre line. Loading a defaults 1 or 2 rules file in the editor fills the new settings from defaults 3. Replay Rules compares against the replay’s own recorded defaults version.
 
@@ -378,6 +378,33 @@ Guard and Iron have separate switches. Checks, daze and the Knockout super also 
 | `mechanics.rim.bounceScale` | Rim bounce scale | × | 0.35 | 0 to 1 | `mechanics.rim.enabled` is On |
 | `mechanics.rim.spinKeep` | Rim spin retention | × | 0.92 | 0 to 1 | `mechanics.rim.enabled` is On |
 | `mechanics.rim.checkGrip` | Counter-rim grip multiplier | × | 1.25 | 0 to 3 | `mechanics.rim.enabled` is On |
+
+### Ball control
+
+| Setting | Meaning | Units | Standard | Range | Applies when |
+| --- | --- | --- | --- | --- | --- |
+| `mechanics.dribble.enabled` | Enable ball control | — | On | On, Off |  |
+| `mechanics.dribble.softMaxClosing` | Soft Touch max closing speed | px/s | 360 | 0 to 1500 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.softFullClosing` | Soft Touch full-cushion speed | px/s | 280 | 0 to 1500 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.softBounce` | Soft Touch minimum bounce | × | 0.1 | 0 to 1 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleMinOmega` | Cradle Cut minimum spin | rad/s | 4 | 0 to 24 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleMinGlance` | Cradle Cut minimum glance ratio | × | 0.2 | 0 to 3 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleMaxNormal` | Cradle Cut max normal speed | px/s | 420 | 0 to 1500 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleBounceScale` | Cradle Cut bounce scale | × | 0.25 | 0 to 1 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleSpinShare` | Cradle Cut same-sign spin share | × | 0.78 | 0 to 1.5 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleSpinKeep` | Cradle Cut skater spin retention | × | 0.92 | 0 to 1 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.cradleTangential` | Cradle Cut flank carry match | × | 0.62 | 0 to 1 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.wakeMaxGap` | Nose Slipstream max gap | px | 54 | 0 to 200 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.wakeMaxSpeed` | Nose Slipstream max ball speed | px/s | 380 | 0 to 1500 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.wakeDrag` | Nose Slipstream drag multiplier | × | 1.5 | 0 to 5 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.selfTrapMinSpeed` | Self-Trap minimum speed | px/s | 40 | 0 to 1500 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.selfTrapKeep` | Self-Trap retained motion | × | 0.1 | 0 to 1 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.pocketMaxGap` | Pocket possession max gap | px | 24 | 0 to 96 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.orbitTicks` | Rim Orbit duration | ticks | 240 | 0 to 480 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.orbitRate` | Rim Orbit roll rate | × | 8.5 | 0 to 30 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.orbitHipDeg` | Spin hip-tuck angle | ° | 78 | 0 to 135 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.wristPowerMin` | Wrist Snap minimum power | × | 0.5 | 0.1 to 1 | `mechanics.dribble.enabled` is On |
+| `mechanics.dribble.wristMaxDeg` | Wrist Snap max steer angle | ° | 55 | 0 to 80 | `mechanics.dribble.enabled` is On |
 
 ### Crease and corner fouls
 

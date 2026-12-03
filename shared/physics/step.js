@@ -2,7 +2,7 @@
 // One 240 Hz tick of one world's physics (constants.js `build`).
 module.exports = function build(C, X) {
   const {
-    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, DRIBBLE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, clearStriker, emitCollide, getResolved, holder
+    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, DRIBBLE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearStriker, emitCollide, getResolved, holder
   } = C;
   const { walls, triggerShockwave, triggerIronShockwave, endSuper, collide } = X;
   const LG = rink.goals[0], RG = rink.goals[1];
@@ -537,7 +537,7 @@ module.exports = function build(C, X) {
         }
       }
       if (touching > 1 || (touching === 1 && !b.spinStrike)) ball.openingShot = false;
-      if (touching === 1) {
+      if (touching === 1 && !(b.wristWeight > 0)) {
         if ((ball.vx - b.vx) * (ball.x - b.x) + (ball.vy - b.vy) * (ball.y - b.y) >= 0) ball.openingShot = false;
       }
     }
@@ -649,6 +649,133 @@ module.exports = function build(C, X) {
     }
 
     if (host && ++ball.stuckTicks >= (host.superHoldTicks || SUPER.holdTicks)) { endSuper(host, bodies); host = null; }
+
+    if (dribbleEnabled && ball && !host && !ballOnFire(ball) && dt > 0) {
+      for (let i = 0; i < skaterEnd; i++) {
+        const b = bodies[i];
+        if (!std7 && b.team < 0) continue;
+        if (b.pocketTicks <= 0 && b.wristTicks <= 0) continue;
+        if (b.carded || b.stunned || b.holding || b.guarding || b.superActive === 'stalwart' || b.superActive === 'sticky') {
+          b.pocketTicks = 0; b.wristTicks = 0; b.wristWeight = 0;
+          continue;
+        }
+        const dx = ball.x - b.x, dy = ball.y - b.y;
+        const d = Math.hypot(dx, dy);
+        const reachR = ballHitRadius(b) + ball.radius;
+        const gap = d - reachR;
+        if (gap > DRIBBLE.pocketMaxGap + 14) {
+          b.pocketTicks = 0; b.wristTicks = 0; b.wristWeight = 0;
+          continue;
+        }
+        let contested = false;
+        for (let j = 0; j < skaterEnd; j++) {
+          if (j === i) continue;
+          const o = bodies[j];
+          if ((!std7 && o.team < 0) || o.carded) continue;
+          const od = Math.hypot(ball.x - o.x, ball.y - o.y) - ballHitRadius(o) - ball.radius;
+          if (o.team !== b.team ? od <= Math.max(DRIBBLE.pocketMaxGap, 18) : od <= 2) { contested = true; break; }
+        }
+        if (contested) {
+          b.pocketTicks = 0; b.wristTicks = 0; b.wristWeight = 0;
+          continue;
+        }
+        const pairKEBefore = bodyKE(b) + bodyKE(ball);
+        if (pairKEBefore < 1) {
+          b.pocketTicks = 0; b.wristTicks = 0;
+          continue;
+        }
+        const nx = d > 1e-6 ? dx / d : Math.cos(b.pocketAngle || b.wristAngle || 0);
+        const ny = d > 1e-6 ? dy / d : Math.sin(b.pocketAngle || b.wristAngle || 0);
+        const tx = -ny, ty = nx;
+        const gripMult = (b.grip || baseUbuGrip) / baseUbuGrip;
+        const gripScale = gripMult ** .3;
+        const mU = b.mass, mB = ball.mass, mTot = mU + mB, mu = (mU * mB) / mTot;
+        const vcmX = (mU * b.vx + mB * ball.vx) / mTot, vcmY = (mU * b.vy + mB * ball.vy) / mTot;
+        const curRelVx = ball.vx - b.vx, curRelVy = ball.vy - b.vy;
+        if (b.pocketTicks > 0) {
+          b.pocketTicks--;
+          const rOrbit = reachR + 4;
+          const curAng = Math.atan2(ny, nx);
+          const cmSpd = Math.hypot(vcmX, vcmY);
+          const head = cmSpd > 8 ? Math.atan2(vcmY, vcmX) : b.pocketAngle;
+          const targetAng = head + (b.pocketHip || 0);
+          const dAng = targetAng - curAng;
+          const diff = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+          const relTanGoal = Math.max(-340, Math.min(340, diff * rOrbit * DRIBBLE.orbitRate * gripScale));
+          const relRadGoal = Math.max(-220, Math.min(220, (rOrbit - d) * 16));
+          const goalRelVx = relRadGoal * nx + relTanGoal * tx;
+          const goalRelVy = relRadGoal * ny + relTanGoal * ty;
+          const blend = Math.min(1, DRIBBLE.orbitRate * 2.2 * gripScale * dt);
+          let nextRelVx = curRelVx + (goalRelVx - curRelVx) * blend;
+          let nextRelVy = curRelVy + (goalRelVy - curRelVy) * blend;
+          if (Math.abs(b.omega) >= DRIBBLE.cradleMinOmega) {
+            const curveGain = Math.min(1.35, Math.sqrt(gripMult * (b.curveMult || 1)));
+            const targetOmega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, b.omega * DRIBBLE.cradleSpinShare * curveGain));
+            ball.omega += (targetOmega - ball.omega) * Math.min(1, 10 * dt);
+          }
+          const rotKE = .25 * mU * b.radius * b.radius * b.omega * b.omega + .25 * mB * ball.radius * ball.radius * ball.omega * ball.omega;
+          const availTransKE = Math.max(0, pairKEBefore - rotKE);
+          let relKE = .5 * mu * (nextRelVx * nextRelVx + nextRelVy * nextRelVy);
+          if (relKE > availTransKE && relKE > 0) {
+            const rSc = Math.sqrt(availTransKE / relKE) * (1 - 1e-12);
+            nextRelVx *= rSc; nextRelVy *= rSc;
+            relKE = .5 * mu * (nextRelVx * nextRelVx + nextRelVy * nextRelVy);
+          }
+          const curCmKE = .5 * mTot * (vcmX * vcmX + vcmY * vcmY);
+          const maxCmKE = Math.max(0, availTransKE - relKE);
+          const cmSc = curCmKE > maxCmKE && curCmKE > 0 ? Math.sqrt(maxCmKE / curCmKE) : 1;
+          const nextCmX = vcmX * cmSc, nextCmY = vcmY * cmSc;
+          b.vx = nextCmX - (mB / mTot) * nextRelVx;
+          b.vy = nextCmY - (mB / mTot) * nextRelVy;
+          ball.vx = nextCmX + (mU / mTot) * nextRelVx;
+          ball.vy = nextCmY + (mU / mTot) * nextRelVy;
+          const keAfter = bodyKE(b) + bodyKE(ball);
+          if (keAfter > pairKEBefore && keAfter > 0) {
+            const sc = Math.sqrt(pairKEBefore / keAfter) * (1 - 1e-12);
+            b.vx *= sc; b.vy *= sc; b.omega *= sc;
+            ball.vx *= sc; ball.vy *= sc; ball.omega *= sc;
+          }
+          setStriker(ball, b);
+        } else if (b.wristTicks > 0 && b.wristWeight > 0) {
+          b.wristTicks--;
+          if (d > reachR - .5) {
+            const rGather = Math.max(b.radius + ball.radius - .5, reachR - 1);
+            const curAng = Math.atan2(ny, nx);
+            const dAng = b.wristAngle - curAng;
+            const diff = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+            const relTanGoal = Math.max(-420, Math.min(420, diff * rGather * 16));
+            const relRadGoal = Math.max(-360, Math.min(-40, (rGather - d) * 24));
+            const goalRelVx = relRadGoal * nx + relTanGoal * tx;
+            const goalRelVy = relRadGoal * ny + relTanGoal * ty;
+            const blend = Math.min(1, 22 * b.wristWeight * dt);
+            let nextRelVx = curRelVx + (goalRelVx - curRelVx) * blend;
+            let nextRelVy = curRelVy + (goalRelVy - curRelVy) * blend;
+            const rotKE = .25 * mU * b.radius * b.radius * b.omega * b.omega + .25 * mB * ball.radius * ball.radius * ball.omega * ball.omega;
+            const availTransKE = Math.max(0, pairKEBefore - rotKE);
+            let relKE = .5 * mu * (nextRelVx * nextRelVx + nextRelVy * nextRelVy);
+            if (relKE > availTransKE && relKE > 0) {
+              const rSc = Math.sqrt(availTransKE / relKE) * (1 - 1e-12);
+              nextRelVx *= rSc; nextRelVy *= rSc;
+              relKE = .5 * mu * (nextRelVx * nextRelVx + nextRelVy * nextRelVy);
+            }
+            const curCmKE = .5 * mTot * (vcmX * vcmX + vcmY * vcmY);
+            const maxCmKE = Math.max(0, availTransKE - relKE);
+            const cmSc = curCmKE > maxCmKE && curCmKE > 0 ? Math.sqrt(maxCmKE / curCmKE) : 1;
+            const nextCmX = vcmX * cmSc, nextCmY = vcmY * cmSc;
+            b.vx = nextCmX - (mB / mTot) * nextRelVx;
+            b.vy = nextCmY - (mB / mTot) * nextRelVy;
+            ball.vx = nextCmX + (mU / mTot) * nextRelVx;
+            ball.vy = nextCmY + (mU / mTot) * nextRelVy;
+            const keAfter = bodyKE(b) + bodyKE(ball);
+            if (keAfter > pairKEBefore && keAfter > 0) {
+              const sc = Math.sqrt(pairKEBefore / keAfter) * (1 - 1e-12);
+              b.vx *= sc; b.vy *= sc; b.omega *= sc;
+              ball.vx *= sc; ball.vy *= sc; ball.omega *= sc;
+            }
+          }
+        }
+      }
+    }
 
     let spinDecay = SPIN_DECAY, ballSpinDecay = BALL_SPIN_DECAY;
     if (!hasMagnet) {

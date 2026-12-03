@@ -4,7 +4,7 @@
   // FORMAT is the rules file layout. DEFAULTS names the standard value of every setting: bump it
   // when a setting is added or its standard value changes, recording the new value against the new
   // version so older rules keep resolving to what they meant.
-  const FORMAT = 1, DEFAULTS = 4;
+  const FORMAT = 1, DEFAULTS = 5;
   const MAX_FILE_LENGTH = 16384, MAX_NAME = 60;
   const MIN_TEAM_SIZE = 1, MAX_TEAM_SIZE = 8;
   const BALL_RADIUS = 18, UBU_RADIUS = 25, EPS = 1e-6;
@@ -203,7 +203,7 @@
         ['bounceScale', 'Rim bounce scale', '×', .35, 0, 1, "How much an ubu bounces away from the boards during a rim move."], ['spinKeep', 'Rim spin retention', '×', .92, 0, 1, "How much an ubu keeps spinning as it rides a corner."],
         ['checkGrip', 'Counter-rim grip multiplier', '×', 1.25, 0, 3, "How much the boards grab an ubu spinning against the direction of its slide."]
       ]],
-      ['dribble', "Lets ubus carry the ball with Soft Touch, Cradle Cut spin hooks, Nose Slipstream, and Guard Self-Traps.", 'Ball control', [
+      ['dribble', "Lets ubus carry, orbit, shield, and snap-release the ball with Soft Touch, Rim Orbit, Cradle Cut, Wrist Snap, Nose Slipstream, and Guard Self-Traps.", 'Ball control', [
         ['softMaxClosing', 'Soft Touch max closing speed', 'px/s', 360, 0, 1500, "Highest closing speed that still blends into a Soft Touch cushion."],
         ['softFullClosing', 'Soft Touch full-cushion speed', 'px/s', 280, 0, 1500, "Closing speed at or below which Soft Touch reaches its softest bounce."],
         ['softBounce', 'Soft Touch minimum bounce', '×', .10, 0, 1, "Ball rebound coefficient on a full Soft Touch."],
@@ -218,7 +218,13 @@
         ['wakeMaxSpeed', 'Nose Slipstream max ball speed', 'px/s', 380, 0, 1500, "Highest ball speed where Nose Slipstream keeps the ball from out-coasting its carrier."],
         ['wakeDrag', 'Nose Slipstream drag multiplier', '×', 1.5, 0, 5, "How strongly Nose Slipstream matches the ball’s braking to its carrier."],
         ['selfTrapMinSpeed', 'Self-Trap minimum speed', 'px/s', 40, 0, 1500, "Minimum ball or closing speed for Guard to dead-stop your own rolling ball."],
-        ['selfTrapKeep', 'Self-Trap retained motion', '×', .10, 0, 1, "Share of speed and spin kept after a Guard Self-Trap."]
+        ['selfTrapKeep', 'Self-Trap retained motion', '×', .10, 0, 1, "Share of speed and spin kept after a Guard Self-Trap."],
+        ['pocketMaxGap', 'Pocket possession max gap', 'px', 24, 0, 96, "How close an uncontested slow ball must be at launch for Rim Orbit or Wrist Snap.", 5, {}],
+        ['orbitTicks', 'Rim Orbit duration', 'ticks', 240, 0, 480, "How long a soft launch rolls and tethers a pocketed ball around the skater’s rim.", 5, { kind: 'int', show: tickDisplay }],
+        ['orbitRate', 'Rim Orbit roll rate', '×', 8.5, 0, 30, "How quickly a pocketed ball rolls around the skater’s circumference toward the target angle.", 5, {}],
+        ['orbitHipDeg', 'Spin hip-tuck angle', '°', 78, 0, 135, "How far full launch spin offsets a carried ball onto the skater’s left or right hip.", 5, {}],
+        ['wristPowerMin', 'Wrist Snap minimum power', '×', .50, .10, 1, "Launch power threshold separating Soft Touch / Rim Orbit from a crisp Wrist Snap release.", 5, {}],
+        ['wristMaxDeg', 'Wrist Snap max steer angle', '°', 55, 0, 80, "Base angle cone within which a hard launch from close possession steers the shot along the aim arrow.", 5, {}]
       ], 4],
       ['crease', "Penalizes defenders who crowd their own goal for too long.", 'Crease and corner fouls', [
         ['allowance', 'Defenders allowed in own crease', 'ubus', 1, 0, 8, "The usual number of defenders allowed in front of their goal. Nearby attackers can raise it."], ['penaltyTurns', 'Crease penalty duration', 'turns', 1, 1, 12, "How many turns a defender sits out after a crease penalty."],
@@ -230,8 +236,8 @@
       ]]
     ].flatMap(([key, help, group, values, since = 3]) => [
       toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key === 'dribble' ? 'ball control' : key}`, { help, standard: { [since]: true } }),
-      ...values.map(([k, label, unit, value, min, max, h]) =>
-        number(`mechanics.${key}.${k}`, group, label, unit, value, min, max, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [since]: value } }))
+      ...values.map(([k, label, unit, value, min, max, h, fieldSince = since, extra = null]) =>
+        number(`mechanics.${key}.${k}`, group, label, unit, value, min, max, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [fieldSince]: value }, ...extra }))
     ]),
     ...tuningFields('mechanics.saves', 'Guard and Iron saves', [
       ['range', 'Save credit range from goal', 'px', 300, 1, 900, "How close a stop needs to be to the goal to count as a save."], ['ticks', 'Save flight horizon', 'ticks', 240, 1, 720, "How far ahead the game looks to decide whether a stopped shot would have gone in."]

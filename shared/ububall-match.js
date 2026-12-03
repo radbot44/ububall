@@ -848,6 +848,38 @@
       play.credit = credit(play.credit, ballBefore, ball, t.attrSet, before);
     } else if (touched.size) {
       play.credit = credit(play.credit, ballBefore, ball, touched, before);
+    } else if (ball && t.magnetTeam < 0 && ball.strikerTeam >= 0 && ball.strikerSlot >= 0) {
+      const bPreVx = motion[ballIdx * 5 + 2], bPreVy = motion[ballIdx * 5 + 3];
+      if (ball.vx !== bPreVx || ball.vy !== bPreVy) {
+        let orbiter = -1;
+        const lim = tailBall ? skaterEnd : bodies.length;
+        for (let i = 0; i < lim; i++) {
+          const s = bodies[i];
+          if (s.team === ball.strikerTeam && s.slot === ball.strikerSlot && (s.pocketTicks > 0 || incomingStrikerTeam !== s.team)) { orbiter = i; break; }
+        }
+        if (orbiter >= 0) {
+          const team = bodies[orbiter].team;
+          const beforeSpeed2 = bPreVx * bPreVx + bPreVy * bPreVy, curSpeed2 = ball.vx * ball.vx + ball.vy * ball.vy;
+          const denom = Math.max(beforeSpeed2, curSpeed2);
+          const kept = denom ? Math.min(1, Math.max(0, (bPreVx * ball.vx + bPreVy * ball.vy) / denom)) : 0;
+          if (play.lastTouch[team] === null || 1 - kept > 0.05) {
+            if (play.last !== null && play.last !== orbiter && bodies[play.last].team === team) {
+              play.assist[team] = play.last;
+            } else if (play.assist[team] === orbiter) {
+              play.assist[team] = null;
+            }
+            play.last = orbiter; play.lastTouch[team] = orbiter; play.shotX[team] = ball.x;
+          }
+          if (incomingStrikerTeam < 0) {
+            play.credit = { [orbiter]: 1 };
+          } else {
+            const next = {};
+            for (const [idx, share] of Object.entries(play.credit)) if (share * kept >= 0.01) next[idx] = share * kept;
+            next[orbiter] = (next[orbiter] || 0) + (1 - kept);
+            play.credit = next;
+          }
+        }
+      }
     }
     if (ball) {
       if (t.stickyGrab >= 0) {
@@ -1160,6 +1192,7 @@
       grip: b.grip ?? .3, maxSpin: b.maxSpin ?? 15, impulse: b.impulse ?? P.IMPULSE, curveMult: b.curveMult ?? 1, curveFactor: b.curveFactor ?? P.SKATER_CURVE, power: b.power ?? 1,
       synergyMult: b.synergyMult ?? 1, chemistryMult: b.chemistryMult ?? 1,
       meter: b.meter || 0, meterTick: b.meterTick ?? -Infinity, daze: b.daze || 0, spinStrike: b.spinStrike || 0, launchSpin: b.launchSpin || 0,
+      pocketTicks: b.pocketTicks || 0, pocketAngle: b.pocketAngle || 0, pocketHip: b.pocketHip || 0, wristTicks: b.wristTicks || 0, wristAngle: b.wristAngle || 0, wristWeight: b.wristWeight || 0,
       superTicks: b.superTicks || 0, superHoldTicks: b.superHoldTicks || 0, superBonusTicks: b.superBonusTicks || 0, superBonusRefund: b.superBonusRefund || 0, ironCooldownTicks: b.ironCooldownTicks || 0,
       guarding: Boolean(b.guarding), ironGuard: Boolean(b.ironGuard),
       usedSuperThisTurn: Boolean(b.usedSuperThisTurn), superHit: Boolean(b.superHit), superRefunded: Boolean(b.superRefunded), shockwaveFired: Boolean(b.shockwaveFired),

@@ -32,7 +32,10 @@ module.exports = function build(C) {
       const counterRim = cornerSkater && b.omega * vt > 0;
       if (!rimmed) {
         b.spinStrike = 0;
-        if (b.team >= 0) b.launchSpin = 0;
+        if (b.team >= 0) {
+          b.launchSpin = 0;
+          b.wristTicks = 0; b.wristWeight = 0;
+        }
       }
       const preRimKE = rimmed && !carrier ? bodyKE(b) : 0;
       const restitutionBody = carrier || b;
@@ -285,7 +288,10 @@ module.exports = function build(C) {
         const small = (player.sizeMult || 1) ** SIZE.strike;
         closeSpin = -player.spinStrike * player.omega * small * (player.curveMult || 1);
         const ubuSpeed = Math.hypot(player.vx, player.vy);
-        if (player.spinStrike > STRIKE_GAIN && ubuSpeed >= STRIKE_MIN_SPEED && drive > 0) {
+        const wristDrive = player.wristWeight > 0
+          ? player.vx * Math.cos(player.wristAngle) + player.vy * Math.sin(player.wristAngle)
+          : 0;
+        if (player.spinStrike > STRIKE_GAIN && ubuSpeed >= STRIKE_MIN_SPEED && (drive > 0 || wristDrive > 0)) {
           strikeBoost = small * STRIKE_POWER * (player.spinStrike - STRIKE_GAIN) * ubuSpeed;
         }
       }
@@ -304,10 +310,13 @@ module.exports = function build(C) {
     } else {
       a.spinStrike = b.spinStrike = 0;
       a.launchSpin = b.launchSpin = 0;
+      a.pocketTicks = b.pocketTicks = 0;
+      a.wristTicks = b.wristTicks = 0;
+      a.wristWeight = b.wristWeight = 0;
     }
 
-    const nx = preNx, ny = preNy;
-    const closing = preClosing;
+    let nx = preNx, ny = preNy;
+    let closing = preClosing;
 
     let knockoutChecker = null;
     if (!isBall && a.team !== b.team && closing < 0) {
@@ -423,6 +432,33 @@ module.exports = function build(C) {
       b.x += nx * correction * rawInvB; b.y += ny * correction * rawInvB;
     }
 
+    let usedWrist = false;
+    if (dribbleEnabled && isBall && !crowdedBall && fireWin < 0 && !ironSave && !selfTrap && !hot &&
+        !player.guarding && player.superActive !== 'sticky' && player.wristWeight > 0) {
+      const wW = player.wristWeight, wAng = player.wristAngle;
+      player.wristWeight = 0; player.wristTicks = 0; player.pocketTicks = 0;
+      const away = ball === b ? 1 : -1;
+      const outNx = preNx * away, outNy = preNy * away;
+      const wx = Math.cos(wAng), wy = Math.sin(wAng);
+      let sx = outNx * (1 - wW) + wx * wW, sy = outNy * (1 - wW) + wy * wW;
+      const sLen = Math.hypot(sx, sy) || 1;
+      sx /= sLen; sy /= sLen;
+      const minCos = .22;
+      if (sx * outNx + sy * outNy < minCos) {
+        const cross = outNx * sy - outNy * sx;
+        const sign = cross >= 0 ? 1 : -1;
+        const maxSin = Math.sqrt(1 - minCos * minCos) * sign;
+        sx = outNx * minCos - outNy * maxSin;
+        sy = outNy * minCos + outNx * maxSin;
+      }
+      const effNx = sx * away, effNy = sy * away;
+      const effClosing = (b.vx - a.vx) * effNx + (b.vy - a.vy) * effNy;
+      if (effClosing < 0) {
+        nx = effNx; ny = effNy;
+        closing = effClosing;
+        usedWrist = true;
+      }
+    }
     if (closing >= 0) return;
     if (inverse === 0) {
       if (!isBall) {
@@ -438,7 +474,7 @@ module.exports = function build(C) {
     const tx = -ny, ty = nx;
     const preRvt = preRvx * tx + preRvy * ty;
     let softW = 0, cradleW = 0, effRestitution = restitution;
-    if (dribbleEnabled && isBall && closing < 0 && fireWin < 0 && !ironSave && !selfTrap && !hot && !crowdedBall &&
+    if (dribbleEnabled && isBall && !usedWrist && closing < 0 && fireWin < 0 && !ironSave && !selfTrap && !hot && !crowdedBall &&
         !player.guarding && player.superActive !== 'cannonball' && player.superActive !== 'sticky') {
       const closingSpeed = -closing;
       const gripMult = (player.grip || baseUbuGrip) / baseUbuGrip;
@@ -450,21 +486,28 @@ module.exports = function build(C) {
         softW = t * t * (3 - 2 * t);
       }
       const absOmega = Math.abs(prePlayerOmega);
-      if (prePlayerOmega * preRvt > 0 && absOmega >= DRIBBLE.cradleMinOmega && closingSpeed <= DRIBBLE.cradleMaxNormal) {
-        const glance = Math.abs(preRvt) / Math.max(1e-6, closingSpeed);
-        if (glance >= DRIBBLE.cradleMinGlance) {
-          const omegaW = Math.min(1, (absOmega - DRIBBLE.cradleMinOmega) / Math.max(1, 10 - DRIBBLE.cradleMinOmega));
-          const glanceW = Math.min(1, (glance - DRIBBLE.cradleMinGlance) / .45);
-          const normalW = Math.min(1, (DRIBBLE.cradleMaxNormal - closingSpeed) / 100);
-          cradleW = omegaW * glanceW * normalW;
+      if (absOmega >= DRIBBLE.cradleMinOmega && closingSpeed <= DRIBBLE.cradleMaxNormal) {
+        const omegaW = Math.min(1, (absOmega - DRIBBLE.cradleMinOmega) / Math.max(1, 10 - DRIBBLE.cradleMinOmega));
+        if (prePlayerOmega * preRvt > 0) {
+          const glance = Math.abs(preRvt) / Math.max(1e-6, closingSpeed);
+          if (glance >= DRIBBLE.cradleMinGlance) {
+            const glanceW = Math.min(1, (glance - DRIBBLE.cradleMinGlance) / .45);
+            const normalW = Math.min(1, (DRIBBLE.cradleMaxNormal - closingSpeed) / 100);
+            cradleW = omegaW * glanceW * normalW;
+          }
+        }
+        const pocketSpinBase = Math.max(softW, player.pocketTicks > 0 ? .85 : 0);
+        if (pocketSpinBase > 0 && prePlayerOmega * preRvt >= -1e-6) {
+          cradleW = Math.max(cradleW, pocketSpinBase * omegaW);
         }
       }
-      if (softW > 0 || cradleW > 0) {
+      if (softW > 0 || cradleW > 0 || player.pocketTicks > 0) {
         const softRest = softW > 0 ? restitution + (Math.min(restitution, DRIBBLE.softBounce) - restitution) * softW : restitution;
         const cradleRest = cradleW > 0 ? restitution * (1 - cradleW * (1 - DRIBBLE.cradleBounceScale)) : restitution;
         effRestitution = Math.min(softRest, cradleRest);
-        if (cradleW > 0) closeSpin = cradleW >= .25 ? 0 : closeSpin * (1 - cradleW * 4);
-        if (Math.max(softW, cradleW) > .35) strikeBoost = 0;
+        const spinSuppress = Math.max(cradleW * 4, softW, player.pocketTicks > 0 ? 1 : 0);
+        if (spinSuppress > 0) closeSpin = spinSuppress >= 1 ? 0 : closeSpin * (1 - spinSuppress);
+        if (Math.max(softW, cradleW) > .35 || player.pocketTicks > 0) strikeBoost = 0;
       }
     }
     if (!isBall) {

@@ -2,7 +2,7 @@
 // Launches, settling and turn prediction for one world's physics (constants.js `build`).
 module.exports = function build(C, X, S) {
   const {
-    DT, option, superEnabled, masteryTicks, STRIKE_GAIN, CLOSE_SPIN_GAIN, GUARD_BRAKE, SIZE, ICE_BITE, ballOnFire, daze, SUPER, ballHitRadius, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, clearStriker, clearHeat
+    DT, option, superEnabled, masteryTicks, STRIKE_GAIN, CLOSE_SPIN_GAIN, GUARD_BRAKE, SIZE, ICE_BITE, DRIBBLE, ballOnFire, daze, SUPER, ballHitRadius, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, clearStriker, clearHeat, holder
   } = C;
   const { walls, endSuper } = X;
   const { step } = S;
@@ -19,12 +19,16 @@ module.exports = function build(C, X, S) {
     const tailBall = hasTailBall(bodies);
     const skaterEnd = tailBall ? count - 1 : count;
     const reportLaunch = typeof onLaunch === 'function' ? onLaunch : null;
+    const preLaunchVx = new Float64Array(skaterEnd), preLaunchVy = new Float64Array(skaterEnd);
     for (let i = 0; i < skaterEnd; i++) {
       const b = bodies[i];
+      b.pocketTicks = 0; b.pocketAngle = 0; b.pocketHip = 0;
+      b.wristTicks = 0; b.wristAngle = 0; b.wristWeight = 0;
       if (!tailBall && b.team < 0) { b.spinStrike = 0; continue; }
       b.spinStrike = 0;
       syncEffectiveStats(b);
       const preVx = b.vx || 0, preVy = b.vy || 0;
+      preLaunchVx[i] = preVx; preLaunchVy[i] = preVy;
       if (b.stunned) {
         b.vx = 0; b.vy = 0; b.omega = 0;
         b.daze = 0;
@@ -91,6 +95,65 @@ module.exports = function build(C, X, S) {
         b.spinStrike += (CLOSE_SPIN_GAIN - STRIKE_GAIN) * proximity * proximity * (3 - 2 * proximity);
       }
       ball.openingShot = anySpinStrike;
+      if (option('mechanics.dribble.enabled', true) && !ballOnFire(ball) && !holder(bodies)) {
+        const pocketMaxGap = DRIBBLE.pocketMaxGap;
+        const contestOppGap = Math.max(pocketMaxGap, 18);
+        let ownerIdx = -1, contested = false;
+        for (let i = 0; i < skaterEnd; i++) {
+          const b = bodies[i];
+          if ((!tailBall && b.team < 0) || b.carded) continue;
+          const gap = Math.hypot(ball.x - b.x, ball.y - b.y) - ballHitRadius(b) - ball.radius;
+          if (gap <= pocketMaxGap && !b.stunned) {
+            if (ownerIdx >= 0) { contested = true; break; }
+            ownerIdx = i;
+          }
+        }
+        if (ownerIdx >= 0 && !contested) {
+          const owner = bodies[ownerIdx];
+          for (let i = 0; i < skaterEnd; i++) {
+            if (i === ownerIdx) continue;
+            const other = bodies[i];
+            if ((!tailBall && other.team < 0) || other.carded) continue;
+            const oGap = Math.hypot(ball.x - other.x, ball.y - other.y) - ballHitRadius(other) - ball.radius;
+            const lim = other.team !== owner.team ? contestOppGap : pocketMaxGap;
+            if (oGap <= lim) { contested = true; break; }
+          }
+          if (!contested && !owner.guarding && owner.superActive !== 'stalwart' && owner.superActive !== 'sticky') {
+            const baseGrip = option('ubu.grip', .3) || .3;
+            const gripScale = ((owner.grip || baseGrip) / baseGrip) ** .3;
+            const softCeiling = DRIBBLE.softMaxClosing * gripScale;
+            const ballSpeed = Math.hypot(ball.vx, ball.vy);
+            const preRelSpeed = Math.hypot(ball.vx - preLaunchVx[ownerIdx], ball.vy - preLaunchVy[ownerIdx]);
+            if (Math.min(ballSpeed, preRelSpeed) <= softCeiling && ballSpeed <= DRIBBLE.wakeMaxSpeed * 1.25) {
+              const plan = plans[ownerIdx] || ZERO_PLAN;
+              const power = Math.max(0, Math.min(1, plan.power || 0));
+              const spinInput = Math.max(-1, Math.min(1, plan.spin || 0));
+              if (power > 0) {
+                const isCannon = owner.superActive === 'cannonball';
+                if (!isCannon && power < DRIBBLE.wristPowerMin) {
+                  owner.pocketTicks = DRIBBLE.orbitTicks;
+                  owner.pocketAngle = plan.angle;
+                  owner.pocketHip = spinInput * (DRIBBLE.orbitHipDeg * Math.PI / 180);
+                } else {
+                  const dx = ball.x - owner.x, dy = ball.y - owner.y;
+                  const bearAngle = (dx !== 0 || dy !== 0) ? Math.atan2(dy, dx) : plan.angle;
+                  const dAng = plan.angle - bearAngle;
+                  const absDiff = Math.abs(Math.atan2(Math.sin(dAng), Math.cos(dAng)));
+                  const reachMult = ballHitRadius(owner) / Math.max(1, owner.radius);
+                  const wristFullRad = (DRIBBLE.wristMaxDeg * Math.PI / 180) * Math.min(1.18, (gripScale * reachMult) ** .25);
+                  const wristCutoffRad = Math.min(Math.PI * 0.46, wristFullRad + (20 * Math.PI / 180));
+                  if (absDiff < wristCutoffRad) {
+                    const tW = absDiff <= wristFullRad ? 1 : (wristCutoffRad - absDiff) / Math.max(1e-6, wristCutoffRad - wristFullRad);
+                    owner.wristWeight = tW * tW * (3 - 2 * tW);
+                    owner.wristAngle = plan.angle;
+                    owner.wristTicks = 18;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
   function settled(bodies, ignoreBall = false) {
@@ -121,6 +184,8 @@ module.exports = function build(C, X, S) {
     for (let i = 0; i < count; i++) {
       const b = bodies[i];
       b.spinStrike = 0;
+      b.pocketTicks = 0; b.pocketAngle = 0; b.pocketHip = 0;
+      b.wristTicks = 0; b.wristAngle = 0; b.wristWeight = 0;
       b.openingShot = false;
       b.guarding = false; b.ironGuard = false; b.ironCooldownTicks = 0;
       b.stunned = false;

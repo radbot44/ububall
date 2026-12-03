@@ -413,6 +413,69 @@ test('Ball control: Soft Touch, Cradle Cut mixup, Nose Slipstream, and Guard Sel
   assert.equal(trap.ubu.ironGuard, false);
   assert.ok(trap.gap < 20 && Math.abs(trap.ball.x - 410) < 25, `expected dead-stop Self-Trap, got ball.x=${trap.ball.x} gap=${trap.gap}`);
 
+  // Turn-2 Rim Orbit after settled Standard stop() (strikerSlot cleared): micro-pivot, back-shield toe-drag, and spin hip-tucks
+  const runTurn2FromSoftPocket = (plan2, oppPos = { x: 850, y: 500 }) => {
+    const b = P.kickoff({ counts: [1, 1] });
+    b.slice(0, 2).forEach(u => P.applyStats(u, normal));
+    Object.assign(b[0], { x: 340, y: 300 });
+    Object.assign(b[1], oppPos);
+    Object.assign(b[2], { x: 400, y: 300 });
+    P.startTurn(b, [{ ...still, power: 0.40 }, still]);
+    for (let t = 0; t < 720; t++) { P.step(b, P.DT); if (P.settled(b)) break; }
+    P.stop(b, false);
+    assert.equal(b[2].strikerSlot, -1);
+    const t1BallX = b[2].x, t1BallY = b[2].y;
+    P.startTurn(b, [plan2, still]);
+    let maxKeGain = 0, peakSpd = 0, peakDeg = 0;
+    for (let t = 0; t < 720; t++) {
+      const keBefore = ke(b[0]) + ke(b[2]);
+      P.step(b, P.DT);
+      const keAfter = ke(b[0]) + ke(b[2]);
+      if (plan2.power < 0.5 && keAfter - keBefore > maxKeGain) maxKeGain = keAfter - keBefore;
+      const sp = Math.hypot(b[2].vx, b[2].vy);
+      if (sp > peakSpd) { peakSpd = sp; peakDeg = Math.atan2(b[2].vy, b[2].vx) * 180 / Math.PI; }
+      if (P.settled(b)) break;
+    }
+    const dx = b[2].x - b[0].x, dy = b[2].y - b[0].y;
+    return {
+      ubu: b[0], ball: b[2], t1BallX, t1BallY,
+      gap: Math.hypot(dx, dy) - b[0].radius - b[2].radius,
+      relDeg: Math.atan2(dy, dx) * 180 / Math.PI,
+      peakSpd, peakDeg, maxKeGain
+    };
+  };
+
+  const pivotUp = runTurn2FromSoftPocket({ ...still, angle: -Math.PI / 2, power: 0.22, spin: 0 });
+  const pivotDown = runTurn2FromSoftPocket({ ...still, angle: Math.PI / 2, power: 0.22, spin: 0 });
+  assert.ok(pivotUp.gap < 10 && Math.abs(pivotUp.relDeg + 90) < 12, `expected -90 deg top rim pivot, got gap=${pivotUp.gap} relDeg=${pivotUp.relDeg}`);
+  assert.ok(pivotDown.gap < 10 && Math.abs(pivotDown.relDeg - 90) < 12, `expected +90 deg bottom rim pivot, got gap=${pivotDown.gap} relDeg=${pivotDown.relDeg}`);
+  assert.ok(pivotUp.maxKeGain <= 1e-6 && pivotDown.maxKeGain <= 1e-6);
+
+  const backShield = runTurn2FromSoftPocket({ ...still, angle: 170 * Math.PI / 180, power: 0.30, spin: 0 });
+  assert.ok(backShield.gap < 12 && Math.abs(backShield.relDeg) > 145, `expected back-shield toe-drag behind body, got gap=${backShield.gap} relDeg=${backShield.relDeg}`);
+  assert.ok(backShield.maxKeGain <= 1e-6);
+
+  // Head-on pocket launch with spin = +/-1 tucks onto symmetric right/left hips instead of gear-splitting
+  const rightHip = runTurn2FromSoftPocket({ ...still, angle: 0, power: 0.35, spin: 1 });
+  const leftHip = runTurn2FromSoftPocket({ ...still, angle: 0, power: 0.35, spin: -1 });
+  assert.ok(rightHip.gap < 12 && rightHip.relDeg > 60, `expected +spin hip tuck, got gap=${rightHip.gap} relDeg=${rightHip.relDeg}`);
+  assert.ok(leftHip.gap < 12 && leftHip.relDeg < -60, `expected -spin hip tuck, got gap=${leftHip.gap} relDeg=${leftHip.relDeg}`);
+  assert.ok(Math.abs(rightHip.relDeg + leftHip.relDeg) < 1e-6, `expected exact Y-symmetry, got ${rightHip.relDeg} vs ${leftHip.relDeg}`);
+  assert.ok(rightHip.maxKeGain <= 1e-6 && leftHip.maxKeGain <= 1e-6);
+
+  // Contested pocket (opponent within poke margin) cancels unilateral Rim Orbit
+  const contestedPivot = runTurn2FromSoftPocket({ ...still, angle: Math.PI, power: 0.30, spin: 0 }, { x: 595, y: 300 });
+  assert.ok(contestedPivot.gap > 60, `expected contested pocket not to toe-drag away, got gap=${contestedPivot.gap}`);
+
+  // Wrist Snap (>= 50% power within cone) steers wide shots cleanly; aiming > 75 deg away peels off cleanly
+  const wristPos = runTurn2FromSoftPocket({ ...still, angle: Math.PI / 4, power: 1.0, spin: 0 });
+  const wristNeg = runTurn2FromSoftPocket({ ...still, angle: -Math.PI / 4, power: 1.0, spin: 0 });
+  assert.ok(wristPos.peakSpd > 950 && wristPos.peakDeg > 35 && wristPos.peakDeg < 60, `expected +45 deg Wrist Snap, got spd=${wristPos.peakSpd} deg=${wristPos.peakDeg}`);
+  assert.ok(Math.abs(wristPos.peakDeg + wristNeg.peakDeg) < 1e-6, `expected symmetric Wrist Snap angles`);
+  const peelOff = runTurn2FromSoftPocket({ ...still, angle: 110 * Math.PI / 180, power: 0.85, spin: 0 });
+  assert.equal(peelOff.peakSpd, 0);
+  assert.equal(peelOff.ball.x, peelOff.t1BallX);
+
   // Disabling mechanics.dribble restores classic elastic bounce
   const noDribble = P.forWorld({ ...P.STANDARD_WORLD, tuning: { 'mechanics.dribble.enabled': false } });
   const raw = run1v1(noDribble, b => { Object.assign(b[0], { x: 340, y: 300 }); Object.assign(b[1], { x: 850, y: 300 }); Object.assign(b[2], { x: 400, y: 300 }); },
