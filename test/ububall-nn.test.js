@@ -235,8 +235,8 @@ test('UBNN fp16 parser, bitwise half-float fallback, version/NaN guard, nn:"only
   M.validatePlans(hybridA.plans);
 });
 
-test('Shipped UBNN v2 Standard and Pulse specialists keep the Milestone 4 plans byte for byte', () => {
-  // Three seeded positions, both seats and all six levels per mode (72 plans), as recorded before Milestone 5.
+test('Shipped UBNN v2 Standard and Pulse specialists keep deterministic plans byte for byte', () => {
+  // Three seeded positions, both seats and all six levels per mode (72 plans), recorded at physics v32.
   const result = {};
   for (const mode of ['standard', 'pulse']) {
     result[mode] = [];
@@ -254,7 +254,7 @@ test('Shipped UBNN v2 Standard and Pulse specialists keep the Milestone 4 plans 
     }
   }
   const digest = createHash('sha256').update(JSON.stringify(result)).digest('hex');
-  assert.equal(digest, '89a470d3799e2d23d7395c523bee62c8aec447377e48b4850de97330f8787f11');
+  assert.equal(digest, 'c0ee958234482c0f675f36bc063d02138f4f29e421fc0dd5128be3c43c8250c5');
 });
 
 // ---- UBNN v3 (custom games) ----

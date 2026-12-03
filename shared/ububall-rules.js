@@ -4,7 +4,7 @@
   // FORMAT is the rules file layout. DEFAULTS names the standard value of every setting: bump it
   // when a setting is added or its standard value changes, recording the new value against the new
   // version so older rules keep resolving to what they meant.
-  const FORMAT = 1, DEFAULTS = 3;
+  const FORMAT = 1, DEFAULTS = 4;
   const MAX_FILE_LENGTH = 16384, MAX_NAME = 60;
   const MIN_TEAM_SIZE = 1, MAX_TEAM_SIZE = 8;
   const BALL_RADIUS = 18, UBU_RADIUS = 25, EPS = 1e-6;
@@ -203,6 +203,23 @@
         ['bounceScale', 'Rim bounce scale', '×', .35, 0, 1, "How much an ubu bounces away from the boards during a rim move."], ['spinKeep', 'Rim spin retention', '×', .92, 0, 1, "How much an ubu keeps spinning as it rides a corner."],
         ['checkGrip', 'Counter-rim grip multiplier', '×', 1.25, 0, 3, "How much the boards grab an ubu spinning against the direction of its slide."]
       ]],
+      ['dribble', "Lets ubus carry the ball with Soft Touch, Cradle Cut spin hooks, Nose Slipstream, and Guard Self-Traps.", 'Ball control', [
+        ['softMaxClosing', 'Soft Touch max closing speed', 'px/s', 360, 0, 1500, "Highest closing speed that still blends into a Soft Touch cushion."],
+        ['softFullClosing', 'Soft Touch full-cushion speed', 'px/s', 280, 0, 1500, "Closing speed at or below which Soft Touch reaches its softest bounce."],
+        ['softBounce', 'Soft Touch minimum bounce', '×', .10, 0, 1, "Ball rebound coefficient on a full Soft Touch."],
+        ['cradleMinOmega', 'Cradle Cut minimum spin', 'rad/s', 4, 0, 24, "Minimum skater spin needed to hook the ball with a Cradle Cut."],
+        ['cradleMinGlance', 'Cradle Cut minimum glance ratio', '×', .20, 0, 3, "Minimum tangent-to-normal speed ratio for a glancing Cradle Cut."],
+        ['cradleMaxNormal', 'Cradle Cut max normal speed', 'px/s', 420, 0, 1500, "Highest head-on impact speed that can still trigger a Cradle Cut."],
+        ['cradleBounceScale', 'Cradle Cut bounce scale', '×', .25, 0, 1, "How much a full Cradle Cut softens the normal bounce off the ball."],
+        ['cradleSpinShare', 'Cradle Cut same-sign spin share', '×', .78, 0, 1.5, "Share of the skater’s spin transferred as same-sign curve on a Cradle Cut."],
+        ['cradleSpinKeep', 'Cradle Cut skater spin retention', '×', .92, 0, 1, "Share of skater spin kept through a Cradle Cut."],
+        ['cradleTangential', 'Cradle Cut flank carry match', '×', .62, 0, 1, "How strongly a Cradle Cut matches the ball’s flank speed to the skater."],
+        ['wakeMaxGap', 'Nose Slipstream max gap', 'px', 54, 0, 200, "How close the striker must stay behind the ball for Nose Slipstream toe-drag."],
+        ['wakeMaxSpeed', 'Nose Slipstream max ball speed', 'px/s', 380, 0, 1500, "Highest ball speed where Nose Slipstream keeps the ball from out-coasting its carrier."],
+        ['wakeDrag', 'Nose Slipstream drag multiplier', '×', 1.5, 0, 5, "How strongly Nose Slipstream matches the ball’s braking to its carrier."],
+        ['selfTrapMinSpeed', 'Self-Trap minimum speed', 'px/s', 40, 0, 1500, "Minimum ball or closing speed for Guard to dead-stop your own rolling ball."],
+        ['selfTrapKeep', 'Self-Trap retained motion', '×', .10, 0, 1, "Share of speed and spin kept after a Guard Self-Trap."]
+      ], 4],
       ['crease', "Penalizes defenders who crowd their own goal for too long.", 'Crease and corner fouls', [
         ['allowance', 'Defenders allowed in own crease', 'ubus', 1, 0, 8, "The usual number of defenders allowed in front of their goal. Nearby attackers can raise it."], ['penaltyTurns', 'Crease penalty duration', 'turns', 1, 1, 12, "How many turns a defender sits out after a crease penalty."],
         ['attackZone', 'Attacker allowance zone depth', 'px', 120, 0, 300, "How close attackers must be to the goal to allow extra defenders in the crease."]
@@ -211,9 +228,10 @@
         ['stallTurns', 'Turns allowed in one corner', 'turns', 2, 1, 25, "How many turns the ball can stay in one corner before a faceoff is called."], ['exit', 'Corner escape allowance', 'px', 45, 0, 200, "How far the ball has to leave the corner before the warning clears."],
         ['penaltyTurns', 'Corner penalty duration', 'turns', 1, 1, 12, "How many turns an ubu sits out for a corner penalty."]
       ]]
-    ].flatMap(([key, help, group, values]) => [
-      toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key}`, { help }),
-      ...tuningFields(`mechanics.${key}`, group, values, { [`mechanics.${key}.enabled`]: true })
+    ].flatMap(([key, help, group, values, since = 3]) => [
+      toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key === 'dribble' ? 'ball control' : key}`, { help, standard: { [since]: true } }),
+      ...values.map(([k, label, unit, value, min, max, h]) =>
+        number(`mechanics.${key}.${k}`, group, label, unit, value, min, max, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [since]: value } }))
     ]),
     ...tuningFields('mechanics.saves', 'Guard and Iron saves', [
       ['range', 'Save credit range from goal', 'px', 300, 1, 900, "How close a stop needs to be to the goal to count as a save."], ['ticks', 'Save flight horizon', 'ticks', 240, 1, 720, "How far ahead the game looks to decide whether a stopped shot would have gone in."]

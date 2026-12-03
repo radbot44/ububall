@@ -357,3 +357,65 @@ test('Fireball/Iron Save contract and re-entrant ballRun safety', () => {
   assert.notEqual(innerGoal, undefined);
   assert.deepEqual(reentrantA, reentrantB);
 });
+
+test('Ball control: Soft Touch, Cradle Cut mixup, Nose Slipstream, and Guard Self-Trap', () => {
+  const still = { angle: 0, power: 0, spin: 0, superArm: false, guard: false };
+  const ke = b => .5 * b.mass * (b.vx * b.vx + b.vy * b.vy) + .25 * b.mass * b.radius * b.radius * b.omega * b.omega;
+  const run1v1 = (phys, setup, plan0, ticks = 720) => {
+    const b = phys.kickoff({ counts: [1, 1] });
+    b.slice(0, 2).forEach(u => phys.applyStats(u, normal));
+    setup(b);
+    phys.startTurn(b, [plan0, still]);
+    let firstOmega = null, sawIron = false, maxKeGain = 0;
+    for (let t = 0; t < ticks; t++) {
+      const keBefore = ke(b[0]) + ke(b[2]);
+      phys.step(b, phys.DT, ev => {
+        if (ev.a === b[2] || ev.b === b[2]) {
+          if (firstOmega === null) firstOmega = b[2].omega;
+          if (ev.iron) sawIron = true;
+        }
+      });
+      const keAfter = ke(b[0]) + ke(b[2]);
+      if (keAfter - keBefore > maxKeGain) maxKeGain = keAfter - keBefore;
+      if (phys.settled(b)) break;
+    }
+    const gap = Math.hypot(b[2].x - b[0].x, b[2].y - b[0].y) - b[0].radius - b[2].radius;
+    return { ubu: b[0], ball: b[2], gap, firstOmega, sawIron, maxKeGain };
+  };
+
+  // Soft Touch + Nose Slipstream: 40% drag walks the ball into space and stops inside Point-Blank range (< 72 px)
+  const soft = run1v1(P, b => { Object.assign(b[0], { x: 340, y: 300 }); Object.assign(b[1], { x: 850, y: 300 }); Object.assign(b[2], { x: 400, y: 300 }); },
+    { ...still, power: 0.40 });
+  assert.ok(soft.ball.x > 500 && soft.gap < 20, `expected tight Soft Touch carry, got x=${soft.ball.x} gap=${soft.gap}`);
+  assert.ok(soft.maxKeGain <= 1e-6, `Soft Touch must not add KE (gain=${soft.maxKeGain})`);
+
+  // High-power shot (>= 50%) stays crisp and unaffected
+  const hard = run1v1(P, b => { Object.assign(b[0], { x: 340, y: 300 }); Object.assign(b[1], { x: 850, y: 300 }); Object.assign(b[2], { x: 400, y: 300 }); },
+    { ...still, power: 0.70 }, 120);
+  assert.ok(hard.gap > 150, `expected crisp 70% shot separation, got gap=${hard.gap}`);
+
+  // Cradle Cut (+1 co-spin) hooks ball with same-sign spin tight to curving skater; opposite spin (-1) kicks away
+  const cradle = run1v1(P, b => { Object.assign(b[0], { x: 340, y: 272 }); Object.assign(b[1], { x: 850, y: 300 }); Object.assign(b[2], { x: 400, y: 308 }); },
+    { ...still, power: 0.45, spin: 1 });
+  const flick = run1v1(P, b => { Object.assign(b[0], { x: 340, y: 272 }); Object.assign(b[1], { x: 850, y: 300 }); Object.assign(b[2], { x: 400, y: 308 }); },
+    { ...still, power: 0.45, spin: -1 });
+  assert.ok(cradle.firstOmega > 5, `expected same-sign spin on Cradle Cut, got ${cradle.firstOmega}`);
+  assert.ok(cradle.gap < 72 && flick.gap > cradle.gap * 2.5, `expected Cradle Cut mixup gap (${cradle.gap}) << flick (${flick.gap})`);
+  assert.ok(cradle.maxKeGain <= 1e-6, `Cradle Cut must not add KE (gain=${cradle.maxKeGain})`);
+
+  // Guard Self-Trap dead-stops own rolling ball without Iron Guard or Iron Save event
+  const trap = run1v1(P, b => {
+    Object.assign(b[0], { x: 360, y: 300, vx: 200, vy: 0 });
+    Object.assign(b[1], { x: 850, y: 300 });
+    Object.assign(b[2], { x: 415, y: 300, vx: -150, vy: 0, strikerTeam: 0, strikerSlot: 0 });
+  }, { ...still, guard: true });
+  assert.equal(trap.sawIron, false);
+  assert.equal(trap.ubu.ironGuard, false);
+  assert.ok(trap.gap < 20 && Math.abs(trap.ball.x - 410) < 25, `expected dead-stop Self-Trap, got ball.x=${trap.ball.x} gap=${trap.gap}`);
+
+  // Disabling mechanics.dribble restores classic elastic bounce
+  const noDribble = P.forWorld({ ...P.STANDARD_WORLD, tuning: { 'mechanics.dribble.enabled': false } });
+  const raw = run1v1(noDribble, b => { Object.assign(b[0], { x: 340, y: 300 }); Object.assign(b[1], { x: 850, y: 300 }); Object.assign(b[2], { x: 400, y: 300 }); },
+    { ...still, power: 0.40 });
+  assert.ok(raw.gap > 140, `expected un-cushioned bounce when dribble disabled, got gap=${raw.gap}`);
+});

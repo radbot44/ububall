@@ -2,7 +2,7 @@
 // One 240 Hz tick of one world's physics (constants.js `build`).
 module.exports = function build(C, X) {
   const {
-    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, clearStriker, emitCollide, getResolved, holder
+    rink, option, DT, SUBSTEPS, BASE_LAUNCH_SPEED, SKATER_CURVE, AIR_DRAG, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, TRUE_GLIDE, HEAT, FIRE_TICKS, HOT_DRIVE, TAILGATE, DRIBBLE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, SUPER, ballHitRadius, syncEffectiveStats, clearStriker, emitCollide, getResolved, holder
   } = C;
   const { walls, triggerShockwave, triggerIronShockwave, endSuper, collide } = X;
   const LG = rink.goals[0], RG = rink.goals[1];
@@ -157,6 +157,8 @@ module.exports = function build(C, X) {
 
   const fireEnabled = option('mechanics.fire.enabled', true);
   const draftEnabled = option('mechanics.drafting.enabled', true);
+  const dribbleEnabled = option('mechanics.dribble.enabled', true);
+  const baseUbuGrip = option('ubu.grip', .3) || .3;
   const strikeSpinCap = option('contact.strikeSpinCap', 24);
   function integrateMotionAndFriction(bodies, dt, std7, ball, skaterEnd, host, spinDecay, ballSpinDecay, drafts) {
     for (let i = 0; i < skaterEnd; i++) {
@@ -250,6 +252,54 @@ module.exports = function build(C, X) {
           const speed = Math.sqrt(speed2);
           const factor = Math.max(0, speed - deceleration) / speed;
           ball.vx *= factor; ball.vy *= factor;
+        }
+      }
+    }
+    if (dribbleEnabled && ball && !host && !ballOnFire(ball) &&
+        ball.strikerTeam >= 0 && ball.strikerSlot >= 0 && (ball.vx !== 0 || ball.vy !== 0)) {
+      const bSpeed2 = ball.vx * ball.vx + ball.vy * ball.vy;
+      const maxW = DRIBBLE.wakeMaxSpeed;
+      if (bSpeed2 > 0 && bSpeed2 <= maxW * maxW) {
+        let carrier = null;
+        for (let i = 0; i < skaterEnd; i++) {
+          const s = bodies[i];
+          if (!std7 && s === ball) continue;
+          if (s.team === ball.strikerTeam && s.slot === ball.strikerSlot) { carrier = s; break; }
+        }
+        if (carrier && !carrier.carded && !carrier.stunned && !carrier.holding) {
+          const dx = ball.x - carrier.x, dy = ball.y - carrier.y;
+          const d = Math.hypot(dx, dy);
+          const gap = d - ballHitRadius(carrier) - ball.radius;
+          if (gap >= -2 && gap < DRIBBLE.wakeMaxGap) {
+            let contested = false;
+            for (let i = 0; i < skaterEnd; i++) {
+              const opp = bodies[i];
+              if (!std7 && opp === ball) continue;
+              if (opp.team !== carrier.team && !opp.carded) {
+                const odx = opp.x - ball.x, ody = opp.y - ball.y;
+                const oLim = ballHitRadius(opp) + ball.radius + 18;
+                if (odx * odx + ody * ody <= oLim * oLim) { contested = true; break; }
+              }
+            }
+            if (!contested) {
+              const bSpeed = Math.sqrt(bSpeed2);
+              const uSpeed = Math.hypot(carrier.vx, carrier.vy);
+              if (bSpeed > uSpeed) {
+                const uAlign = uSpeed > 1 ? (ball.vx * carrier.vx + ball.vy * carrier.vy) / (bSpeed * uSpeed) : 1;
+                const aheadAlign = d > 1e-3 ? (dx * ball.vx + dy * ball.vy) / (d * bSpeed) : 1;
+                if (uAlign >= .35 && aheadAlign >= 0) {
+                  const prox = 1 - Math.max(0, gap) / DRIBBLE.wakeMaxGap;
+                  const gripMult = (carrier.grip || baseUbuGrip) / baseUbuGrip;
+                  const excessFric = Math.max(0, carrier.friction - ball.friction);
+                  const gapBrake = (bSpeed - uSpeed) * 3.5;
+                  const extraDecel = (excessFric + gapBrake) * DRIBBLE.wakeDrag * prox * Math.sqrt(gripMult) * dt;
+                  const nextSpeed = Math.max(uSpeed, bSpeed - extraDecel);
+                  const scale = nextSpeed / bSpeed;
+                  ball.vx *= scale; ball.vy *= scale;
+                }
+              }
+            }
+          }
         }
       }
     }

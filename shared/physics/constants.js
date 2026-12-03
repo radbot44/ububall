@@ -1,7 +1,7 @@
 'use strict';
 // Bump VERSION with any change to how a turn plays out (startTurn, step and their tuning): saved
 // replays re-simulate their turns and refuse a different version (docs/ububall-file.md).
-const VERSION = 31;
+const VERSION = 32;
 
 // The physics of one world (rink, goals and ice, from ububall-physics.js `world`). Every match
 // builds its own, so matches with different rules never share mutable state.
@@ -57,6 +57,13 @@ function build(world) {
   const RIM = group('mechanics.rim', { maxNormal: 190, minTangent: 150, bounceScale: .35, spinKeep: .92, checkGrip: 1.25 });
   const TAILGATE = group('mechanics.drafting', { minLeadSpeed: 240, minSpeed: 110, maxGap: 95, minAlign: .80, frictionCut: .40 });
   const HIP_CLIP = group('mechanics.checks', { minRelSpeed: 210, glanceRatio: 1.05, gripBoost: .55 });
+  const DRIBBLE = group('mechanics.dribble', {
+    softMaxClosing: 360, softFullClosing: 280, softBounce: .10,
+    cradleMinOmega: 4, cradleMinGlance: .20, cradleMaxNormal: 420, cradleBounceScale: .25,
+    cradleSpinShare: .78, cradleSpinKeep: .92, cradleTangential: .62,
+    wakeMaxGap: 54, wakeMaxSpeed: 380, wakeDrag: 1.5,
+    selfTrapMinSpeed: 40, selfTrapKeep: .10
+  });
 
   const TAILGATE_MIN_LEAD2 = TAILGATE.minLeadSpeed * TAILGATE.minLeadSpeed - 1e-6;
   const TAILGATE_MIN_FOLLOW2 = TAILGATE.minSpeed * TAILGATE.minSpeed - 1e-6;
@@ -406,7 +413,7 @@ function build(world) {
   }
 
   return {
-    VERSION, world, option, superEnabled, masteryTicks, rink, DT, SUBSTEPS, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, IMPULSE, SKATER_CURVE, BALL_CURVE, BURNING_BALL_CURVE, AIR_DRAG, BASE_MAX_SPIN, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, STRIKE_GAIN, CLOSE_SPIN_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, GUARD_BRAKE, SURFACES, SIZE, ICE_BITE, CARVE_DRIVE, TRUE_GLIDE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, PACK_DRAFT, HEAT, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, TAILGATE, HIP_CLIP, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, TAILGATE_SPAN, PACK_MAX_FACTOR, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, DAZE, daze, dazeSlow, SUPER, ballHitRadius, SUPERS, superMastery, MULT_TABLE, multiplier, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, applyStats, spawn, makeUbu, makeBall, setStriker, clearStriker, clearHeat, contactEvent, emitCollide, kickoff, bumpResolved, getResolved, holder
+    VERSION, world, option, superEnabled, masteryTicks, rink, DT, SUBSTEPS, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, IMPULSE, SKATER_CURVE, BALL_CURVE, BURNING_BALL_CURVE, AIR_DRAG, BASE_MAX_SPIN, SPIN_DECAY, BALL_SPIN_DECAY, SETTLED_SPIN_DECAY, STRIKE_GAIN, CLOSE_SPIN_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, GUARD_BRAKE, SURFACES, SIZE, ICE_BITE, CARVE_DRIVE, TRUE_GLIDE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, PACK_DRAFT, HEAT, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, TAILGATE, HIP_CLIP, DRIBBLE, TAILGATE_MIN_LEAD2, TAILGATE_MIN_FOLLOW2, TAILGATE_SPAN, PACK_MAX_FACTOR, bodyKE, scratchV2, scratchSpeed, skaterDraftAt, tailgateFactor, ballOnFire, ballCurveFactor, countSlowing, DAZE, daze, dazeSlow, SUPER, ballHitRadius, SUPERS, superMastery, MULT_TABLE, multiplier, carveDriveBoost, launchSpeed, colossusProgress, syncEffectiveStats, applyStats, spawn, makeUbu, makeBall, setStriker, clearStriker, clearHeat, contactEvent, emitCollide, kickoff, bumpResolved, getResolved, holder
   };
 }
 

@@ -46,7 +46,7 @@ function build(spec) {
     SPIN_STRIKE_MIN_OMEGA: C.SPIN_STRIKE_MIN_OMEGA, SURFACES: C.SURFACES, SUPERS: C.SUPERS, DAZE: C.DAZE, SIZE: C.SIZE,
     ICE_BITE: C.ICE_BITE, CARVE_DRIVE: C.CARVE_DRIVE, TRUE_GLIDE: C.TRUE_GLIDE, TEMPERED_SHOT: C.TEMPERED_SHOT, SWEET_SPOT: C.SWEET_SPOT,
     BOARD_SPRING: C.BOARD_SPRING, TAPE_TO_TAPE: C.TAPE_TO_TAPE, PACK_DRAFT: C.PACK_DRAFT, SUPER: C.SUPER, HEAT: C.HEAT,
-    FIRE_TICKS: C.FIRE_TICKS, IRON_COOLDOWN_TICKS: C.IRON_COOLDOWN_TICKS, SNAP: C.SNAP, RIM: C.RIM, TAILGATE: C.TAILGATE, HIP_CLIP: C.HIP_CLIP,
+    FIRE_TICKS: C.FIRE_TICKS, IRON_COOLDOWN_TICKS: C.IRON_COOLDOWN_TICKS, SNAP: C.SNAP, RIM: C.RIM, TAILGATE: C.TAILGATE, HIP_CLIP: C.HIP_CLIP, DRIBBLE: C.DRIBBLE,
     tailgateFactor: C.tailgateFactor, carveDriveBoost: C.carveDriveBoost, ballOnFire: C.ballOnFire, ballCurveFactor: C.ballCurveFactor,
     holder: C.holder, ballHitRadius: C.ballHitRadius, dazeSlow: C.dazeSlow, multiplier: C.multiplier, launchSpeed: C.launchSpeed, colossusProgress: C.colossusProgress,
     syncEffectiveStats: C.syncEffectiveStats, applyStats: C.applyStats, applyDoubledGuard: X.applyDoubledGuard,

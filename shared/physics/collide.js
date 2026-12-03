@@ -2,7 +2,7 @@
 // Wall, post, net and body contacts for one world's physics (constants.js `build`).
 module.exports = function build(C) {
   const {
-    rink, option, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, STRIKE_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, SURFACES, SIZE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, HIP_CLIP, bodyKE, ballOnFire, countSlowing, DAZE, daze, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearHeat, emitCollide, bumpResolved, holder
+    rink, option, BASE_LAUNCH_SPEED, IRON_COOLDOWN_TICKS, STRIKE_GAIN, STRIKE_POWER, SPIN_STRIKE_MIN_OMEGA, SURFACES, SIZE, TEMPERED_SHOT, SWEET_SPOT, BOARD_SPRING, TAPE_TO_TAPE, FIRE_TICKS, IRON_KEEP, HOT_DRIVE, SNAP, STRIKE_MIN_SPEED, RIM, HIP_CLIP, DRIBBLE, bodyKE, ballOnFire, countSlowing, DAZE, daze, SUPER, ballHitRadius, syncEffectiveStats, setStriker, clearHeat, emitCollide, bumpResolved, holder
   } = C;
   const ironFriendlySpeed = option('mechanics.iron.friendlySpeed', 175);
   const strikeSpinCap = option('contact.strikeSpinCap', 24);
@@ -12,6 +12,8 @@ module.exports = function build(C) {
   const rimEnabled = option('mechanics.rim.enabled', true), fireEnabled = option('mechanics.fire.enabled', true);
   const passing = option('mechanics.passing.enabled', true), checks = option('mechanics.checks.enabled', true);
   const iron = option('mechanics.iron.enabled', true), spinTransfer = option('contact.spinTransfer', 1);
+  const dribbleEnabled = option('mechanics.dribble.enabled', true);
+  const baseUbuGrip = option('ubu.grip', .3) || .3;
   const LG = rink.goals[0], RG = rink.goals[1], STD_RINK = rink.standard;
 
   function reflect(b, nx, ny, penetration, wallType = 'wall', onWall = null, isCorner = false, hostCarrier = null) {
@@ -316,7 +318,7 @@ module.exports = function build(C) {
       if (a.superActive === 'sticky' && a.holding) endSuper(a, allBodies);
       if (b.superActive === 'sticky' && b.holding) endSuper(b, allBodies);
     }
-    let fireWin = -1, ironSave = false;
+    let fireWin = -1, ironSave = false, selfTrap = false;
 
     if (isBall && player.superActive === 'sticky') {
       if (allBodies) {
@@ -350,9 +352,16 @@ module.exports = function build(C) {
     if (isBall) {
       const isFire = hot;
       const ballSpeed = Math.hypot(ball.vx, ball.vy);
+      const pSlot0 = player.slot ?? -1;
       const isTeammate = ball.strikerTeam !== undefined && ball.strikerTeam >= 0 && ball.strikerTeam === player.team;
-      const isFriendlyPass = passing && isTeammate && !isFire && (ballSpeed >= ironFriendlySpeed || (ball.pace || 0) >= ironFriendlySpeed);
-      if ((isFire || isFriendlyPass) && player.superActive !== 'cannonball' && closing < 0) {
+      const isSelfBall = isTeammate && ball.strikerSlot !== undefined && ball.strikerSlot >= 0 && ball.strikerSlot === pSlot0;
+      const isFriendlyPass = passing && isTeammate && !isSelfBall && !isFire && (ballSpeed >= ironFriendlySpeed || (ball.pace || 0) >= ironFriendlySpeed);
+      if (dribbleEnabled && isSelfBall && !isFire && player.guarding && !crowdedBall && player.superActive !== 'cannonball' &&
+          closing < 0 && (!player.ironCooldownTicks || player.ironCooldownTicks <= 0) &&
+          (ballSpeed >= DRIBBLE.selfTrapMinSpeed || -closing >= DRIBBLE.selfTrapMinSpeed)) {
+        selfTrap = true;
+        player.ironCooldownTicks = IRON_COOLDOWN_TICKS;
+      } else if ((isFire || isFriendlyPass) && player.superActive !== 'cannonball' && closing < 0) {
         const pbx = ball.x - player.x, pby = ball.y - player.y;
         const pbDist = Math.hypot(pbx, pby) || 1;
         const pnx = pbx / pbDist, pny = pby / pbDist;
@@ -426,12 +435,44 @@ module.exports = function build(C) {
     const preRvx = b.vx - a.vx, preRvy = b.vy - a.vy;
     const preBallSpeed = isBall ? Math.hypot(ball.vx, ball.vy) : 0;
     const pairKEBefore = isBall ? bodyKE(player) + bodyKE(ball) : 0;
+    const tx = -ny, ty = nx;
+    const preRvt = preRvx * tx + preRvy * ty;
+    let softW = 0, cradleW = 0, effRestitution = restitution;
+    if (dribbleEnabled && isBall && closing < 0 && fireWin < 0 && !ironSave && !selfTrap && !hot && !crowdedBall &&
+        !player.guarding && player.superActive !== 'cannonball' && player.superActive !== 'sticky') {
+      const closingSpeed = -closing;
+      const gripMult = (player.grip || baseUbuGrip) / baseUbuGrip;
+      const gripScale = gripMult ** .3;
+      const softCeiling = DRIBBLE.softMaxClosing * gripScale;
+      const softFull = DRIBBLE.softFullClosing * gripScale;
+      if (closingSpeed < softCeiling && preBallSpeed <= softCeiling) {
+        const t = Math.max(0, Math.min(1, (softCeiling - closingSpeed) / Math.max(1, softCeiling - softFull)));
+        softW = t * t * (3 - 2 * t);
+      }
+      const absOmega = Math.abs(prePlayerOmega);
+      if (prePlayerOmega * preRvt > 0 && absOmega >= DRIBBLE.cradleMinOmega && closingSpeed <= DRIBBLE.cradleMaxNormal) {
+        const glance = Math.abs(preRvt) / Math.max(1e-6, closingSpeed);
+        if (glance >= DRIBBLE.cradleMinGlance) {
+          const omegaW = Math.min(1, (absOmega - DRIBBLE.cradleMinOmega) / Math.max(1, 10 - DRIBBLE.cradleMinOmega));
+          const glanceW = Math.min(1, (glance - DRIBBLE.cradleMinGlance) / .45);
+          const normalW = Math.min(1, (DRIBBLE.cradleMaxNormal - closingSpeed) / 100);
+          cradleW = omegaW * glanceW * normalW;
+        }
+      }
+      if (softW > 0 || cradleW > 0) {
+        const softRest = softW > 0 ? restitution + (Math.min(restitution, DRIBBLE.softBounce) - restitution) * softW : restitution;
+        const cradleRest = cradleW > 0 ? restitution * (1 - cradleW * (1 - DRIBBLE.cradleBounceScale)) : restitution;
+        effRestitution = Math.min(softRest, cradleRest);
+        if (cradleW > 0) closeSpin = cradleW >= .25 ? 0 : closeSpin * (1 - cradleW * 4);
+        if (Math.max(softW, cradleW) > .35) strikeBoost = 0;
+      }
+    }
     if (!isBall) {
       if (stalwartA) onSuper?.('stalwart', 'impact', a, b);
       if (stalwartB) onSuper?.('stalwart', 'impact', b, a);
     }
 
-    const baseImpulse = -(1 + restitution) * closing / inverse;
+    const baseImpulse = -(1 + effRestitution) * closing / inverse;
 
     let impulseA = baseImpulse, impulseB = baseImpulse, sweetMult = 1, pokeFrac = 0;
     if (isBall) {
@@ -439,8 +480,10 @@ module.exports = function build(C) {
       const maxReachDist = ballHitRadius(player) + ball.radius;
       pokeFrac = d > bodyCoreDist ? Math.min(1, (d - bodyCoreDist) / Math.max(1, maxReachDist - bodyCoreDist)) : 0;
       sweetMult = 1 - (1 - SWEET_SPOT.pokeTipMin) * pokeFrac;
-      if (a.team !== -1 && a.power) impulseB *= a.power;
-      else if (b.team !== -1 && b.power) impulseA *= b.power;
+      const carryW = Math.max(softW, cradleW);
+      const effPower = carryW > 0 ? 1 + ((player.power || 1) - 1) * (1 - carryW) : (player.power || 1);
+      if (a.team !== -1 && effPower) impulseB *= effPower;
+      else if (b.team !== -1 && effPower) impulseA *= effPower;
     } else {
       const strA = a.strength || 1, stabA = a.stability || 1;
       const strB = b.strength || 1, stabB = b.stability || 1;
@@ -492,7 +535,6 @@ module.exports = function build(C) {
       if (a.team === -1) daze(b, Math.abs(impulseB * invB)); else daze(a, Math.abs(impulseA * invA));
     }
 
-    const tx = -ny, ty = nx;
     const frictionA = anchorA ? 0 : 1 / a.mass, frictionB = anchorB ? 0 : 1 / b.mass;
     const spinA = !stalwartA, spinB = !stalwartB;
     const rvt = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty;
@@ -523,6 +565,30 @@ module.exports = function build(C) {
         let dOmegaB = -2 * tangent * frictionB / b.radius;
         if (hipClip && Math.abs(b.omega + dOmegaB) > Math.abs(b.omega)) dOmegaB /= Math.max(1, b.stability || 1) ** option('mechanics.checks.wideStance', 1);
         b.omega += dOmegaB * spinTransfer;
+      }
+    }
+
+    if (cradleW > 0 && !anchorA && !anchorB) {
+      const keepOmega = prePlayerOmega * DRIBBLE.cradleSpinKeep;
+      const blendedPlayerOmega = player.omega + (keepOmega - player.omega) * cradleW;
+      if (Math.abs(blendedPlayerOmega) <= Math.abs(prePlayerOmega) + 1e-9) {
+        player.omega = blendedPlayerOmega;
+      }
+      const gripMult = (player.grip || baseUbuGrip) / baseUbuGrip;
+      const curveGain = Math.min(1.35, Math.sqrt(gripMult * (player.curveMult || 1)));
+      const targetBallOmega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, prePlayerOmega * DRIBBLE.cradleSpinShare * curveGain));
+      ball.omega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, ball.omega * (1 - cradleW) + targetBallOmega * cradleW));
+      const pVt = player.vx * tx + player.vy * ty;
+      const bVt = ball.vx * tx + ball.vy * ty;
+      const dVt = (pVt - bVt) * DRIBBLE.cradleTangential * cradleW;
+      ball.vx += dVt * tx;
+      ball.vy += dVt * ty;
+      const playerKEAfter = bodyKE(player);
+      const maxBallKE = Math.max(0, pairKEBefore - playerKEAfter);
+      const curBallKE = bodyKE(ball);
+      if (curBallKE > maxBallKE && curBallKE > 0) {
+        const keScale = Math.sqrt(maxBallKE / curBallKE) * (1 - 1e-12);
+        ball.vx *= keScale; ball.vy *= keScale; ball.omega *= keScale;
       }
     }
 
@@ -592,9 +658,10 @@ module.exports = function build(C) {
       struck = true;
       if (Math.abs(prePlayerOmega) >= SPIN_STRIKE_MIN_OMEGA) spinStruck = true;
     }
-    if (ironSave) {
-      if (!anchorA) { a.vx *= IRON_KEEP; a.vy *= IRON_KEEP; a.omega *= IRON_KEEP; }
-      if (!anchorB) { b.vx *= IRON_KEEP; b.vy *= IRON_KEEP; b.omega *= IRON_KEEP; }
+    if (ironSave || selfTrap) {
+      const keep = ironSave ? IRON_KEEP : DRIBBLE.selfTrapKeep;
+      if (!anchorA) { a.vx *= keep; a.vy *= keep; a.omega *= keep; }
+      if (!anchorB) { b.vx *= keep; b.vy *= keep; b.omega *= keep; }
     }
     if (ball) {
       const speed = Math.hypot(ball.vx, ball.vy), pace = ball.pace || 0;
