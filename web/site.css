@@ -1,5 +1,19 @@
 /* Shared ububall look: uburoom's slate palette, Uburoom Sans for anything a player
-   taps or reads at a glance, Inter for running text and small numbers. */
+   taps or reads at a glance, DM Sans for running text and small numbers. */
+@font-face {
+  font-family: 'DM Sans';
+  src: url('assets/DMSans-Variable.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('assets/DMSans-Variable-Italic.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-style: italic;
+  font-display: swap;
+}
 @font-face {
   font-family: 'Uburoom Sans';
   src: url('assets/UburoomSans-Variable.woff2') format('woff2');
@@ -13,8 +27,8 @@
   --text: #F8F7F4; --muted: #AAB0BC; --primary: #FF9954; --secondary: #FF7197;
   --team-home: #E8CA48; --team-away: #AA54D3;
   --hover: color-mix(in srgb, var(--elevated), var(--text) 8%);
-  --font-display: 'Uburoom Sans', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-body: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Uburoom Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* Raised depth: a lit top edge over a chunky lip, drawn inside the face so the lip is always a
      darker shade of it. Pressing sinks the face onto the lip; panels keep a heavier, still base. */
   --bevel: inset 0 .0625rem 0 rgb(255 255 255 / .14), inset 0 -.25rem 0 rgb(0 0 0 / .32), 0 .1875rem .5rem rgb(0 0 0 / .28);
@@ -373,7 +387,7 @@ h2 { font-size: 1.125rem; margin: 0; }
 .pack-subtitle:empty { visibility: hidden; }
 #status { color: var(--muted); font-size: .75rem; margin: .25rem auto 0; min-height: 1.0625rem; max-width: 35rem; }
 #status:empty { min-height: 0; margin: 0; }
-.pack-prompt { margin: 0; font-family: 'Uburoom Sans', Inter, sans-serif; font-weight: 700; font-size: 1.25rem; color: var(--primary); animation: prompt-pulse 1.6s ease-in-out infinite; }
+.pack-prompt { margin: 0; font-family: 'Uburoom Sans', 'DM Sans', sans-serif; font-weight: 700; font-size: 1.25rem; color: var(--primary); animation: prompt-pulse 1.6s ease-in-out infinite; }
 .pack-prompt:empty { display: none; }
 /* Nothing shows until the page knows its screen, so a load never flashes the wrong one. */
 html.booting body { visibility: hidden; }
@@ -1538,7 +1552,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .card-title-stack { grid-column: 2; grid-row: 3; position: relative; z-index: 2; align-self: end; text-align: center; }
 .trading-card h3 { font-size: 4.8cqw; font-weight: 700; line-height: 1.08; letter-spacing: 0; margin: 0; overflow-wrap: anywhere; color: #eee7de; text-shadow: 0 .125rem .1875rem #0006; }
 .card-archetype { margin: .3cqw 0 0; font-family: var(--font-body); font-weight: 400; font-size: 2cqw; line-height: 1.15; letter-spacing: .04em; color: #d6cdc2; text-shadow: 0 .0625rem .125rem #0008; }
-.trading-card { font-family: 'Uburoom Sans', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 700; }
+.trading-card { font-family: 'Uburoom Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 700; }
 /* Glass panel: the card material shows through, framed like the card's inner rule. */
 .card-side { grid-column: 3; grid-row: 2; position: relative; z-index: 2; display: grid; grid-template-rows: 33cqw auto; align-content: start; gap: 1.2cqw; }
 .card-stats { display: grid; gap: 1.3cqw; padding: 1.8cqw 2.2cqw 2.2cqw; }
@@ -1687,10 +1701,10 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .card-supers { grid-column: 3; grid-row: 3; position: relative; z-index: 2; align-self: end; text-align: right; }
 .card-supers div { display: flex; justify-content: flex-end; gap: .6cqw; margin-top: .5cqw; }
 .card-supers img { width: 4.8cqw; height: 4.8cqw; padding: .15cqw; border-radius: 50%; background: #10121752; box-shadow: inset 0 .0625rem .125rem #0007, 0 .0625rem #ffffff14; }
-.card-top > span { font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 400; }
+.card-top > span { font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-weight: 400; }
 .card-ubuquity { grid-column: 1; grid-row: 2; align-self: start; margin-top: 3cqw; position: relative; z-index: 2; text-align: center; }
 .badge-caption { display: block; font-size: 1.2cqw; text-transform: uppercase; letter-spacing: .15em; color: var(--muted); }
-.grade-lettering { display: block; margin-top: 1.8cqw; font-family: 'Uburoom Sans', Inter, sans-serif; font-size: 8.6cqw; line-height: 1.15; font-weight: 700; font-synthesis: none; letter-spacing: -.02em; -webkit-text-stroke: 0; color: var(--grade-color); }
+.grade-lettering { display: block; margin-top: 1.8cqw; font-family: 'Uburoom Sans', 'DM Sans', sans-serif; font-size: 8.6cqw; line-height: 1.15; font-weight: 700; font-synthesis: none; letter-spacing: -.02em; -webkit-text-stroke: 0; color: var(--grade-color); }
 .card-ubuquity { -webkit-text-stroke: 0; }
 .card-ubuquity[data-grade="C"] { --grade-color: #aab0bc; }
 [data-grade="C"] .grade-lettering { font-size: 8cqw; }
