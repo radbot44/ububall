@@ -8,7 +8,7 @@ const {
 const {
   getAudioContext, setupAudioBuses, setSoundVolume, getSoundVolume, setMusicVolume,
   getMusicVolume, setAudioMode, getAudioMode, isStereo, setOrientation, isPortrait,
-  panFromField, shareMasterChain, stopMotion, stopAll
+  setFieldBounds, getFieldBounds, panFromField, shareMasterChain, stopMotion, stopAll
 } = require('./audio/buses.js');
 const { playVoice, playCollision, playBallHit, playCoin, playPack, playUnwrap, playSizzle } = require('./audio/pack-sfx.js');
 const { playUbuMove, playSpin, playPuckSlide, playLaunchPush, playSpinTick, playCarve, playSlipstream, playSpinStrike, playSpinTwirl } = require('./audio/skating-sfx.js');
@@ -20,7 +20,7 @@ const api = Object.freeze({
   HARMONY_PROGS, LEAD_EXPRESSIONS, ACOUSTIC_STAGES, SIGNATURE_DROPS, SIGNATURE_GATE_ACTIVE,
   NOTE_NAMES, midiNote, noteFrequency, noteName, decaySeconds, scaleDegreeSemitones, parseVoiceInfo,
   getAudioContext, setupAudioBuses, setSoundVolume, getSoundVolume, setMusicVolume, getMusicVolume,
-  setAudioMode, getAudioMode, isStereo, setOrientation, isPortrait, panFromField, shareMasterChain,
+  setAudioMode, getAudioMode, isStereo, setOrientation, isPortrait, setFieldBounds, getFieldBounds, panFromField, shareMasterChain,
   playVoice, playCollision, playBallHit, playCoin, playPack, playUnwrap, playUbuMove, playSpin,
   playPuckSlide, playLaunchPush, playSpinTick, playCarve, playSlipstream, playSpinStrike, playSpinTwirl, playWallHit,
   playBodyBump, playFireImpact, playSave, playFirework, playSizzle, playGoalHit, playFoul, playGuardToggle, playGuardHit, playIronSave,

@@ -809,8 +809,11 @@
   function drawRinkLayer(ctx, width, height, k, colors, rinkLogo, cache, doc = typeof document !== 'undefined' ? document : null) {
     const f = k.frame, key = width + ',' + height + rinkKey(k) + JSON.stringify(colors);
     if (cache?.key !== key) {
-      const layer = doc.createElement('canvas'); layer.width = width; layer.height = height;
+      const layer = cache?.layer || doc.createElement('canvas');
+      if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
       const layerCtx = layer.getContext('2d');
+      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      layerCtx.clearRect(0, 0, width, height);
       setFrameTransform(layerCtx, width, height, f);
       drawRinkSurface(layerCtx, k, colors, rinkLogo);
       cache = { key, layer };
@@ -821,6 +824,39 @@
   // Identifies a shown rink's drawing, for caches.
   function rinkKey(k) {
     return [k.left, k.right, k.top, k.bottom, k.corner, ...k.goals.flatMap(g => [g.top, g.bottom, g.depth, g.crease])].join();
+  }
+  function sameRink(a, b) {
+    if (a === b) return true;
+    if (!a || !b || !a.frame || !b.frame || !a.goals || !b.goals) return false;
+    const eq = (x, y) => Math.abs(x - y) < 0.05;
+    if (!eq(a.left, b.left) || !eq(a.right, b.right) || !eq(a.top, b.top) || !eq(a.bottom, b.bottom) || !eq(a.corner, b.corner)) return false;
+    if (!eq(a.frame.x, b.frame.x) || !eq(a.frame.y, b.frame.y) || !eq(a.frame.w, b.frame.w) || !eq(a.frame.h, b.frame.h)) return false;
+    for (let i = 0; i < 2; i++) {
+      const ga = a.goals[i], gb = b.goals[i];
+      if (!ga || !gb || !eq(ga.top, gb.top) || !eq(ga.bottom, gb.bottom) || !eq(ga.depth, gb.depth) || !eq(ga.crease, gb.crease)) return false;
+    }
+    return true;
+  }
+  function lerpRink(from, to, t) {
+    if (!from) return to;
+    if (!to || t <= 0) return from;
+    if (t >= 1) return to;
+    const mix = (a, b) => a + (b - a) * t;
+    const ff = from.frame, tf = to.frame;
+    const fw = 1 / ((1 - t) / ff.w + t / tf.w), fh = fw * 3 / 5;
+    const frame = { x: 0, y: 0, w: fw, h: fh };
+    const mixX = (fx, tx) => mix((fx - ff.x) / ff.w, (tx - tf.x) / tf.w) * fw;
+    const mixY = (fy, ty) => mix((fy - ff.y) / ff.h, (ty - tf.y) / tf.h) * fh;
+    const left = mixX(from.left, to.left), right = mixX(from.right, to.right);
+    const top = mixY(from.top, to.top), bottom = mixY(from.bottom, to.bottom);
+    const maxCorner = Math.max(0, Math.min((right - left) / 2, (bottom - top) / 2));
+    const corner = Math.max(0, Math.min(maxCorner, mix(from.corner / ff.w, to.corner / tf.w) * fw));
+    const goals = [0, 1].map(i => {
+      const fg = from.goals[i], tg = to.goals[i];
+      const gt = mixY(fg.top, tg.top), gb = mixY(fg.bottom, tg.bottom);
+      return { top: gt, bottom: gb, mid: (gt + gb) / 2, depth: Math.max(0, mix(fg.depth / ff.w, tg.depth / tf.w) * fw), crease: Math.max(0, mix(fg.crease / ff.w, tg.crease / tf.w) * fw) };
+    });
+    return { left, right, top, bottom, corner, cx: (left + right) / 2, cy: (top + bottom) / 2, goals, seat: to.seat ?? 0, frame };
   }
   // The standard rink as shown, for drawings with no match (the stats map's fallback, the effects page).
   const STANDARD_SHOWN = (() => {
@@ -895,7 +931,7 @@
     // (the viewer's goal on the left). `P` is the physics of that shown world: the rules' world, or
     // for seat 1 the same rink with its goals swapped and their offsets negated. A 180° turn leaves
     // play unchanged, so simulations of shown bodies (predictions, goal threats) stay exact.
-    let worldRules = null, worldSeat = 0, worldP = baseP;
+    let worldRules = null, worldSeat = 0, worldP = baseP, lastAudioRink = null;
     function world() {
       const rules = getView()?.rules ?? null, seat = shownSeat() ? 1 : 0;
       if (rules !== worldRules || seat !== worldSeat) {
@@ -909,6 +945,8 @@
     const shownSeat = () => (typeof s?.shownSeat === 'function' ? s.shownSeat() : 0);
     // The shown rink (home on the left), with `frame`, the 5:3 box the canvas shows.
     function shownRink() {
+      const view = getView();
+      if (!view?.field && view?.rinkOverride) return view.rinkOverride;
       return world().rink;
     }
     // Runs `paint` in the frame-relative 1000 x 600 space that overlays (warnings, banners, calls) use.
@@ -2824,10 +2862,10 @@
       return ububallMatch.inCrease(P, b, team);
     }
 
-    const stalling = (fieldFouls = getFouls()) => fieldFouls.corner !== null && fieldFouls.cornerTurns >= ububallMatch.FOULS.stallTurns;
+    const stalling = (fieldFouls = getFouls()) => fieldFouls.corner !== null && fieldFouls.cornerTurns >= P.option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
 
     function cornerTeams(fieldFouls = getFouls()) {
-      const inside = skatersOf(getView().bodies).filter(b => ububallMatch.cornerOf(P, b.x, b.y, b.radius) === fieldFouls.corner);
+      const inside = skatersOf(getView().bodies).filter(b => ububallMatch.inCorner(P, fieldFouls.corner, b.x, b.y, b.radius));
       return [0, 1].map(team => inside.filter(b => b.team === team));
     }
 
@@ -3321,15 +3359,17 @@
         ring(ubus.filter(b => b.team === t && isCreasing(b, t)), false);
         ring(ubus.filter(b => b.team === 1 - t && ububallMatch.inAttackZone(P, b, t)), true);
       } else {
-        // The corner zone: as far along each board as the corner's radius.
-        const k = shownRink(), span = k.corner, c = fouls.corner ?? 0;
-        const x = c % 2 ? k.right - span : k.left, y = c > 1 ? k.bottom - span : k.top;
-        const innerX = c % 2 ? x : x + span, innerY = c > 1 ? y : y + span;
-        inRink(() => { ctx.globalAlpha = .16; ctx.fillStyle = amber; ctx.fillRect(x, y, span, span); });
-        ctx.globalAlpha = .8; ctx.setLineDash([6, 6]);
-        line(innerX, y, innerX, y + span, amber, 2); line(x, innerY, x + span, innerY, amber, 2);
-        ctx.setLineDash([]); ctx.globalAlpha = 1;
-        label('Corner', c % 2 ? k.right - 150 : k.left + 150, c > 1 ? k.bottom - 110 : k.top + 110);
+        // The corner zone: pocket anchored to the corner wall (100 px on the standard rink), clear of the goal mouth.
+        const c = fouls.corner ?? 0, box = ububallMatch.cornerBox(P, c);
+        const innerX = c % 2 ? box.x0 : box.x1, innerY = c > 1 ? box.y0 : box.y1;
+        inRink(() => {
+          ctx.globalAlpha = .16; ctx.fillStyle = amber; ctx.fillRect(box.x0, box.y0, box.spanX, box.spanY);
+          ctx.globalAlpha = .8; ctx.setLineDash([6, 6]);
+          line(innerX, box.y0, innerX, box.y1, amber, 2); line(box.x0, innerY, box.x1, innerY, amber, 2);
+          ctx.setLineDash([]);
+        });
+        ctx.globalAlpha = 1;
+        label('Corner', c % 2 ? box.x0 - 50 : box.x1 + 50, c > 1 ? box.y0 - 10 : box.y1 + 10);
         const [home, away] = cornerTeams(fouls);
         ring(home, home.length <= away.length); ring(away, away.length <= home.length);
       }
@@ -5002,75 +5042,102 @@
         const safeSpan = Math.max(1, viewSpan);
         if (!gpu.beginFrame(width, height, 600, safeSpan, 0, viewTop, false)) return null;
 
-        const topY = 60, bottomY = L - 60, boardH = bottomY - topY;
-        const visMin = viewTop - 130, visMax = viewTop + safeSpan + 130;
-        const creaseR = STANDARD_SHOWN.goals[0].crease;
-        const zoneOffset = ububallMatch.attackZoneLine(P, 0) - P.rink.left;
-        const step = 500 - (topY + zoneOffset);
-
-        // Portrait rounded rink surface & border
-        gpu.fillRoundRect(300, topY + boardH * 0.5, 480, boardH, 100, surface, 1, 0);
-        gpu.fillRoundRect(300, topY + boardH * 0.5, 480, boardH, 100, border, 1, 4);
-
-        gpu.setClip(3, L);
-        if (topY + creaseR >= visMin && topY <= visMax) {
-          // Dashed top crease arc
-          const segs = 16;
-          for (let s = 0; s < segs; s += 2) {
-            gpu.strokeArc(300, topY, creaseR, (s / segs) * Math.PI, ((s + 0.45) / segs) * Math.PI, border, 2, 1, false);
+        if (view.rinkOverride && doc?.createElement) {
+          const rk = view.rinkOverride;
+          const layerW = Math.max(1, height), layerH = Math.max(1, width);
+          const logoReady = Boolean(rinkLogo?.complete && rinkLogo.naturalWidth);
+          const surfaceKey = `${layerW},${layerH},${logoReady ? 1 : 0},${rinkKey(rk)}${JSON.stringify(colors)}`;
+          if (fx.rinkCache?.key !== surfaceKey) {
+            const layer = fx.rinkCache?.layer || doc.createElement('canvas');
+            if (layer.width !== layerW || layer.height !== layerH) { layer.width = layerW; layer.height = layerH; }
+            const lctx = layer.getContext('2d');
+            lctx.setTransform(1, 0, 0, 1, 0, 0);
+            lctx.clearRect(0, 0, layerW, layerH);
+            setFrameTransform(lctx, layerW, layerH, rk.frame);
+            drawRinkSurface(lctx, rk, colors, rinkLogo);
+            fx.rinkCache = { key: surfaceKey, layer, gen: ++rinkCacheGen };
           }
-        }
-        if (bottomY >= visMin && bottomY - creaseR <= visMax) {
-          const segs = 16;
-          for (let s = 0; s < segs; s += 2) {
-            gpu.strokeArc(300, bottomY, creaseR, Math.PI + (s / segs) * Math.PI, Math.PI + ((s + 0.45) / segs) * Math.PI, border, 2, 1, false);
+          if (fx.rinkCache?.layer) {
+            gpu.pushTransform();
+            gpu.translate(0, 1000);
+            gpu.rotate(-Math.PI / 2);
+            gpu.drawTexture('rinkSurface', fx.rinkCache.layer, 0, 0, 1000, 600, 1, 0, fx.rinkCache.gen || 1);
+            gpu.popTransform();
           }
-        }
+        } else {
+          const topY = 60, bottomY = L - 60, boardH = bottomY - topY;
+          const visMin = viewTop - 130, visMax = viewTop + safeSpan + 130;
+          const creaseR = STANDARD_SHOWN.goals[0].crease;
+          const zoneOffset = ububallMatch.attackZoneLine(baseP, 0) - baseP.rink.left;
+          const step = 500 - (topY + zoneOffset);
 
-        const firstY = topY + zoneOffset;
-        const kStart = Math.max(0, Math.floor((visMin - firstY) / step));
-        const kEnd = Math.max(-1, Math.ceil((Math.min(visMax, bottomY - creaseR) - firstY) / step));
-        for (let k = kStart; k <= kEnd; k++) {
-          const y = firstY + k * step;
-          const isCenter = (k % 2) === 1;
-          const clearY = isCenter ? bottomY - (creaseR + 90) : bottomY - zoneOffset;
-          if (y > clearY + 24) continue;
-          const alpha = Math.max(0, Math.min(1, y > clearY ? (clearY + 24 - y) / 24 : 1));
-          gpu.strokeLine(60, y, 540, y, border, 2, alpha, false, 6, 10);
-          if (isCenter) {
-            gpu.fillCircle(300, y, 70, surface, alpha);
-            gpu.strokeCircle(300, y, 70, border, 2, alpha);
-            if (rinkLogo?.complete && rinkLogo.naturalWidth) {
-              const lw = 110, lh = lw * rinkLogo.naturalHeight / rinkLogo.naturalWidth;
-              gpu.drawTexture('asset:rinkLogo', rinkLogo, 300 - lw / 2, y - lh / 2, lw, lh, 0.08 * alpha);
+          // Portrait rounded rink surface & border
+          gpu.fillRoundRect(300, topY + boardH * 0.5, 480, boardH, 100, surface, 1, 0);
+          gpu.fillRoundRect(300, topY + boardH * 0.5, 480, boardH, 100, border, 1, 4);
+
+          gpu.setClip(3, L);
+          if (topY + creaseR >= visMin && topY <= visMax) {
+            // Dashed top crease arc
+            const segs = 16;
+            for (let s = 0; s < segs; s += 2) {
+              gpu.strokeArc(300, topY, creaseR, (s / segs) * Math.PI, ((s + 0.45) / segs) * Math.PI, border, 2, 1, false);
             }
           }
-        }
-        gpu.setClip(0);
+          if (bottomY >= visMin && bottomY - creaseR <= visMax) {
+            const segs = 16;
+            for (let s = 0; s < segs; s += 2) {
+              gpu.strokeArc(300, bottomY, creaseR, Math.PI + (s / segs) * Math.PI, Math.PI + ((s + 0.45) / segs) * Math.PI, border, 2, 1, false);
+            }
+          }
 
-        const depth = STANDARD_SHOWN.goals[0].depth;
-        if (topY >= visMin && topY - depth <= visMax) {
-          gpu.fillRect(230, topY - depth, 140, depth, background, 1);
-          gpu.strokeLine(230, topY, 230, topY - depth, away, 4, 1, false);
-          gpu.strokeLine(370, topY, 370, topY - depth, away, 4, 1, false);
-          gpu.strokeLine(230, topY - depth, 370, topY - depth, away, 4, 1, false);
-        }
-        if (bottomY + depth >= visMin && bottomY <= visMax) {
-          gpu.fillRect(230, bottomY, 140, depth, background, 1);
-          gpu.strokeLine(230, bottomY, 230, bottomY + depth, home, 4, 1, false);
-          gpu.strokeLine(370, bottomY, 370, bottomY + depth, home, 4, 1, false);
-          gpu.strokeLine(230, bottomY + depth, 370, bottomY + depth, home, 4, 1, false);
+          const firstY = topY + zoneOffset;
+          const kStart = Math.max(0, Math.floor((visMin - firstY) / step));
+          const kEnd = Math.max(-1, Math.ceil((Math.min(visMax, bottomY - creaseR) - firstY) / step));
+          for (let k = kStart; k <= kEnd; k++) {
+            const y = firstY + k * step;
+            const isCenter = (k % 2) === 1;
+            const clearY = isCenter ? bottomY - (creaseR + 90) : bottomY - zoneOffset;
+            if (y > clearY + 24) continue;
+            const alpha = Math.max(0, Math.min(1, y > clearY ? (clearY + 24 - y) / 24 : 1));
+            gpu.strokeLine(60, y, 540, y, border, 2, alpha, false, 6, 10);
+            if (isCenter) {
+              gpu.fillCircle(300, y, 70, surface, alpha);
+              gpu.strokeCircle(300, y, 70, border, 2, alpha);
+              if (rinkLogo?.complete && rinkLogo.naturalWidth) {
+                const lw = 110, lh = lw * rinkLogo.naturalHeight / rinkLogo.naturalWidth;
+                gpu.drawTexture('asset:rinkLogo', rinkLogo, 300 - lw / 2, y - lh / 2, lw, lh, 0.08 * alpha);
+              }
+            }
+          }
+          gpu.setClip(0);
+
+          const depth = STANDARD_SHOWN.goals[0].depth;
+          if (topY >= visMin && topY - depth <= visMax) {
+            gpu.fillRect(230, topY - depth, 140, depth, background, 1);
+            gpu.strokeLine(230, topY, 230, topY - depth, away, 4, 1, false);
+            gpu.strokeLine(370, topY, 370, topY - depth, away, 4, 1, false);
+            gpu.strokeLine(230, topY - depth, 370, topY - depth, away, 4, 1, false);
+          }
+          if (bottomY + depth >= visMin && bottomY <= visMax) {
+            gpu.fillRect(230, bottomY, 140, depth, background, 1);
+            gpu.strokeLine(230, bottomY, 230, bottomY + depth, home, 4, 1, false);
+            gpu.strokeLine(370, bottomY, 370, bottomY + depth, home, 4, 1, false);
+            gpu.strokeLine(230, bottomY + depth, 370, bottomY + depth, home, 4, 1, false);
+          }
         }
 
         if (!view.castHidden) {
+          const wf = world().rink.frame, bodyScale = 1000 / wf.w;
+          const toPortrait = (x, y) => ({ x: ((y - wf.y) / wf.h) * 600, y: (1 - (x - wf.x) / wf.w) * 1000 });
           skatersOf(view.bodies).forEach((b, i) => {
-            const px = b.y, py = 1000 - b.x;
-            const reachR = Math.max(b.radius, b.reach || b.radius, 18);
+            const { x: px, y: py } = toPortrait(b.x, b.y);
+            const br = b.radius * bodyScale;
+            const reachR = Math.max(b.radius, b.reach || b.radius, 18) * bodyScale;
             const teamCol = b.team === 0 ? home : away;
             if (!b.carded) gpu.strokeCircle(px, py, reachR + 2, teamCol, 4, 1);
             const art = resolveSkaterArt(i);
             const alpha = b.carded ? 0.3 : 1;
-            const sz = b.radius * 2;
+            const sz = br * 2;
             if (art) {
               gpu.pushTransform();
               gpu.translate(px, py);
@@ -5078,15 +5145,16 @@
               gpu.drawTexture(null, art, -sz / 2, -sz / 2, sz, sz, alpha);
               gpu.popTransform();
             } else {
-              gpu.fillCircle(px, py, b.radius, view.entries?.[i]?.model?.attributes?.background?.hex || teamCol, alpha);
+              gpu.fillCircle(px, py, br, view.entries?.[i]?.model?.attributes?.background?.hex || teamCol, alpha);
             }
           });
           const ball = ballOf(view.bodies);
           if (ball) {
-            const bx = ball.y, by = 1000 - ball.x;
-            gpu.fillCircle(bx, by, ball.radius, background, 1);
-            gpu.strokeCircle(bx, by, ball.radius, text, 2, 1);
-            drawBallGlyph(bx, by, ball.radius, ball.rotation - Math.PI / 2, false, -1);
+            const { x: bx, y: by } = toPortrait(ball.x, ball.y);
+            const ballR = ball.radius * bodyScale;
+            gpu.fillCircle(bx, by, ballR, background, 1);
+            gpu.strokeCircle(bx, by, ballR, text, 2, 1);
+            drawBallGlyph(bx, by, ballR, ball.rotation - Math.PI / 2, false, -1);
           }
         }
         gpu.endFrame();
@@ -5154,10 +5222,11 @@
       const surfaceKey = `${width},${height},${logoReady ? 1 : 0},${rinkKey(rk)}${JSON.stringify(colors)}`;
       if (fx.rinkCache?.key !== surfaceKey && doc?.createElement) {
         const layer = fx.rinkCache?.layer || doc.createElement('canvas');
-        layer.width = width; layer.height = height;
+        if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
         const lctx = layer.getContext('2d');
+        lctx.setTransform(1, 0, 0, 1, 0, 0);
+        lctx.clearRect(0, 0, width, height);
         setFrameTransform(lctx, width, height, rk.frame);
-        lctx.clearRect(rk.frame.x, rk.frame.y, rk.frame.w, rk.frame.h);
         drawRinkSurface(lctx, rk, colors, rinkLogo);
         fx.rinkCache = { key: surfaceKey, layer, gen: ++rinkCacheGen };
       }
@@ -5307,16 +5376,15 @@
           drawRingList(ubus.filter(b => b.team === t && isCreasing(b, t)), false);
           drawRingList(ubus.filter(b => b.team === 1 - t && ububallMatch.inAttackZone(P, b, t)), true);
         } else {
-          // The corner zone: as far along each board as the corner's radius.
-          const k = shownRink(), span = k.corner, c = foulsCur.corner ?? 0;
-          const cx = c % 2 ? k.right - span : k.left, cy = c > 1 ? k.bottom - span : k.top;
-          const innerX = c % 2 ? cx : cx + span, innerY = c > 1 ? cy : cy + span;
+          // The corner zone: pocket anchored to the corner wall (100 px on the standard rink), clear of the goal mouth.
+          const c = foulsCur.corner ?? 0, box = ububallMatch.cornerBox(P, c);
+          const innerX = c % 2 ? box.x0 : box.x1, innerY = c > 1 ? box.y0 : box.y1;
           gpu.setClip(1);
-          gpu.fillRect(cx, cy, span, span, amber, 0.16);
+          gpu.fillRect(box.x0, box.y0, box.spanX, box.spanY, amber, 0.16);
+          gpu.strokeLine(innerX, box.y0, innerX, box.y1, amber, 2, 0.8, false, 6, 6);
+          gpu.strokeLine(box.x0, innerY, box.x1, innerY, amber, 2, 0.8, false, 6, 6);
           gpu.setClip(0);
-          gpu.strokeLine(innerX, cy, innerX, cy + span, amber, 2, 0.8, false, 6, 6);
-          gpu.strokeLine(cx, innerY, cx + span, innerY, amber, 2, 0.8, false, 6, 6);
-          drawFocusLabel('Corner', c % 2 ? k.right - 150 : k.left + 150, c > 1 ? k.bottom - 110 : k.top + 110);
+          drawFocusLabel('Corner', c % 2 ? box.x0 - 50 : box.x1 + 50, c > 1 ? box.y0 - 10 : box.y1 + 10);
           const [hList, aList] = cornerTeams(foulsCur);
           drawRingList(hList, hList.length <= aList.length);
           drawRingList(aList, aList.length <= hList.length);
@@ -6728,6 +6796,13 @@
 
     function drawScene() {
       const view = getView(), fx = getEffects(), phase = getPhase();
+      if (!view.field) {
+        const wr = world().rink;
+        if (wr && wr !== lastAudioRink) {
+          lastAudioRink = wr;
+          (typeof window !== 'undefined' ? window.ubuAudio : null)?.setFieldBounds?.(wr);
+        }
+      }
       const playback = getActivePlayback() || getTheater();
       const fieldPlans = playback?.plans ?? getPlans();
       const sizes = getRenderSize ? getRenderSize() : {};
@@ -6766,46 +6841,73 @@
         const safeSpan = Math.max(1, viewSpan);
         view.ctx.setTransform(width / 600, 0, 0, height / safeSpan, 0, -viewTop * (height / safeSpan));
         view.ctx.clearRect(0, viewTop - 8, 600, safeSpan + 16);
-        const roundedLen = Math.max(1000, Math.round(length));
-        const cacheH = Math.max(1, Math.round(roundedLen * (width / 600)));
-        const logoReady = Boolean(rinkLogo?.complete && rinkLogo.naturalWidth);
-        const cacheKey = `${width}x${cacheH}|${roundedLen}|${colors.surface}|${colors.border}|${background}|${home}|${away}|${logoReady ? 1 : 0}`;
-        const lenSettled = Math.abs(length - roundedLen) < 0.05 && fx.portraitRinkPrevKey === cacheKey;
-        fx.portraitRinkPrevKey = cacheKey;
-        let usedPortraitCache = false;
-        if (doc?.createElement && typeof view.ctx.drawImage === 'function' && cacheH <= 8192 && (fx.portraitRinkCache?.key === cacheKey || lenSettled)) {
-          if (fx.portraitRinkCache?.key !== cacheKey) {
-            const layer = fx.portraitRinkCache?.layer || doc.createElement('canvas');
-            const lctx = layer?.getContext?.('2d');
-            if (lctx && typeof lctx.save === 'function') {
-              if (layer.width !== width || layer.height !== cacheH) { layer.width = width; layer.height = cacheH; }
-              lctx.setTransform(width / 600, 0, 0, cacheH / roundedLen, 0, 0);
-              lctx.clearRect(0, 0, 600, roundedLen);
-              drawPortraitRinkSurface(lctx, P, ububallMatch, colors, rinkLogo, roundedLen, 0, roundedLen);
-              fx.portraitRinkCache = { key: cacheKey, layer, width, height: cacheH, length: roundedLen, builds: (fx.portraitRinkCache?.builds || 0) + 1 };
+        if (view.rinkOverride && doc?.createElement && typeof view.ctx.drawImage === 'function') {
+          const rk = view.rinkOverride;
+          const layerW = Math.max(1, height), layerH = Math.max(1, width);
+          const logoReady = Boolean(rinkLogo?.complete && rinkLogo.naturalWidth);
+          const surfaceKey = `${layerW},${layerH},${logoReady ? 1 : 0},${rinkKey(rk)}${JSON.stringify(colors)}`;
+          if (fx.rinkCache?.key !== surfaceKey) {
+            const layer = fx.rinkCache?.layer || doc.createElement('canvas');
+            if (layer.width !== layerW || layer.height !== layerH) { layer.width = layerW; layer.height = layerH; }
+            const lctx = layer.getContext('2d');
+            lctx.setTransform(1, 0, 0, 1, 0, 0);
+            lctx.clearRect(0, 0, layerW, layerH);
+            setFrameTransform(lctx, layerW, layerH, rk.frame);
+            drawRinkSurface(lctx, rk, colors, rinkLogo);
+            fx.rinkCache = { key: surfaceKey, layer, gen: ++rinkCacheGen };
+          }
+          if (fx.rinkCache?.layer) {
+            view.ctx.save();
+            view.ctx.translate(0, 1000);
+            view.ctx.rotate(-Math.PI / 2);
+            view.ctx.drawImage(fx.rinkCache.layer, 0, 0, 1000, 600);
+            view.ctx.restore();
+          }
+        } else {
+          const roundedLen = Math.max(1000, Math.round(length));
+          const cacheH = Math.max(1, Math.round(roundedLen * (width / 600)));
+          const logoReady = Boolean(rinkLogo?.complete && rinkLogo.naturalWidth);
+          const cacheKey = `${width}x${cacheH}|${roundedLen}|${colors.surface}|${colors.border}|${background}|${home}|${away}|${logoReady ? 1 : 0}`;
+          const lenSettled = Math.abs(length - roundedLen) < 0.05 && fx.portraitRinkPrevKey === cacheKey;
+          fx.portraitRinkPrevKey = cacheKey;
+          let usedPortraitCache = false;
+          if (doc?.createElement && typeof view.ctx.drawImage === 'function' && cacheH <= 8192 && (fx.portraitRinkCache?.key === cacheKey || lenSettled)) {
+            if (fx.portraitRinkCache?.key !== cacheKey) {
+              const layer = fx.portraitRinkCache?.layer || doc.createElement('canvas');
+              const lctx = layer?.getContext?.('2d');
+              if (lctx && typeof lctx.save === 'function') {
+                if (layer.width !== width || layer.height !== cacheH) { layer.width = width; layer.height = cacheH; }
+                lctx.setTransform(width / 600, 0, 0, cacheH / roundedLen, 0, 0);
+                lctx.clearRect(0, 0, 600, roundedLen);
+                drawPortraitRinkSurface(lctx, baseP, ububallMatch, colors, rinkLogo, roundedLen, 0, roundedLen);
+                fx.portraitRinkCache = { key: cacheKey, layer, width, height: cacheH, length: roundedLen, builds: (fx.portraitRinkCache?.builds || 0) + 1 };
+              }
+            }
+            const pc = fx.portraitRinkCache;
+            if (pc?.key === cacheKey) {
+              const v0 = Math.max(0, Math.min(pc.length, viewTop));
+              const v1 = Math.max(v0, Math.min(pc.length, viewTop + safeSpan));
+              if (v1 > v0) {
+                const sy = v0 * (pc.height / pc.length);
+                const sh = (v1 - v0) * (pc.height / pc.length);
+                view.ctx.drawImage(pc.layer, 0, sy, pc.width, sh, 0, v0, 600, v1 - v0);
+              }
+              pc.hits = (pc.hits || 0) + 1;
+              usedPortraitCache = true;
             }
           }
-          const pc = fx.portraitRinkCache;
-          if (pc?.key === cacheKey) {
-            const v0 = Math.max(0, Math.min(pc.length, viewTop));
-            const v1 = Math.max(v0, Math.min(pc.length, viewTop + safeSpan));
-            if (v1 > v0) {
-              const sy = v0 * (pc.height / pc.length);
-              const sh = (v1 - v0) * (pc.height / pc.length);
-              view.ctx.drawImage(pc.layer, 0, sy, pc.width, sh, 0, v0, 600, v1 - v0);
-            }
-            pc.hits = (pc.hits || 0) + 1;
-            usedPortraitCache = true;
+          if (!usedPortraitCache) {
+            drawPortraitRinkSurface(view.ctx, baseP, ububallMatch, colors, rinkLogo, length, viewTop, safeSpan);
           }
-        }
-        if (!usedPortraitCache) {
-          drawPortraitRinkSurface(view.ctx, P, ububallMatch, colors, rinkLogo, length, viewTop, safeSpan);
         }
         if (!view.castHidden) {
           const skaters = getSkaters();
+          const wf = world().rink.frame, bodyScale = 1000 / wf.w;
+          const toPortrait = (x, y) => ({ x: ((y - wf.y) / wf.h) * 600, y: (1 - (x - wf.x) / wf.w) * 1000 });
           skatersOf(view.bodies).forEach((b, i) => {
-            const px = b.y, py = 1000 - b.x;
-            const reachR = Math.max(b.radius, b.reach || b.radius, 18);
+            const { x: px, y: py } = toPortrait(b.x, b.y);
+            const br = b.radius * bodyScale;
+            const reachR = Math.max(b.radius, b.reach || b.radius, 18) * bodyScale;
             if (!b.carded) {
               view.ctx.beginPath();
               view.ctx.arc(px, py, reachR + 2, 0, Math.PI * 2);
@@ -6815,7 +6917,7 @@
             }
             if (!skaters[i]) return;
             const style = skaters[i].style;
-            const wPct = (b.radius / 3) + '%';
+            const wPct = (br / 3) + '%';
             const rot = b.rotation - Math.PI / 2;
             const opacity = b.carded ? '0.3' : '1';
             const transform = `translate(${px / 600 * renderWidth}px, ${(py - viewTop) / safeSpan * renderHeight}px) translate(-50%, -50%) rotate(${rot}rad)`;
@@ -6828,10 +6930,11 @@
           });
           const ball = ballOf(view.bodies);
           if (ball) {
-            const bx = ball.y, by = 1000 - ball.x;
-            view.ctx.beginPath(); view.ctx.arc(bx, by, ball.radius, 0, Math.PI * 2); view.ctx.fillStyle = background; view.ctx.fill();
-            view.ctx.beginPath(); view.ctx.arc(bx, by, ball.radius, 0, Math.PI * 2); view.ctx.strokeStyle = text; view.ctx.lineWidth = 2; view.ctx.stroke();
-            const size = ball.radius * 1.7;
+            const { x: bx, y: by } = toPortrait(ball.x, ball.y);
+            const ballR = ball.radius * bodyScale;
+            view.ctx.beginPath(); view.ctx.arc(bx, by, ballR, 0, Math.PI * 2); view.ctx.fillStyle = background; view.ctx.fill();
+            view.ctx.beginPath(); view.ctx.arc(bx, by, ballR, 0, Math.PI * 2); view.ctx.strokeStyle = text; view.ctx.lineWidth = 2; view.ctx.stroke();
+            const size = ballR * 1.7;
             view.ctx.save(); view.ctx.translate(bx, by); view.ctx.rotate(ball.rotation - Math.PI / 2);
             if (ballMark.complete && ballMark.naturalWidth) view.ctx.drawImage(ballMark, -size / 2, -size / 2, size, size);
             else drawBallFace(view.ctx, size, '#F8F7F4', '#FF7197');
@@ -7630,7 +7733,8 @@
       drawGoalCall,
       drawRinkSurface: (g, colors = getThemeColors(), k = shownRink()) => drawRinkSurface(g, k, colors, rinkLogo),
       shownRink,
-      drawPortraitRinkSurface: (g, length = 1000, viewTop = 0, viewSpan = null, colors = getThemeColors()) => drawPortraitRinkSurface(g, P, ububallMatch, colors, rinkLogo, length, viewTop, viewSpan),
+      worldRink: () => world().rink,
+      drawPortraitRinkSurface: (g, length = 1000, viewTop = 0, viewSpan = null, colors = getThemeColors()) => drawPortraitRinkSurface(g, baseP, ububallMatch, colors, rinkLogo, length, viewTop, viewSpan),
       drawScene,
       ensureEntrySprites,
       releaseViewGpu,
@@ -7699,6 +7803,8 @@
     drawRinkSurface,
     drawPortraitRinkSurface,
     drawRinkLayer,
+    sameRink,
+    lerpRink,
     setFrameTransform,
     STANDARD_SHOWN,
     createRinkPresenter

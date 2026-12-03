@@ -581,6 +581,7 @@
     scheduleSaveActiveMatch: (...a) => scheduleSaveActiveMatch(...a),
     chosenMode: (...a) => chosenMode(...a),
     chosenRules: (...a) => chosenRules(...a),
+    targetRinkFor: (...a) => targetRinkFor(...a),
     customOn: (...a) => customOn(...a),
     signedIn: (...a) => signedIn(...a),
     teamSlotsOf: (...a) => teamSlotsOf(...a),
@@ -755,7 +756,8 @@
       else if (carded.length) bugTab(`${carded.length} yellow cards · ${sideName(team)}`, { team });
     }
     for (const team of [0, 1]) if (fouls.crease[team]) bugTab(`Goal camping · ${sideName(team)}`, { team });
-    if (fouls.cornerTurns === ububallMatch.FOULS.stallTurns) bugTab('Corner stalling');
+    const stallTurns = ububallMatch.physics(P, fieldView.rules).option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
+    if (fouls.cornerTurns === stallTurns) bugTab('Corner stalling');
     if (fouls.faceoff) bugTab('Corner reset');
     // The side with more ubus on the ice for the coming turn is on the power play.
     const skatersView = fieldView.bodies.slice(0, ububallMatch.skaterEndOf(fieldView.bodies));
@@ -763,7 +765,7 @@
     if (out[0] !== out[1]) { const team = out[0] < out[1] ? 0 : 1; bugTab(`Power play · ${sideName(team)}`, { team, colour: true }); }
     // A card whistles; a warning only just given sounds its alert.
     if (fouls.cards.length) gameAudio()?.playFoul('card');
-    else if (fouls.crease[0] || fouls.crease[1] || fouls.cornerTurns === ububallMatch.FOULS.stallTurns) gameAudio()?.playFoul('warning');
+    else if (fouls.crease[0] || fouls.crease[1] || fouls.cornerTurns === stallTurns) gameAudio()?.playFoul('warning');
   }
   function foulText() {
     const notes = [];
@@ -1755,7 +1757,10 @@
     availH = Math.max(120, availH);
 
     // Fit the playable view and trim only the vertical gutters in compact layouts.
-    visibleRinkHeight = fieldView.portrait ? 600 : Number(getComputedStyle(stageArea).getPropertyValue('--visible-rink-height')) || 600;
+    const cssVisibleH = Number(getComputedStyle(stageArea).getPropertyValue('--visible-rink-height')) || 600;
+    const rk = presenter?.worldRink?.() ?? presenter?.shownRink?.();
+    const minVisibleH = rk?.frame?.h ? Math.min(600, Math.ceil(((rk.bottom - rk.top) + 36) / rk.frame.h * 600)) : 516;
+    visibleRinkHeight = fieldView.portrait ? 600 : Math.max(cssVisibleH, minVisibleH);
     const scale = fieldView.portrait ? Math.min(availW / 600, availH / 1000) : Math.min(availW / 1000, availH / visibleRinkHeight);
     const stageW = Math.floor(scale * (fieldView.portrait ? 600 : 1000));
     const stageH = Math.floor(scale * (fieldView.portrait ? 1000 : 600));
@@ -1801,14 +1806,16 @@
   // ice is drawn empty.
   const CAST_SECONDS = .45, CAST_STAGGER = .05;
   function castPose(t) {
+    const rk = presenter?.worldRink?.() || presenter?.shownRink?.() || { cx: 500, cy: 300, frame: { w: 1000, h: 600 } };
+    const dist = Math.max(820, Math.hypot(rk.frame.w, rk.frame.h) * 0.65);
     const count = cast.bodies.length;
     const stagger = Math.min(CAST_STAGGER, 0.45 / Math.max(1, count - 1));
     cast.bodies.forEach((b, i) => {
       const home = cast.home[i], shown = cast.shown[i];
       // The game moved this body (a new match, a simulation step): that is its place now.
       if (shown && (b.x !== shown.x || b.y !== shown.y)) { home.x = b.x; home.y = b.y; home.rotation = b.rotation; }
-      const local = Math.max(0, Math.min(1, (t - i * stagger) / (1 - (count - 1) * stagger))), far = local * local * 820;
-      const ox = home.x - 500, oy = home.y - 300, length = Math.hypot(ox, oy);
+      const local = Math.max(0, Math.min(1, (t - i * stagger) / (1 - (count - 1) * stagger))), far = local * local * dist;
+      const ox = home.x - rk.cx, oy = home.y - rk.cy, length = Math.hypot(ox, oy);
       b.x = home.x + (length > 1 ? ox / length : 0) * far; b.y = home.y + (length > 1 ? oy / length : -1) * far;
       b.rotation = home.rotation + local * local * (i % 2 ? -5 : 5);
       cast.shown[i] = { x: b.x, y: b.y };
@@ -2053,7 +2060,7 @@
       if (Math.abs(nextSpin - prevSpin) > 1e-4) {
         const b = fieldView.bodies[selected];
         const center = (Math.abs(prevSpin) > 0.005 && Math.abs(nextSpin) <= 0.005) || (prevSpin * nextSpin < 0);
-        gameAudio()?.playSpinTick?.({ spin: center ? 0 : nextSpin, center, x: b?.x ?? 500, y: b?.y ?? 300 });
+        gameAudio()?.playSpinTick?.(b ? { spin: center ? 0 : nextSpin, center, x: b.x, y: b.y } : { spin: center ? 0 : nextSpin, center });
       }
       sync(); draw();
       saveActiveMatch();
@@ -2232,11 +2239,13 @@
     const W = ububallMatch.physics(P, rules);
     const spots = ububallMatch.kickoffSpots(W, rules)[0];
     const sp = spots?.[i] || P.kickoff()[i % 3];
-    const spotR = entry && !classic ? ububallRules.UBU_RADIUS * P.multiplier(entry.model.stats?.size ?? 127) : ububallRules.UBU_RADIUS;
+    const baseR = W.option('ubu.radius', ububallRules.UBU_RADIUS);
+    const strength = (rules?.settings?.stats?.strength ?? 100) / 100;
+    const spotR = entry && !classic ? baseR * Math.pow(W.multiplier(entry.model.stats?.size ?? 127), strength) : baseR;
     const f = W.rink.frame;
     slot.style.setProperty('--x', ((sp.x - f.x) / f.w) * 100 + '%');
     slot.style.setProperty('--y', ((sp.y - f.y) / f.h) * 100 + '%');
-    slot.style.setProperty('--r', spotR / 5);
+    slot.style.setProperty('--r', (spotR * 200) / f.w);
     const pick = node('button', { type: 'button', className: 'formation-pick' }, node('span', { className: 'formation-pos', textContent: labelText }));
     if (entry) {
       const arch = archetypeOfModel(entry.model);
@@ -2680,9 +2689,31 @@
       }
       modeSummary();
       syncBallisticOption();
+      if (isSetupShot()) {
+        const target = targetRinkFor(shot);
+        if (cameraMove) state.pendingRinkOverride = target;
+        else { fieldView.rinkOverride = target; draw(); }
+      }
     } finally {
       syncingSetupLineup = false;
     }
+  }
+  function targetRinkFor(nextShot) {
+    if (nextShot === 'mint') return ububallPresentation.STANDARD_SHOWN;
+    if (nextShot === 'rules' || nextShot === 'team') {
+      if (setupFor === 'cpu') {
+        const r = chosenRules();
+        if (r) return ububallMatch.physics(P, r).rink;
+        if (customOn()) {
+          const s = rulesEditor.settings();
+          if (s?.rink && s.rink.width > 0 && s.rink.height > 0 && s.rink.corner >= 0 && s.rink.corner * 2 <= Math.min(s.rink.width, s.rink.height)) {
+            return ububallRules.rinkGeometry(s);
+          }
+        }
+      }
+      return ububallPresentation.STANDARD_SHOWN;
+    }
+    return null;
   }
   // Custom edits on top of the Classic, Pulse and Blitz rules turned on beside it.
   const baseOf = mode => ({ rules: ububallRules.builtIn(mode), name: mode === 'standard' ? 'Standard' : ububallMatch.modeName(mode) });
@@ -3208,6 +3239,8 @@
     if (restoredMatch) void confirmResumedBallistic();
     if (isMatchShot()) fitOrientation();
     if (!restoredMatch && lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(lastCpuSetup));
+    const initRink = targetRinkFor(shot);
+    if (initRink) { fieldView.rinkOverride = initRink; draw(); }
   } else if (history.state?.match) {
     // Discord opens the friends queue. Online matches and watch links resume through their URLs.
     const { match, ...homeState } = history.state;
@@ -3433,6 +3466,7 @@
         stopDemo();
         cancelActiveCamera();
         shot = 'match';
+        fieldView.rinkOverride = null;
         if (document.body?.dataset) document.body.dataset.shot = 'match';
         fieldView.castHidden = false;
         rinkWrap.classList.remove('cast-away');

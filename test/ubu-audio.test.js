@@ -152,6 +152,36 @@ test('DNA voice & anthem parsing, pitch math, and panFromField spatial math', ()
   assert.equal(Number(audio.panFromField(500, 0).toFixed(4)), -0.75);
   assert.equal(Number(audio.panFromField(500, 600).toFixed(4)), 0.75);
   audio.setOrientation(false);
+
+  // Custom rink sizes pan by percentage of field bounds
+  const narrow = { left: 60, right: 500, top: 60, bottom: 300 };
+  audio.setFieldBounds(narrow);
+  assert.equal(Number(audio.panFromField(280, 180).toFixed(4)), 0);
+  assert.equal(Number(audio.panFromField(60, 180).toFixed(4)), -0.75);
+  assert.equal(Number(audio.panFromField(500, 180).toFixed(4)), 0.75);
+  audio.setOrientation(true);
+  assert.equal(Number(audio.panFromField(280, 180).toFixed(4)), 0);
+  assert.equal(Number(audio.panFromField(280, 60).toFixed(4)), -0.75);
+  assert.equal(Number(audio.panFromField(280, 300).toFixed(4)), 0.75);
+  audio.setOrientation(false);
+
+  const wide = { left: 60, right: 1820, top: 60, bottom: 540 };
+  audio.setFieldBounds(wide);
+  assert.equal(Number(audio.panFromField(940, 300).toFixed(4)), 0);
+  assert.equal(Number(audio.panFromField(500, 300).toFixed(4)), -0.375);
+  assert.equal(Number(audio.panFromField(1820, 300).toFixed(4)), 0.75);
+
+  const tall = { left: 60, right: 940, top: 60, bottom: 1020 };
+  audio.setFieldBounds(tall);
+  audio.setOrientation(true);
+  assert.equal(Number(audio.panFromField(500, 540).toFixed(4)), 0);
+  assert.equal(Number(audio.panFromField(500, 300).toFixed(4)), -0.375);
+  assert.equal(Number(audio.panFromField(500, 1020).toFixed(4)), 0.75);
+  audio.setOrientation(false);
+
+  assert.equal(Number(audio.panFromField(60, 300, false, wide).toFixed(4)), -0.75);
+  audio.setFieldBounds(null);
+  assert.equal(Number(audio.panFromField(500, 300).toFixed(4)), 0);
 });
 
 test('chordFor and loopVariations stay in key and deterministic from DNA', () => {

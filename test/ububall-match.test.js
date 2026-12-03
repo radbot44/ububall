@@ -387,6 +387,51 @@ test('goal camping and corner stalling warn, lapse during play, card offenders, 
   assert.ok(cFouls.faceoff); assert.deepEqual(cFouls.cards, [3, 4]);
   assert.equal(reset[6].x, 500); assert.equal(reset[6].y, 240);
 
+  // Corner stalling adapts to custom corner radii without missing sharp corners or over-warning huge corners
+  const checkCornerRules = (settings, runs) => {
+    const customRules = Rules.resolve({ settings });
+    const W = M.physics(P, customRules);
+    runs(W, customRules);
+  };
+  checkCornerRules({ rink: { width: 880, height: 480, corner: 0 } }, (W, customRules) => {
+    const k = W.rink;
+    assert.equal(M.cornerOf(W, k.left + 20, k.top + 20), 0);
+    assert.equal(M.cornerOf(W, k.left + 120, k.top + 20), null);
+    const f = M.newFouls(), bodies = M.kickoff(P, customRules);
+    Object.assign(bodies[0], { x: k.left + 25, y: k.top + 25 });
+    Object.assign(bodies[6], { x: k.left + 20, y: k.top + 20 });
+    for (let n = 1; n <= 3; n++) M.finishTurn(W, bodies, [], [0, 0], null, customRules, {}, f);
+    assert.ok(f.faceoff); assert.deepEqual(f.cards, [0]);
+  });
+  checkCornerRules({ rink: { width: 880, height: 480, corner: 25 } }, W => {
+    const k = W.rink;
+    assert.equal(M.cornerOf(W, k.left + 20, k.top + 20), 0);
+    assert.equal(M.cornerOf(W, k.left + 80, k.top + 80), 0);
+    assert.equal(M.cornerOf(W, k.left + 115, k.top + 80), null);
+  });
+  checkCornerRules({ rink: { width: 880, height: 480, corner: 220 }, goals: { left: { width: 40 }, right: { width: 40 } } }, W => {
+    const k = W.rink, wall45 = k.corner * (1 - Math.SQRT1_2);
+    assert.equal(M.cornerOf(W, k.left + wall45 + 30, k.top + wall45 + 30), 0);
+    assert.equal(M.cornerOf(W, k.left + 160, k.top + 160), null);
+  });
+  checkCornerRules({ rink: { width: 1760, height: 960, corner: 410 } }, W => {
+    const k = W.rink, wall45 = k.corner * (1 - Math.SQRT1_2);
+    assert.equal(M.cornerOf(W, k.left + wall45 + 30, k.top + wall45 + 30), 0);
+    assert.equal(M.cornerOf(W, k.left + 250, k.top + 250), null);
+  });
+  checkCornerRules({ rink: { width: 440, height: 240, corner: 0 } }, (W, customRules) => {
+    const k = W.rink;
+    assert.equal(M.cornerOf(W, k.left + 30, k.goals[0].top + 10), null);
+    const f = M.newFouls(), bodies = M.kickoff(P, customRules);
+    Object.assign(bodies[6], { x: k.left + 20, y: k.top + 20 });
+    M.finishTurn(W, bodies, [], [0, 0], null, customRules, {}, f);
+    M.finishTurn(W, bodies, [], [0, 0], null, customRules, {}, f);
+    assert.equal(f.corner, 0);
+    Object.assign(bodies[6], { x: k.left + 20, y: k.cy + 10 });
+    M.lapseFouls(W, bodies, f);
+    assert.equal(f.corner, null); assert.equal(f.cornerTurns, 0);
+  });
+
   // Carded skaters are intangible
   const ghosted = P.kickoff(); ghosted.slice(0, 6).forEach(b => P.applyStats(b));
   Object.assign(ghosted[0], { x: 400, y: 300, carded: true }); Object.assign(ghosted[6], { x: 460, y: 300, vx: -600 });

@@ -150,6 +150,7 @@
       state.roster = roster;
       state.fieldView.rules = recording.rules;
       state.fieldView.mode = ububallMatch.builtInId(recording.rules);
+      (state.window ?? root.window ?? root)?.ubuAudio?.setFieldBounds?.(matchPhysics(state.P, state.fieldView.rules)?.rink);
       state.simBodies = simBodies;
       syncViewBodies?.(simBodies, 0);
       state.scores = scores;
@@ -303,6 +304,8 @@
       cameraDone: Promise.resolve(),
       resolveCameraDone: null,
       cameraStepRaf: 0,
+      rinkMorphRaf: 0,
+      pendingRinkOverride: undefined,
       pendingExitCollection: null,
       afterCollectionShrink: null,
       fullscreenRequest: null,
@@ -1391,12 +1394,12 @@
     const crossedZero = (Math.abs(p) > 0.005 && Math.abs(n) <= 0.005) || (p * n < 0);
     if (crossedZero) {
       state._lastSpinTickAt = nowMs;
-      audio.playSpinTick({ spin: 0, center: true, x: b?.x ?? 500, y: b?.y ?? 300 });
+      audio.playSpinTick(b ? { spin: 0, center: true, x: b.x, y: b.y } : { spin: 0, center: true });
       return;
     }
     if (Math.floor(Math.abs(n) / 0.08) !== Math.floor(Math.abs(p) / 0.08) && nowMs - (state._lastSpinTickAt || 0) >= 20) {
       state._lastSpinTickAt = nowMs;
-      audio.playSpinTick({ spin: n, center: false, x: b?.x ?? 500, y: b?.y ?? 300 });
+      audio.playSpinTick(b ? { spin: n, center: false, x: b.x, y: b.y } : { spin: n, center: false });
     }
   }
 
@@ -1851,7 +1854,7 @@
   }
 
   function createMatchLifecycleController(deps = {}) {
-    const { state, fn, $, getDoc, getPerf } = makeLookup(deps);
+    const { state, fn, $, getDoc, getWin, getPerf } = makeLookup(deps);
     const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getUbu = () => deps.ubu ?? state.ubu;
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
@@ -2078,6 +2081,7 @@
         state.cpuLevel = validCpuLevels.includes(saved.level) ? saved.level : 'medium';
         state.fieldView.mode = state.cpuMode;
         state.fieldView.rules = savedRules;
+        getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
         const P = getP();
         const L = layoutOf(savedRules);
         if (!Array.isArray(saved.roster) || saved.roster.length !== L.counts[0] ||
@@ -2193,6 +2197,7 @@
       state.fieldView.mode = state.cpuMode;
       // Custom rules from New match, otherwise the chosen mode's built-in ones.
       state.fieldView.rules = state.cpuRules ?? getRules().builtIn(state.cpuMode);
+      getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
       const L = layoutOf(state.fieldView.rules);
       const doc = getDoc();
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
@@ -2569,6 +2574,7 @@
         $('new-match').disabled = true;
         state.fieldView.mode = s.mode;
         state.fieldView.rules = s.game?.rules ?? getRules().builtIn(s.mode);
+        getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
         doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
         fn('showMode')?.(state.fieldView.rules);
         updateRematch(s);
@@ -3027,7 +3033,7 @@
     const aimPower = rawOverrides.aimPower ?? aimPowerImpl;
 
     // The canvas shows the rink's frame (`rink.frame`): rink points to screen points and back.
-    const frameOf = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules)?.rink?.frame ?? { x: 0, y: 0, w: 1000, h: 600 };
+    const frameOf = () => state.fieldView?.rinkOverride?.frame ?? matchPhysics(deps.P ?? state.P, state.fieldView?.rules)?.rink?.frame ?? { x: 0, y: 0, w: 1000, h: 600 };
     function boxPoint(r, p) {
       const f = frameOf(), u = (p.x - f.x) / f.w, v = (p.y - f.y) / f.h;
       return state.fieldView?.portrait
@@ -3140,6 +3146,51 @@
 
     const compactPhoneStage = () => Boolean(portraitScreen?.matches) || !wideScreen.matches;
 
+    function cubicBezier(x1, y1, x2, y2, t) {
+      if (t <= 0) return 0;
+      if (t >= 1) return 1;
+      const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+      const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+      let u = t;
+      for (let i = 0; i < 6; i++) {
+        const err = ((ax * u + bx) * u + cx) * u - t;
+        if (Math.abs(err) < 1e-6) break;
+        const dx = (3 * ax * u + 2 * bx) * u + cx;
+        if (Math.abs(dx) < 1e-6) break;
+        u = Math.max(0, Math.min(1, u - err / dx));
+      }
+      return ((ay * u + by) * u + cy) * u;
+    }
+
+    function stopRinkMorph() {
+      const cancelRaf = getCancelRaf();
+      if (state.rinkMorphRaf && typeof cancelRaf === 'function') cancelRaf(state.rinkMorphRaf);
+      state.rinkMorphRaf = 0;
+    }
+
+    function startRinkMorph(fromRink, toRink, durationMs, finalOverride) {
+      stopRinkMorph();
+      const fv = state.fieldView, presMod = deps.ububallPresentation ?? state.ububallPresentation ?? presFallback();
+      const raf = getRaf();
+      state.pendingRinkOverride = finalOverride;
+      if (!fv || !fromRink || !toRink || !presMod?.lerpRink || typeof raf !== 'function') {
+        if (fv) fv.rinkOverride = finalOverride;
+        return;
+      }
+      fv.rinkOverride = fromRink;
+      const t0 = getPerf()?.now?.() ?? 0;
+      const step = ts => {
+        if (!state.cameraMove) { state.rinkMorphRaf = 0; return; }
+        const p = Math.min(1, Math.max(0, (ts - t0) / Math.max(1, durationMs)));
+        const eased = cubicBezier(0.3, 0.8, 0.2, 1, p);
+        fv.rinkOverride = p >= 1 ? finalOverride : presMod.lerpRink(fromRink, toRink, eased);
+        fn('draw')?.();
+        if (p < 1 && state.cameraMove) state.rinkMorphRaf = raf(step);
+        else state.rinkMorphRaf = 0;
+      };
+      state.rinkMorphRaf = raf(step);
+    }
+
     function settleCameraPromise() {
       if (state.resolveCameraDone) {
         const done = state.resolveCameraDone;
@@ -3163,6 +3214,8 @@
     }
 
     function cancelActiveCamera() {
+      stopRinkMorph();
+      state.pendingRinkOverride = undefined;
       if (state.cameraMove) { state.cameraMove.cancel(); state.cameraMove = null; }
       getStadium()?.classList?.remove?.('camera-moving');
       clearCameraArtifacts();
@@ -3170,6 +3223,11 @@
     }
 
     function finishCameraMove() {
+      stopRinkMorph();
+      if (state.pendingRinkOverride !== undefined && state.fieldView) {
+        state.fieldView.rinkOverride = state.pendingRinkOverride;
+      }
+      state.pendingRinkOverride = undefined;
       state.cameraMove = null;
       getStadium()?.classList?.remove?.('camera-moving');
       clearCameraArtifacts();
@@ -3182,7 +3240,12 @@
     function camera(change, prevShot = state.shot, nextShot = state.shot) {
       const now = getPerf()?.now?.() ?? 0;
       const rs = getRinkStage(), st = getStadium(), fv = state.fieldView, d = getDoc();
-      const ububallMatch = getMatch(), P = getP(), win = getWin();
+      const ububallMatch = getMatch(), win = getWin();
+      const pres = deps.presenter ?? state.presenter;
+      const presMod = deps.ububallPresentation ?? state.ububallPresentation ?? presFallback();
+      const fromRink = pres?.shownRink?.() ?? null;
+      const collectionMorphStart = prevShot === 'collection' ? (fv?.rinkOverride ?? presMod?.STANDARD_SHOWN ?? null) : null;
+      const targetOverride = fn('targetRinkFor')?.(nextShot) ?? null;
       let from = rs.getBoundingClientRect(), turned = Boolean(fv?.portrait);
       let fromCollection = prevShot === 'collection' && nextShot !== 'collection';
       let savedExit = null;
@@ -3213,18 +3276,22 @@
         }
       }
       const enteringCollection = prevShot !== 'collection' && nextShot === 'collection';
-      if (state.cameraMove || state.cameraStepRaf) cancelActiveCamera();
+      if (state.cameraMove || state.cameraStepRaf || state.rinkMorphRaf) cancelActiveCamera();
       const raf = getRaf();
       const reduced = Boolean(getReducedMotion()?.matches);
 
       if (enteringCollection) {
         const canAnim = Boolean(rs.animate) && !compactPhoneStage() && !reduced && !d?.hidden && from.width > 0;
         if (!canAnim) {
+          if (fv) fv.rinkOverride = null;
           change();
           state.layoutDirty = true;
           fn('draw')?.();
           return;
         }
+        const standardRink = presMod?.STANDARD_SHOWN ?? null;
+        const morphNeeded = Boolean(fromRink && standardRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(fromRink, standardRink));
+        if (fv) fv.rinkOverride = morphNeeded ? fromRink : null;
         state.collectionRotateHold = true;
         state.collectionLengthOverride = 1000;
         rs.classList.add('collection-rotating');
@@ -3233,6 +3300,7 @@
         fn('draw')?.();
         const to1 = rs.getBoundingClientRect();
         if (!(to1.width > 0 && to1.height > 0)) {
+          if (fv) fv.rinkOverride = null;
           clearCameraArtifacts();
           state.layoutDirty = true;
           fn('draw')?.();
@@ -3247,9 +3315,13 @@
         state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
         const move1 = state.cameraMove = rs.animate([{ transform: startTransform }, { transform: 'none' }],
           { duration: 480, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+        if (morphNeeded) startRinkMorph(fromRink, standardRink, 480, null);
         posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
         move1.onfinish = () => {
           if (state.cameraMove !== move1) return;
+          stopRinkMorph();
+          state.pendingRinkOverride = undefined;
+          if (fv) fv.rinkOverride = null;
           state.collectionRotateHold = false;
           rs.classList.remove('collection-rotating');
           state.layoutDirty = true;
@@ -3296,6 +3368,7 @@
         change();
         const canAnim = Boolean(rs.animate) && !compactPhoneStage() && !reduced && !d?.hidden && from.width > 0;
         if (!canAnim) {
+          if (fv) fv.rinkOverride = targetOverride;
           state.pendingExitCollection = null;
           state.layoutDirty = true;
           fn('draw')?.();
@@ -3313,12 +3386,15 @@
         st?.classList?.add?.('camera-moving');
         state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
 
-        const startRotateBack = () => {
+        const startRotateBack = (startRink = presMod?.STANDARD_SHOWN ?? null) => {
           state.pendingExitCollection = null;
           state.collectionShrinkingBox = null;
           rs.classList.remove('collection-shrinking');
           rs.style?.removeProperty?.('--shrink-left');
           rs.style?.removeProperty?.('--shrink-top');
+          const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
+          const needMorph = Boolean(startRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(startRink, toRink));
+          if (fv) fv.rinkOverride = needMorph ? startRink : targetOverride;
           state.layoutDirty = true;
           fn('draw')?.();
           const runDeferred = state.afterCollectionShrink;
@@ -3326,6 +3402,7 @@
           runDeferred?.();
           const to = rs.getBoundingClientRect();
           if (!(to.width > 0 && to.height > 0)) {
+            if (fv) fv.rinkOverride = targetOverride;
             finishCameraMove();
             return;
           }
@@ -3336,6 +3413,8 @@
             : `translate(${dx}px, ${dy}px) rotate(-90deg) scale(${wCol / to.height})`;
           const rotMove = state.cameraMove = rs.animate([{ transform: startPose }, { transform: 'none' }],
             { duration: 480, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+          if (needMorph) startRinkMorph(startRink, toRink, 480, targetOverride);
+          else state.pendingRinkOverride = targetOverride;
           posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
           rotMove.onfinish = () => {
             if (state.cameraMove !== rotMove) return;
@@ -3344,7 +3423,9 @@
         };
 
         if (rawStartLen > 1006) {
-          const zoneOffset = ububallMatch.attackZoneLine(P, 0) - P.rink.left;
+          if (fv) fv.rinkOverride = null;
+          const baseP = deps.P ?? state.P;
+          const zoneOffset = ububallMatch.attackZoneLine(baseP, 0) - baseP.rink.left;
           const periodUnits = 2 * Math.max(120, 500 - (60 + zoneOffset));
           let shrinkFromLen = rawStartLen, shrinkFromTop = rawStartTop;
           const periodAdjusted = Boolean(resumeShrink?.periodAdjusted);
@@ -3393,25 +3474,47 @@
             const cancelRaf = getCancelRaf();
             if (state.cameraStepRaf && typeof cancelRaf === 'function') cancelRaf(state.cameraStepRaf);
             state.cameraStepRaf = 0;
-            startRotateBack();
+            startRotateBack(presMod?.STANDARD_SHOWN ?? null);
           };
         } else {
-          startRotateBack();
+          startRotateBack(collectionMorphStart);
         }
         return;
       }
 
       change();
+      const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
+      const morphNeeded = Boolean(fromRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(fromRink, toRink));
+      if (!rs.animate || compactPhoneStage() || turned || fv?.portrait || reduced || d?.hidden || !from.width) {
+        if (fv) fv.rinkOverride = targetOverride;
+        state.layoutDirty = true;
+        fn('draw')?.();
+        return;
+      }
+      if (fv) fv.rinkOverride = morphNeeded ? fromRink : targetOverride;
       state.layoutDirty = true;
       fn('draw')?.();
       const to = rs.getBoundingClientRect();
-      if (!rs.animate || compactPhoneStage() || turned || fv?.portrait || reduced || d?.hidden || !from.width || !to.width) return;
+      if (!to.width) {
+        if (fv) fv.rinkOverride = targetOverride;
+        state.layoutDirty = true;
+        fn('draw')?.();
+        return;
+      }
       const dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(from.width - to.width) < 1) return;
+      const boxMoved = Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || Math.abs(from.width - to.width) >= 1;
+      if (!boxMoved && !morphNeeded) {
+        if (fv) fv.rinkOverride = targetOverride;
+        return;
+      }
       st?.classList?.add?.('camera-moving');
       state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
-      const move = state.cameraMove = rs.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` }, { transform: 'none' }],
-        { duration: 520, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+      const move = state.cameraMove = rs.animate(
+        boxMoved ? [{ transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` }, { transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }],
+        { duration: 520, easing: 'cubic-bezier(.3, .8, .2, 1)' }
+      );
+      if (morphNeeded) startRinkMorph(fromRink, toRink, 520, targetOverride);
+      else state.pendingRinkOverride = targetOverride;
       posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
       move.onfinish = () => {
         if (state.cameraMove !== move) return;

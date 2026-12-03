@@ -42,14 +42,14 @@
   }
 
   // The game's sound calls, played into `offline` at `seconds()` on the video's timeline.
-  function offlineAudio(A, offline, seconds) {
+  function offlineAudio(A, offline, seconds, rink = null) {
     const ctx = new Proxy(offline, {
       get: (target, key) => key === 'currentTime' ? seconds() : typeof target[key] === 'function' ? target[key].bind(target) : target[key]
     });
     // One compressor for the export's mix: a chain per sound made the render several times slower,
     // and changes loudness by well under a decibel.
     A.shareMasterChain(ctx);
-    const into = (options = {}) => ({ ...options, ctx });
+    const into = (options = {}) => ({ ...options, ctx, bounds: options.bounds ?? rink });
     return {
       getAudioContext: () => ctx,
       stop: () => A.stopMotion?.(ctx),
@@ -548,6 +548,7 @@
       const viewLeft = seat ? layout.counts[1] : layout.counts[0];
       fieldView.rules = replay.rules;
       fieldView.mode = ububallMatch.builtInId(replay.rules);
+      window?.ubuAudio?.setFieldBounds?.(ububallMatch?.physics?.(P, replay.rules)?.rink);
       document.body.classList.toggle('classic-match', classicMode());
       showMode(fieldView.rules);
       fieldView.entries = onlineOrder(replay.ubus, seat, layout).map((u, i) => replayEntry(u, i, Boolean(replay.anonymous), viewLeft));
@@ -784,7 +785,7 @@
           });
           encoder.addEventListener('dequeue', wake);
           encoder.configure(config);
-          session.audio = offlineAudio(window.ubuAudio, offline, () => session.clock / 1000);
+          session.audio = offlineAudio(window.ubuAudio, offline, () => session.clock / 1000, session.rink);
           let waiting = null, videoDone = false;
           const pump = () => {
             if (waiting !== null && (videoDone || session.clock / 1000 >= waiting + 1)) {

@@ -964,19 +964,45 @@
     }
     return inC > Math.max(curAZ, P.option('mechanics.crease.allowance', 1));
   }
+  const STANDARD_CORNER_SPAN = 100;
+  function cornerBox(P, corner) {
+    const k = P.rink;
+    const side = corner & 1, end = corner > 1 ? 1 : 0;
+    const wallInset = k.corner * (1 - Math.SQRT1_2);
+    const rawSpan = Math.max(STANDARD_CORNER_SPAN, wallInset + STANDARD_CORNER_SPAN * Math.SQRT1_2);
+    const goal = k.goals[side];
+    const goalClearance = Math.max(0, end ? k.bottom - goal.bottom : goal.top - k.top);
+    const spanX = Math.max(0, Math.min(rawSpan, (k.right - k.left) * 0.45));
+    const spanY = Math.max(0, Math.min(rawSpan, (k.bottom - k.top) * 0.45, goalClearance));
+    return {
+      x0: side ? k.right - spanX : k.left,
+      x1: side ? k.right : k.left + spanX,
+      y0: end ? k.bottom - spanY : k.top,
+      y1: end ? k.bottom : k.top + spanY,
+      spanX,
+      spanY
+    };
+  }
+  function inCorner(P, corner, x, y, margin = 0, { sameHalf = false } = {}) {
+    if (corner === null || corner === undefined || corner < 0 || corner > 3) return false;
+    const k = P.rink, box = cornerBox(P, corner);
+    if (box.spanX <= 0 || box.spanY <= 0) return false;
+    const side = corner & 1, end = corner > 1 ? 1 : 0;
+    if (sameHalf && ((side ? x < k.cx : x > k.cx) || (end ? y < k.cy : y > k.cy))) return false;
+    return (side ? x > box.x0 - margin : x < box.x1 + margin) &&
+      (end ? y > box.y0 - margin : y < box.y1 + margin);
+  }
   function cornerOf(P, x, y, margin = 0) {
-    const k = P.rink, span = k.corner + margin;
-    const side = x < k.left + span ? 0 : x > k.right - span ? 1 : -1;
-    if (side < 0) return null;
-    const end = y < k.top + span ? 0 : y > k.bottom - span ? 2 : -1;
-    return end < 0 ? null : side + end;
+    const k = P.rink;
+    const side = x < k.cx ? 0 : 1, end = y < k.cy ? 0 : 2, c = side + end;
+    return inCorner(P, c, x, y, margin) ? c : null;
   }
   function lapseFouls(P, bodies, fouls) {
     if (fouls.crease[0] && !camping(P, bodies, 0)) fouls.crease[0] = false;
     if (fouls.crease[1] && !camping(P, bodies, 1)) fouls.crease[1] = false;
     if (fouls.corner !== null) {
       const ball = ballOf(bodies);
-      if (ball && cornerOf(P, ball.x, ball.y, P.option('mechanics.corner.exit', FOULS.cornerExit)) !== fouls.corner) { fouls.corner = null; fouls.cornerTurns = 0; }
+      if (ball && !inCorner(P, fouls.corner, ball.x, ball.y, P.option('mechanics.corner.exit', FOULS.cornerExit), { sameHalf: true })) { fouls.corner = null; fouls.cornerTurns = 0; }
     }
   }
   // Faceoff spots below and above the centre, nearest first, kept on the ice.
@@ -1003,7 +1029,7 @@
       let insideMask = 0, c0 = 0, c1 = 0;
       for (let i = 0; i < skaterEnd; i++) {
         const b = bodies[i];
-        if (b.team >= 0 && !b.carded && cornerOf(P, b.x, b.y, b.radius) === corner) {
+        if (b.team >= 0 && !b.carded && inCorner(P, corner, b.x, b.y, b.radius)) {
           insideMask |= (1 << i);
           if (b.team === 0) c0++; else c1++;
         }
@@ -1269,6 +1295,6 @@
     return { state: next, replay: { version: VERSION, turn: state.turn, plans, ticks, goal, scorer: call.scorer, assist: call.assist,
       label: call.label, saves: saved, struck, stops, initialBodies } };
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerOf, lapseFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

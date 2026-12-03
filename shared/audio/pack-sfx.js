@@ -424,6 +424,7 @@ function playSizzle(options = {}) {
   const ctx = options.ctx || getAudioContext();
   if (!ctx) return { stop() {}, setPan() {} };
   const cleanup = [], master = createMasterChain(ctx, cleanup);
+  const bounds = options.bounds ?? options.rink;
   const hiss = ctx.createBufferSource(), band = ctx.createBiquadFilter(), level = ctx.createGain();
   const output = ctx.createGain();
   hiss.buffer = grainNoise(ctx); hiss.loop = true;
@@ -493,10 +494,10 @@ function playSizzle(options = {}) {
         } catch {}
       }
     },
-    setCoords(x, y) {
+    setCoords(x, y, customBounds) {
       if (panner) {
         try {
-          const pan = panFromField(x, y);
+          const pan = panFromField(x, y, undefined, customBounds ?? bounds);
           panner.pan.cancelScheduledValues(ctx.currentTime);
           panner.pan.setValueAtTime(pan, ctx.currentTime);
         } catch {}

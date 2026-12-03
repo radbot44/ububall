@@ -23,6 +23,24 @@ let soundVolume = 0.8;
 let musicVolume = 0.8;
 let audioMode = 'stereo'; // 'stereo' or 'mono'
 let currentOrientation = false; // false: landscape, true: portrait
+const DEFAULT_FIELD_BOUNDS = Object.freeze({ left: 0, right: 1000, top: 0, bottom: 600 });
+let currentFieldBounds = DEFAULT_FIELD_BOUNDS;
+
+function normalizeFieldBounds(bounds) {
+  if (!bounds || typeof bounds !== 'object') return null;
+  const { left, right, top, bottom } = bounds;
+  if (![left, right, top, bottom].every(v => typeof v === 'number' && Number.isFinite(v))) return null;
+  if (right <= left || bottom <= top) return null;
+  return { left, right, top, bottom };
+}
+
+function setFieldBounds(bounds) {
+  currentFieldBounds = normalizeFieldBounds(bounds) || DEFAULT_FIELD_BOUNDS;
+}
+
+function getFieldBounds() {
+  return currentFieldBounds;
+}
 
 const contextBuses = new WeakMap();
 const registeredBusContexts = new Set();
@@ -137,19 +155,20 @@ function setOrientation(isPortrait) {
 
 function isPortrait() { return currentOrientation; }
 
-// Calculates spatial stereo pan in [-0.75, 0.75].
-// Landscape: x from 0 (home goal, left) to 1000 (away goal, right).
-// Portrait: y from 0 (top boards, left of screen) to 600 (bottom boards, right of screen).
-function panFromField(x, y, isPortrait = currentOrientation) {
+// Calculates spatial stereo pan in [-0.75, 0.75] by field percentage.
+// Landscape: x from bounds.left (home end, left) to bounds.right (away end, right).
+// Portrait: y from bounds.top (left of screen) to bounds.bottom (right of screen).
+function panFromField(x, y, isPortrait = currentOrientation, bounds = currentFieldBounds) {
   if (audioMode === 'mono') return 0;
+  const b = normalizeFieldBounds(bounds) || currentFieldBounds;
   let raw = 0;
   if (isPortrait) {
     if (typeof y === 'number' && Number.isFinite(y)) {
-      raw = (y - 300) / 300;
+      raw = ((y - b.top) / (b.bottom - b.top)) * 2 - 1;
     }
   } else {
     if (typeof x === 'number' && Number.isFinite(x)) {
-      raw = (x - 500) / 500;
+      raw = ((x - b.left) / (b.right - b.left)) * 2 - 1;
     }
   }
   const clamped = Math.max(-1, Math.min(1, raw));
@@ -163,7 +182,7 @@ function getPan(options = {}) {
   }
   const isP = options.portrait ?? currentOrientation;
   if (typeof options.x === 'number' || typeof options.y === 'number') {
-    return panFromField(options.x, options.y, isP);
+    return panFromField(options.x, options.y, isP, options.bounds ?? options.rink);
   }
   return 0;
 }
@@ -322,5 +341,5 @@ function stopAll() {
 
 
 module.exports = {
-  hasUserGesture, contextBuses, registeredBusContexts, updateBusMode, setupAudioBuses, setSoundVolume, getSoundVolume, setMusicVolume, getMusicVolume, setAudioMode, getAudioMode, isStereo, setOrientation, isPortrait, panFromField, getPan, routePanner, getAudioContext, sharedChains, createMasterChain, shareMasterChain, superPlayback, magnetTimes, getActivePlayback, setActivePlayback, motionLoops, activeMotionContexts, perfNow, extendLoopTimer, isOfflineContext, interpRamp, currentLoopGain, stopMotion, stopAll
+  hasUserGesture, contextBuses, registeredBusContexts, updateBusMode, setupAudioBuses, setSoundVolume, getSoundVolume, setMusicVolume, getMusicVolume, setAudioMode, getAudioMode, isStereo, setOrientation, isPortrait, setFieldBounds, getFieldBounds, panFromField, getPan, routePanner, getAudioContext, sharedChains, createMasterChain, shareMasterChain, superPlayback, magnetTimes, getActivePlayback, setActivePlayback, motionLoops, activeMotionContexts, perfNow, extendLoopTimer, isOfflineContext, interpRamp, currentLoopGain, stopMotion, stopAll
 };
