@@ -35,18 +35,12 @@
   fieldView.portrait = false;
   fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
   let planDeadline = 0, planPausedAt = null;
-  // Each turn of the current play (motion since the field last rested), for goal replays.
-  let playSegments = [], goalReplay = null, goalReplayAt = 0, goalReplayDelayMs = 0, postGoal = null;
   fieldView.anonymous = false;
-  // The replay viewer (see watchReplay), and the match being recorded for the replay library.
-  let theater = null, recording = null, recordingOnline = false, restoredMatch = false;
-  let cast = null, shot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home'), returnShot = inDiscord ? 'lobby' : 'home', returnPortrait = false, handoffToMatch = false;
+  let restoredMatch = false;
+  let shot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home'), returnShot = inDiscord ? 'lobby' : 'home', returnPortrait = false, handoffToMatch = false;
   if (document.body?.dataset) document.body.dataset.shot = shot;
-  // While a video export renders, effects and sounds run on its clock (ms) instead of the wall clock,
-  // sounds go to its offline audio, and the field draws at its size.
-  let videoClock = null, videoAudio = null, cardShot = false;
   fieldView.field = null;
-  const clockNow = () => videoClock ?? activePlayback?.clock ?? performance.now();
+  const clockNow = () => state.videoClock ?? state.activePlayback?.clock ?? performance.now();
   const cpuClient = createCPUClient();
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
   // cpuRules: the custom rules of the CPU match (New match → Custom), or null for cpuMode's built-in ones.
@@ -71,7 +65,7 @@
   } catch {}
   const bench = typeof window !== 'undefined' && (window.__ubuBench || /[?&]bench(?:=|&|$)/i.test(location.search || ''))
     ? (window.__ubuBench ||= { flags: {}, rec: null }) : null;
-  const gameAudio = () => bench?.flags.noAudio ? null : (videoAudio || activePlayback?.audio || (demo ? null : window.ubuAudio));
+  const gameAudio = () => bench?.flags.noAudio ? null : (state.videoAudio || state.activePlayback?.audio || (demo ? null : window.ubuAudio));
   // What the match's rules play like: no supers (Classic), a planning clock (Blitz), timed turns (Pulse).
   const classicMode = () => !ububallMatch.supersOn(fieldView.rules);
   const blitzMode = () => ububallMatch.planningMilliseconds(fieldView.rules) !== null;
@@ -249,7 +243,7 @@
   const matchLayout = () => ububallMatch.rosterLayout(fieldView.rules);
   const ownCountOfView = () => {
     const L = matchLayout();
-    if (theater) return theater.seat ? L.counts[1] : L.counts[0];
+    if (state.theater) return state.theater.seat ? L.counts[1] : L.counts[0];
     if (state.online?.active && state.online.state?.seat) return L.counts[1];
     return L.counts[0];
   };
@@ -257,7 +251,6 @@
   const viewFouls = (f, seat, layout) => projectFouls(ububallMatch, f, seat, layout);
   const resolveEquippedSuper = (entry, slotIndex = 0) => calcEquippedSuper(P, entry, slotIndex);
   const restoreEntry = saved => decodeSavedEntry(P, ubu, saved, resolveEquippedSuper);
-  let activePlayback = null, lastSaved = Promise.resolve(null), lastCompletedReplay = null, guide = null;
   let cameraMove = null, cameraDone = Promise.resolve(), resolveCameraDone = null, cameraStepRaf = 0, pendingExitCollection = null, afterCollectionShrink = null;
   let collectionShownLength = 1000, collectionTargetLength = 1000, collectionLengthRaf = 0, collectionRotateHold = false, collectionLengthOverride = null, collectionShrinkingBox = null, collectionLayout = null, collectionScrollRaf = 0;
   let foulInfo = null, foulInfoKey = '', foulBox = null, fieldBox = null, tapGuards = false;
@@ -326,27 +319,7 @@
     get drawingDragFrame() { return drawingDragFrame; }, set drawingDragFrame(v) { drawingDragFrame = v; },
     get skaters() { return skaters; }, set skaters(v) { skaters = v; },
     rinkWrap,
-    get playSegments() { return playSegments; }, set playSegments(v) { playSegments = v; },
-    get goalReplay() { return goalReplay; }, set goalReplay(v) { goalReplay = v; },
-    get goalReplayAt() { return goalReplayAt; }, set goalReplayAt(v) { goalReplayAt = v; },
-    get goalReplayDelayMs() { return goalReplayDelayMs; }, set goalReplayDelayMs(v) { goalReplayDelayMs = v; },
-    get postGoal() { return postGoal; }, set postGoal(v) { postGoal = v; },
-    get theater() { return theater; },
-    set theater(v) {
-      const prev = theater;
-      theater = v;
-      if (prev && prev !== v && typeof statsController !== 'undefined') statsController.cancelReplayStats(prev);
-    },
-    get activePlayback() { return typeof activePlayback !== 'undefined' ? activePlayback : null; }, set activePlayback(v) { activePlayback = v; },
-    get recording() { return recording; }, set recording(v) { recording = v; },
-    get recordingOnline() { return recordingOnline; }, set recordingOnline(v) { recordingOnline = v; },
-    get lastSaved() { return typeof lastSaved !== 'undefined' ? lastSaved : null; }, set lastSaved(v) { lastSaved = v; },
-    get lastCompletedReplay() { return typeof lastCompletedReplay !== 'undefined' ? lastCompletedReplay : null; }, set lastCompletedReplay(v) { lastCompletedReplay = v; },
-    get cast() { return cast; }, set cast(v) { cast = v; },
     get shot() { return shot; }, set shot(v) { shot = v; },
-    get videoClock() { return videoClock; }, set videoClock(v) { videoClock = v; },
-    get videoAudio() { return videoAudio; }, set videoAudio(v) { videoAudio = v; },
-    get cardShot() { return cardShot; }, set cardShot(v) { cardShot = v; },
     cpuClient,
     inDiscord,
     get cpuGeneration() { return cpuGeneration; }, set cpuGeneration(v) { cpuGeneration = v; },
@@ -370,7 +343,6 @@
     get pullBehind() { return pullBehind; }, set pullBehind(v) { pullBehind = v; },
     get hitStopUntil() { return typeof hitStopUntil !== 'undefined' ? hitStopUntil : 0; }, set hitStopUntil(v) { hitStopUntil = v; },
     get foulInfo() { return typeof foulInfo !== 'undefined' ? foulInfo : null; }, set foulInfo(v) { foulInfo = v; },
-    get guide() { return typeof guide !== 'undefined' ? guide : null; }, set guide(v) { guide = v; },
     get cameraMove() { return typeof cameraMove !== 'undefined' ? cameraMove : null; }, set cameraMove(v) { cameraMove = v; },
     viewTally: (...a) => viewTally(...a),
     matchMvp: (...a) => matchMvp(...a),
@@ -787,14 +759,14 @@
   }
   function maybeAutoIdleTurn() {
     cancelAutoIdleTurn();
-    if (state.online?.active || demo || theater || state.phase !== 'plan') return;
+    if (state.online?.active || demo || state.theater || state.phase !== 'plan') return;
     if (!ububallMatch.teamUnavailable(state.simBodies, 0)) return;
     const gen = cpuGeneration;
     planBanner = banner('All ubus out · idle turn', 1200, 'plan');
     say('All your ubus are out this turn — advancing automatically…');
     idleTurnTimer = setTimeout(() => {
       idleTurnTimer = 0;
-      if (gen !== cpuGeneration || state.phase !== 'plan' || state.online?.active || demo || theater) return;
+      if (gen !== cpuGeneration || state.phase !== 'plan' || state.online?.active || demo || state.theater) return;
       if (!ububallMatch.teamUnavailable(state.simBodies, 0)) return;
       $('launch').click();
     }, 750);
@@ -805,7 +777,7 @@
     startPlanClock();
     const ownCount = matchLayout().counts[0];
     if (state.selected >= ownCount) state.selected = 0;
-    const allOut = !state.online?.active && !demo && !theater && ububallMatch.teamUnavailable(state.simBodies, 0);
+    const allOut = !state.online?.active && !demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, 0);
     if (!state.online?.active && !allOut && !(pulseMode() && state.roundTurns > 0)) planBanner = banner('Plan your shot…', 1300, 'plan');
     state.plans = Array.from({ length: ownCount }, (_, i) => keepGuard && !allOut && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan());
     prepareCPU(); // Snapshot before any human planning input.
@@ -1321,7 +1293,7 @@
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
       const sName = s.displayName || s.name;
-      if (!superHintSeen && !demo && !theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
+      if (!superHintSeen && !demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
         superHintSeen = true;
         superHintFor = curB;
         try { localStorage.setItem('ububall-super-hint', 'seen'); } catch {}
@@ -1606,7 +1578,7 @@
           stateBadge.hidden = true;
           pill.append(ring, superImg, stateBadge);
           pill.onclick = () => {
-            if (i < ownCount && state.phase === 'plan' && !theater && !state.online?.spectating && state.selected !== i) {
+            if (i < ownCount && state.phase === 'plan' && !state.theater && !state.online?.spectating && state.selected !== i) {
               selectUbu(i);
               return;
             }
@@ -1783,44 +1755,44 @@
   function castPose(t) {
     const rk = presenter?.worldRink?.() || presenter?.shownRink?.() || { cx: 500, cy: 300, frame: { w: 1000, h: 600 } };
     const dist = Math.max(820, Math.hypot(rk.frame.w, rk.frame.h) * 0.65);
-    const count = cast.bodies.length;
+    const count = state.cast.bodies.length;
     const stagger = Math.min(CAST_STAGGER, 0.45 / Math.max(1, count - 1));
-    cast.bodies.forEach((b, i) => {
-      const home = cast.home[i], shown = cast.shown[i];
+    state.cast.bodies.forEach((b, i) => {
+      const home = state.cast.home[i], shown = state.cast.shown[i];
       // The game moved this body (a new match, a simulation step): that is its place now.
       if (shown && (b.x !== shown.x || b.y !== shown.y)) { home.x = b.x; home.y = b.y; home.rotation = b.rotation; }
       const local = Math.max(0, Math.min(1, (t - i * stagger) / (1 - (count - 1) * stagger))), far = local * local * dist;
       const ox = home.x - rk.cx, oy = home.y - rk.cy, length = Math.hypot(ox, oy);
       b.x = home.x + (length > 1 ? ox / length : 0) * far; b.y = home.y + (length > 1 ? oy / length : -1) * far;
       b.rotation = home.rotation + local * local * (i % 2 ? -5 : 5);
-      cast.shown[i] = { x: b.x, y: b.y };
+      state.cast.shown[i] = { x: b.x, y: b.y };
     });
   }
   function castHome() {
-    cast.bodies.forEach((b, i) => {
-      const home = cast.home[i], shown = cast.shown[i];
+    state.cast.bodies.forEach((b, i) => {
+      const home = state.cast.home[i], shown = state.cast.shown[i];
       if (shown && b.x === shown.x && b.y === shown.y) { b.x = home.x; b.y = home.y; b.rotation = home.rotation; }
     });
-    cast.shown = [];
+    state.cast.shown = [];
   }
   function castTo(away) {
     const bodies = fieldView.bodies;
-    if (cast && cast.bodies !== bodies) { cancelAnimationFrame(cast.frame); castHome(); cast = null; }
-    if (!cast) {
+    if (state.cast && state.cast.bodies !== bodies) { cancelAnimationFrame(state.cast.frame); castHome(); state.cast = null; }
+    if (!state.cast) {
       if (away === !!fieldView.castHidden) return;
-      cast = { bodies, home: bodies.map(b => ({ x: b.x, y: b.y, rotation: b.rotation })), shown: [], t: away ? 0 : 1, frame: 0 };
+      state.cast = { bodies, home: bodies.map(b => ({ x: b.x, y: b.y, rotation: b.rotation })), shown: [], t: away ? 0 : 1, frame: 0 };
     }
-    cancelAnimationFrame(cast.frame);
+    cancelAnimationFrame(state.cast.frame);
     fieldView.castHidden = false; rinkWrap.classList.remove('cast-away');
     let last = performance.now();
     const step = now => {
-      if (!cast) return;
-      if (fieldView.bodies !== cast.bodies) { castTo(away); draw(); return; }
+      if (!state.cast) return;
+      if (fieldView.bodies !== state.cast.bodies) { castTo(away); draw(); return; }
       const moved = reducedMotion.matches ? 1 : Math.min(.1, (now - last) / 1000) / CAST_SECONDS;
       last = now;
-      cast.t = away ? Math.min(1, cast.t + moved) : Math.max(0, cast.t - moved);
-      if (away ? cast.t < 1 : cast.t > 0) { castPose(cast.t); draw(); cast.frame = requestAnimationFrame(step); return; }
-      castHome(); cast = null;
+      state.cast.t = away ? Math.min(1, state.cast.t + moved) : Math.max(0, state.cast.t - moved);
+      if (away ? state.cast.t < 1 : state.cast.t > 0) { castPose(state.cast.t); draw(); state.cast.frame = requestAnimationFrame(step); return; }
+      castHome(); state.cast = null;
       fieldView.castHidden = away; rinkWrap.classList.toggle('cast-away', away);
       draw();
     };
@@ -1878,7 +1850,7 @@
   })();
   addEventListener('pagehide', () => {
     flushScheduledSave();
-    if (recording && !demo && (state.online?.active || inDiscord)) saveRecording();
+    if (state.recording && !demo && (state.online?.active || inDiscord)) saveRecording();
     presenter.dispose?.();
   });
   // Guides, remembered on this device and set from the pause menu or the replay viewer: Moves draws each
@@ -1914,6 +1886,12 @@
     gameUi,
     state,
     presenter,
+    // Leaving a replay cancels its pending replay-stats job.
+    setTheater: next => {
+      const prev = state.theater;
+      state.theater = next;
+      if (prev && prev !== next) statsController.cancelReplayStats(prev);
+    },
     playback: { ...ububallPlayback, runPlaybackTicks, syncViewBodies },
     actions: {
       viewFouls: (f, seat) => viewFouls(f, seat),
@@ -1993,7 +1971,7 @@
     }
     gameAudio()?.getAudioContext();
     if (state.phase === 'goal') {
-      if (postGoal) { if (postGoal.sim) P.stop(postGoal.sim); P.stop(fieldView.bodies); postGoal = null; }
+      if (state.postGoal) { if (state.postGoal.sim) P.stop(state.postGoal.sim); P.stop(fieldView.bodies); state.postGoal = null; }
       stopFanfare(); gameAudio()?.stop();
       endGoalReplay();
       fieldView.bodies = kickoff(); state.turn++; state.phase = 'plan'; resetPlans(); say('Kickoff. Plan your next launches.');
@@ -2018,7 +1996,7 @@
     const turnPlans = [...userPlans, ...cpuPlans];
     fieldView.bodies.slice(0, layout.counts[0]).forEach(b => { b.superArm = false; });
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
-    if (recording) ububallReplay.addTurn(recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
+    if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
     saveActiveMatch({ bodies: state.simBodies, turnPlans });
     ububallMatch.physics(P, fieldView.rules).startTurn(state.simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(state.simBodies, 0);
@@ -2082,7 +2060,7 @@
     sync(); draw();
     saveActiveMatch();
   };
-  const liveSim = () => postGoal?.sim ?? state.simBodies;
+  const liveSim = () => state.postGoal?.sim ?? state.simBodies;
   const liveView = cb => toViewBody(cb, liveSim(), 0);
   const syncLive = () => (typeof syncTickBodies === 'function' ? syncTickBodies(liveSim(), 0) : syncViewBodies(liveSim(), 0));
   const liveFx = {
@@ -2094,7 +2072,7 @@
   };
   const replaySkip = $('skip-goal-replay');
   replaySkip.onclick = async () => {
-    if (!goalReplay || demo) return;
+    if (!state.goalReplay || demo) return;
     if (state.online?.active) {
       try { await state.online.skipReplay(); } catch (error) { say(error.message); }
     } else if (state.phase === 'over') {
@@ -3039,7 +3017,7 @@
     event.preventDefault();
     $('match-help-back').click();
   });
-  $('match-stats').onclick = () => theater ? openStats() : openMatchStats('pause');
+  $('match-stats').onclick = () => state.theater ? openStats() : openMatchStats('pause');
   $('pause-resume').onclick = () => $('pause-menu').close();
   $('pause-leave').onclick = () => leaveForHome($('pause-leave'), false);
   $('pause-end-match').onclick = () => leaveForHome($('pause-end-match'), true);
@@ -3163,7 +3141,7 @@
     if (location.pathname !== '/') return;
     if (history.state?.match) {
       if (state.online?.active || matchInProgress()) enterMatch('match');
-      else if (theater) enterMatch('replay');
+      else if (state.theater) enterMatch('replay');
     } else if (state.online?.spectating) void state.online.leave().then(exitMatchMode);
     else if (isSetupShot() && isMatchShot(returnShot)) {
       history.pushState({ match: true }, '', location.href);
@@ -3353,7 +3331,7 @@
   // Each goal replays twice; a win is announced and lingers before the next game.
   async function demoAfterGoal(run) {
     const scored = performance.now();
-    await demoWait(run, 0, () => (goalReplay?.loops ?? 0) >= 3 || (!goalReplay && !goalReplayAt && performance.now() - scored > 3000));
+    await demoWait(run, 0, () => (state.goalReplay?.loops ?? 0) >= 3 || (!state.goalReplay && !state.goalReplayAt && performance.now() - scored > 3000));
     if (state.phase === 'over') {
       const home = state.scores[0] > state.scores[1];
       endGoalReplay();
@@ -3482,7 +3460,7 @@
         }
 
         await this.enterMatchBench();
-        endGoalReplay(); postGoal = null; clearEffects(); recording = null;
+        endGoalReplay(); state.postGoal = null; clearEffects(); state.recording = null;
 
         if (kind === 'calm') {
           state.simBodies = P.kickoff();
@@ -3543,7 +3521,7 @@
           fieldEffects.fireWarp = { x: fieldView.bodies[6].x, y: fieldView.bodies[6].y, nx: 1, ny: 0, life: 2.5, duration: 2.5, ubuIndex: 0 };
           elapsed = 0.2; accumulator = 0; state.phase = 'play';
           if (kind === 'celebration') {
-            playSegments = [{ bodies: structuredClone(state.simBodies), plans: turnPlans, ticks: 200, saves: [], stops: [] }];
+            state.playSegments = [{ bodies: structuredClone(state.simBodies), plans: turnPlans, ticks: 200, saves: [], stops: [] }];
             state.scoringPlayer = fieldView.bodies[0];
             presenter.celebrate(0, fieldView.bodies[6], 'BLAZING GOAL!', fieldView.bodies[0]);
             presenter.lightNet(0);
@@ -3575,12 +3553,12 @@
             { angle: -0.25, power: 0.9, spin: -0.7, guard: false, superArm: true },
             { angle: 0.05, power: 0.85, spin: 0.4, guard: false, superArm: false }
           ];
-          recording = ububallReplay.create({
+          state.recording = ububallReplay.create({
             mode: 'standard', names: ['You', 'CPU'],
             ubus: fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper.id }))
           });
           for (let t = 1; t <= 30; t++) {
-            const entry = ububallReplay.addTurn(recording, { turn: t, scores: [2, 2], fouls: state.fouls, bodies: state.simBodies, plans: [...state.plans, ...state.plans] });
+            const entry = ububallReplay.addTurn(state.recording, { turn: t, scores: [2, 2], fouls: state.fouls, bodies: state.simBodies, plans: [...state.plans, ...state.plans] });
             entry.ticks = 360; entry.cards = []; entry.saves = []; entry.stops = [];
           }
           state.turn = 30;
@@ -3598,7 +3576,7 @@
         return null;
       },
       async finishSuite() {
-        recording = null;
+        state.recording = null;
         clearActiveMatch();
         if (location.pathname !== '/' && typeof window.navigateUbuScreen === 'function') {
           await window.navigateUbuScreen('/?bench=1');
