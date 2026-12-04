@@ -36,8 +36,9 @@
   fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
   fieldView.anonymous = false;
   let restoredMatch = false;
-  let shot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home'), returnShot = inDiscord ? 'lobby' : 'home', returnPortrait = false, handoffToMatch = false;
-  if (document.body?.dataset) document.body.dataset.shot = shot;
+  // The screen the page opens on.
+  const startShot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home');
+  if (document.body?.dataset) document.body.dataset.shot = startShot;
   fieldView.field = null;
   const clockNow = () => state.videoClock ?? state.activePlayback?.clock ?? performance.now();
   const cpuClient = createCPUClient();
@@ -181,7 +182,7 @@
   const knobRow = document.querySelector('.stadium-actions .knob-row');
   const rinkStage = document.querySelector('.rink-stage');
   const rinkWrap = document.querySelector('.rink-wrap');
-  if (shot !== 'home' && shot !== 'lobby') { fieldView.castHidden = true; rinkWrap.classList.add('cast-away'); }
+  if (startShot !== 'home' && startShot !== 'lobby') { fieldView.castHidden = true; rinkWrap.classList.add('cast-away'); }
   fieldView.badgeCanvas = document.createElement('canvas'); fieldView.badgeCanvas.className = 'field-badges';
   fieldView.badgeCanvas.setAttribute('aria-hidden', 'true'); rinkWrap.append(fieldView.badgeCanvas);
   fieldView.badgeCtx = fieldView.badgeCanvas.getContext('2d');
@@ -233,10 +234,9 @@
   const viewFouls = (f, seat, layout) => projectFouls(ububallMatch, f, seat, layout);
   const resolveEquippedSuper = (entry, slotIndex = 0) => calcEquippedSuper(P, entry, slotIndex);
   const restoreEntry = saved => decodeSavedEntry(P, ubu, saved, resolveEquippedSuper);
-  let cameraMove = null, cameraDone = Promise.resolve(), resolveCameraDone = null, cameraStepRaf = 0, pendingExitCollection = null, afterCollectionShrink = null;
-  let collectionShownLength = 1000, collectionTargetLength = 1000, collectionLengthRaf = 0, collectionRotateHold = false, collectionLengthOverride = null, collectionShrinkingBox = null, collectionLayout = null, collectionScrollRaf = 0;
+  let collectionLayout = null;
   let fieldBox = null;
-  let setupFor = 'cpu', changedSlot = -1, lobbyView = null, savedTeams = null, teamIndex = -1, lineupMove = null, lobbyGeneration = 0, rulesGameNumber = 0, fullscreenRequest = null;
+  let changedSlot = -1, rulesGameNumber = 0;
   const quickPlayKey = 'ububall-last-cpu-setup';
   function readLastCpuSetup() {
     try {
@@ -273,8 +273,6 @@
     get ubuList() { return typeof ubuList !== 'undefined' ? ubuList : null; },
     get postGoalState() { return typeof postGoalState !== 'undefined' ? postGoalState : null; },
     get fieldBox() { return typeof fieldBox !== 'undefined' ? fieldBox : null; }, set fieldBox(v) { fieldBox = v; },
-    get setupFor() { return typeof setupFor !== 'undefined' ? setupFor : 'cpu'; }, set setupFor(v) { setupFor = v; },
-    get lineupMove() { return typeof lineupMove !== 'undefined' ? lineupMove : null; }, set lineupMove(v) { lineupMove = v; },
     get fieldView() { return fieldView; }, set fieldView(v) { fieldView = v; },
     get fieldEffects() { return typeof fieldEffects !== 'undefined' ? fieldEffects : null; }, set fieldEffects(v) { fieldEffects = v; },
     dirtyMeters,
@@ -285,6 +283,8 @@
     get deviceHeight() { return deviceHeight; }, set deviceHeight(v) { deviceHeight = v; },
     get visibleRinkHeight() { return typeof visibleRinkHeight !== 'undefined' ? visibleRinkHeight : 600; }, set visibleRinkHeight(v) { visibleRinkHeight = v; },
     shownScores,
+    shot: startShot,
+    returnShot: inDiscord ? 'lobby' : 'home',
     pullBehind: storedIs('ububall-aim-style', 'pull'),
     firstTurnSeen: storedIs(firstTurnKey, 'seen'),
     spinSlider: storedIs('ububall-spin-slider', 'on'),
@@ -306,12 +306,10 @@
     get lastTime() { return lastTime; }, set lastTime(v) { lastTime = v; },
     get skaters() { return skaters; }, set skaters(v) { skaters = v; },
     rinkWrap,
-    get shot() { return shot; }, set shot(v) { shot = v; },
     cpuClient,
     inDiscord,
     DEMO_STOP,
     get hitStopUntil() { return typeof hitStopUntil !== 'undefined' ? hitStopUntil : 0; }, set hitStopUntil(v) { hitStopUntil = v; },
-    get cameraMove() { return typeof cameraMove !== 'undefined' ? cameraMove : null; }, set cameraMove(v) { cameraMove = v; },
     viewTally: (...a) => viewTally(...a),
     matchMvp: (...a) => matchMvp(...a),
     updateRematch: (...a) => updateRematch(...a),
@@ -441,30 +439,7 @@
     get URL() { return typeof URL !== 'undefined' ? URL : null; },
     get addEventListener() { return typeof addEventListener === 'function' ? addEventListener : null; },
     get ubuRender() { return typeof ubuRender !== 'undefined' ? ubuRender : null; },
-    get returnShot() { return returnShot; }, set returnShot(v) { returnShot = v; },
-    get returnPortrait() { return returnPortrait; }, set returnPortrait(v) { returnPortrait = v; },
-    get handoffToMatch() { return handoffToMatch; }, set handoffToMatch(v) { handoffToMatch = v; },
-    get cameraDone() { return cameraDone; }, set cameraDone(v) { cameraDone = v; },
-    get resolveCameraDone() { return resolveCameraDone; }, set resolveCameraDone(v) { resolveCameraDone = v; },
-    get cameraStepRaf() { return cameraStepRaf; }, set cameraStepRaf(v) { cameraStepRaf = v; },
-    get pendingExitCollection() { return pendingExitCollection; }, set pendingExitCollection(v) { pendingExitCollection = v; },
-    get afterCollectionShrink() { return afterCollectionShrink; }, set afterCollectionShrink(v) { afterCollectionShrink = v; },
-    get collectionShownLength() { return collectionShownLength; }, set collectionShownLength(v) { collectionShownLength = v; },
-    get collectionTargetLength() { return collectionTargetLength; }, set collectionTargetLength(v) { collectionTargetLength = v; },
-    get collectionLengthRaf() { return collectionLengthRaf; }, set collectionLengthRaf(v) { collectionLengthRaf = v; },
-    get collectionRotateHold() { return collectionRotateHold; }, set collectionRotateHold(v) { collectionRotateHold = v; },
-    get collectionLengthOverride() { return collectionLengthOverride; }, set collectionLengthOverride(v) { collectionLengthOverride = v; },
-    get collectionShrinkingBox() { return collectionShrinkingBox; }, set collectionShrinkingBox(v) { collectionShrinkingBox = v; },
-    get collectionLayout() { return collectionLayout; }, set collectionLayout(v) { collectionLayout = v; },
-    get collectionScrollRaf() { return collectionScrollRaf; }, set collectionScrollRaf(v) { collectionScrollRaf = v; },
-    get lobbyGeneration() { return lobbyGeneration; }, set lobbyGeneration(v) { lobbyGeneration = v; },
-    get lobbyView() { return lobbyView; }, set lobbyView(v) { lobbyView = v; },
-    get savedTeams() { return savedTeams; }, set savedTeams(v) { savedTeams = v; },
-    get teamIndex() { return teamIndex; }, set teamIndex(v) { teamIndex = v; },
-    get rosterSlot() { return rosterSlot; }, set rosterSlot(v) { rosterSlot = v; },
     get ballisticAvailable() { return state.lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(setupRules(state.lastCpuSetup)); },
-    get rulesGameNumber() { return rulesGameNumber; }, set rulesGameNumber(v) { rulesGameNumber = v; },
-    get fullscreenRequest() { return fullscreenRequest; }, set fullscreenRequest(v) { fullscreenRequest = v; },
     fitScorebug: (...a) => fitScorebug(...a),
     fitRoster: (...a) => fitRoster(...a),
     cornerTeams: (...a) => cornerTeams(...a),
@@ -1555,10 +1530,10 @@
   }
   function fitStadium() {
     if (!stageArea || !rinkStage || !rinkWrap) return;
-    if (collectionShrinkingBox) {
+    if (state.collectionShrinkingBox) {
       collectionLayout = null;
       visibleRinkHeight = 600;
-      const { left: sx = 0, stageTop = 0, width: sw, length: sl, canvasH = 0 } = collectionShrinkingBox;
+      const { left: sx = 0, stageTop = 0, width: sw, length: sl, canvasH = 0 } = state.collectionShrinkingBox;
       const safeW = Math.max(1, sw);
       const vh = (typeof window !== 'undefined' && window.innerHeight) || document.documentElement?.clientHeight || 800;
       const visTop = Math.max(0, stageTop);
@@ -1580,13 +1555,13 @@
       };
       return;
     }
-    if (shot === 'collection') {
+    if (state.shot === 'collection') {
       visibleRinkHeight = 600;
       rinkStage.style.width = '';
       rinkStage.style.height = '';
       const stageW = Math.max(120, rinkStage.clientWidth || stageArea.clientWidth || stadium?.clientWidth || 600);
       const minH = Math.round(stageW * 5 / 3);
-      if (collectionRotateHold) {
+      if (state.collectionRotateHold) {
         collectionLayout = null;
         rinkWrap.style.width = '100%';
         rinkWrap.style.height = minH + 'px';
@@ -1594,30 +1569,30 @@
         rinkWrap.style.top = '';
         rinkWrap.style.left = '';
         rinkWrap.style.transform = '';
-        collectionShownLength = collectionTargetLength = 1000;
+        state.collectionShownLength = state.collectionTargetLength = 1000;
         fieldView.collectionPortrait = { length: 1000, viewTop: 0, viewSpan: 1000 };
         return;
       }
       const naturalH = Math.max(minH, $('collection-world')?.offsetHeight || rinkStage.offsetHeight || minH);
       const desiredLength = Math.max(1000, 600 * (naturalH / stageW));
-      if (collectionLengthOverride !== null) {
-        collectionShownLength = collectionTargetLength = Math.max(1000, collectionLengthOverride);
-      } else if (!collectionShownLength || reducedMotion.matches) {
-        collectionShownLength = collectionTargetLength = desiredLength;
-      } else if (Math.abs(desiredLength - collectionTargetLength) > 1.5) {
-        if (desiredLength < collectionShownLength - 2) {
+      if (state.collectionLengthOverride !== null) {
+        state.collectionShownLength = state.collectionTargetLength = Math.max(1000, state.collectionLengthOverride);
+      } else if (!state.collectionShownLength || reducedMotion.matches) {
+        state.collectionShownLength = state.collectionTargetLength = desiredLength;
+      } else if (Math.abs(desiredLength - state.collectionTargetLength) > 1.5) {
+        if (desiredLength < state.collectionShownLength - 2) {
           const vh = window.innerHeight || 800;
           const sr = rinkStage.getBoundingClientRect();
-          const visBottomPx = Math.max(minH, Math.min(stageW * collectionShownLength / 600, vh - sr.top + 180));
-          collectionShownLength = Math.min(collectionShownLength, Math.max(desiredLength, 600 * (visBottomPx / stageW)));
-          rinkStage.style?.setProperty?.('--collection-hold-h', Math.round(stageW * collectionShownLength / 600) + 'px');
+          const visBottomPx = Math.max(minH, Math.min(stageW * state.collectionShownLength / 600, vh - sr.top + 180));
+          state.collectionShownLength = Math.min(state.collectionShownLength, Math.max(desiredLength, 600 * (visBottomPx / stageW)));
+          rinkStage.style?.setProperty?.('--collection-hold-h', Math.round(stageW * state.collectionShownLength / 600) + 'px');
         }
-        collectionTargetLength = desiredLength;
-        if (!collectionLengthRaf && typeof requestAnimationFrame === 'function') {
-          collectionLengthRaf = requestAnimationFrame(stepCollectionLength);
+        state.collectionTargetLength = desiredLength;
+        if (!state.collectionLengthRaf && typeof requestAnimationFrame === 'function') {
+          state.collectionLengthRaf = requestAnimationFrame(stepCollectionLength);
         }
       }
-      const shownH = Math.max(naturalH, Math.round(stageW * collectionShownLength / 600));
+      const shownH = Math.max(naturalH, Math.round(stageW * state.collectionShownLength / 600));
       const vh = window.innerHeight || document.documentElement.clientHeight || 800;
       const wrapH = Math.max(120, Math.min(shownH, vh));
       rinkWrap.style.width = '100%';
@@ -1632,7 +1607,7 @@
       const stickyTop = stageRect.top < 0 && offsetPx < shownH - wrapH ? wrapRect.top : 0;
       collectionLayout = { stageW, shownH, wrapH, stageDocTop: stageRect.top + scrollTop, stickyTop };
       fieldView.collectionPortrait = {
-        length: collectionShownLength,
+        length: state.collectionShownLength,
         viewTop: 600 * (offsetPx / stageW),
         viewSpan: 600 * (wrapH / stageW)
       };
@@ -1963,7 +1938,7 @@
     ububallMatch.physics(P, fieldView.rules).startTurn(state.simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(state.simBodies, 0);
     elapsed = accumulator = 0; state.phase = 'play'; sync(); say('Turn in motion…');
-    if (!state.demo && shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
+    if (!state.demo && state.shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
   };
   const { cancelScheduledSave, flushScheduledSave, scheduleSaveActiveMatch } = bindSpinSlider({ state });
   for (const [id, delta] of [['spin-less', -.1], ['spin-more', .1]]) {
@@ -2054,13 +2029,13 @@
   const slotLabel = (i, count = state.draft.length) => count === 3 ? POSITIONS[i] : count === 1 ? 'Solo' : (i === 0 ? 'Back' : `Slot ${i + 1}`);
   const canDrag = matchMedia('(pointer: fine)').matches;
   const node = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
-  const teamLocked = () => setupFor === 'lobby' && Boolean(lobbyView?.ready);
-  const fixedTeam = () => setupFor === 'lobby' ? Boolean(lobbyView?.guestTeam) : !signedIn();
-  const setupClassic = () => setupFor === 'lobby' && lobbyView
-    ? ububallMatch.rule(lobbyView.state.mode, 'classic')
+  const teamLocked = () => state.setupFor === 'lobby' && Boolean(state.lobbyView?.ready);
+  const fixedTeam = () => state.setupFor === 'lobby' ? Boolean(state.lobbyView?.guestTeam) : !signedIn();
+  const setupClassic = () => state.setupFor === 'lobby' && state.lobbyView
+    ? ububallMatch.rule(state.lobbyView.state.mode, 'classic')
     : (customOn() ? !rulesEditor.settings()?.supers?.enabled : !ububallMatch.supersOn(ububallRules.builtIn(chosenMode())));
   const desiredTeamSize = () => {
-    if (setupFor === 'lobby') return 3;
+    if (state.setupFor === 'lobby') return 3;
     if (customOn()) return rulesEditor.settings()?.roster?.left?.count ?? 3;
     return ububallMatch.rosterLayout(ububallRules.builtIn(chosenMode())).counts[0];
   };
@@ -2265,8 +2240,8 @@
   function rosterSlots() {
     const classic = setupClassic(), locked = teamLocked(), fixed = fixedTeam();
     const rules = chosenRules();
-    const fitProblems = setupFor === 'cpu' ? setupRosterProblems(rules, state.draft) : [];
-    const allowEmptyFillers = setupFor === 'cpu' && customOn();
+    const fitProblems = state.setupFor === 'cpu' ? setupRosterProblems(rules, state.draft) : [];
+    const allowEmptyFillers = state.setupFor === 'cpu' && customOn();
     $('roster-dialog').toggleAttribute('data-locked', locked);
     $('roster-slots').dataset.count = String(state.draft.length);
     $('roster-slots').replaceChildren(...state.draft.map((entry, i) => slotView(entry, i, classic, locked, fixed)));
@@ -2347,39 +2322,39 @@
     return { team, missing };
   }
   async function loadTeams() {
-    if (!signedIn()) { savedTeams = null; teamIndex = -1; updateTeamBar(); return null; }
-    try { savedTeams ||= await ubuList.teams(); } catch (error) { $('roster-status').textContent = 'Could not load saved teams: ' + error.message; }
+    if (!signedIn()) { state.savedTeams = null; state.teamIndex = -1; updateTeamBar(); return null; }
+    try { state.savedTeams ||= await ubuList.teams(); } catch (error) { $('roster-status').textContent = 'Could not load saved teams: ' + error.message; }
     updateTeamBar();
-    return savedTeams;
+    return state.savedTeams;
   }
   async function persistTeams(next) {
-    try { savedTeams = await ubuList.saveTeams(next); $('roster-status').textContent = ''; return true; }
+    try { state.savedTeams = await ubuList.saveTeams(next); $('roster-status').textContent = ''; return true; }
     catch (error) { $('roster-status').textContent = 'Could not save teams: ' + error.message; return false; }
     finally { updateTeamBar(); }
   }
   async function useSavedTeam(index) {
-    if (!savedTeams?.teams[index] || teamLocked()) return;
+    if (!state.savedTeams?.teams[index] || teamLocked()) return;
     try { await ubuList.load(); } catch (error) { $('roster-status').textContent = error.message; return; }
-    const { team, missing } = restoreTeam(savedTeams.teams[index].slots);
-    state.draft = team; teamIndex = index; rosterSlot = Math.max(0, state.draft.findIndex(d => !d));
+    const { team, missing } = restoreTeam(state.savedTeams.teams[index].slots);
+    state.draft = team; state.teamIndex = index; rosterSlot = Math.max(0, state.draft.findIndex(d => !d));
     rosterSlots();
     $('roster-status').textContent = missing.length ? `${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} no longer in your collection.` : '';
   }
   // The team played last opens next time, on any device.
   function rememberTeam() {
     const slots = teamSlotsOf(state.draft);
-    if (savedTeams && slots && !sameSlots(slots, savedTeams.last)) void persistTeams({ ...savedTeams, last: slots });
+    if (state.savedTeams && slots && !sameSlots(slots, state.savedTeams.last)) void persistTeams({ ...state.savedTeams, last: slots });
   }
   function updateTeamBar() {
-    const show = Boolean(savedTeams) && !fixedTeam() && state.draft.length === 3;
+    const show = Boolean(state.savedTeams) && !fixedTeam() && state.draft.length === 3;
     $('team-bar').hidden = !show;
     if (!show) return;
-    const locked = teamLocked(), slots = teamSlotsOf(state.draft), saved = savedTeams.teams[teamIndex];
-    const edited = !saved || !sameSlots(slots, saved.slots), count = savedTeams.teams.length;
+    const locked = teamLocked(), slots = teamSlotsOf(state.draft), saved = state.savedTeams.teams[state.teamIndex];
+    const edited = !saved || !sameSlots(slots, saved.slots), count = state.savedTeams.teams.length;
     const select = $('team-select');
     select.replaceChildren(...(edited ? [new Option(saved ? saved.name + ' (edited)' : count ? 'Unsaved team' : 'No saved teams yet', 'current')] : []),
-      ...savedTeams.teams.map((team, i) => new Option(team.name, String(i))));
-    select.value = edited ? 'current' : String(teamIndex); teamSelectUi.sync();
+      ...state.savedTeams.teams.map((team, i) => new Option(team.name, String(i))));
+    select.value = edited ? 'current' : String(state.teamIndex); teamSelectUi.sync();
     select.disabled = locked || !count;
     $('team-prev').disabled = $('team-next').disabled = locked || !count || (count === 1 && !edited);
     $('team-save').textContent = saved ? 'Save changes' : 'Save team';
@@ -2393,30 +2368,30 @@
     $('team-menu').hidePopover();
     const renaming = mode === 'rename';
     const typed = await gameUi.ask({ title: renaming ? 'Rename team' : 'Save team', confirmLabel: 'Save',
-      input: { label: 'Team name', maxLength: 40, value: renaming ? savedTeams.teams[teamIndex].name : `Team ${savedTeams.teams.length + 1}` } });
+      input: { label: 'Team name', maxLength: 40, value: renaming ? state.savedTeams.teams[state.teamIndex].name : `Team ${state.savedTeams.teams.length + 1}` } });
     const name = typed?.trim().replace(/\s+/g, ' ').slice(0, 40), slots = teamSlotsOf(state.draft);
     if (!name || (!renaming && !slots)) return;
-    const teams = renaming ? savedTeams.teams.map((team, i) => i === teamIndex ? { ...team, name } : team) : [...savedTeams.teams, { name, slots }];
-    if (await persistTeams({ ...savedTeams, teams }) && !renaming) { teamIndex = savedTeams.teams.length - 1; updateTeamBar(); }
+    const teams = renaming ? state.savedTeams.teams.map((team, i) => i === state.teamIndex ? { ...team, name } : team) : [...state.savedTeams.teams, { name, slots }];
+    if (await persistTeams({ ...state.savedTeams, teams }) && !renaming) { state.teamIndex = state.savedTeams.teams.length - 1; updateTeamBar(); }
   }
   $('team-select').onchange = () => { if ($('team-select').value !== 'current') void useSavedTeam(Number($('team-select').value)); };
-  const stepTeam = step => { const n = savedTeams?.teams.length; if (n) void useSavedTeam(teamIndex < 0 ? (step > 0 ? 0 : n - 1) : (teamIndex + step + n) % n); };
+  const stepTeam = step => { const n = state.savedTeams?.teams.length; if (n) void useSavedTeam(state.teamIndex < 0 ? (step > 0 ? 0 : n - 1) : (state.teamIndex + step + n) % n); };
   $('team-prev').onclick = () => stepTeam(-1);
   $('team-next').onclick = () => stepTeam(1);
   $('team-save').onclick = async () => {
     const slots = teamSlotsOf(state.draft);
     if (!slots) return;
-    if (teamIndex < 0) { void nameTeam('new'); return; }
-    await persistTeams({ ...savedTeams, teams: savedTeams.teams.map((team, i) => i === teamIndex ? { ...team, slots } : team) });
+    if (state.teamIndex < 0) { void nameTeam('new'); return; }
+    await persistTeams({ ...state.savedTeams, teams: state.savedTeams.teams.map((team, i) => i === state.teamIndex ? { ...team, slots } : team) });
   };
   $('team-save-new').onclick = () => nameTeam('new');
   $('team-rename').onclick = () => nameTeam('rename');
   $('team-delete').onclick = async () => {
     $('team-menu').hidePopover();
-    const team = savedTeams?.teams[teamIndex];
+    const team = state.savedTeams?.teams[state.teamIndex];
     if (!team || !await gameUi.confirm({ title: 'Delete team?', message: `“${team.name}” will be removed from your saved teams. Your ubus stay in your collection.`,
       confirmLabel: 'Delete', danger: true })) return;
-    if (await persistTeams({ ...savedTeams, teams: savedTeams.teams.filter((_, i) => i !== teamIndex) })) teamIndex = -1;
+    if (await persistTeams({ ...state.savedTeams, teams: state.savedTeams.teams.filter((_, i) => i !== state.teamIndex) })) state.teamIndex = -1;
     updateTeamBar();
   };
   gameUi.dropdown($('team-more'), $('team-menu'), { align: 'end' });
@@ -2428,7 +2403,7 @@
     const [teamsDoc] = await Promise.all([loadTeams(), ubuList.load()]);
     if (teamsDoc?.last) {
       const { team } = restoreTeam(teamsDoc.last);
-      if (team.every(Boolean)) { teamIndex = teamsDoc.teams.findIndex(t => sameSlots(t.slots, teamsDoc.last)); return team; }
+      if (team.every(Boolean)) { state.teamIndex = teamsDoc.teams.findIndex(t => sameSlots(t.slots, teamsDoc.last)); return team; }
     }
     const favorites = ubuList.view(ubuList.items(), { sort: 'favorite' }).filter(item => item.model).slice(0, 3).map(entryFor);
     return favorites.length === 3 ? favorites : null;
@@ -2452,10 +2427,10 @@
   }
   window.addEventListener('ubu:session', async event => {
     cancelQuickPlay();
-    savedTeams = null; teamIndex = -1; updateTeamBar(); updateHome();
+    state.savedTeams = null; state.teamIndex = -1; updateTeamBar(); updateHome();
     if (event.detail?.owner) try { await adoptAccountTeam(); } catch {}
     if (sheetOpen()) {
-      if (!event.detail?.owner && setupFor !== 'lobby') state.draft = [...guestTeam];
+      if (!event.detail?.owner && state.setupFor !== 'lobby') state.draft = [...guestTeam];
       void loadCollection();
       void loadTeams();
       const step = $('roster-dialog')?.dataset?.step;
@@ -2576,7 +2551,7 @@
   // Custom (CPU matches only) replaces the three rules with the rules editor.
   const customToggle = $('rule-custom'), customBox = $('custom-rules');
   let setupOpponents = null;
-  const customOn = () => setupFor === 'cpu' && customToggle.checked;
+  const customOn = () => state.setupFor === 'cpu' && customToggle.checked;
   const editorRadii = s => {
     const equal = s?.stats?.mode === 'equal', baseRadius = s.ubu?.radius ?? ububallRules.UBU_RADIUS;
     const strength = (s.stats.strength ?? 100) / 100;
@@ -2590,12 +2565,12 @@
     if (syncingSetupLineup) return;
     syncingSetupLineup = true;
     try {
-      if (setupFor === 'cpu' && sheetOpen()) {
+      if (state.setupFor === 'cpu' && sheetOpen()) {
         syncDraftSize(desiredTeamSize());
         rosterSlots();
         const slots = state.draft.length === 3 && state.draft.every(entry => entry?.model) && signedIn() ? teamSlotsOf(state.draft) : null;
-        const selectedTeam = savedTeams?.teams?.[teamIndex];
-        const name = sameSlots(slots, selectedTeam?.slots) ? selectedTeam.name : savedTeams?.teams?.find(team => sameSlots(slots, team.slots))?.name;
+        const selectedTeam = state.savedTeams?.teams?.[state.teamIndex];
+        const name = sameSlots(slots, selectedTeam?.slots) ? selectedTeam.name : state.savedTeams?.teams?.find(team => sameSlots(slots, team.slots))?.name;
         const nameEl = $('sheet-team-name');
         if (nameEl) { nameEl.textContent = name || ''; nameEl.hidden = !name; }
         $('sheet-team-preview')?.replaceChildren?.(...state.draft.filter(entry => entry?.model).map(entry =>
@@ -2605,8 +2580,8 @@
       modeSummary();
       syncBallisticOption();
       if (isSetupShot()) {
-        const target = targetRinkFor(shot);
-        if (cameraMove) state.pendingRinkOverride = target;
+        const target = targetRinkFor(state.shot);
+        if (state.cameraMove) state.pendingRinkOverride = target;
         else { fieldView.rinkOverride = target; draw(); }
       }
     } finally {
@@ -2616,7 +2591,7 @@
   function targetRinkFor(nextShot) {
     if (nextShot === 'mint') return ububallPresentation.STANDARD_SHOWN;
     if (nextShot === 'rules' || nextShot === 'team') {
-      if (setupFor === 'cpu') {
+      if (state.setupFor === 'cpu') {
         const r = chosenRules();
         if (r) return ububallMatch.physics(P, r).rink;
         if (customOn()) {
@@ -2641,7 +2616,7 @@
   const chosenRules = () => customOn() ? rulesEditor.rules() : ububallRules.builtIn(chosenMode());
   const modeSummary = () => {
     const rules = chosenRules();
-    const fitBad = rules && setupFor === 'cpu' ? setupRosterProblems(rules, state.draft).length > 0 : false;
+    const fitBad = rules && state.setupFor === 'cpu' ? setupRosterProblems(rules, state.draft).length > 0 : false;
     $('mode-summary').textContent = rules && !fitBad ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
     $('sheet-next').disabled = !rules || fitBad;
     $('sheet-start').disabled = !rules || fitBad;
@@ -2732,7 +2707,7 @@
       if (checkedModels.size >= 64) { checkedModels.clear(); availableModels.clear(); }
       checkedModels.set(key, cpuClient.hasNeuralWeights(rules).then(available => {
         availableModels.set(key, available);
-        if (setupFor === 'cpu') syncBallisticOption();
+        if (state.setupFor === 'cpu') syncBallisticOption();
         updateHome();
         return available;
       }));
@@ -2763,13 +2738,13 @@
       rulesEditor.rebase(ububallRules.builtIn(before));
     }
     syncSetupLineup();
-    if (setupFor === 'cpu') void checkBallistic(chosenRules());
+    if (state.setupFor === 'cpu') void checkBallistic(chosenRules());
   });
   // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
   function openSetup(step, purpose = 'cpu', mode = state.cpuRules || !state.lastCpuSetup?.rules ? state.cpuMode : state.lastCpuSetup.mode, level = state.cpuLevel,
     team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null) {
     setQuickPlayStatus('');
-    setupFor = purpose; resetSetupSlots();
+    state.setupFor = purpose; resetSetupSlots();
     setupOpponents = purpose === 'cpu' ? starterEntries('cpu', 'CPU ubu', ububallRules.MAX_TEAM_SIZE) : null;
     for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(mode, rule);
     customToggle.checked = Boolean(rules) && purpose === 'cpu';
@@ -2798,28 +2773,28 @@
     return { model, dna: p.dna, label: 'Guest ubu', key: 'online-' + i };
   });
   async function showLobby(view, open) {
-    const gen = ++lobbyGeneration;
-    const before = lobbyView, entering = setupFor !== 'lobby';
-    lobbyView = view;
+    const gen = ++state.lobbyGeneration;
+    const before = state.lobbyView, entering = state.setupFor !== 'lobby';
+    state.lobbyView = view;
     const teamChanged = JSON.stringify(before?.guestTeam || null) !== JSON.stringify(view.guestTeam || null);
     if (entering || teamChanged) {
-      setupFor = 'lobby'; rosterSlot = 0; resetSetupSlots();
+      state.setupFor = 'lobby'; rosterSlot = 0; resetSetupSlots();
       if (view.guestTeam) state.draft = lobbyEntries(view.guestTeam);
       else {
         const readyOk = await ownTeamReady(); // The server opened any signup pack as this seat was taken.
-        if (gen !== lobbyGeneration || setupFor !== 'lobby' || lobbyView !== view) return;
+        if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby' || state.lobbyView !== view) return;
         if (!readyOk) { await state.online?.leave(); return; }
         state.draft = state.roster.length === 3 && state.roster.every(entry => ubuList.get(entry.key)?.model) ? state.roster.map(entry => ({ ...entry })) : [null, null, null];
         if (state.draft.some(d => !d) && signedIn()) {
           try {
             const team = await accountTeam();
-            if (gen !== lobbyGeneration || setupFor !== 'lobby' || lobbyView !== view) return;
+            if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby' || state.lobbyView !== view) return;
             if (team && state.draft.some(d => !d)) state.draft = team;
           } catch {}
         }
       }
     }
-    if (gen !== lobbyGeneration || setupFor !== 'lobby' || lobbyView !== view) return;
+    if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby' || state.lobbyView !== view) return;
     // Owned-ubu matches take only the player's collection.
     $('roster-scroll').hidden = Boolean(view.guestTeam);
     if (!view.guestTeam) void loadCollection();
@@ -2836,12 +2811,12 @@
   // In Discord, Ready to play fields the chosen team, so choosing one starts nothing.
   $('new-match').onclick = async () => { if (await ownTeamReady()) openSetup('team', inDiscord ? 'pick' : 'cpu'); };
   $('sheet-next').onclick = async () => {
-    if (setupFor === 'cpu') { syncDraftSize(desiredTeamSize()); setupStep('team'); return; }
-    if (setupFor === 'lobby' || setupFor === 'rules') {
-      const button = $('sheet-next'), purpose = setupFor;
+    if (state.setupFor === 'cpu') { syncDraftSize(desiredTeamSize()); setupStep('team'); return; }
+    if (state.setupFor === 'lobby' || state.setupFor === 'rules') {
+      const button = $('sheet-next'), purpose = state.setupFor;
       button.disabled = true; $('rules-status').textContent = '';
       try {
-        const gameNumber = purpose === 'rules' ? rulesGameNumber : lobbyView.state.gameNumber;
+        const gameNumber = purpose === 'rules' ? rulesGameNumber : state.lobbyView.state.gameNumber;
         await state.online.rules(chosenMode(), gameNumber);
         if (purpose === 'rules') closeSheet();
         else setupStep('team');
@@ -2852,7 +2827,7 @@
     closeSheet(); state.online.create(chosenMode());
   };
   $('team-back').onclick = async () => {
-    if (setupFor === 'lobby' && lobbyView.ready) {
+    if (state.setupFor === 'lobby' && state.lobbyView.ready) {
       try { await state.online.unready(); }
       catch (error) { $('roster-status').textContent = error.message; return; }
     }
@@ -2860,23 +2835,23 @@
   };
 
   $('start-match').onclick = async () => {
-    if (setupFor === 'lobby') {
+    if (state.setupFor === 'lobby') {
       const button = $('start-match');
       button.disabled = true;
       try {
-        if (lobbyView.ready) await state.online.unready();
+        if (state.lobbyView.ready) await state.online.unready();
         else {
           if (state.draft.some(d => !d)) return;
           const supers = state.draft.map((d, i) => resolveEquippedSuper(d, i).id);
-          await state.online.ready(lobbyView.guestTeam ? { supers } : { serials: state.draft.map(d => d.key), supers });
-          if (!lobbyView.guestTeam) rememberTeam();
+          await state.online.ready(state.lobbyView.guestTeam ? { supers } : { serials: state.draft.map(d => d.key), supers });
+          if (!state.lobbyView.guestTeam) rememberTeam();
         }
       } catch (error) { $('roster-status').textContent = error.message; }
       finally { button.disabled = state.draft.some(d => !d); }
       return;
     }
     if (!customOn() && state.draft.some(d => !d)) return;
-    if (setupFor === 'pick') {
+    if (state.setupFor === 'pick') {
       closeSheet();
       rememberTeam();
       if (state.demo) newDemoGame(state.draft); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
@@ -2906,7 +2881,7 @@
         if (!await confirmCpuEnd(true)) return;
         finishCpuMatch();
       }
-      if (isSetupShot()) handoffToMatch = true;
+      if (isSetupShot()) state.handoffToMatch = true;
       closeSheet();
       $('pause-menu').close();
       startCpuMatch(team, mode, level, customOn() ? rules : null, customOn() ? setupOpponents : null);
@@ -3105,7 +3080,7 @@
       if (state.online?.active || matchInProgress()) enterMatch('match');
       else if (state.theater) enterMatch('replay');
     } else if (state.online?.spectating) void state.online.leave().then(exitMatchMode);
-    else if (isSetupShot() && isMatchShot(returnShot)) {
+    else if (isSetupShot() && isMatchShot(state.returnShot)) {
       history.pushState({ match: true }, '', location.href);
       cancelSheet();
     } else if (isMatchShot()) {
@@ -3137,7 +3112,7 @@
       if (!matchInProgress() && !state.online?.active && isHomeShot()) startDemo();
     } else {
       cancelQuickPlay();
-      if (shot !== event.detail) {
+      if (state.shot !== event.detail) {
         leavePlayOverlays();
         setShot(event.detail);
         void exitOwnedFullscreen();
@@ -3154,7 +3129,7 @@
     if (restoredMatch) void confirmResumedBallistic();
     if (isMatchShot()) fitOrientation();
     if (!restoredMatch && state.lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(state.lastCpuSetup));
-    const initRink = targetRinkFor(shot);
+    const initRink = targetRinkFor(state.shot);
     if (initRink) { fieldView.rinkOverride = initRink; draw(); }
   } else if (history.state?.match) {
     // Discord opens the friends queue. Online matches and watch links resume through their URLs.
@@ -3204,8 +3179,8 @@
   ro.observe($('field-spin')); // Its size places it; it has none until first shown.
   const resizeField = () => { gameUi.updateScale?.(); fitSetupShot(); layoutDirty = true; draw(); };
   const flushCollectionScroll = () => {
-    collectionScrollRaf = 0;
-    if (shot !== 'collection' || collectionRotateHold || bench?.flags.noCollectionScrollDraw) return;
+    state.collectionScrollRaf = 0;
+    if (state.shot !== 'collection' || state.collectionRotateHold || bench?.flags.noCollectionScrollDraw) return;
     if (!layoutDirty && collectionLayout && fieldView.collectionPortrait) {
       const { stageW, shownH, wrapH, stageDocTop, stickyTop } = collectionLayout;
       const scrollTop = window.scrollY || window.pageYOffset || 0;
@@ -3217,9 +3192,9 @@
     draw();
   };
   const scrollCollectionField = () => {
-    if (shot !== 'collection' || collectionRotateHold || bench?.flags.noCollectionScrollDraw) return;
-    if (collectionScrollRaf) return;
-    if (typeof requestAnimationFrame === 'function') collectionScrollRaf = requestAnimationFrame(flushCollectionScroll);
+    if (state.shot !== 'collection' || state.collectionRotateHold || bench?.flags.noCollectionScrollDraw) return;
+    if (state.collectionScrollRaf) return;
+    if (typeof requestAnimationFrame === 'function') state.collectionScrollRaf = requestAnimationFrame(flushCollectionScroll);
     else flushCollectionScroll();
   };
   window.addEventListener('resize', resizeField);
@@ -3332,7 +3307,7 @@
     let collectionSeeded = false;
     bench.control = {
       getState: () => ({
-        shot,
+        shot: state.shot,
         phase: state.phase,
         canvasW: fieldView.canvas.width,
         canvasH: fieldView.canvas.height,
@@ -3380,7 +3355,7 @@
         }
         stopDemo();
         cancelActiveCamera();
-        shot = 'match';
+        state.shot = 'match';
         fieldView.rinkOverride = null;
         if (document.body?.dataset) document.body.dataset.shot = 'match';
         fieldView.castHidden = false;

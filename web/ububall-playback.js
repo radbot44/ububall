@@ -327,9 +327,7 @@
       lobbyView: null,
       savedTeams: null,
       teamIndex: -1,
-      rosterSlot: 0,
       lastCpuSetup: null,
-      rulesGameNumber: 0,
       knobs: [],
       collectionShownLength: 1000,
       collectionTargetLength: 1000,
@@ -337,7 +335,6 @@
       collectionRotateHold: false,
       collectionLengthOverride: null,
       collectionShrinkingBox: null,
-      collectionLayout: null,
       collectionScrollRaf: 0,
       collectionPortrait: null,
       bugMode: 'standard'
