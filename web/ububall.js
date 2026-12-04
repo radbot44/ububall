@@ -252,24 +252,9 @@
   // The rules a CPU setup plays: its custom rules, or its mode's built-in ones.
   const setupRules = setup => setup?.rules ?? ububallRules.builtIn(setup?.mode ?? 'standard');
   const state = createMatchSession({
-    $, P, ubu, ububallMatch, ububallReplay, gameUi, bench, VALID_CPU_LEVELS,
+    $, P, ubu, ububallMatch, ububallReplay, gameUi, bench, VALID_CPU_LEVELS, ububallCPU, ubuRender, ubuList,
     guestTeam, demoClient, starterEntries, idlePlan, normalStats, classicMode,
     setMeterFill, goalTab, callText, resolveEquippedSuper, restoreEntry, viewFouls, anonymousName,
-    get ububallCPU() { return typeof ububallCPU !== 'undefined' ? ububallCPU : null; },
-    get document() { return typeof document !== 'undefined' ? document : null; },
-    get window() { return typeof window !== 'undefined' ? window : null; },
-    get performance() { return typeof performance !== 'undefined' ? performance : null; },
-    get localStorage() { return typeof localStorage !== 'undefined' ? localStorage : null; },
-    get requestAnimationFrame() { return typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null; },
-    get setTimeout() { return typeof setTimeout === 'function' ? setTimeout : null; },
-    get clearTimeout() { return typeof clearTimeout === 'function' ? clearTimeout : null; },
-    get presenter() { return typeof presenter !== 'undefined' ? presenter : null; },
-    get reducedMotion() { return typeof reducedMotion !== 'undefined' ? reducedMotion : null; },
-    get replaySkip() { return typeof replaySkip !== 'undefined' ? replaySkip : null; },
-    get replayStore() { return typeof replayStore !== 'undefined' ? replayStore : null; },
-    get guides() { return typeof guides !== 'undefined' ? guides : null; },
-    get ubuList() { return typeof ubuList !== 'undefined' ? ubuList : null; },
-    get postGoalState() { return typeof postGoalState !== 'undefined' ? postGoalState : null; },
     dirtyMeters,
     shownScores,
     fieldView: liveField,
@@ -295,117 +280,6 @@
     cpuClient,
     inDiscord,
     DEMO_STOP,
-    viewTally: (...a) => viewTally(...a),
-    matchMvp: (...a) => matchMvp(...a),
-    updateRematch: (...a) => updateRematch(...a),
-    saveActiveMatch: (...a) => saveActiveMatch(...a),
-    localPlayBlocked: (...a) => localPlayBlocked(...a),
-    updateLocalPlanClock: (...a) => updateLocalPlanClock(...a),
-    updateClock: (...a) => updateClock(...a),
-    networkMoves: (...a) => networkMoves(...a),
-    startGoalReplay: (...a) => startGoalReplay(...a),
-    banner: (...a) => banner(...a),
-    updateReplaySkip: (...a) => updateReplaySkip(...a),
-    isHomeShot: (...a) => isHomeShot(...a),
-    blitzMode: (...a) => blitzMode(...a),
-    pulseMode: (...a) => pulseMode(...a),
-    isExporting: (...a) => isExporting(...a),
-    clockNow: (...a) => clockNow(...a),
-    updatePopups: (...a) => updatePopups(...a),
-    updateEffects: (...a) => updateEffects(...a),
-    advanceReplay: (...a) => advanceReplay(...a),
-    advanceGoalReplay: (...a) => advanceGoalReplay(...a),
-    playOnlineReplay: (...a) => playOnlineReplay(...a),
-    advancePostGoal: (...a) => advancePostGoal(...a),
-    emitSkaterEffects: (...a) => emitSkaterEffects(...a),
-    syncViewBodies: (...a) => syncViewBodies(...a),
-    syncTickBodies: (...a) => syncTickBodies(...a),
-    capturePose: (...a) => capturePose(...a),
-    clearPose: (...a) => clearPose(...a),
-    syncInterpolatedBodies: (...a) => syncInterpolatedBodies(...a),
-    applyTickEvents: (...a) => applyTickEvents(...a),
-    noteEvents: (...a) => noteEvents(...a),
-    recordTrails: (...a) => recordTrails(...a),
-    traceGuide: (...a) => traceGuide(...a),
-    finishTurn: (...a) => finishTurn(...a),
-    foulsShowing: (...a) => foulsShowing(...a),
-    animateFirstTurnGuide: (...a) => animateFirstTurnGuide(...a),
-    flushMeters: (...a) => flushMeters(...a),
-    knobEditable: (...a) => knobEditable(...a),
-    boxPoint: (...a) => boxPoint(...a),
-    screenPoint: (...a) => screenPoint(...a),
-    impulseGeometry: (...a) => impulseGeometry(...a),
-    demoWait: (...a) => demoWait(...a),
-    sync: (...a) => sync(...a),
-    draw: (...a) => draw(...a),
-    gameAudio: (...a) => gameAudio(...a),
-    popup: (...a) => popup(...a),
-    steamRing: (...a) => steamRing(...a),
-    clearEffects: (...a) => clearEffects(...a),
-    quench: (...a) => quench(...a),
-    lightNet: (...a) => lightNet(...a),
-    ballOnFire: (...a) => ballOnFire(...a),
-    celebrate: (...a) => celebrate(...a),
-    honourText: (...a) => honourText(...a),
-    loopFanfare: (...a) => loopFanfare(...a),
-    stopFanfare: (...a) => stopFanfare(...a),
-    announceFouls: (...a) => announceFouls(...a),
-    foulText: (...a) => foulText(...a),
-    trailPositions: (...a) => trailPositions(...a),
-    clearDiscontinuousTrails: (...a) => clearDiscontinuousTrails(...a),
-    dirtyPrediction: (...a) => dirtyPrediction(...a),
-    openSummary: (...a) => openSummary(...a),
-    closeSummary: (...a) => closeSummary(...a),
-    resetPlans: (...a) => resetPlans(...a),
-    buildTeam: (...a) => buildTeam(...a),
-    say: (...a) => say(...a),
-    showMode: (...a) => showMode(...a),
-    openSetup: (...a) => openSetup(...a),
-    closeLobby: (...a) => closeLobby(...a),
-    showLobby: (...a) => showLobby(...a),
-    sheetOpen: (...a) => sheetOpen(...a),
-    closeSheet: (...a) => closeSheet(...a),
-    isSetupShot: (...a) => isSetupShot(...a),
-    enterMatch: (...a) => enterMatch(...a),
-    exitMatchMode: (...a) => exitMatchMode(...a),
-    finishCpuMatch: (...a) => finishCpuMatch(...a),
-    matchInProgress: (...a) => matchInProgress(...a),
-    ownTeamReady: (...a) => ownTeamReady(...a),
-    adoptAccountTeam: (...a) => adoptAccountTeam(...a),
-    startCpuMatch: (...a) => startCpuMatch(...a),
-    startDemo: (...a) => startDemo(...a),
-    stopDemo: (...a) => stopDemo(...a),
-    closeFirstTurnGuide: (...a) => closeFirstTurnGuide(...a),
-    openFoulInfo: (...a) => openFoulInfo(...a),
-    closeFoulInfo: (...a) => closeFoulInfo(...a),
-    applyTickEvents: (...a) => applyTickEvents(...a),
-    stepPostGoalFrame: (...a) => stepPostGoalFrame(...a),
-    runPlaybackTicks: (...a) => runPlaybackTicks(...a),
-    stepOnlineTurn: (...a) => stepOnlineTurn(...a),
-    handleCollision: (...a) => handleCollision(...a),
-    handleWall: (...a) => handleWall(...a),
-    handleShockwave: (...a) => handleShockwave(...a),
-    handleSuper: (...a) => handleSuper(...a),
-    handleLaunch: (...a) => handleLaunch(...a),
-    clearReplayViewer: (...a) => clearReplayViewer(...a),
-    prepareCPU: (...a) => prepareCPU(...a),
-    startPlanClock: (...a) => startPlanClock(...a),
-    cancelScheduledSave: (...a) => cancelScheduledSave(...a),
-    saveRecording: (...a) => saveRecording(...a),
-    clearActiveMatch: (...a) => clearActiveMatch(...a),
-    recordSegment: (...a) => recordSegment(...a),
-    saveEvent: (...a) => saveEvent(...a),
-    beginGuide: (...a) => beginGuide(...a),
-    noteTurn: (...a) => noteTurn(...a),
-    endGoalReplay: (...a) => endGoalReplay(...a),
-    playOnlineReplay: (...a) => playOnlineReplay(...a),
-    toViewBody: (...a) => toViewBody(...a),
-    replayEvents: (...a) => replayEvents(...a),
-    newMatch: (...a) => newMatch(...a),
-    cancelExport: (...a) => cancelExport(...a),
-    viewBodies: (...a) => viewBodies(...a),
-    kickoff: (...a) => kickoff(...a),
-    setShot: (...a) => setShot(...a),
     stageArea,
     stadium,
     rinkStage,
@@ -413,93 +287,7 @@
     btnRotate,
     firstTurnKey,
     CARD_TEXT: 'no meter, back to spawn, out for a turn',
-    get statDrawer() { return typeof statDrawer !== 'undefined' ? statDrawer : null; },
-    get matchMedia() { return typeof matchMedia === 'function' ? matchMedia : null; },
-    get location() { return typeof location !== 'undefined' ? location : null; },
-    get history() { return typeof history !== 'undefined' ? history : null; },
-    get scrollTo() { return typeof scrollTo === 'function' ? scrollTo : null; },
-    get scrollY() { return typeof scrollY === 'number' ? scrollY : 0; },
-    get cancelAnimationFrame() { return typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null; },
-    get CustomEvent() { return typeof CustomEvent !== 'undefined' ? CustomEvent : null; },
-    get URL() { return typeof URL !== 'undefined' ? URL : null; },
-    get addEventListener() { return typeof addEventListener === 'function' ? addEventListener : null; },
-    get ubuRender() { return typeof ubuRender !== 'undefined' ? ubuRender : null; },
     get ballisticAvailable() { return state.lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(setupRules(state.lastCpuSetup)); },
-    fitScorebug: (...a) => fitScorebug(...a),
-    fitRoster: (...a) => fitRoster(...a),
-    cornerTeams: (...a) => cornerTeams(...a),
-    isCreasing: (...a) => isCreasing(...a),
-    stalling: (...a) => stalling(...a),
-    sideName: (...a) => sideName(...a),
-    sideHas: (...a) => sideHas(...a),
-    ubuCount: (...a) => ubuCount(...a),
-    warningAt: (...a) => warningAt(...a),
-    placeFinger: (...a) => placeFinger(...a),
-    hideFinger: (...a) => hideFinger(...a),
-    dirtyPrediction: (...a) => dirtyPrediction(...a),
-    toggleGuard: (...a) => toggleGuard(...a),
-    scheduleSaveActiveMatch: (...a) => scheduleSaveActiveMatch(...a),
-    chosenMode: (...a) => chosenMode(...a),
-    chosenRules: (...a) => chosenRules(...a),
-    targetRinkFor: (...a) => targetRinkFor(...a),
-    customOn: (...a) => customOn(...a),
-    signedIn: (...a) => signedIn(...a),
-    teamSlotsOf: (...a) => teamSlotsOf(...a),
-    sameSlots: (...a) => sameSlots(...a),
-    loadCollection: (...a) => loadCollection(...a),
-    loadTeams: (...a) => loadTeams(...a),
-    rosterSlots: (...a) => rosterSlots(...a),
-    teamLocked: (...a) => teamLocked(...a),
-    fixedTeam: (...a) => fixedTeam(...a),
-    rememberTeam: (...a) => rememberTeam(...a),
-    accountTeam: (...a) => accountTeam(...a),
-    openStats: (...a) => openStats(...a),
-    openMatchStats: (...a) => openMatchStats(...a),
-    confirmCpuEnd: (...a) => confirmCpuEnd(...a),
-    aimHelp: (...a) => aimHelp(...a),
-    castTo: (...a) => castTo(...a),
-    castHome: (...a) => castHome(...a),
-    wheelKnob: (...a) => wheelKnob(...a),
-    updateReplayBar: (...a) => updateReplayBar(...a),
-    isMatchShot: (...a) => isMatchShot(...a),
-    isSetupShot: (...a) => isSetupShot(...a),
-    playableShot: (...a) => playableShot(...a),
-    openPause: (...a) => openPause(...a),
-    ownsFullscreen: (...a) => ownsFullscreen(...a),
-    knobValue: (...a) => knobValue(...a),
-    setKnob: (...a) => setKnob(...a),
-    stagePoint: (...a) => stagePoint(...a),
-    openFoulInfo: (...a) => openFoulInfo(...a),
-    updateFoulInfo: (...a) => updateFoulInfo(...a),
-    updateFirstTurnGuide: (...a) => updateFirstTurnGuide(...a),
-    fitOrientation: (...a) => fitOrientation(...a),
-    syncFullscreenButton: (...a) => syncFullscreenButton(...a),
-    updateFullscreenUI: (...a) => updateFullscreenUI(...a),
-    exitOwnedFullscreen: (...a) => exitOwnedFullscreen(...a),
-    setPortrait: (...a) => setPortrait(...a),
-    toggleRotate: (...a) => toggleRotate(...a),
-    point: (...a) => point(...a),
-    fieldTarget: (...a) => fieldTarget(...a),
-    aimPower: (...a) => aimPower(...a),
-    boxPoint: (...a) => boxPoint(...a),
-    screenPoint: (...a) => screenPoint(...a),
-    measureField: (...a) => measureField(...a),
-    updateReplaySkip: (...a) => updateReplaySkip(...a),
-    teamHint: (...a) => teamHint(...a),
-    setupStep: (...a) => setupStep(...a),
-    fitSetupShot: (...a) => fitSetupShot(...a),
-    skateLineup: (...a) => skateLineup(...a),
-    resetSetupSlots: (...a) => resetSetupSlots(...a),
-    stepCollectionLength: (...a) => stepCollectionLength(...a),
-    compactPhoneStage: (...a) => compactPhoneStage(...a),
-    isHomeShot: (...a) => isHomeShot(...a),
-    updateHome: (...a) => updateHome(...a),
-    leaveForHome: (...a) => leaveForHome(...a),
-    leavePlayOverlays: (...a) => leavePlayOverlays(...a),
-    screenTransition: (...a) => screenTransition(...a),
-    demoPaused: (...a) => demoPaused(...a),
-    get liveFx() { return typeof liveFx !== 'undefined' ? liveFx : null; },
-    get replayFx() { return typeof replayFx !== 'undefined' ? replayFx : null; }
   });
   setSettingPill($('setting-aim'), state.pullBehind ? 'pull' : 'drag');
   $('setting-aim').onclick = e => {
@@ -522,6 +310,7 @@
   const { projectBody, viewBodies, toViewBody, syncViewBodies, syncTickBodies, capturePose, clearPose, syncInterpolatedBodies } = projector;
   state.fieldEffects = createEffectsState([], materialStyles);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  state.reducedMotion = reducedMotion;
   let themeColors = null;
   const impulseGeometry = (body, plan) => calcImpulseGeometry(P, body, plan);
   const presenter = createRinkPresenter({
@@ -542,6 +331,7 @@
     contactMeter: (a, b, speed, passerSlot) => contactMeter(a, b, speed, passerSlot),
     onAssetLoad: () => { if (state.skaters.length) draw(); }
   });
+  state.presenter = presenter;
   const {
     rinkLogo, clearEffects, updateEffects, emitSkaterEffects,
     ballOnFire, quench, lightNet, burst, steamRing,
@@ -579,6 +369,7 @@
     replayView, syncReplay, syncReplayTick, replayFx,
     restartGoalReplay, nextReplaySegment, startGoalReplay, advanceGoalReplay, endGoalReplay
   } = goalReplayCtrl;
+  state.replayFx = replayFx;
   const matchLifecycle = createMatchLifecycleController({ state });
   const {
     recordSegment, saveEvent, noteEvents, libraryEntry, saveRecording, noteTurn,
@@ -1260,6 +1051,7 @@
   // A sidebar card's portrait opens that ubu's stats in a drawer from its team's side of the screen.
   // Light dismiss closes it; tapping the same portrait again leaves it closed.
   const statDrawer = Object.assign(document.createElement('aside'), { className: 'stat-drawer', popover: 'auto' });
+  state.statDrawer = statDrawer;
   document.body.append(statDrawer);
   let drawerClosed = { player: -1, at: 0 };
   statDrawer.addEventListener('toggle', event => {
@@ -1769,6 +1561,7 @@
       remove: id => run('readwrite', store => store.delete(id))
     };
   })();
+  state.replayStore = replayStore;
   addEventListener('pagehide', () => {
     flushScheduledSave();
     if (state.recording && !state.demo && (state.online?.active || inDiscord)) saveRecording();
@@ -1779,6 +1572,7 @@
   // has taken this turn. In play, Moves shows while the turn plays and Trails until the next launch (not
   // across a goal); in replays, videos and share cards, both show for the turn on screen.
   const guides = { moves: false, trails: false };
+  state.guides = guides;
   try { Object.assign(guides, JSON.parse(localStorage.getItem('ububall-guides') || '{}')); } catch {}
   function showGuides() {
     for (const key of ['moves', 'trails']) {
@@ -1991,7 +1785,9 @@
     super: (key, stage, body, target = null) => { syncLive(); handleSuper(key, stage, liveView(body), target ? liveView(target) : null); },
     launch: (body, idx, kind, preVx, preVy, postVx, postVy, strength) => { syncLive(); handleLaunch(liveView(body), idx, kind, preVx, preVy, postVx, postVy, strength); }
   };
+  state.liveFx = liveFx;
   const replaySkip = $('skip-goal-replay');
+  state.replaySkip = replaySkip;
   replaySkip.onclick = async () => {
     if (!state.goalReplay || state.demo) return;
     if (state.online?.active) {
@@ -2006,6 +1802,7 @@
     }
   };
   const { postGoalState, frame } = createFrameLoop({ state });
+  state.postGoalState = postGoalState;
   // The team screen: positions in kickoff formation (Back/Top/Bottom for 3v3, Slot 1..N for custom counts),
   // each with its ubu and equipped super. Picks fill empty positions in order; once full, a pick replaces
   // the selected position. Empty slots in Custom games can be filled with temporary match-only ubus.
@@ -3104,6 +2901,35 @@
       }
     }
   });
+  // The pointer's fingertip sits on a field point, through the inverse of the pointer-input mapping.
+  const { placeFinger, hideFinger, demoAim } = createDemoFingerController({ state });
+  // The session's hooks: ububall.js functions the controllers call by name (fn(name)). Assigned once, after the
+  // last of them is defined and before the startup code below calls into the controllers.
+  Object.assign(state, {
+    viewTally, matchMvp, updateRematch, saveActiveMatch, localPlayBlocked, updateLocalPlanClock, updateClock,
+    networkMoves, startGoalReplay, banner, updateReplaySkip, isHomeShot, blitzMode, pulseMode, isExporting, clockNow,
+    updatePopups, updateEffects, advanceReplay, advanceGoalReplay, playOnlineReplay, advancePostGoal,
+    emitSkaterEffects, syncViewBodies, syncTickBodies, capturePose, clearPose, syncInterpolatedBodies,
+    applyTickEvents, noteEvents, recordTrails, traceGuide, finishTurn, foulsShowing, animateFirstTurnGuide,
+    flushMeters, knobEditable, boxPoint, screenPoint, impulseGeometry, demoWait, sync, draw, gameAudio, popup,
+    steamRing, clearEffects, quench, lightNet, ballOnFire, celebrate, honourText, loopFanfare, stopFanfare,
+    announceFouls, foulText, trailPositions, clearDiscontinuousTrails, dirtyPrediction, openSummary, closeSummary,
+    resetPlans, buildTeam, say, showMode, openSetup, closeLobby, showLobby, sheetOpen, closeSheet, isSetupShot,
+    enterMatch, exitMatchMode, finishCpuMatch, matchInProgress, ownTeamReady, adoptAccountTeam, startCpuMatch,
+    startDemo, stopDemo, closeFirstTurnGuide, openFoulInfo, closeFoulInfo, stepPostGoalFrame, runPlaybackTicks,
+    stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer,
+    prepareCPU, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
+    beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
+    setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, sideName, sideHas, ubuCount, warningAt,
+    placeFinger, hideFinger, toggleGuard, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
+    signedIn, teamSlotsOf, sameSlots, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam,
+    accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,
+    isMatchShot, playableShot, openPause, ownsFullscreen, knobValue, setKnob, stagePoint, updateFoulInfo,
+    updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
+    toggleRotate, point, fieldTarget, aimPower, measureField, teamHint, setupStep, fitSetupShot, skateLineup,
+    resetSetupSlots, stepCollectionLength, compactPhoneStage, updateHome, leaveForHome, leavePlayOverlays,
+    screenTransition, demoPaused
+  });
   state.online = ububallOnline(onlineCallbacks);
   $('online-rematch').onclick = () => state.online.rematch();
   if (!inDiscord) {
@@ -3281,8 +3107,6 @@
     await demoWait(run, 400);
     if (current()) $('launch').click();
   }
-  // The pointer's fingertip sits on a field point, through the inverse of the pointer-input mapping.
-  const { placeFinger, hideFinger, demoAim } = createDemoFingerController({ state });
   // Standalone reloads can resume a CPU match on Play. Discord starts at the Activity bench.
   if (!inDiscord && location.pathname === '/' && (restoredMatch || history.state?.match) && matchInProgress()) enterMatch();
   else if (location.pathname === '/') startDemo();

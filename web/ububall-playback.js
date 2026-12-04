@@ -348,24 +348,6 @@
   function wrapSessionState(raw) {
     if (raw?.__isMatchSession) return raw;
     if (!raw || typeof raw !== 'object') return createMatchSession();
-    const defineAliasProxy = (prop, aliases = {}) => {
-      if (Object.prototype.hasOwnProperty.call(raw, prop)) return;
-      const proxy = new Proxy({}, {
-        get: (_, key) => raw[aliases[key] ?? key],
-        set: (_, key, value) => { raw[aliases[key] ?? key] = value; return true; },
-        has: (_, key) => (aliases[key] ?? key) in raw
-      });
-      Object.defineProperty(raw, prop, { value: proxy, enumerable: false, configurable: true, writable: true });
-    };
-    defineAliasProxy('fieldView', {
-      mode: 'matchMode',
-      rules: 'matchRules',
-      entries: 'teamEntries',
-      anonymous: 'anonymousNames',
-      portrait: 'isPortrait',
-      field: 'videoField'
-    });
-    defineAliasProxy('fieldEffects', {});
     return attachSessionMethods(raw);
   }
 

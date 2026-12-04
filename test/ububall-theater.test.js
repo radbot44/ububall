@@ -80,13 +80,13 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
     inDiscord: false, demo: false, online: null,
     cpuMode: 'standard', cpuLevel: 'medium', cpuTeam: localTeam,
     starterEntries: () => localTeam,
-    draft: [...localTeam], roster: [...localTeam], teamEntries: [], stats: [], plans: [], cpu: [], cpuDone: false,
+    draft: [...localTeam], roster: [...localTeam], stats: [], plans: [], cpu: [], cpuDone: false,
     idlePlan: () => ({ angle: 0, power: 0, spin: 0, guard: false }),
     saveRecording: dummy, stopDemo: dummy, closeSummary: dummy, endGoalReplay: dummy,
     stopFanfare: dummy, gameAudio: () => ({ stop: dummy }), saveActiveMatch: dummy,
     cpuGeneration: 0, cpuClient: { cancel: dummy, dispose: dummy }, videoLogo: dummy,
     showMode: dummy, classicMode: () => false, normalStats: () => ({}),
-    anonymousName: i => `Anon ${i}`, anonymousNames: false,
+    anonymousName: i => `Anon ${i}`,
     buildTeam: dummy, replayMarks: dummy, fitRoster: (team, n) => team.slice(0, n), cancelScheduledSave: dummy,
     enterMatch: (next = 'match') => { context.shot = next; context.document.body.dataset.shot = next; },
     setShot: next => { context.shot = next; context.document.body.dataset.shot = next; },
@@ -96,24 +96,25 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
     replayEvents: dummy, replayFx: { hit: dummy, wall: dummy, shock: dummy, super: dummy },
     videoAudio: null, videoClock: null, clockNow: () => 1000, hitStopUntil: 0,
     shownScores: [0, 0], scores: [0, 0], turn: 1, phase: 'plan',
-    matchMode: 'standard', fouls: ububallMatch.newFouls(), play: ububallMatch.newPlay(), tally: ububallMatch.newTally(),
+    fouls: ububallMatch.newFouls(), play: ububallMatch.newPlay(), tally: ububallMatch.newTally(),
     roundTurns: 0, matchTicks: 0, playSegments: [], selected: 0, drag: null, elapsed: 0, accumulator: 0,
     recording: null, theater: null, onlineReplay: null, goalReplay: null, postGoal: null,
-    authoritativeBodies: null, kickoffGlow: 0, netFire: null, dirtyMeters: new Set(),
-    bodies: P.kickoff(), simBodies: P.kickoff()
+    authoritativeBodies: null, fieldEffects: { kickoffGlow: 0, netFire: null }, dirtyMeters: new Set(),
+    fieldView: { mode: 'standard', entries: [], anonymous: false, bodies: P.kickoff() },
+    simBodies: P.kickoff()
   };
 
   const env = ububallPlayback.bindMatchHarness(context, { withTheater: true, ububallTheater, createEffectsState });
-  const displayRefs = [...context.bodies];
+  const displayRefs = [...context.fieldView.bodies];
 
   // 1. Watch seat-1 replay: enters replay shot, assigns replay-* keys, preserves superMastery
   env.watchReplay(rec, null);
   assert.equal(context.shot, 'replay');
   assert.equal(context.phase, 'replay');
   assert.equal(context.theater.seat, 1);
-  assert.equal(context.teamEntries[0].key, 'replay-0');
-  assert.ok(context.teamEntries[0].equippedSuper.bonusTicks > 0, 'watchReplay preserves superMastery bonusTicks');
-  assert.ok(context.teamEntries[0].equippedSuper.copies >= 2, 'watchReplay preserves superMastery copies');
+  assert.equal(context.fieldView.entries[0].key, 'replay-0');
+  assert.ok(context.fieldView.entries[0].equippedSuper.bonusTicks > 0, 'watchReplay preserves superMastery bonusTicks');
+  assert.ok(context.fieldView.entries[0].equippedSuper.copies >= 2, 'watchReplay preserves superMastery copies');
 
   // The right-side skater reaches a board that lies beyond Standard ice.
   const live = ububallReplay.restore(t.bodies, replayPhysics);
@@ -144,12 +145,12 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
   assert.deepEqual(context.recording.rules.settings.goals, {
     left: { ...rules.settings.goals.right, offset: -84 }, right: rules.settings.goals.left
   });
-  assert.equal(context.matchRules, context.recording.rules);
-  assert.deepEqual(context.matchRules.settings.ice, rules.settings.ice);
-  assert.equal(context.matchRules.settings.victory.goals, 3);
+  assert.equal(context.fieldView.rules, context.recording.rules);
+  assert.deepEqual(context.fieldView.rules.settings.ice, rules.settings.ice);
+  assert.equal(context.fieldView.rules.settings.victory.goals, 3);
 
-  for (let i = 0; i < 7; i++) assert.equal(context.bodies[i], displayRefs[i]);
-  assert.notEqual(context.simBodies, context.bodies);
+  for (let i = 0; i < 7; i++) assert.equal(context.fieldView.bodies[i], displayRefs[i]);
+  assert.notEqual(context.simBodies, context.fieldView.bodies);
   assert.equal(context.simBodies[0].x, 1220 - 770);
   assert.equal(context.simBodies[0].y, 680 - 420);
   assert.equal(context.simBodies[0].meter, 65);
@@ -173,12 +174,12 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
   const launchPlans = Array.from({ length: 6 }, (_, i) => ({
     angle: i === 1 ? 0 : 0.5, power: i === 1 ? 0.8 : 0.2, spin: 0, superArm: false, guard: false
   }));
-  const physics = ububallMatch.physics(P, context.matchRules);
+  const physics = ububallMatch.physics(P, context.fieldView.rules);
   physics.startTurn(context.simBodies, launchPlans);
   const tick = ububallMatch.playTick(physics, context.simBodies, context.play, {}, context.tally);
   env.syncViewBodies(context.simBodies, 0);
   assert.equal(tick.goal, null);
-  assert.equal(context.bodies[1].x, context.simBodies[1].x);
+  assert.equal(context.fieldView.bodies[1].x, context.simBodies[1].x);
   assert.equal('name' in context.simBodies[1], false);
 
   // 4. Clean teardown via endReplay (no phantom CPU match) and newMatch (clears active theater)

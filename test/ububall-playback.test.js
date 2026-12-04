@@ -90,7 +90,7 @@ test('local Blitz preserves the deadline across blocked frames and hidden time',
     performance: { now: () => now },
     document: { hidden: false, querySelector: () => gameDialog ? {} : null },
     $: id => id === 'pause-menu' ? dialog : { open: false },
-    foulInfo: null, online: null, shot: 'match', demo: false, phase: 'plan', matchMode: 'blitz', matchRules: ububallRules.builtIn('blitz'), blitzMode: () => true,
+    foulInfo: null, online: null, shot: 'match', demo: false, phase: 'plan', fieldView: { mode: 'blitz', rules: ububallRules.builtIn('blitz') }, blitzMode: () => true,
     isHomeShot: () => context.shot === 'home' || context.shot === 'lobby',
     ububallMatch: { planningMilliseconds: () => 5000 }, planDeadline: 0, planPausedAt: null
   };
@@ -126,17 +126,18 @@ test('active match save and restore enforces matching matchVersion and physicsVe
   const context = {
     P, ububallMatch, ububallReplay, localStorage,
     inDiscord: false, demo: false, online: null, phase: 'plan', recording: { turns: [] },
-    matchMode: 'standard', matchRules: ububallRules.builtIn('standard'), cpuMode: 'standard', cpuLevel: 'medium', scores: [0, 0], turn: 1, selected: 0,
+    fieldView: { mode: 'standard', rules: ububallRules.builtIn('standard'), entries: [{ dna: 'a', label: 'a' }], anonymous: false, bodies: P.kickoff() },
+    cpuMode: 'standard', cpuLevel: 'medium', scores: [0, 0], turn: 1, selected: 0,
     elapsed: 0, accumulator: 0, drag: null, playSegments: [],
     cpuTeam: [], starterEntries: () => Array.from({ length: 3 }, () => ({ dna: 'a', label: 'a', model: { stats: {} } })),
     draft: Array.from({ length: 3 }, () => ({ dna: 'a', label: 'a', model: { stats: {} } })),
     fouls: { crease: [false, false], corner: null, cornerTurns: 0, cards: [] },
-    tally: {}, roster: [{ dna: 'a', label: 'a' }], teamEntries: [{ dna: 'a', label: 'a' }], stats: [],
-    bodies: P.kickoff(), simBodies: P.kickoff(), plans: [], cpu: [], cpuDone: false,
-    authoritativeBodies: null, kickoffGlow: 0, netFire: null, scoringPlayer: null, roundTurns: 0, matchTicks: 0, play: {},
+    tally: {}, roster: [{ dna: 'a', label: 'a' }], stats: [],
+    simBodies: P.kickoff(), plans: [], cpu: [], cpuDone: false,
+    authoritativeBodies: null, fieldEffects: { kickoffGlow: 0, netFire: null }, scoringPlayer: null, roundTurns: 0, matchTicks: 0, play: {},
     clearEffects: dummy, closeSummary: dummy, saveRecording: dummy, resetPlans: dummy, clearReplayViewer: dummy, cancelScheduledSave: dummy, dirtyPrediction: dummy,
     fitRoster: (team, n) => team.slice(0, n),
-    resolveEquippedSuper: () => P.SUPERS[0], anonymousName: i => `Anon ${i}`, anonymousNames: false,
+    resolveEquippedSuper: () => P.SUPERS[0], anonymousName: i => `Anon ${i}`,
     shownSim: () => P.kickoff(), shownSeat: () => 0,
     endGoalReplay: dummy, showMode: dummy, classicMode: () => false,
     stopFanfare: dummy, gameAudio: () => null, buildTeam: dummy,
@@ -198,9 +199,10 @@ test('post-goal celebration simulation cannot alter the next kickoffs meter or g
   const dummy = () => {};
   const context = {
     P, ububallMatch,
-    clearEffects: dummy, kickoffGlow: 0, netFire: null, stats: Array.from({ length: 6 }, () => normal),
-    matchMode: 'standard', matchRules: ububallRules.builtIn('standard'), teamEntries: practice, classicMode: () => false,
-    resolveEquippedSuper: () => null, anonymousName: i => `Anon ${i}`, anonymousNames: false,
+    clearEffects: dummy, fieldEffects: { kickoffGlow: 0, netFire: null }, stats: Array.from({ length: 6 }, () => normal),
+    fieldView: { mode: 'standard', rules: ububallRules.builtIn('standard'), entries: practice, anonymous: false, bodies: P.kickoff() },
+    classicMode: () => false,
+    resolveEquippedSuper: () => null, anonymousName: i => `Anon ${i}`,
     shownSim: () => context.simBodies, shownSeat: () => 0,
     playSegments: [], elapsed: 10, roundTurns: 1, play: ububallMatch.newPlay(),
     tally: ububallMatch.newTally(), ballOnFire: () => false, lightNet: dummy, quench: dummy,
@@ -209,16 +211,16 @@ test('post-goal celebration simulation cannot alter the next kickoffs meter or g
     celebrate: dummy, popup: dummy, queueSummary: dummy, recording: null, clearActiveMatch: dummy,
     goalTab: dummy, say: dummy, loopFanfare: dummy, sync: dummy, draw: dummy, callText: () => '',
     $: () => ({ disabled: false, textContent: '', onclick: null }),
-    scores: [0, 0], bodies: P.kickoff(), simBodies, authoritativeBodies: null, postGoal: null, scoringPlayer: null, phase: 'play', performance
+    scores: [0, 0], simBodies, authoritativeBodies: null, postGoal: null, scoringPlayer: null, phase: 'play', performance
   };
 
   const env = ububallPlayback.bindMatchHarness(context);
   env.finishTurn(0);
   assert.equal(context.authoritativeBodies[0].meter, 50);
 
-  context.bodies[0].meter = 99;
-  context.bodies[1].meter = 88;
-  context.bodies[0].stunned = true;
+  context.fieldView.bodies[0].meter = 99;
+  context.fieldView.bodies[1].meter = 88;
+  context.fieldView.bodies[0].stunned = true;
   context.postGoal.sim[0].meter = 99;
   context.postGoal.sim[1].meter = 88;
   context.postGoal.sim[0].stunned = true;
@@ -280,7 +282,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
     classicMode: () => false, buildTeam: dummy, dirtyPrediction: dummy,
     endGoalReplay: () => { endedGoalReplays++; context.goalReplay = null; },
     stopFanfare: dummy, clearEffects: dummy,
-    trailPositions: () => context.bodies.map(b => ({ x: b.x, y: b.y })),
+    trailPositions: () => context.fieldView.bodies.map(b => ({ x: b.x, y: b.y })),
     clearDiscontinuousTrails: dummy,
     recordSegment: dummy, saveEvent: (tick, e) => ({ tick, ...e }),
     clockNow: () => 0, sheetOpen: () => false, idlePlan: () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false }),
@@ -289,23 +291,24 @@ test('online seat-1 replay transition preserves display identity, local roster, 
     creditSave: dummy, celebrate: dummy, ballOnFire: () => false, lightNet: dummy,
     queueSummary: dummy, goalTab: dummy, callText: () => '', honourText: () => '', loopFanfare: dummy,
     resolveEquippedSuper: (entry, i) => entry?.equippedSuper || P.SUPERS[i % P.SUPERS.length],
-    anonymousName: i => `Anon ${i}`, anonymousNames: false,
+    anonymousName: i => `Anon ${i}`,
     replayStore: { add: () => Promise.resolve(1) },
     replayFx: { hit: dummy, wall: dummy, shock: dummy, super: dummy },
     guides: { moves: false, trails: false },
     onlinePhase: 'plan', onlineRoster: '', onlineTurn: 0, onlineDisconnected: false,
     onlineReplay: null, recording: null, recordingOnline: false,
     goalReplay: null, goalReplayAt: 0, scoringPlayer: null, theater: null, postGoal: null,
-    matchMode: 'standard', matchRules: ububallRules.builtIn('standard'), roster: [...savedLocalRoster], teamEntries: [], stats: [],
+    fieldView: { mode: 'standard', rules: ububallRules.builtIn('standard'), entries: [], anonymous: false, bodies: P.kickoff() },
+    roster: [...savedLocalRoster], stats: [],
     plans: Array.from({ length: 3 }, () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false })),
-    scores: [0, 0], turn: 1, phase: 'plan', drag: null, kickoffGlow: 0,
+    scores: [0, 0], turn: 1, phase: 'plan', drag: null, fieldEffects: { kickoffGlow: 0 },
     fouls: ububallMatch.newFouls(), dirtyMeters: new Set(),
-    bodies: P.kickoff(), simBodies: P.kickoff(),
+    simBodies: P.kickoff(),
     online: { active: true, spectating: false, now: () => nowMs, state: null }
   };
 
   const env = ububallPlayback.bindMatchHarness(context);
-  const displayRefs = [...context.bodies];
+  const displayRefs = [...context.fieldView.bodies];
   assert.equal(env.onlineCallbacks.cpuActive(), true);
 
   // 1. Seat-1 resolving state: mirrored coordinates, no presentation keys in simBodies, local roster preserved
@@ -341,9 +344,9 @@ test('online seat-1 replay transition preserves display identity, local roster, 
   assert.deepEqual([...context.scores], [0, 0], 'pre-goal score held before goal tick');
   for (let i = 0; i < 7; i++) {
     assert.equal('name' in context.onlineReplay.simBodies[i], false);
-    assert.equal(context.bodies[i], displayRefs[i]);
+    assert.equal(context.fieldView.bodies[i], displayRefs[i]);
   }
-  assert.equal(context.bodies[0].x, 1000 - context.onlineReplay.simBodies[3].x);
+  assert.equal(context.fieldView.bodies[0].x, 1000 - context.onlineReplay.simBodies[3].x);
 
   // 2. Step past replay ticks -> goalPlayed updates score to [1, 0] for seat 1, fouls flipped
   nowMs = 1000 + Math.ceil((ticks + 2) * P.DT * 1000);
@@ -351,7 +354,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
   assert.equal(context.onlineReplay.currentTick, ticks);
   assert.equal(context.onlineReplay.goalPlayed, true);
   assert.deepEqual([...context.scores], [1, 0]);
-  assert.equal(context.bodies[0].x, 1000 - postTurnBodies[3].x);
+  assert.equal(context.fieldView.bodies[0].x, 1000 - postTurnBodies[3].x);
   assert.deepEqual([...context.fouls.crease], [false, true]);
   assert.equal(context.fouls.corner, 3);
 
@@ -395,10 +398,10 @@ test('online seat-1 replay transition preserves display identity, local roster, 
   assert.equal(context.phase, 'plan');
   assert.equal(context.onlineReplay, null);
   assert.ok(Math.abs(context.plans[0].angle - 1.5 * Math.PI) < 1e-9);
-  assert.equal(context.bodies[0].superArm, true);
-  for (let i = 0; i < 7; i++) assert.equal(context.bodies[i], displayRefs[i]);
-  assert.equal(context.bodies[0].x, 1000 - kickoffBodies[3].x);
-  assert.equal(context.bodies[0].y, 600 - kickoffBodies[3].y);
+  assert.equal(context.fieldView.bodies[0].superArm, true);
+  for (let i = 0; i < 7; i++) assert.equal(context.fieldView.bodies[i], displayRefs[i]);
+  assert.equal(context.fieldView.bodies[0].x, 1000 - kickoffBodies[3].x);
+  assert.equal(context.fieldView.bodies[0].y, 600 - kickoffBodies[3].y);
 });
 
 test('straight vertical shots skip threat simulation, but curved shots do not', () => {
