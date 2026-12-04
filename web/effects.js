@@ -1856,7 +1856,7 @@
           id: 'stage-mint-scamper',
           title: 'Ubu Mint Spotlights, Charged & Special Packs, Reveal & Scamper (`mintLights`, `playPack`)',
           when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1–5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
-          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) leak pressurized Volt (`#0066FF`) seam/crack light, electric sparks, micro-arcs, and Volt-tinted spotlights; silhouetted Charged ubus crackle with Volt arcs while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
+          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) flash forked Volt discharges along closed seams until the wrapper separates. Silhouetted Charged ubus flicker with fine rim arcs while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
           soundLabel: 'Play pack sound',
           variants: [
             { id: 'scamper-5', label: '5-Ubu Reveal + Scamper' },
@@ -2540,15 +2540,7 @@
         btn.style.setProperty('--ubu-size', (count === 3 ? 8.2 : 7.0) + '%');
         const svg = ubuRender.spriteImg ? ubuRender.spriteImg(entry.model, 'mint-ubu-svg', 256) : ubuRender(entry.model, 'mint-ubu-svg');
         btn.append(svg);
-        if (charged) {
-          const NS = 'http://www.w3.org/2000/svg';
-          const fx = doc.createElement('span'); fx.className = 'ubu-charge-fx';
-          const arcSvg = doc.createElementNS(NS, 'svg'); arcSvg.setAttribute('viewBox', '-64 -64 128 128');
-          ['M-50 -16 L-58 -26 L-46 -36 L-52 -46 L-36 -52', 'M34 -48 L46 -55 L42 -39 L55 -34 L48 -20', 'M46 18 L57 28 L44 37 L50 48 L34 52'].forEach((d, k) => {
-            const p = doc.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', `volt-arc volt-arc-${k + 1}`); arcSvg.append(p);
-          });
-          fx.append(arcSvg); btn.append(fx);
-        }
+        if (charged) btn.append(createPackScene.makeElectricArcs('ubu-charge-fx'));
         host.append(btn);
         const silColor = charged && material ? '#d9ecff' : charged ? '#8ec0ff' : material ? '#fff0c2' : '#ffecd2';
         return { el: btn, color: entry.model.attributes.background.hex || '#ffecd2', silColor, charged, material, x: xs[i] };

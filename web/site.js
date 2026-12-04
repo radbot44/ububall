@@ -50,37 +50,6 @@
     if (material) return '#fff0c2';
     return '#ffecd2';
   }
-  function makeElectricArcs(className) {
-    const wrap = document.createElement('span');
-    wrap.className = className;
-    wrap.setAttribute('aria-hidden', 'true');
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '-64 -64 128 128');
-    svg.setAttribute('aria-hidden', 'true');
-    const arcs = [
-      'M-50 -16 L-58 -26 L-46 -36 L-52 -46 L-36 -52',
-      'M34 -48 L46 -55 L42 -39 L55 -34 L48 -20',
-      'M46 18 L57 28 L44 37 L50 48 L34 52',
-      'M-34 48 L-46 54 L-41 38 L-54 31 L-47 18'
-    ];
-    arcs.forEach((d, idx) => {
-      const path = document.createElementNS(NS, 'path');
-      path.setAttribute('d', d);
-      path.setAttribute('class', `volt-arc volt-arc-${idx + 1}`);
-      svg.append(path);
-    });
-    [[-56, -4], [4, -58], [58, -2], [-4, 57]].forEach(([cx, cy], idx) => {
-      const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('cx', String(cx));
-      dot.setAttribute('cy', String(cy));
-      dot.setAttribute('r', '2.4');
-      dot.setAttribute('class', `volt-spark volt-spark-${idx + 1}`);
-      svg.append(dot);
-    });
-    wrap.append(svg);
-    return wrap;
-  }
   function makeMaterialSparkles(className, count = 3) {
     const wrap = document.createElement('span');
     wrap.className = className;
@@ -748,7 +717,7 @@
     card.classList.toggle('is-charged-ubu', chargedUbu);
     card.classList.toggle('is-material-ubu', materialUbu);
     if (firstOpen && (chargedUbu || materialUbu)) card.classList.add('is-first-open');
-    if (chargedUbu) art.append(makeElectricArcs('card-art-charge-fx'));
+    if (chargedUbu) art.append(createPackScene.makeElectricArcs('card-art-charge-fx'));
     if (materialUbu) art.append(makeMaterialSparkles('card-art-material-fx', 4));
     let abilityEl = null;
     if (abilityRes) {
@@ -757,7 +726,7 @@
       const abilityCaption = document.createElement('span'), abilityValue = document.createElement('strong');
       abilityCaption.textContent = 'Ability'; abilityValue.textContent = ubuList.rarityScore(abilityRes.percentile);
       abilityEl.append(abilityCaption, abilityValue);
-      if (chargedUbu && firstOpen) abilityEl.append(makeElectricArcs('ledge-charge-fx'));
+      if (chargedUbu && firstOpen) abilityEl.append(createPackScene.makeElectricArcs('ledge-charge-fx'));
     }
     const rarityEl = document.createElement('div'); rarityEl.className = 'card-rarity';
     if (materialUbu) rarityEl.classList.add('is-material');
@@ -880,7 +849,7 @@
         btn.classList.toggle('is-charged', charged);
         btn.classList.toggle('is-material', material);
         btn.append(ubuRender(item.model, 'mint-ubu-svg'));
-        if (charged) btn.append(makeElectricArcs('ubu-charge-fx'));
+        if (charged) btn.append(createPackScene.makeElectricArcs('ubu-charge-fx'));
         if (material) btn.append(makeMaterialSparkles('ubu-material-fx', 3));
         btn.addEventListener('click', () => {
           if (busy) return;
@@ -2036,6 +2005,7 @@
       picking = false;
       packScene = choiceViews[index].scene;
       $('pack-choices').classList.add('choosing');
+      if (charge) mintLights.setSpots([]);
       const opening = packScene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
       if (packScene?.awaitingTap()) {
         const button = choiceViews[index].button;
