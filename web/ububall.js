@@ -43,11 +43,8 @@
   const clockNow = () => state.videoClock ?? state.activePlayback?.clock ?? performance.now();
   const cpuClient = createCPUClient();
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
-  // cpuRules: the custom rules of the CPU match (New match → Custom), or null for cpuMode's built-in ones.
-  let cpuRules = null;
-  let cpuGeneration = 0, cpuReady = Promise.resolve(), cpuDone = false, cpuLevel = 'medium', cpuMode = 'standard', cpuMatchSeed = (Math.random() * 0x100000000) >>> 0;
-  // The home screen demo (CPU against CPU) plays silently.
-  let demo = false, demoLevels = ['medium', 'hard'], demoRun = 0, demoGame = 0;
+  // Counts demo games, so a demo turn still planning for an earlier game is dropped.
+  let demoGame = 0;
   const demoClient = createCPUClient(), DEMO_STOP = Symbol('demo stopped');
   let soundVolume = 80;
   let musicVolume = 80;
@@ -65,7 +62,7 @@
   } catch {}
   const bench = typeof window !== 'undefined' && (window.__ubuBench || /[?&]bench(?:=|&|$)/i.test(location.search || ''))
     ? (window.__ubuBench ||= { flags: {}, rec: null }) : null;
-  const gameAudio = () => bench?.flags.noAudio ? null : (state.videoAudio || state.activePlayback?.audio || (demo ? null : window.ubuAudio));
+  const gameAudio = () => bench?.flags.noAudio ? null : (state.videoAudio || state.activePlayback?.audio || (state.demo ? null : window.ubuAudio));
   // What the match's rules play like: no supers (Classic), a planning clock (Blitz), timed turns (Pulse).
   const classicMode = () => !ububallMatch.supersOn(fieldView.rules);
   const blitzMode = () => ububallMatch.planningMilliseconds(fieldView.rules) !== null;
@@ -256,17 +253,19 @@
   let foulInfo = null, foulInfoKey = '', foulBox = null, fieldBox = null, tapGuards = false;
   let setupFor = 'cpu', changedSlot = -1, lobbyView = null, savedTeams = null, teamIndex = -1, lineupMove = null, lobbyGeneration = 0, rulesGameNumber = 0, fullscreenRequest = null;
   const quickPlayKey = 'ububall-last-cpu-setup';
-  let lastCpuSetup = null;
-  try {
-    const saved = JSON.parse(localStorage.getItem(quickPlayKey));
-    if (saved && VALID_CPU_LEVELS.includes(saved.level) && ububallMatch.MODES.includes(saved.mode) &&
-        Array.isArray(saved.team) && saved.team.length >= 1 && saved.team.length <= 8 &&
-        saved.team.every(entry => entry && typeof entry.key === 'string')) {
-      saved.rules = saved.rules ? ububallRules.resolve(saved.rules) : null;
-      const expectedCount = saved.rules ? ububallMatch.rosterLayout(saved.rules).counts[0] : 3;
-      if (saved.team.length === expectedCount) lastCpuSetup = saved;
-    }
-  } catch {}
+  function readLastCpuSetup() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(quickPlayKey));
+      if (saved && VALID_CPU_LEVELS.includes(saved.level) && ububallMatch.MODES.includes(saved.mode) &&
+          Array.isArray(saved.team) && saved.team.length >= 1 && saved.team.length <= 8 &&
+          saved.team.every(entry => entry && typeof entry.key === 'string')) {
+        saved.rules = saved.rules ? ububallRules.resolve(saved.rules) : null;
+        const expectedCount = saved.rules ? ububallMatch.rosterLayout(saved.rules).counts[0] : 3;
+        if (saved.team.length === expectedCount) return saved;
+      }
+    } catch {}
+    return null;
+  }
   // The rules a CPU setup plays: its custom rules, or its mode's built-in ones.
   const setupRules = setup => setup?.rules ?? ububallRules.builtIn(setup?.mode ?? 'standard');
   const state = createMatchSession({
@@ -301,6 +300,8 @@
     get deviceHeight() { return deviceHeight; }, set deviceHeight(v) { deviceHeight = v; },
     get visibleRinkHeight() { return typeof visibleRinkHeight !== 'undefined' ? visibleRinkHeight : 600; }, set visibleRinkHeight(v) { visibleRinkHeight = v; },
     shownScores,
+    cpuMatchSeed: (Math.random() * 0x100000000) >>> 0,
+    lastCpuSetup: readLastCpuSetup(),
     roster: guestTeam,
     draft: [...guestTeam],
     cpuTeam: cpuStarters,
@@ -322,17 +323,6 @@
     get shot() { return shot; }, set shot(v) { shot = v; },
     cpuClient,
     inDiscord,
-    get cpuGeneration() { return cpuGeneration; }, set cpuGeneration(v) { cpuGeneration = v; },
-    get cpuLevel() { return cpuLevel; }, set cpuLevel(v) { cpuLevel = v; },
-    get cpuMode() { return cpuMode; }, set cpuMode(v) { cpuMode = v; },
-    get cpuRules() { return cpuRules; }, set cpuRules(v) { cpuRules = v; },
-    get cpuDone() { return cpuDone; }, set cpuDone(v) { cpuDone = v; },
-    get cpuReady() { return cpuReady; }, set cpuReady(v) { cpuReady = v; },
-    get cpuMatchSeed() { return cpuMatchSeed; }, set cpuMatchSeed(v) { cpuMatchSeed = v; },
-    get demo() { return demo; }, set demo(v) { demo = v; },
-    get demoLevels() { return demoLevels; }, set demoLevels(v) { demoLevels = v; },
-    get demoRun() { return demoRun; }, set demoRun(v) { demoRun = v; },
-    get demoGame() { return demoGame; }, set demoGame(v) { demoGame = v; },
     DEMO_STOP,
     get planDeadline() { return planDeadline; }, set planDeadline(v) { planDeadline = v; },
     get planPausedAt() { return planPausedAt; }, set planPausedAt(v) { planPausedAt = v; },
@@ -508,8 +498,7 @@
     get savedTeams() { return savedTeams; }, set savedTeams(v) { savedTeams = v; },
     get teamIndex() { return teamIndex; }, set teamIndex(v) { teamIndex = v; },
     get rosterSlot() { return rosterSlot; }, set rosterSlot(v) { rosterSlot = v; },
-    get lastCpuSetup() { return lastCpuSetup; }, set lastCpuSetup(v) { lastCpuSetup = v; },
-    get ballisticAvailable() { return lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(setupRules(lastCpuSetup)); },
+    get ballisticAvailable() { return state.lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(setupRules(state.lastCpuSetup)); },
     get rulesGameNumber() { return rulesGameNumber; }, set rulesGameNumber(v) { rulesGameNumber = v; },
     get fullscreenRequest() { return fullscreenRequest; }, set fullscreenRequest(v) { fullscreenRequest = v; },
     fitScorebug: (...a) => fitScorebug(...a),
@@ -759,14 +748,14 @@
   }
   function maybeAutoIdleTurn() {
     cancelAutoIdleTurn();
-    if (state.online?.active || demo || state.theater || state.phase !== 'plan') return;
+    if (state.online?.active || state.demo || state.theater || state.phase !== 'plan') return;
     if (!ububallMatch.teamUnavailable(state.simBodies, 0)) return;
-    const gen = cpuGeneration;
+    const gen = state.cpuGeneration;
     planBanner = banner('All ubus out · idle turn', 1200, 'plan');
     say('All your ubus are out this turn — advancing automatically…');
     idleTurnTimer = setTimeout(() => {
       idleTurnTimer = 0;
-      if (gen !== cpuGeneration || state.phase !== 'plan' || state.online?.active || demo || state.theater) return;
+      if (gen !== state.cpuGeneration || state.phase !== 'plan' || state.online?.active || state.demo || state.theater) return;
       if (!ububallMatch.teamUnavailable(state.simBodies, 0)) return;
       $('launch').click();
     }, 750);
@@ -777,7 +766,7 @@
     startPlanClock();
     const ownCount = matchLayout().counts[0];
     if (state.selected >= ownCount) state.selected = 0;
-    const allOut = !state.online?.active && !demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, 0);
+    const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, 0);
     if (!state.online?.active && !allOut && !(pulseMode() && state.roundTurns > 0)) planBanner = banner('Plan your shot…', 1300, 'plan');
     state.plans = Array.from({ length: ownCount }, (_, i) => keepGuard && !allOut && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan());
     prepareCPU(); // Snapshot before any human planning input.
@@ -1293,7 +1282,7 @@
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
       const sName = s.displayName || s.name;
-      if (!superHintSeen && !demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
+      if (!superHintSeen && !state.demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
         superHintSeen = true;
         superHintFor = curB;
         try { localStorage.setItem('ububall-super-hint', 'seen'); } catch {}
@@ -1850,7 +1839,7 @@
   })();
   addEventListener('pagehide', () => {
     flushScheduledSave();
-    if (state.recording && !demo && (state.online?.active || inDiscord)) saveRecording();
+    if (state.recording && !state.demo && (state.online?.active || inDiscord)) saveRecording();
     presenter.dispose?.();
   });
   // Guides, remembered on this device and set from the pause menu or the replay viewer: Moves draws each
@@ -1981,12 +1970,12 @@
     if (state.phase !== 'plan') return;
     cancelAutoIdleTurn();
     closeFirstTurnGuide(true);
-    const generation = cpuGeneration;
+    const generation = state.cpuGeneration;
     stopGuardSettle();
     fieldEffects.guardSetTimes?.clear();
     state.phase = 'cpu-wait'; drag = null; sync(); say('CPU is finishing its plan…');
-    await cpuReady;
-    if (generation !== cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
+    await state.cpuReady;
+    if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
     if ($('field-spin').contains(document.activeElement)) document.activeElement.blur();
     gameAudio()?.stop();
     drag = null;
@@ -2001,7 +1990,7 @@
     ububallMatch.physics(P, fieldView.rules).startTurn(state.simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(state.simBodies, 0);
     elapsed = accumulator = 0; state.phase = 'play'; sync(); say('Turn in motion…');
-    if (!demo && shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
+    if (!state.demo && shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
   };
   const { cancelScheduledSave, flushScheduledSave, scheduleSaveActiveMatch } = bindSpinSlider({ state });
   for (const [id, delta] of [['spin-less', -.1], ['spin-more', .1]]) {
@@ -2072,7 +2061,7 @@
   };
   const replaySkip = $('skip-goal-replay');
   replaySkip.onclick = async () => {
-    if (!state.goalReplay || demo) return;
+    if (!state.goalReplay || state.demo) return;
     if (state.online?.active) {
       try { await state.online.skipReplay(); } catch (error) { say(error.message); }
     } else if (state.phase === 'over') {
@@ -2476,7 +2465,7 @@
     const entries = await accountTeam();
     if (!entries || state.online?.active || !onGuestTeam()) return;
     state.draft = entries;
-    if (demo) newDemoGame(entries); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
+    if (state.demo) newDemoGame(entries); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
     updateHome();
   }
   // A signed-in player always fields their own ubus. Nothing starts until they have them.
@@ -2779,7 +2768,7 @@
   }
   // A resumed Ballistic match whose rules no model here covers asks before playing on against Ububall God.
   async function confirmResumedBallistic() {
-    if (cpuLevel !== 'ballistic' || await checkBallistic(fieldView.rules).catch(() => false) || cpuLevel !== 'ballistic') return;
+    if (state.cpuLevel !== 'ballistic' || await checkBallistic(fieldView.rules).catch(() => false) || state.cpuLevel !== 'ballistic') return;
     const dialog = gameUi.blocking({
       title: 'Ballistic unavailable',
       message: 'This match was against Ballistic, but no Ballistic model on this device covers its rules. Continue the match against Ububall God?',
@@ -2787,7 +2776,7 @@
       onConfirm: () => {
         dialog.close();
         dialog.remove();
-        cpuLevel = 'god';
+        state.cpuLevel = 'god';
         const radio = document.querySelector('input[name="cpu-level"][value="god"]');
         if (radio) radio.checked = true;
         if (state.phase === 'plan') saveActiveMatch();
@@ -2804,8 +2793,8 @@
     if (setupFor === 'cpu') void checkBallistic(chosenRules());
   });
   // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
-  function openSetup(step, purpose = 'cpu', mode = cpuRules || !lastCpuSetup?.rules ? cpuMode : lastCpuSetup.mode, level = cpuLevel,
-    team = state.roster, rules = purpose === 'cpu' ? cpuRules ?? lastCpuSetup?.rules ?? null : null) {
+  function openSetup(step, purpose = 'cpu', mode = state.cpuRules || !state.lastCpuSetup?.rules ? state.cpuMode : state.lastCpuSetup.mode, level = state.cpuLevel,
+    team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null) {
     setQuickPlayStatus('');
     setupFor = purpose; resetSetupSlots();
     setupOpponents = purpose === 'cpu' ? starterEntries('cpu', 'CPU ubu', ububallRules.MAX_TEAM_SIZE) : null;
@@ -2917,7 +2906,7 @@
     if (setupFor === 'pick') {
       closeSheet();
       rememberTeam();
-      if (demo) newDemoGame(state.draft); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
+      if (state.demo) newDemoGame(state.draft); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
       return;
     }
     await startFromSetup($('start-match'));
@@ -2956,17 +2945,17 @@
     state.draft = team.map((entry, idx) => ({ ...entry, key: entry.key || `custom-${idx}`, label: entry.label || 'Custom ubu' }));
     state.roster = [...state.draft];
     rememberTeam();
-    cpuMode = mode;
-    cpuRules = rules;
-    cpuLevel = level;
-    lastCpuSetup = {
+    state.cpuMode = mode;
+    state.cpuRules = rules;
+    state.cpuLevel = level;
+    state.lastCpuSetup = {
       mode, level, rules,
       team: state.draft.map(entry => ({
         key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, label: entry.label,
         equippedSuper: entry.equippedSuper ? { id: entry.equippedSuper.id } : null
       }))
     };
-    try { localStorage.setItem(quickPlayKey, JSON.stringify(lastCpuSetup)); } catch {}
+    try { localStorage.setItem(quickPlayKey, JSON.stringify(state.lastCpuSetup)); } catch {}
     newMatch(true, state.draft, { opponents });
     enterMatch();
     state.online?.contextChanged();
@@ -3031,7 +3020,7 @@
       const tempTeam = onGuestTeam() || state.roster.some(entry => !entry?.key || entry.key.startsWith('replay-'));
       if (state.online?.active || (signedIn() && tempTeam)) team = signedIn() ? await accountTeam() : guestTeam;
       if (location.pathname === '/' && !sheetOpen()) {
-        openSetup('mode', 'cpu', lastCpuSetup?.mode, lastCpuSetup?.level, team || [null, null, null]);
+        openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null]);
       }
     } catch (error) {
       await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
@@ -3069,7 +3058,7 @@
     setQuickPlayStatus('');
     try {
       if (!await ownTeamReady() || !stillValid()) return;
-      const saved = lastCpuSetup;
+      const saved = state.lastCpuSetup;
       if (!saved) { startCpuMatch(state.roster, 'standard', 'easy'); return; }
       const inlineSetup = saved.team.some(entry => Boolean(entry.dna) || entry.key?.startsWith('guest-') || entry.key?.startsWith('replay-') || entry.key?.startsWith('custom-'));
       const guestSetup = saved.team.every(entry => Boolean(entry.key?.startsWith('guest-')));
@@ -3123,7 +3112,7 @@
       startCpuMatch(team, saved.mode, saved.level, saved.rules);
     } catch {
       if (stillValid()) {
-        openSetup('team', 'cpu', lastCpuSetup?.mode, lastCpuSetup?.level);
+        openSetup('team', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level);
         $('roster-status').textContent = 'Your last team is unavailable. Choose a team to start.';
       }
     } finally {
@@ -3191,7 +3180,7 @@
     else if (state.phase === 'plan') maybeAutoIdleTurn();
     if (restoredMatch) void confirmResumedBallistic();
     if (isMatchShot()) fitOrientation();
-    if (!restoredMatch && lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(lastCpuSetup));
+    if (!restoredMatch && state.lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(state.lastCpuSetup));
     const initRink = targetRinkFor(shot);
     if (initRink) { fieldView.rinkOverride = initRink; draw(); }
   } else if (history.state?.match) {
@@ -3297,25 +3286,25 @@
     let left = ms;
     while (until ? !until() : left > 0) {
       await new Promise(resolve => setTimeout(resolve, 100));
-      if (run !== demoRun) throw DEMO_STOP;
+      if (run !== state.demoRun) throw DEMO_STOP;
       if (!demoPaused()) left -= 100;
     }
   }
   function newDemoGame(team = state.roster) {
-    demoLevels = Math.random() < .5 ? ['hard', 'medium'] : ['medium', 'hard'];
+    state.demoLevels = Math.random() < .5 ? ['hard', 'medium'] : ['medium', 'hard'];
     demoGame++; hideFinger(); newMatch(false, team);
     $('home-label').textContent = 'Saffron'; $('opponent-label').textContent = 'Amethyst';
     showMode(fieldView.rules);
   }
   function startDemo() {
-    if (demo || !isHomeShot() || matchInProgress() || state.online?.active) return;
-    demo = true; document.body.classList.add('demo-match'); setPortrait(false);
+    if (state.demo || !isHomeShot() || matchInProgress() || state.online?.active) return;
+    state.demo = true; document.body.classList.add('demo-match'); setPortrait(false);
     newDemoGame(); updateHome();
-    void demoLoop(++demoRun);
+    void demoLoop(++state.demoRun);
   }
   function stopDemo() {
-    if (!demo) return;
-    demo = false; demoRun++; demoClient.cancel(); demoClient.dispose?.(); hideFinger();
+    if (!state.demo) return;
+    state.demo = false; state.demoRun++; demoClient.cancel(); demoClient.dispose?.(); hideFinger();
     document.body.classList.remove('demo-match');
     $('home-label').textContent = 'You'; $('opponent-label').textContent = 'CPU';
   }
@@ -3345,10 +3334,10 @@
   async function demoPlanTurn(run) {
     const game = demoGame, t = state.turn, current = () => game === demoGame && state.phase === 'plan' && state.turn === t;
     const planning = demoClient.plan({ version: ububallMatch.VERSION, rules: fieldView.rules, bodies: state.simBodies, stats: state.stats, scores: state.scores, turn: state.turn, fouls: state.fouls, clock: state.matchTicks, roundTurns: state.roundTurns, play: ububallMatch.newPlay(state.play, matchLayout().skaters) },
-      { level: demoLevels[0], seed: state.turn }, 0);
+      { level: state.demoLevels[0], seed: state.turn }, 0);
     await planBanner; await demoWait(run, 600);
     const result = await planning;
-    if (run !== demoRun) throw DEMO_STOP;
+    if (run !== state.demoRun) throw DEMO_STOP;
     if (!result || result.error || !current()) return;
     for (let i = 0; i < result.plans.length; i++) {
       await demoAim(run, i, result.plans[i], current);

@@ -268,13 +268,15 @@
       cpuGeneration: 0,
       cpuLevel: 'medium',
       cpuMode: 'standard',
+      // The custom rules of the CPU match (New match → Custom), or null for cpuMode's built-in ones.
+      cpuRules: null,
       cpuDone: false,
       cpuReady: Promise.resolve(),
       cpuMatchSeed: 0,
+      // The home screen demo (CPU against CPU) plays silently.
       demo: false,
       demoLevels: ['medium', 'hard'],
       demoRun: 0,
-      demoGame: 0,
       DEMO_STOP: null,
       inDiscord: false,
       planDeadline: 0,
