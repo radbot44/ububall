@@ -31,10 +31,9 @@
   let rosterSlot = 0;
   const idlePlan = () => ({ angle: 0, power: 0, spin: 0, guard: false });
   fieldView.bodies = P.kickoff();
-  let elapsed = 0, accumulator = 0, lastTime = 0, drag = null, dragMode = null, dragDirty = false, drawingDragFrame = false, skaters = [];
+  let elapsed = 0, accumulator = 0, lastTime = 0, skaters = [];
   fieldView.portrait = false;
   fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
-  let planDeadline = 0, planPausedAt = null;
   fieldView.anonymous = false;
   let restoredMatch = false;
   let shot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home'), returnShot = inDiscord ? 'lobby' : 'home', returnPortrait = false, handoffToMatch = false;
@@ -133,27 +132,22 @@
     tab.classList.add('show');
     bugTabTimer = setTimeout(() => { tab.classList.remove('show'); bugTabTimer = setTimeout(nextBugTab, 300); }, 2600);
   }
-  let arrowGrab = null, dragStart = null, dragStartClient = null, dragClient = null, dragPointerType = '', dragMoved = false, dragMaxTravel = 0, dragLiftPx = 0, spinDrag = null;
-  let pullBehind = false;
-  try { pullBehind = localStorage.getItem('ububall-aim-style') === 'pull'; } catch {}
+  // Whether a saved setting has this value (false when storage is unavailable).
+  const storedIs = (key, value) => { try { return localStorage.getItem(key) === value; } catch { return false; } };
   const firstTurnKey = 'ububall-first-turn-guide';
-  let firstTurnSeen = false;
   let superHintSeen = false, superHintFor = null;
   try { superHintSeen = localStorage.getItem('ububall-super-hint') === 'seen'; } catch {}
-  let firstTurnStep = null, firstTurnStarted = null;
-  try { firstTurnSeen = localStorage.getItem(firstTurnKey) === 'seen'; } catch {}
-  // The floating spin slider: off by default (can be enabled in settings).
-  let spinSlider = false;
-  try { spinSlider = localStorage.getItem('ububall-spin-slider') === 'on'; } catch {}
   // Touch aiming aid on phone screens (Drag arrow scheme): 'offset' (Above finger, default), 'magnifier', or 'off'.
   const TOUCH_AIM_MODES = ['offset', 'magnifier', 'off'];
   const TOUCH_AIM_LABELS = { offset: 'Above finger', magnifier: 'Magnifier', off: 'Off' };
-  let touchAim = 'offset';
-  try {
-    const savedTouchAim = localStorage.getItem('ububall-touch-aim');
-    if (TOUCH_AIM_MODES.includes(savedTouchAim)) touchAim = savedTouchAim;
-    else if (localStorage.getItem('ububall-aim-magnifier') === 'on') touchAim = 'magnifier';
-  } catch {}
+  function readTouchAim() {
+    try {
+      const savedTouchAim = localStorage.getItem('ububall-touch-aim');
+      if (TOUCH_AIM_MODES.includes(savedTouchAim)) return savedTouchAim;
+      if (localStorage.getItem('ububall-aim-magnifier') === 'on') return 'magnifier';
+    } catch {}
+    return 'offset';
+  }
   // Pause menu settings: each button shows its options in a segmented pill; clicking a segment picks it and clicking the row cycles it.
   function setSettingPill(el, value) {
     if (!el) return;
@@ -174,15 +168,6 @@
     el.setAttribute('aria-pressed', String(Boolean(on)));
     setSettingPill(el, on ? 'on' : 'off');
   }
-  setSettingPill($('setting-aim'), pullBehind ? 'pull' : 'drag');
-  $('setting-aim').onclick = e => {
-    const picked = clickedSettingValue(e);
-    pullBehind = picked ? picked === 'pull' : !pullBehind;
-    try { localStorage.setItem('ububall-aim-style', pullBehind ? 'pull' : 'drag'); } catch {}
-    setSettingPill($('setting-aim'), pullBehind ? 'pull' : 'drag');
-    updateFirstTurnGuide();
-    updateAimLoupe();
-  };
   const stadium = document.querySelector('.stadium');
   const stageArea = document.querySelector('.stadium-stage-area');
   const spinLayer = document.createElement('div'); spinLayer.className = 'spin-layer';
@@ -250,7 +235,7 @@
   const restoreEntry = saved => decodeSavedEntry(P, ubu, saved, resolveEquippedSuper);
   let cameraMove = null, cameraDone = Promise.resolve(), resolveCameraDone = null, cameraStepRaf = 0, pendingExitCollection = null, afterCollectionShrink = null;
   let collectionShownLength = 1000, collectionTargetLength = 1000, collectionLengthRaf = 0, collectionRotateHold = false, collectionLengthOverride = null, collectionShrinkingBox = null, collectionLayout = null, collectionScrollRaf = 0;
-  let foulInfo = null, foulInfoKey = '', foulBox = null, fieldBox = null, tapGuards = false;
+  let fieldBox = null;
   let setupFor = 'cpu', changedSlot = -1, lobbyView = null, savedTeams = null, teamIndex = -1, lineupMove = null, lobbyGeneration = 0, rulesGameNumber = 0, fullscreenRequest = null;
   const quickPlayKey = 'ububall-last-cpu-setup';
   function readLastCpuSetup() {
@@ -300,6 +285,10 @@
     get deviceHeight() { return deviceHeight; }, set deviceHeight(v) { deviceHeight = v; },
     get visibleRinkHeight() { return typeof visibleRinkHeight !== 'undefined' ? visibleRinkHeight : 600; }, set visibleRinkHeight(v) { visibleRinkHeight = v; },
     shownScores,
+    pullBehind: storedIs('ububall-aim-style', 'pull'),
+    firstTurnSeen: storedIs(firstTurnKey, 'seen'),
+    spinSlider: storedIs('ububall-spin-slider', 'on'),
+    touchAim: readTouchAim(),
     cpuMatchSeed: (Math.random() * 0x100000000) >>> 0,
     lastCpuSetup: readLastCpuSetup(),
     roster: guestTeam,
@@ -315,24 +304,13 @@
     get elapsed() { return elapsed; }, set elapsed(v) { elapsed = v; },
     get accumulator() { return accumulator; }, set accumulator(v) { accumulator = v; },
     get lastTime() { return lastTime; }, set lastTime(v) { lastTime = v; },
-    get drag() { return drag; }, set drag(v) { drag = v; },
-    get dragDirty() { return dragDirty; }, set dragDirty(v) { dragDirty = v; },
-    get drawingDragFrame() { return drawingDragFrame; }, set drawingDragFrame(v) { drawingDragFrame = v; },
     get skaters() { return skaters; }, set skaters(v) { skaters = v; },
     rinkWrap,
     get shot() { return shot; }, set shot(v) { shot = v; },
     cpuClient,
     inDiscord,
     DEMO_STOP,
-    get planDeadline() { return planDeadline; }, set planDeadline(v) { planDeadline = v; },
-    get planPausedAt() { return planPausedAt; }, set planPausedAt(v) { planPausedAt = v; },
-    get firstTurnStep() { return firstTurnStep; }, set firstTurnStep(v) { firstTurnStep = v; },
-    get firstTurnStarted() { return firstTurnStarted; }, set firstTurnStarted(v) { firstTurnStarted = v; },
-    get spinSlider() { return spinSlider; }, set spinSlider(v) { spinSlider = v; },
-    get touchAim() { return touchAim; }, set touchAim(v) { touchAim = v; },
-    get pullBehind() { return pullBehind; }, set pullBehind(v) { pullBehind = v; },
     get hitStopUntil() { return typeof hitStopUntil !== 'undefined' ? hitStopUntil : 0; }, set hitStopUntil(v) { hitStopUntil = v; },
-    get foulInfo() { return typeof foulInfo !== 'undefined' ? foulInfo : null; }, set foulInfo(v) { foulInfo = v; },
     get cameraMove() { return typeof cameraMove !== 'undefined' ? cameraMove : null; }, set cameraMove(v) { cameraMove = v; },
     viewTally: (...a) => viewTally(...a),
     matchMvp: (...a) => matchMvp(...a),
@@ -463,20 +441,6 @@
     get URL() { return typeof URL !== 'undefined' ? URL : null; },
     get addEventListener() { return typeof addEventListener === 'function' ? addEventListener : null; },
     get ubuRender() { return typeof ubuRender !== 'undefined' ? ubuRender : null; },
-    get firstTurnSeen() { return firstTurnSeen; }, set firstTurnSeen(v) { firstTurnSeen = v; },
-    get foulInfoKey() { return foulInfoKey; }, set foulInfoKey(v) { foulInfoKey = v; },
-    get foulBox() { return foulBox; }, set foulBox(v) { foulBox = v; },
-    get tapGuards() { return tapGuards; }, set tapGuards(v) { tapGuards = v; },
-    get dragStart() { return dragStart; }, set dragStart(v) { dragStart = v; },
-    get dragStartClient() { return dragStartClient; }, set dragStartClient(v) { dragStartClient = v; },
-    get dragClient() { return dragClient; }, set dragClient(v) { dragClient = v; },
-    get dragPointerType() { return dragPointerType; }, set dragPointerType(v) { dragPointerType = v; },
-    get dragMoved() { return dragMoved; }, set dragMoved(v) { dragMoved = v; },
-    get dragMaxTravel() { return dragMaxTravel; }, set dragMaxTravel(v) { dragMaxTravel = v; },
-    get dragLiftPx() { return dragLiftPx; }, set dragLiftPx(v) { dragLiftPx = v; },
-    get spinDrag() { return spinDrag; }, set spinDrag(v) { spinDrag = v; },
-    get dragMode() { return dragMode; }, set dragMode(v) { dragMode = v; },
-    get arrowGrab() { return arrowGrab; }, set arrowGrab(v) { arrowGrab = v; },
     get returnShot() { return returnShot; }, set returnShot(v) { returnShot = v; },
     get returnPortrait() { return returnPortrait; }, set returnPortrait(v) { returnPortrait = v; },
     get handoffToMatch() { return handoffToMatch; }, set handoffToMatch(v) { handoffToMatch = v; },
@@ -577,6 +541,15 @@
     get liveFx() { return typeof liveFx !== 'undefined' ? liveFx : null; },
     get replayFx() { return typeof replayFx !== 'undefined' ? replayFx : null; }
   });
+  setSettingPill($('setting-aim'), state.pullBehind ? 'pull' : 'drag');
+  $('setting-aim').onclick = e => {
+    const picked = clickedSettingValue(e);
+    state.pullBehind = picked ? picked === 'pull' : !state.pullBehind;
+    try { localStorage.setItem('ububall-aim-style', state.pullBehind ? 'pull' : 'drag'); } catch {}
+    setSettingPill($('setting-aim'), state.pullBehind ? 'pull' : 'drag');
+    updateFirstTurnGuide();
+    updateAimLoupe();
+  };
   const projector = createBodyProjector({
     P,
     state,
@@ -732,7 +705,7 @@
   const { closeSummary, openSummary } = createSummaryController({ state });
   function say(message) { $('game-status').textContent = message; }
   function aimHelp() {
-    return pullBehind
+    return state.pullBehind
       ? 'Pull back from an ubu to aim in the opposite direction. Pull farther for more power.'
       : 'Drag from an ubu toward your target. Drag farther for more power.';
   }
@@ -1033,7 +1006,7 @@
       hideKnobDragPill();
       if (!finished) return;
       if (finished.dragged) {
-        if (dragDirty) { dragDirty = false; sync(); draw(); }
+        if (state.dragDirty) { state.dragDirty = false; sync(); draw(); }
         if (state.phase === 'plan') saveActiveMatch();
       } else if (!finished.cancelled) {
         if (finished.wasOpen) closeKnobPopover();
@@ -1096,7 +1069,7 @@
   function sync() {
     const _tSync = bench?.rec ? performance.now() : 0;
     updateFirstTurnGuide();
-    if (drag === null) { spinDrag = null; updateAimLoupe(); }
+    if (state.drag === null) { state.spinDrag = null; updateAimLoupe(); }
     updateClock();
     const planning = state.phase === 'plan';
     const isGoal = state.phase === 'goal';
@@ -1952,7 +1925,7 @@
   } = statsController;
   $('launch').onclick = async () => {
     if (state.online?.active) {
-      if (state.phase === 'plan' && state.online.send(networkMoves(), true)) { state.phase = 'waiting'; drag = null; sync(); draw(); }
+      if (state.phase === 'plan' && state.online.send(networkMoves(), true)) { state.phase = 'waiting'; state.drag = null; sync(); draw(); }
       return;
     }
     if (state.phase === 'over') {
@@ -1973,12 +1946,12 @@
     const generation = state.cpuGeneration;
     stopGuardSettle();
     fieldEffects.guardSetTimes?.clear();
-    state.phase = 'cpu-wait'; drag = null; sync(); say('CPU is finishing its plan…');
+    state.phase = 'cpu-wait'; state.drag = null; sync(); say('CPU is finishing its plan…');
     await state.cpuReady;
     if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
     if ($('field-spin').contains(document.activeElement)) document.activeElement.blur();
     gameAudio()?.stop();
-    drag = null;
+    state.drag = null;
     const layout = matchLayout();
     const userPlans = ububallMatch.validatePlans(state.plans.map((p, i) => ({ ...p, superArm: Boolean(fieldView.bodies[i]?.superArm || p.superArm) })), layout.counts[0]);
     const cpuPlans = ububallMatch.validatePlans(state.cpu, layout.counts[1]);
@@ -2575,24 +2548,24 @@
     };
   }
   // The floating spin slider and touch aim aid are preferences kept per device.
-  showSetting('setting-spin', spinSlider);
+  showSetting('setting-spin', state.spinSlider);
   $('setting-spin').onclick = e => {
     const picked = clickedSettingValue(e);
-    spinSlider = picked ? picked === 'on' : !spinSlider;
-    showSetting('setting-spin', spinSlider);
-    try { localStorage.setItem('ububall-spin-slider', spinSlider ? 'on' : 'off'); } catch {}
+    state.spinSlider = picked ? picked === 'on' : !state.spinSlider;
+    showSetting('setting-spin', state.spinSlider);
+    try { localStorage.setItem('ububall-spin-slider', state.spinSlider ? 'on' : 'off'); } catch {}
     draw();
   };
   const touchAimSetting = $('setting-touch-aim');
   if (touchAimSetting) {
-    setSettingPill(touchAimSetting, touchAim);
+    setSettingPill(touchAimSetting, state.touchAim);
     touchAimSetting.onclick = e => {
       const picked = clickedSettingValue(e);
-      touchAim = picked && TOUCH_AIM_MODES.includes(picked)
+      state.touchAim = picked && TOUCH_AIM_MODES.includes(picked)
         ? picked
-        : TOUCH_AIM_MODES[(TOUCH_AIM_MODES.indexOf(touchAim) + 1) % TOUCH_AIM_MODES.length];
-      setSettingPill(touchAimSetting, touchAim);
-      try { localStorage.setItem('ububall-touch-aim', touchAim); } catch {}
+        : TOUCH_AIM_MODES[(TOUCH_AIM_MODES.indexOf(state.touchAim) + 1) % TOUCH_AIM_MODES.length];
+      setSettingPill(touchAimSetting, state.touchAim);
+      try { localStorage.setItem('ububall-touch-aim', state.touchAim); } catch {}
       updateAimLoupe();
     };
   }
@@ -2959,8 +2932,8 @@
     newMatch(true, state.draft, { opponents });
     enterMatch();
     state.online?.contextChanged();
-    if (!firstTurnSeen) {
-      firstTurnStep = 'aim';
+    if (!state.firstTurnSeen) {
+      state.firstTurnStep = 'aim';
       updateFirstTurnGuide();
     }
   }
@@ -3559,7 +3532,7 @@
           return f => {
             state.plans[0].angle = 0.08 + Math.sin(f * 0.11) * 0.35;
             state.plans[0].power = 0.85 + Math.cos(f * 0.07) * 0.14;
-            dragDirty = true;
+            state.dragDirty = true;
           };
         }
         return null;
