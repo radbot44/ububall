@@ -133,7 +133,7 @@
       state.selected = 0;
       state.drag = null;
     });
-    defineSessionMethod(state, 'endReplay', () => {
+    defineSessionMethod(state, 'endReplayState', () => {
       state.phase = 'over';
       state.recording = null;
     });
@@ -150,7 +150,7 @@
       state.roster = roster;
       state.fieldView.rules = recording.rules;
       state.fieldView.mode = ububallMatch.builtInId(recording.rules);
-      (state.window ?? root.window ?? root)?.ubuAudio?.setFieldBounds?.(matchPhysics(state.P, state.fieldView.rules)?.rink);
+      (root.window ?? root)?.ubuAudio?.setFieldBounds?.(matchPhysics(state.P, state.fieldView.rules)?.rink);
       state.simBodies = simBodies;
       syncViewBodies?.(simBodies, 0);
       state.scores = scores;
@@ -776,12 +776,12 @@
       return hook;
     };
     const $ = id => fn('$')(id);
-    const getDoc = () => deps.document ?? state.document ?? root.document ?? (typeof document !== 'undefined' ? document : null);
-    const getWin = () => deps.window ?? state.window ?? root.window ?? root;
-    const getPerf = () => deps.performance ?? state.performance ?? root.performance ?? (typeof performance !== 'undefined' ? performance : null);
-    const getRaf = () => (deps.requestAnimationFrame !== undefined ? deps.requestAnimationFrame : (act?.requestAnimationFrame !== undefined ? act.requestAnimationFrame : state.requestAnimationFrame)) ?? root.requestAnimationFrame;
-    const getSetTimeout = () => deps.setTimeout ?? act?.setTimeout ?? state.setTimeout ?? (typeof setTimeout === 'function' ? setTimeout : null);
-    const getClearTimeout = () => deps.clearTimeout ?? act?.clearTimeout ?? state.clearTimeout ?? (typeof clearTimeout === 'function' ? clearTimeout : null);
+    const getDoc = () => deps.document ?? root.document ?? (typeof document !== 'undefined' ? document : null);
+    const getWin = () => deps.window ?? root.window ?? root;
+    const getPerf = () => deps.performance ?? root.performance ?? (typeof performance !== 'undefined' ? performance : null);
+    const getRaf = () => (deps.requestAnimationFrame !== undefined ? deps.requestAnimationFrame : act?.requestAnimationFrame) ?? root.requestAnimationFrame;
+    const getSetTimeout = () => deps.setTimeout ?? act?.setTimeout ?? (typeof setTimeout === 'function' ? setTimeout : null);
+    const getClearTimeout = () => deps.clearTimeout ?? act?.clearTimeout ?? (typeof clearTimeout === 'function' ? clearTimeout : null);
     return { state, act, fn, $, getDoc, getWin, getPerf, getRaf, getSetTimeout, getClearTimeout };
   }
 
@@ -832,7 +832,7 @@
         fn('gameAudio')()?.playSave?.({ own: Boolean(own) });
       }
       if ((state.phase !== undefined && state.phase !== 'play') || own || state.online?.active || state.goalReplay || state.theater || state.activePlayback) return;
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       const simBodies = state.simBodies || [];
       const idx = viewBodies.indexOf(body);
       const simBody = idx >= 0 && simBodies[idx] ? simBodies[idx] : body;
@@ -849,7 +849,7 @@
       const P = getP(), ububallMatch = getMatch();
       if ((state.phase !== undefined && state.phase !== 'play') || state.online?.active || state.goalReplay || state.theater || state.activePlayback) return;
       const tick = (state.matchTicks || 0) + Math.round(((state.elapsed || 0) + P.DT) / P.DT);
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       const simBodies = state.simBodies || [];
       const ia = viewBodies.indexOf(a), ib = viewBodies.indexOf(b);
       const sa = ia >= 0 && simBodies[ia] ? simBodies[ia] : a;
@@ -1021,7 +1021,7 @@
     else if (goalReplay) speed = goalReplay.played >= goalReplay.total ? 0.5 : ububallMatch.replaySpeed(goalReplay.total - goalReplay.played);
     else if (postGoal) speed = ububallMatch.postGoalSpeed(postGoal.ticks);
     const simDelta = delta * speed;
-    if (active && !theater?.paused && !exporting) fn('updatePopups')(delta, state.fieldEffects?.popups ?? state.popups);
+    if (active && !theater?.paused && !exporting) fn('updatePopups')(delta, state.fieldEffects?.popups);
     if (active && !theater?.paused && !exporting && !pulseFrozen) fn('updateEffects')(simDelta);
     let handledReplay = false;
     if (theater) {
@@ -1104,7 +1104,7 @@
               stepSync?.(state.simBodies, 0);
               fn('applyTickEvents')(state.simBodies, {
                 saves: tick.saves, struck: tick.struck, stop: tick.stop, applyIron: false,
-                viewFn: (_, s) => (state.fieldView?.bodies || state.bodies)[s.index], isGoal: goal !== null,
+                viewFn: (_, s) => state.fieldView.bodies[s.index], isGoal: goal !== null,
                 onStop: () => { state.accumulator = 0; if (typeof clrPose === 'function') clrPose(); }
               });
               fn('noteEvents')(Math.round(state.elapsed / P.DT), tick.saves, tick.stop);
@@ -1145,7 +1145,7 @@
           }
           if ((state.onlineReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks) || state.postGoal) fn('emitSkaterEffects')(simDelta);
           fn('draw')();
-        } else if (active && (state.dragDirty || hadEffects || (state.phase === 'plan' && (deps.presenter ?? state.presenter)?.getPredictionCache?.()?.data?.goal !== null) || (!(deps.reducedMotion ?? state.reducedMotion)?.matches && (fn('foulsShowing')() || (state.fieldView?.bodies || state.bodies || []).some(b => b.meter >= 100 || b.superArm || b.superActive || (P.dazeSlow && P.dazeSlow(b) > 0)))))) {
+        } else if (active && (state.dragDirty || hadEffects || (state.phase === 'plan' && (deps.presenter ?? state.presenter)?.getPredictionCache?.()?.data?.goal !== null) || (!(deps.reducedMotion ?? state.reducedMotion)?.matches && (fn('foulsShowing')() || (state.fieldView.bodies || []).some(b => b.meter >= 100 || b.superArm || b.superActive || (P.dazeSlow && P.dazeSlow(b) > 0)))))) {
           if (state.dragDirty) { state.dragDirty = false; state.drawingDragFrame = true; fn('sync')(); }
           try { fn('draw')(); } finally { state.drawingDragFrame = false; }
         }
@@ -1278,7 +1278,7 @@
     const nextInert = !visible;
     if (control.inert !== nextInert) control.inert = nextInert;
     if (!visible) return;
-    const viewBodies = state.fieldView?.bodies || state.bodies;
+    const viewBodies = state.fieldView.bodies;
     const b = viewBodies[state.selected];
     const stagePoint = fn('stagePoint');
     const center = stagePoint(b), r = state.fieldBox;
@@ -1380,7 +1380,7 @@
     if (Math.abs(n - p) < 1e-4) return;
     const audio = fn('gameAudio')();
     if (!audio?.playSpinTick) return;
-    const b = (state.fieldView?.bodies || state.bodies)?.[index];
+    const b = state.fieldView.bodies?.[index];
     const crossedZero = (Math.abs(p) > 0.005 && Math.abs(n) <= 0.005) || (p * n < 0);
     if (crossedZero) {
       state._lastSpinTickAt = nowMs;
@@ -1567,7 +1567,7 @@
     }
 
     async function demoAim(run, i, target, current) {
-      const viewBodies = state.fieldView?.bodies || state.bodies;
+      const viewBodies = state.fieldView.bodies;
       const b = viewBodies[i];
       state.selected = i; fn('sync')(); fn('draw')();
       const demoWait = fn('demoWait');
@@ -1716,7 +1716,7 @@
       state.goalReplayAt = 0;
       state.goalReplayDelayMs = 0;
       if (!state.goalReplay) return;
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       state.scoringPlayer = viewBodies[state.goalReplay.scorer] || null;
       state.goalReplay = null;
       fn('clearPose')();
@@ -1728,7 +1728,7 @@
 
     function startGoalReplay() {
       const P = getP();
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       if (state.postGoal) {
         if (state.postGoal.sim) P.stop(state.postGoal.sim);
         P.stop(viewBodies);
@@ -1827,7 +1827,7 @@
     const getUbu = () => deps.ubu ?? state.ubu;
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getReplayMod = () => deps.ububallReplay ?? state.ububallReplay;
-    const getStorage = () => deps.localStorage ?? state.localStorage ?? root.localStorage;
+    const getStorage = () => deps.localStorage ?? root.localStorage;
 
     function recordSegment(source, turnPlans, ticks = 0, saves = [], stops = []) {
       const P = getP();
@@ -1942,7 +1942,7 @@
           equippedSuper: e.equippedSuper ? { id: e.equippedSuper.id } : null
         } : null;
         const activeSim = launchState ? launchState.bodies : state.simBodies;
-        const viewBodies = state.fieldView?.bodies || state.bodies || [];
+        const viewBodies = state.fieldView.bodies || [];
         const data = {
           version: ububallMatch.VERSION,
           physics: P.VERSION,
@@ -2003,7 +2003,7 @@
       result.slice(0, L.skaters).forEach((b, i) => { if (entries[i]?.model) b.personality = entries[i].model.personality; });
       state.simBodies = result;
       fn('syncViewBodies')(state.simBodies, 0);
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       viewBodies.slice(0, L.skaters).forEach(b => { b.superArm = false; });
       return viewBodies;
     }
@@ -2215,7 +2215,7 @@
         }
         clearActiveMatch();
       }
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       viewBodies.slice(0, L.skaters).forEach(b => state.dirtyMeters?.add(b));
       state.accumulator = 0; state.layoutDirty = true;
       if (goal !== null) {
@@ -2295,7 +2295,7 @@
     const fallbackPostGoalState = { steps: 0, onTick: null };
 
     function networkMoves() {
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       return state.plans.map((p, i) => ({
         angle: p.angle + (state.online?.state?.seat ? Math.PI : 0),
         power: p.power,
@@ -2405,7 +2405,7 @@
           state.postGoal = { ticks: 0, sim: celebSim, seat };
           pgState.steps = 0;
           fn('syncViewBodies')(celebSim, seat);
-          const viewBodies = state.fieldView?.bodies || state.bodies || [];
+          const viewBodies = state.fieldView.bodies || [];
           const L = layoutOf(replay.simBodies);
           const viewGoal = replay.goal === seat ? 0 : 1;
           const toViewIdx = index => index == null ? null : viewIndex(index, seat, L);
@@ -2530,7 +2530,7 @@
       fn('syncViewBodies')(s.game.bodies, s.seat);
       if (before) fn('clearDiscontinuousTrails')(before);
       if (s.spectator) return;
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       state.plans.forEach((p, i) => { viewBodies[i].superArm = fresh ? s.moves[i].superArm : armed[i]; });
     }
 
@@ -2579,7 +2579,7 @@
         state.onlinePhase = s.phase;
         state.onlineDisconnected = false;
         const ownN = s.seat ? L.counts[1] : L.counts[0];
-        const viewBodies = state.fieldView?.bodies || state.bodies || [];
+        const viewBodies = state.fieldView.bodies || [];
         const armed = viewBodies.slice(0, ownN).map(b => Boolean(b.superArm));
         if (s.spectator || fresh || !(s.planOpen ?? s.connected.every(Boolean)) || s.locked[s.seat]) state.drag = null;
         if (fresh) {
@@ -2683,35 +2683,21 @@
   }
 
   function createStageController(deps = {}) {
-    const raw = deps.state ?? deps.session ?? deps;
-    const isTestRaw = Boolean(raw && typeof raw === 'object' && !raw.__isMatchSession);
-    const PREFER_RAW = [
-      'ownsFullscreen', 'exitOwnedFullscreen', 'setPortrait', 'fitSetupShot', 'stagePoint',
-      'foulInfoLines', 'closeFoulInfo', 'endCanvasDrag', 'point', 'wheelKnob', 'aimPower',
-      'fieldTarget', 'finishCpuMatch'
-    ];
-    const rawOverrides = {};
-    if (isTestRaw) {
-      for (const key of PREFER_RAW) {
-        if (typeof raw[key] === 'function') rawOverrides[key] = raw[key].bind(raw);
-      }
-    }
-
     const { state, fn, $, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
     const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getUbu = () => deps.ubu ?? state.ubu;
     const getGameUi = () => deps.gameUi ?? state.gameUi;
     const getReducedMotion = () => deps.reducedMotion ?? state.reducedMotion ?? { matches: false };
-    const getLoc = () => deps.location ?? state.location ?? getWin()?.location ?? root.location;
-    const getHistory = () => deps.history ?? state.history ?? getWin()?.history ?? root.history;
-    const getMatchMedia = () => deps.matchMedia ?? state.matchMedia ?? getWin()?.matchMedia?.bind?.(getWin()) ?? root.matchMedia;
-    const getStorage = () => deps.localStorage ?? state.localStorage ?? getWin()?.localStorage ?? root.localStorage;
-    const getScrollTo = () => deps.scrollTo ?? state.scrollTo ?? getWin()?.scrollTo?.bind?.(getWin()) ?? root.scrollTo;
-    const getScrollY = () => (deps.scrollY !== undefined ? deps.scrollY : state.scrollY !== undefined ? state.scrollY : (getWin()?.scrollY ?? root.scrollY ?? 0));
-    const getCancelRaf = () => deps.cancelAnimationFrame ?? state.cancelAnimationFrame ?? getWin()?.cancelAnimationFrame?.bind?.(getWin()) ?? root.cancelAnimationFrame;
-    const getCustomEvent = () => deps.CustomEvent ?? state.CustomEvent ?? getWin()?.CustomEvent ?? root.CustomEvent;
-    const getURL = () => deps.URL ?? state.URL ?? getWin()?.URL ?? root.URL;
+    const getLoc = () => deps.location ?? getWin()?.location ?? root.location;
+    const getHistory = () => deps.history ?? getWin()?.history ?? root.history;
+    const getMatchMedia = () => deps.matchMedia ?? getWin()?.matchMedia?.bind?.(getWin()) ?? root.matchMedia;
+    const getStorage = () => deps.localStorage ?? getWin()?.localStorage ?? root.localStorage;
+    const getScrollTo = () => deps.scrollTo ?? getWin()?.scrollTo?.bind?.(getWin()) ?? root.scrollTo;
+    const getScrollY = () => (deps.scrollY !== undefined ? deps.scrollY : (getWin()?.scrollY ?? root.scrollY ?? 0));
+    const getCancelRaf = () => deps.cancelAnimationFrame ?? getWin()?.cancelAnimationFrame?.bind?.(getWin()) ?? root.cancelAnimationFrame;
+    const getCustomEvent = () => deps.CustomEvent ?? getWin()?.CustomEvent ?? root.CustomEvent;
+    const getURL = () => deps.URL ?? getWin()?.URL ?? root.URL;
     const getStageArea = () => deps.stageArea ?? state.stageArea ?? getDoc()?.querySelector?.('.stadium-stage-area');
     const getStadium = () => deps.stadium ?? state.stadium ?? $('stadium');
     const getRinkStage = () => deps.rinkStage ?? state.rinkStage ?? $('rink-stage');
@@ -2719,24 +2705,24 @@
     const getBtnFullscreen = () => deps.btnFullscreen ?? state.btnFullscreen ?? $('btn-fullscreen');
     const getBtnRotate = () => deps.btnRotate ?? state.btnRotate ?? $('btn-rotate');
     const getStatDrawer = () => deps.statDrawer ?? state.statDrawer;
-    const getAddEvt = () => deps.addEventListener ?? state.addEventListener ?? getWin()?.addEventListener?.bind?.(getWin());
+    const getAddEvt = () => deps.addEventListener ?? getWin()?.addEventListener?.bind?.(getWin());
 
     const doc = getDoc();
     const loc = getLoc();
     const homeShot = state.inDiscord ? 'lobby' : 'home';
-    if (!('shot' in raw)) {
+    if (!('shot' in state)) {
       state.shot = loc?.pathname === '/mint' ? 'mint' : loc?.pathname === '/collection' ? 'collection' : homeShot;
     }
-    if (!('returnShot' in raw)) state.returnShot = homeShot;
-    if (!('returnPortrait' in raw)) state.returnPortrait = false;
-    if (!('handoffToMatch' in raw)) state.handoffToMatch = false;
+    if (!('returnShot' in state)) state.returnShot = homeShot;
+    if (!('returnPortrait' in state)) state.returnPortrait = false;
+    if (!('handoffToMatch' in state)) state.handoffToMatch = false;
     if (doc?.body?.dataset) doc.body.dataset.shot = state.shot;
 
     const isHomeShot = (s = state.shot) => s === 'home' || s === 'lobby';
     const isMatchShot = (s = state.shot) => s === 'match' || s === 'replay';
     const isSetupShot = (s = state.shot) => s === 'team' || s === 'rules';
 
-    const planClock = createPlanClockController({ state, isHomeShot });
+    const planClock = createPlanClockController({ state, isHomeShot, document: deps.document, performance: deps.performance });
     const localPlayBlocked = () => planClock.localPlayBlocked();
 
     const CARD_TEXT = deps.CARD_TEXT ?? state.CARD_TEXT ?? 'no meter, back to spawn, out for a turn';
@@ -2765,22 +2751,21 @@
       fn('draw')();
     }
 
-    function closeFoulInfoImpl() {
+    function closeFoulInfo() {
       const fb = state.foulBox ?? foulBoxEl;
       if (!state.foulInfo) return;
       state.foulInfo = null;
       if (fb) fb.hidden = true;
       fn('draw')();
     }
-    const closeFoulInfo = rawOverrides.closeFoulInfo ?? closeFoulInfoImpl;
     if (foulBoxEl?.querySelector) {
       const closeBtn = foulBoxEl.querySelector('button');
       if (closeBtn && !closeBtn.onclick) closeBtn.onclick = () => closeFoulInfo();
     }
 
-    function foulInfoLinesImpl() {
+    function foulInfoLines() {
       const P = getP(), ububallMatch = getMatch();
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       const ubus = viewBodies.slice(0, ububallMatch.skaterEndOf(viewBodies));
       if (state.foulInfo.kind === 'corner') {
         const [home, away] = (fn('cornerTeams')() || [[], []]).map(list => list.length);
@@ -2802,7 +2787,6 @@
         { text: `Otherwise every ubu left in the crease is yellow-carded: ${CARD_TEXT}.` }
       ]];
     }
-    const foulInfoLines = rawOverrides.foulInfoLines ?? foulInfoLinesImpl;
 
     function updateFoulInfo() {
       if (!state.foulInfo) return;
@@ -2884,7 +2868,7 @@
         }
         return;
       }
-      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      const viewBodies = state.fieldView.bodies || [];
       const body = viewBodies[state.selected];
       if (!body) return;
       state.firstTurnStarted ??= time;
@@ -2937,7 +2921,7 @@
       const plan = state.plans[i];
       return kind === 'angle' ? screenDegrees(plan.angle) : kind === 'power' ? plan.power * 100 : (plan.spin || 0) * 100;
     }
-    const knobEditable = i => state.phase === 'plan' && Boolean(state.plans?.[i] && (state.fieldView?.bodies || state.bodies)?.[i] && !(state.fieldView?.bodies || state.bodies)[i].stunned && !(state.fieldView?.bodies || state.bodies)[i].carded);
+    const knobEditable = i => state.phase === 'plan' && Boolean(state.plans?.[i] && state.fieldView.bodies?.[i] && !state.fieldView.bodies[i].stunned && !state.fieldView.bodies[i].carded);
     function setKnob(kind, i, value, deferDraw = false) {
       if (!knobEditable(i)) return;
       const plan = state.plans[i], [min, max] = KNOB_RANGE[kind];
@@ -2952,11 +2936,10 @@
       fn('sync')(); fn('draw')();
     }
 
-    function aimPowerImpl(distance, arrow) {
+    function aimPower(distance, arrow) {
       const power = state.pullBehind ? (distance - 6) / 120 : (distance - arrow.ringR) / arrow.scale;
       return Math.max(0, Math.min(1, power));
     }
-    const aimPower = rawOverrides.aimPower ?? aimPowerImpl;
 
     // The canvas shows the rink's frame (`rink.frame`): rink points to screen points and back.
     const frameOf = () => state.fieldView?.rinkOverride?.frame ?? matchPhysics(deps.P ?? state.P, state.fieldView?.rules)?.rink?.frame ?? { x: 0, y: 0, w: 1000, h: 600 };
@@ -2968,7 +2951,7 @@
     }
     const screenPoint = p => boxPoint(state.fieldView.canvas.getBoundingClientRect(), p);
 
-    function pointImpl(event) {
+    function point(event) {
       const r = state.fieldView.canvas.getBoundingClientRect();
       if (state.fieldView.portrait) {
         const cx = r.left + r.width / 2;
@@ -2987,7 +2970,6 @@
         y: f.y + (event.clientY - r.top) * f.h / r.height
       };
     }
-    const point = rawOverrides.point ?? pointImpl;
 
     const TOUCH_AIM_OFFSET_PX = 52;
     const usesTouchAimOffset = pointerType => Boolean(
@@ -2997,14 +2979,14 @@
       compactPhoneStage()
     );
 
-    function fieldTargetImpl(event) {
+    function fieldTarget(event) {
       const scale = getGameUi()?.scale?.() || 1;
       const near = (p, extraY = 0, radius = 22) => {
         const q = screenPoint(p);
         return Math.hypot(q.x - event.clientX, (q.y + extraY) - event.clientY) <= radius * scale;
       };
       const ownCount = state.plans?.length || layoutOf(state.fieldView?.rules).counts[0];
-      const own = (state.fieldView?.bodies || state.bodies || []).slice(0, ownCount);
+      const own = (state.fieldView.bodies || []).slice(0, ownCount);
       const impFn = fn('impulseGeometry');
       const arrow = own.findIndex((b, i) => { const a = impFn(b, state.plans[i]); return a.visible && near(a); });
       if (arrow >= 0) return { mode: 'arrow', index: arrow };
@@ -3018,7 +3000,6 @@
       }
       return { mode: 'aim', index: -1 };
     }
-    const fieldTarget = rawOverrides.fieldTarget ?? fieldTargetImpl;
 
     function measureField() {
       const canvas = state.fieldView?.canvas, stageArea = getStageArea(), control = $('field-spin');
@@ -3038,9 +3019,8 @@
       positionFirstTurnGuide();
     }
 
-    const stagePointImpl = p => boxPoint(state.fieldBox, p);
-    const stagePoint = rawOverrides.stagePoint ?? stagePointImpl;
-    const posSpinCtrl = () => positionSpinControl({ state, stagePoint: (...a) => stagePoint(...a) });
+    const stagePoint = p => boxPoint(state.fieldBox, p);
+    const posSpinCtrl = () => positionSpinControl({ state, stagePoint });
 
     function stepCollectionLength() {
       state.collectionLengthRaf = 0;
@@ -3733,7 +3713,7 @@
       state.dragDirty = true;
     }
 
-    function endCanvasDragImpl() {
+    function endCanvasDrag() {
       endSpinDrag();
       state.arrowGrab = null;
       state.drag = null;
@@ -3750,7 +3730,6 @@
       updateFirstTurnGuide();
       fn('sync')(); fn('draw')();
     }
-    const endCanvasDrag = rawOverrides.endCanvasDrag ?? endCanvasDragImpl;
 
     const playableShot = () => state.shot === 'match' && !state.cameraMove;
 
@@ -3758,7 +3737,7 @@
     if (canvas) {
       canvas.addEventListener?.('wheel', e => {
         if (playableShot() && !state.foulInfo && !e.ctrlKey) {
-          (rawOverrides.wheelKnob ?? fn('wheelKnob'))?.(e, 'spin', state.selected);
+          fn('wheelKnob')(e, 'spin', state.selected);
         }
       }, { passive: false });
       canvas.onpointerdown = event => {
@@ -3789,7 +3768,7 @@
         state.dragMaxTravel = 0;
         let arrowScreenY;
         if (state.dragMode === 'arrow') {
-          const viewBodies = state.fieldView?.bodies || state.bodies || [];
+          const viewBodies = state.fieldView.bodies || [];
           const arrow = fn('impulseGeometry')(viewBodies[state.selected], state.plans[state.selected]);
           state.arrowGrab = { x: p.x - arrow.x, y: p.y - arrow.y, distance: arrow.distance, power: state.plans[state.selected].power };
           arrowScreenY = screenPoint(arrow).y;
@@ -3819,7 +3798,7 @@
           } else if (canvas.style) canvas.style.cursor = 'default';
           return;
         }
-        const viewBodies = state.fieldView?.bodies || state.bodies || [];
+        const viewBodies = state.fieldView.bodies || [];
         const b = viewBodies[state.selected];
         const scale = getGameUi()?.scale?.() || 1;
         const tapRadius = (event.pointerType === 'mouse' ? 5 : 12) * scale;
@@ -3909,13 +3888,12 @@
 
     const sheetOpen = () => Boolean($('roster-dialog')?.classList?.contains?.('open'));
 
-    function fitSetupShotImpl() {
+    function fitSetupShot() {
       const d = getDoc();
       if (isSetupShot() && d?.querySelector?.('.ball-page')) {
         d.body.style.setProperty('--setup-top', Math.round(d.querySelector('.ball-page').getBoundingClientRect().top + getScrollY()) + 'px');
       }
     }
-    const fitSetupShot = rawOverrides.fitSetupShot ?? fitSetupShotImpl;
 
     function skateLineup(on) {
       const slots = $('roster-slots');
@@ -4096,8 +4074,7 @@
     }
 
     const fullscreenTarget = doc?.documentElement ?? null;
-    const ownsFullscreenImpl = () => Boolean(fullscreenTarget && getDoc()?.fullscreenElement === fullscreenTarget);
-    const ownsFullscreen = rawOverrides.ownsFullscreen ?? ownsFullscreenImpl;
+    const ownsFullscreen = () => Boolean(fullscreenTarget && getDoc()?.fullscreenElement === fullscreenTarget);
 
     function syncFullscreenButton() {
       const d = getDoc(), btn = getBtnFullscreen();
@@ -4120,11 +4097,10 @@
       fn('draw')();
     }
 
-    async function exitOwnedFullscreenImpl() {
+    async function exitOwnedFullscreen() {
       if (state.fullscreenRequest) state.fullscreenRequest.leaving = true;
       if (ownsFullscreen()) await getDoc()?.exitFullscreen?.().catch(() => {});
     }
-    const exitOwnedFullscreen = rawOverrides.exitOwnedFullscreen ?? exitOwnedFullscreenImpl;
 
     const btnFullscreenEl = getBtnFullscreen();
     if (btnFullscreenEl) {
@@ -4148,7 +4124,7 @@
       };
     }
 
-    function setPortraitImpl(value) {
+    function setPortrait(value) {
       const next = Boolean(value);
       if (Boolean(state.fieldView?.portrait) === next) return;
       state.layoutDirty = true;
@@ -4163,7 +4139,6 @@
       }
       fn('draw')();
     }
-    const setPortrait = rawOverrides.setPortrait ?? setPortraitImpl;
 
     function toggleRotate() {
       setPortrait(!state.fieldView?.portrait);
@@ -4303,7 +4278,7 @@
       state.online?.contextChanged?.();
     });
 
-    function finishCpuMatchImpl() {
+    function finishCpuMatch() {
       fn('saveRecording')();
       fn('clearActiveMatch')();
       state.cpuGeneration++;
@@ -4314,7 +4289,6 @@
       state.drag = null;
       closeFirstTurnGuide(); closeFoulInfo(); fn('endGoalReplay')(); fn('stopFanfare')(); fn('gameAudio')()?.stop?.();
     }
-    const finishCpuMatch = rawOverrides.finishCpuMatch ?? finishCpuMatchImpl;
 
     async function leaveForHome(button, endMatch) {
       if (button.disabled) return;
@@ -4487,159 +4461,7 @@
       getOwnsFullscreen: () => ownsFullscreen()
     };
 
-    if (isTestRaw) {
-      for (const [k, v] of Object.entries(ctrl)) {
-        if (typeof v === 'function' && !PREFER_RAW.includes(k)) raw[k] = v;
-        else if (typeof raw[k] === 'undefined') raw[k] = v;
-      }
-      if (typeof raw.draw === 'function') {
-        const prevDraw = raw.draw;
-        if (raw.positionSpinControl && !raw._stageDrawWrapped) raw._stageDrawWrapped = true;
-      }
-    }
-
     return ctrl;
-  }
-
-  function bindMatchHarness(context, { withTheater = false, ububallTheater = null, createEffectsState = null, env = null } = {}) {
-    const hadEndReplay = typeof context.endReplay === 'function';
-    const hadLoadReplayTurn = typeof context.loadReplayTurn === 'function';
-    const state = wrapSessionState(context);
-    const stateEndReplay = state.endReplay.bind(state);
-    const stateLoadReplayTurn = state.loadReplayTurn.bind(state);
-    const exportMethod = (name, impl) => {
-      if (typeof context[name] !== 'function') context[name] = impl;
-      return context[name];
-    };
-    const projector = createBodyProjector({
-      P: context.P,
-      state,
-      anonymousName: i => (context.anonymousName ? context.anonymousName(i) : `Ubu ${i + 1}`),
-      isClassicMode: () => Boolean(context.classicMode?.()),
-      resolveEquippedSuper: (entry, i) => (typeof context.resolveEquippedSuper === 'function' ? context.resolveEquippedSuper(entry, i) : resolveEquippedSuper(context.P, entry, i)),
-      getShownSim: () => state.shownSim(),
-      getShownSeat: () => state.shownSeat()
-    });
-    for (const [k, v] of Object.entries({ ...projector, PRESENTATION_KEYS, stripPresentation, onlineOrder, viewIndex, applySeatTransform, transformSimSeat })) {
-      exportMethod(k, v);
-    }
-    exportMethod('viewFouls', (f, seat, layout) => viewFouls(context.ububallMatch, f, seat, layout));
-    exportMethod('resolveEquippedSuper', (entry, i = 0) => resolveEquippedSuper(context.P, entry, i));
-
-    const driver = createPlaybackDriver({
-      P: context.P,
-      getPhysics: () => matchPhysics(context.P, state.fieldView?.rules),
-      ububallMatch: context.ububallMatch,
-      clockNow: () => context.clockNow?.() ?? context.performance?.now?.() ?? 0,
-      impact: (ms, shake) => context.impact?.(ms, shake),
-      creditSave: (body, own, iron) => context.creditSave?.(body, own, iron),
-      popup: (body, text) => context.popup?.(body, text),
-      getBallView: () => context.ububallMatch.ballOf(state.fieldView?.bodies || state.bodies || []),
-      traceGuide: (sim, g) => context.traceGuide?.(sim, g),
-      recordTrails: () => context.recordTrails?.()
-    });
-    for (const [k, v] of Object.entries(driver)) exportMethod(k, v);
-    context.postGoalState ||= { steps: 0, onTick: null };
-
-    const meterCtrl = createMeterController({ state });
-    for (const [k, v] of Object.entries(meterCtrl)) exportMethod(k, v);
-
-    const goalCtrl = createGoalReplayController({ state });
-    for (const [k, v] of Object.entries(goalCtrl)) {
-      if (k !== 'replayFx') exportMethod(k, v);
-    }
-    if (!('replayFx' in context)) context.replayFx = goalCtrl.replayFx;
-
-    const lifecycleCtrl = createMatchLifecycleController({ state });
-    for (const [k, v] of Object.entries(lifecycleCtrl)) exportMethod(k, v);
-
-    const onlineCtrl = createOnlineMatchController({ state });
-    for (const [k, v] of Object.entries(onlineCtrl)) {
-      if (k !== 'callbacks') exportMethod(k, v);
-    }
-
-    const apiOut = {
-      ...projector,
-      ...driver,
-      ...meterCtrl,
-      ...goalCtrl,
-      ...lifecycleCtrl,
-      ...onlineCtrl,
-      onlineCallbacks: onlineCtrl.callbacks,
-      PRESENTATION_KEYS,
-      stripPresentation,
-      onlineOrder,
-      viewIndex,
-      applySeatTransform,
-      transformSimSeat,
-      viewFouls: context.viewFouls,
-      resolveEquippedSuper: context.resolveEquippedSuper
-    };
-
-    if (withTheater) {
-      const thMod = ububallTheater ?? root.ububallTheater ?? (typeof require === 'function' ? require('./ububall-theater.js') : null);
-      const actionNames = [
-        'replayEvents', 'replayHitStop', 'syncReplay', 'makeGuide', 'traceGuide', 'recordTrails',
-        'trailPositions', 'clearDiscontinuousTrails', 'emitSkaterEffects', 'updatePopups', 'updateEffects',
-        'clearEffects', 'celebrate', 'loopFanfare', 'stopFanfare', 'quench', 'lightNet', 'ballOnFire',
-        'popup', 'goalTab', 'replayFileName', 'downloadReplay', 'clockNow', 'gameAudio', 'classicMode',
-        'normalStats', 'idlePlan', 'resolveEquippedSuper', 'kickoff', 'buildTeam', 'resetPlans',
-        'saveRecording', 'saveActiveMatch', 'stopDemo', 'closeSummary', 'endGoalReplay', 'showMode',
-        'enterMatch', 'updateHome', 'say', 'sync', 'draw', 'viewFouls'
-      ];
-      const actions = {
-        getReplayFx: () => context.replayFx ?? goalCtrl.replayFx,
-        getThemeColors: () => context.themeColors ?? context.presenter?.getThemeColors?.() ?? {},
-        get rinkLogo() { return context.rinkLogo ?? null; },
-        setShot: next => {
-          if (context._customSetShot) context._customSetShot(next);
-          else state.setShot(next, context.document ?? null);
-        }
-      };
-      if (typeof context.setShot === 'function') context._customSetShot = context.setShot;
-      for (const name of actionNames) actions[name] = (...a) => context[name]?.(...a);
-
-      const theaterCtrl = thMod.createReplayTheater({
-        $: context.$,
-        env: env ?? globalThis,
-        window: context.window ?? {},
-        document: context.document ?? {},
-        localStorage: context.localStorage ?? { getItem: () => null, setItem() {} },
-        getComputedStyle: context.getComputedStyle ?? (() => ({ fontFamily: 'sans-serif' })),
-        P: context.P,
-        ubu: context.ubu,
-        ububallMatch: context.ububallMatch,
-        ububallReplay: context.ububallReplay,
-        gameUi: context.gameUi ?? null,
-        GOAL_CALL_SECONDS: context.GOAL_CALL_SECONDS ?? 2.4,
-        materialStyles: context.materialStyles ?? {},
-        createEffectsState: createEffectsState ?? presFallback()?.createEffectsState,
-        state,
-        playback: {
-          onlineOrder,
-          viewIndex,
-          stripPresentation,
-          transformSimSeat,
-          viewFouls: (...a) => context.viewFouls(...a),
-          runPlaybackTicks: (...a) => context.runPlaybackTicks(...a),
-          syncViewBodies: (...a) => context.syncViewBodies(...a)
-        },
-        onEndReplayState: stateEndReplay,
-        onLoadReplayTurnState: stateLoadReplayTurn,
-        actions
-      });
-      theaterCtrl.bindEvents();
-      for (const [k, v] of Object.entries(theaterCtrl)) {
-        if (typeof v === 'function') {
-          if (k === 'endReplay' && !hadEndReplay) context.endReplay = v;
-          else if (k === 'loadReplayTurn' && !hadLoadReplayTurn) context.loadReplayTurn = v;
-          else exportMethod(k, v);
-          apiOut[k] = context[k];
-        }
-      }
-    }
-
-    return apiOut;
   }
 
   const api = {
@@ -4679,8 +4501,7 @@
     createGoalReplayController,
     createMatchLifecycleController,
     createOnlineMatchController,
-    createStageController,
-    bindMatchHarness
+    createStageController
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;

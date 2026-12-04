@@ -9,6 +9,7 @@ const ububallReplay = require('../shared/ububall-replay.js');
 const ubu = require('../shared/ubu.js');
 const ububallPlayback = require('../web/ububall-playback.js');
 const ububallPresentation = require('../web/ububall-presentation.js');
+const { bindMatchHarness } = require('./match-harness.js');
 
 test('ububall-playback: seat transforms, fixed-field body projection, and PROJECTED_STATIC cache', () => {
   const entries = Array.from({ length: 6 }, (_, i) => {
@@ -146,7 +147,7 @@ test('active match save and restore enforces matching matchVersion and physicsVe
     restoreEntry: e => e, dirtyMeters: new Set(), startPlanClock: dummy, prepareCPU: dummy,
     sync: dummy, draw: dummy, say: dummy, recordSegment: dummy, beginGuide: dummy, liveFx: { super: dummy }
   };
-  const env = ububallPlayback.bindMatchHarness(context);
+  const env = bindMatchHarness(context);
   env.newMatch();
 
   env.saveActiveMatch();
@@ -214,7 +215,7 @@ test('post-goal celebration simulation cannot alter the next kickoffs meter or g
     scores: [0, 0], simBodies, authoritativeBodies: null, postGoal: null, scoringPlayer: null, phase: 'play', performance
   };
 
-  const env = ububallPlayback.bindMatchHarness(context);
+  const env = bindMatchHarness(context);
   env.finishTurn(0);
   assert.equal(context.authoritativeBodies[0].meter, 50);
 
@@ -307,7 +308,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
     online: { active: true, spectating: false, now: () => nowMs, state: null }
   };
 
-  const env = ububallPlayback.bindMatchHarness(context);
+  const env = bindMatchHarness(context);
   const displayRefs = [...context.fieldView.bodies];
   assert.equal(env.onlineCallbacks.cpuActive(), true);
 

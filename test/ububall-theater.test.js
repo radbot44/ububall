@@ -8,8 +8,8 @@ const ububallRules = require('../shared/ububall-rules.js');
 const ububallReplay = require('../shared/ububall-replay.js');
 const ubu = require('../shared/ubu.js');
 const ububallPresentation = require('../web/ububall-presentation.js');
-const ububallPlayback = require('../web/ububall-playback.js');
 const ububallTheater = require('../web/ububall-theater.js');
+const { bindMatchHarness } = require('./match-harness.js');
 const { createEffectsState } = ububallPresentation;
 
 test('replay takeover transforms seat-1 state without presentation leaks, preserves superMastery, and tears down cleanly', () => {
@@ -104,7 +104,7 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
     simBodies: P.kickoff()
   };
 
-  const env = ububallPlayback.bindMatchHarness(context, { withTheater: true, ububallTheater, createEffectsState });
+  const env = bindMatchHarness(context, { withTheater: true, ububallTheater, createEffectsState });
   const displayRefs = [...context.fieldView.bodies];
 
   // 1. Watch seat-1 replay: enters replay shot, assigns replay-* keys, preserves superMastery

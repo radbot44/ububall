@@ -176,7 +176,7 @@
     }));
 
     const onWatchReplayLoaded = deps.onWatchReplayLoaded ?? (s?.loadWatchReplay ? payload => s.loadWatchReplay(payload) : act.onWatchReplayLoaded);
-    const onEndReplayState = deps.onEndReplayState ?? (s?.endReplay ? () => s.endReplay() : act.onEndReplayState);
+    const onEndReplayState = deps.onEndReplayState ?? (s?.endReplayState ? () => s.endReplayState() : act.onEndReplayState);
     const onLoadReplayTurnState = deps.onLoadReplayTurnState ?? (s?.loadReplayTurn ? payload => s.loadReplayTurn(payload) : act.onLoadReplayTurnState);
     const onPlayFromHereState = deps.onPlayFromHereState ?? (s?.takeOverFromReplay ? payload => s.takeOverFromReplay(payload, { ububallMatch, syncViewBodies }) : act.onPlayFromHereState);
 

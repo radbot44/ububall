@@ -388,7 +388,7 @@
   const sideHas = team => sideName(team) + (sideName(team) === 'You' ? ' have' : ' has');
   const CARD_TEXT = 'no meter, back to spawn, out for a turn';
   const { startPlanClock, localPlayBlocked, updateLocalPlanClock, updateClock, drainClock } = createPlanClockController({ state });
-  const stageCtrl = createStageController({ state, actions: { endReplay: (...a) => endReplay(...a) } });
+  const stageCtrl = createStageController({ state });
   const {
     homeShot, isHomeShot, isMatchShot, isSetupShot, playableShot, demoPaused,
     openFoulInfo, closeFoulInfo, foulInfoLines, updateFoulInfo,
@@ -2917,7 +2917,7 @@
     resetPlans, buildTeam, say, showMode, openSetup, closeLobby, showLobby, sheetOpen, closeSheet, isSetupShot,
     enterMatch, exitMatchMode, finishCpuMatch, matchInProgress, ownTeamReady, adoptAccountTeam, startCpuMatch,
     startDemo, stopDemo, closeFirstTurnGuide, openFoulInfo, closeFoulInfo, stepPostGoalFrame, runPlaybackTicks,
-    stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer,
+    stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer, endReplay,
     prepareCPU, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
     beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
     setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, sideName, sideHas, ubuCount, warningAt,
