@@ -207,60 +207,176 @@ function playBallHit(options = {}) {
   }
 }
 
-// Closely spaced micro-arcs fuse into a buzz. The last few strikes are far
-// enough apart to hear the same discharge breaking up into individual ticks.
-const chargeArcBuffers = new WeakMap();
-function chargeArcBuffer(ctx) {
-  if (chargeArcBuffers.has(ctx)) return chargeArcBuffers.get(ctx);
-  const rate = ctx.sampleRate;
-  const buffer = ctx.createBuffer(1, Math.ceil(.54 * rate), rate);
-  const samples = buffer.getChannelData(0);
+// High-voltage seam discharge ("BZzZZzzZZTtT"): bipolar sub-100us N-wave sparks and noise-excited
+// 3.5-9 kHz air-channel crackles alternate between tight breakdown surges ("ZZ") and starved
+// static sputter bridges ("zz"), then snap off into dry trailing static ticks ("TtT") with <1.8 kHz cut.
+function biquadArc(samples, rate, type, f0, Q = 0.707, gainDb = 0) {
+  const nyq = rate * 0.44;
+  if (f0 >= nyq && type === 'highpass') { samples.fill(0); return samples; }
+  const fc = Math.max(20, Math.min(f0, nyq));
+  const w0 = 2 * Math.PI * fc / rate, cos = Math.cos(w0), sin = Math.sin(w0), alpha = sin / (2 * Q);
+  let b0, b1, b2, a0, a1, a2;
+  if (type === 'highpass') {
+    b0 = (1 + cos) / 2; b1 = -(1 + cos); b2 = (1 + cos) / 2;
+    a0 = 1 + alpha; a1 = -2 * cos; a2 = 1 - alpha;
+  } else {
+    const A = 10 ** (gainDb / 40);
+    b0 = 1 + alpha * A; b1 = -2 * cos; b2 = 1 - alpha * A;
+    a0 = 1 + alpha / A; a1 = -2 * cos; a2 = 1 - alpha / A;
+  }
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const x0 = samples[i];
+    const y0 = (b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+    samples[i] = y0;
+    x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+  }
+  return samples;
+}
 
-  function arc(at, strength, lifetime, brightness) {
-    const first = Math.round(at * rate);
-    const last = Math.min(samples.length, first + Math.ceil(lifetime * 6 * rate));
-    let hiss = 0;
-    for (let i = first; i < last; i++) {
-      const t = (i - first) / rate, phase = 2 * Math.PI * brightness * t;
-      hiss += .34 * (Math.random() * 2 - 1 - hiss);
-      const ring = .50 * Math.sin(phase) + .21 * Math.sin(phase * 2.37);
-      const attack = Math.min(1, t / .00025);
-      samples[i] += strength * attack * Math.exp(-t / lifetime) * (ring + hiss);
+function chargeArcBuffer(ctx, stage = 3, compact = false) {
+  const rate = ctx.sampleRate;
+  const p = (Math.max(1, Math.min(5, stage)) - 1) / 4;
+  const bouts = compact
+    ? [
+        { mode: 'ZZ', dur: 0.044 + 0.016 * p, hz: 182 + Math.random() * 32, amp: 0.94 },
+        { mode: 'zz', dur: 0.022 + 0.008 * p, hz: 102 + Math.random() * 30, amp: 0.40 },
+        { mode: 'ZZ', dur: 0.050 + 0.024 * p, hz: 208 + Math.random() * 36, amp: 1.00 }
+      ]
+    : [
+        { mode: 'ZZ', dur: 0.046 + 0.014 * p, hz: 174 + Math.random() * 26, amp: 0.92 },
+        { mode: 'zz', dur: 0.025 + 0.008 * p, hz: 96 + Math.random() * 30, amp: 0.36 },
+        { mode: 'ZZ', dur: 0.068 + 0.024 * p, hz: 206 + Math.random() * 34, amp: 1.00 },
+        { mode: 'zz', dur: 0.028 + 0.010 * p, hz: 90 + Math.random() * 32, amp: 0.34 },
+        { mode: 'ZZ', dur: 0.062 + 0.032 * p, hz: 188 + Math.random() * 34, amp: 0.96 },
+        ...(stage >= 4 ? [
+          { mode: 'zz', dur: 0.019, hz: 104 + Math.random() * 28, amp: 0.36 },
+          { mode: 'ZZ', dur: 0.046 + 0.018 * p, hz: 222 + Math.random() * 32, amp: 0.98 }
+        ] : [])
+      ];
+
+  let arcDur = 0.003;
+  for (const b of bouts) arcDur += b.dur;
+  const tailBudget = compact ? 0.095 : (0.128 + 0.024 * p);
+  const len = Math.ceil((arcDur + tailBudget) * rate);
+  const buffer = ctx.createBuffer(1, len, rate);
+  const buf = buffer.getChannelData(0);
+
+  function spark(at, amp, crisp = 0.7, pol = Math.random() < 0.5 ? 1 : -1) {
+    const i0 = Math.round(at * rate);
+    if (i0 < 0 || i0 >= len) return;
+    const nHalf = Math.max(1, Math.round((0.000052 + 0.000044 * crisp) * rate));
+    const decaySec = 0.00022 + 0.00046 * crisp;
+    const end = Math.min(len, i0 + nHalf * 2 + Math.ceil(decaySec * 4.5 * rate));
+    const fRes = Math.min(rate * 0.40, 3500 + Math.random() * 5600);
+    const rPole = Math.exp(-Math.PI * (950 + 1050 * (1 - crisp)) / rate);
+    const twoRcos = 2 * rPole * Math.cos(2 * Math.PI * fRes / rate), r2 = rPole * rPole;
+    let y1 = 0, y2 = 0, prevW = 0;
+    for (let i = i0; i < end; i++) {
+      const k = i - i0;
+      const shock = k < nHalf ? pol : (k < nHalf * 2 ? -pol * 0.94 : 0);
+      const env = Math.exp(-(k / rate) / decaySec);
+      const w = Math.random() * 2 - 1, diff = w - prevW;
+      prevW = w;
+      const y0 = diff * 0.30 + twoRcos * y1 - r2 * y2;
+      y2 = y1; y1 = y0;
+      buf[i] += amp * (shock * 0.88 + env * (diff * 0.38 + y0 * 0.50));
     }
   }
 
-  // Two irregular surges with a quieter, still-live connection between them.
-  for (let t = 0; t < .365;) {
-    const first = Math.exp(-((t - .045) ** 2) / .0028);
-    const second = Math.exp(-((t - .225) ** 2) / .0035);
-    const drive = .20 + .70 * first + .80 * second;
-    const spacing = (.0048 - .0016 * drive) * (.75 + .50 * Math.random());
-    arc(t, drive * (.74 + .26 * Math.random()), .0013 + drive * .0011, 1000 + drive * 440 + Math.random() * 300);
-    t += spacing;
+  spark(0.001, 1.0, 1.0, 1);
+  spark(0.0025, 0.75, 0.85, -1);
+
+  let cursorT = 0.003, prevHiss = 0;
+  for (let bIdx = 0; bIdx < bouts.length; bIdx++) {
+    const bout = bouts[bIdx], startT = cursorT, endT = cursorT + bout.dur;
+    cursorT = endT;
+    if (bout.mode === 'ZZ') {
+      const gap = bIdx > 0 ? (0.003 + Math.random() * 0.004) : 0;
+      let t = startT + gap, cycle = 0;
+      spark(t, bout.amp * 0.95, 0.95);
+      while (t < endT) {
+        const period = (1 / bout.hz) * (0.83 + 0.34 * Math.random());
+        if (Math.random() < 0.89) {
+          const a = bout.amp * (0.64 + 0.36 * Math.random());
+          spark(t, a, 0.50 + 0.44 * Math.random(), (cycle & 1) ? -1 : 1);
+          if (Math.random() < 0.68) {
+            spark(t + period * (0.38 + 0.18 * Math.random()), a * (0.40 + 0.24 * Math.random()), 0.32 + 0.32 * Math.random(), (cycle & 1) ? 1 : -1);
+          }
+          if (Math.random() < 0.24) spark(t + 0.0008 + Math.random() * 0.0012, a * 0.38, 0.30);
+        }
+        t += period;
+        cycle++;
+      }
+      const i0 = Math.round((startT + gap) * rate), i1 = Math.min(len, Math.round(endT * rate));
+      for (let i = i0; i < i1; i++) {
+        const w = Math.random() * 2 - 1, hp = w - prevHiss;
+        prevHiss = w;
+        buf[i] += bout.amp * hp * 0.05;
+      }
+    } else {
+      let t = startT + 0.002;
+      while (t < endT) {
+        if (Math.random() < 0.75) spark(t, bout.amp * (0.45 + 0.90 * (Math.random() ** 1.45)), 0.34 + 0.54 * Math.random());
+        t += (1 / bout.hz) * (0.42 + 1.20 * Math.random());
+      }
+    }
   }
-  for (const [at, strength] of [[.366, .98], [.374, .58], [.389, .73], [.416, .45], [.428, .32], [.482, .86], [.488, .33]]) {
-    arc(at, strength, .0019, 1750 + Math.random() * 350);
+
+  spark(arcDur, 0.84, 0.88);
+  const ticks = compact
+    ? [[0.015, 0.78], [0.027, 0.38], [0.056, 0.66]]
+    : [
+        [0.016, 0.88],
+        [0.027, 0.44],
+        ...(stage >= 3 ? [[0.049, 0.35]] : []),
+        [0.073, 0.80],
+        ...(stage >= 5 ? [[0.084, 0.38], [0.110, 0.60]] : [])
+      ];
+  for (const [dt, baseAmp] of ticks) {
+    const t = arcDur + Math.max(0.010, dt + (Math.random() - 0.5) * 0.006);
+    spark(t, baseAmp * (0.85 + 0.25 * Math.random()), baseAmp > 0.6 ? 0.92 : 0.45);
   }
-  chargeArcBuffers.set(ctx, buffer);
+
+  if (rate >= 16000) {
+    biquadArc(buf, rate, 'highpass', 1800, 0.90);
+    biquadArc(buf, rate, 'highpass', 1450, 0.707);
+    biquadArc(buf, rate, 'peaking', 3950, 1.35, 4.5);
+    biquadArc(buf, rate, 'peaking', 9000, 1.15, 4.5);
+  } else {
+    biquadArc(buf, rate, 'highpass', Math.min(1400, rate * 0.28), 0.707);
+  }
+  for (let i = 0; i < len; i++) {
+    const x = buf[i] * 1.44;
+    buf[i] = Math.max(-0.94, Math.min(0.94, x / (1 + 0.28 * Math.abs(x))));
+  }
   return buffer;
 }
 
-function packBuzz(ctx, dest, start, stage, pan = 0) {
-  const source = ctx.createBufferSource(), gain = ctx.createGain();
-  source.buffer = chargeArcBuffer(ctx);
-  gain.gain.setValueAtTime(.48 + .07 * stage, start);
+function packBuzz(ctx, dest, start, stage, options = {}) {
+  const { pan = 0, compact = false, level = (compact ? 0.32 : 0.42) + 0.065 * stage } = options;
+  const source = ctx.createBufferSource(), gain = ctx.createGain(), cleanup = [];
+  source.buffer = chargeArcBuffer(ctx, stage, compact);
+  gain.gain.setValueAtTime(level, start);
   source.connect(gain);
-  gain.connect(routePanner(ctx, dest, { pan }));
+  gain.connect(routePanner(ctx, dest, { pan }, cleanup));
+  source.onended = () => {
+    source.disconnect();
+    gain.disconnect();
+    for (const node of cleanup) node.disconnect();
+  };
   source.start(start);
 }
 
 function playPack(kind, options = {}) {
   const ctx = options.ctx || getAudioContext();
   if (!ctx) return;
-  const hold = kind === 'scamper' || kind === 'charge' || (kind === 'reveal' && (options.charged || options.material)) || (kind === 'deal' && (options.charge > 0 || options.charges?.some(c => c > 0)))
-    ? 0.68
-    : 0.44;
+  const hasCharge = Boolean(options.charged || (options.charge ?? options.stage) > 0 || options.charges?.some(c => c > 0));
+  const hold = kind === 'scamper' || kind === 'charge' || hasCharge || options.material ? 0.74 : 0.44;
   const master = createMasterChain(ctx, null, hold);
+  if (!sharedChains.has(ctx) && (hasCharge || kind === 'charge' || options.material)) {
+    master.frequency.setValueAtTime(16000, ctx.currentTime);
+  }
   const now = ctx.currentTime;
   const clampStage = v => Math.max(0, Math.min(5, Math.trunc(v) || 0));
   if (kind === 'deal') {
@@ -270,15 +386,16 @@ function playPack(kind, options = {}) {
       const pan = (i - 1) * 0.5, landAt = now + i * 0.12;
       noiseGrain(ctx, master, landAt, 0.09, { freq: 2600, to: 900, level: 0.5, pan });
       const st = slotCharges ? slotCharges[i] : (i === 1 ? fallbackCharge : 0);
-      if (st > 0) packBuzz(ctx, master, landAt + .05, st, pan);
+      if (st > 0) packBuzz(ctx, master, landAt + 0.045, st, { pan, compact: true, level: 0.30 + 0.055 * st });
     }
   } else if (kind === 'pick') {
     blip(ctx, master, now, 0.14, 420, 940, 0.45);
     noiseGrain(ctx, master, now, 0.05, { freq: 3200, to: 1800, level: 0.25 });
     const st = clampStage(options.charge ?? options.stage);
-    if (st > 0) packBuzz(ctx, master, now + .065, st);
+    if (st > 0) packBuzz(ctx, master, now + 0.055, st, { compact: true, level: 0.34 + 0.06 * st });
   } else if (kind === 'charge') {
-    packBuzz(ctx, master, now, Math.max(1, clampStage(options.stage ?? options.charge ?? 3)));
+    const st = Math.max(1, clampStage(options.stage ?? options.charge ?? 3));
+    packBuzz(ctx, master, now, st, { level: 0.42 + 0.07 * st });
   } else if (kind === 'crack') {
     // An eggshell tap: a light tick, with more small crackles as the crack spreads.
     const stage = options.stage || 1;
@@ -286,12 +403,12 @@ function playPack(kind, options = {}) {
     blip(ctx, master, now, 0.02, 1700, 1400, 0.08);
     for (let i = 1; i < stage * 2; i++) noiseGrain(ctx, master, now + 0.01 + Math.random() * 0.05 * stage, 0.003, { freq: 2600 + Math.random() * 3000, q: 2, level: 0.12 + 0.04 * stage });
     const st = clampStage(options.charge);
-    if (st > 0) packBuzz(ctx, master, now + .02, st);
+    if (st > 0) packBuzz(ctx, master, now + 0.018, st, { compact: true, level: 0.24 + 0.05 * st });
   } else if (kind === 'reveal') {
     blip(ctx, master, now, 0.11, 520, 1040, 0.28);
     blip(ctx, master, now + 0.055, 0.16, 780, 1320, 0.2);
     noiseGrain(ctx, master, now, 0.04, { freq: 4200, to: 2400, level: 0.12 });
-    if (options.charged) packBuzz(ctx, master, now + .085, 2);
+    if (options.charged) packBuzz(ctx, master, now + 0.075, 2, { compact: true, level: 0.36 });
     if (options.material) {
       const baseOffset = options.charged ? 0.13 : 0.075;
       [[1568, 2093, -0.25], [1976, 2637, 0.2], [2349, 3136, 0]].forEach(([f0, f1, pan], idx) => {
@@ -405,7 +522,7 @@ function playUnwrap(type, seconds, options = {}) {
   const charge = Math.max(0, Math.min(5, Math.trunc(options.charge) || 0));
   if (charge > 0) {
     const burstAt = at(type === 'cookie' ? 0.28 : type === 'plastic' ? 0.52 : 0.22);
-    packBuzz(ctx, master, burstAt, charge);
+    packBuzz(ctx, master, burstAt, charge, { level: 0.42 + 0.07 * charge });
   }
 }
 

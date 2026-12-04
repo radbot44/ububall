@@ -1855,8 +1855,8 @@
         {
           id: 'stage-mint-scamper',
           title: 'Ubu Mint Spotlights, Charged & Special Packs, Reveal & Scamper (`mintLights`, `playPack`)',
-          when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1â€“5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
-          visual: 'Charged Packs (`charge` 1â€“5 top-decile Ability ubus) flash angular Volt bolts along the seams. Each piece carries its glow as it moves and fades. The electric buzz surges twice, then breaks into uneven static ticks. Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
+          when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1–5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
+          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) flash angular Volt bolts along the seams. Each piece carries its glow as it moves and fades. High-voltage seam arcs stutter between razor-edged static buzzes and ragged crackle bridges before snapping off into dry static ticks (`BZzZZzzZZTtT`). Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
           soundLabel: 'Play pack sound',
           variants: [
             { id: 'scamper-5', label: '5-Ubu Reveal + Scamper' },
