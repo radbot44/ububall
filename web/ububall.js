@@ -50,7 +50,6 @@
   const clockNow = () => videoClock ?? activePlayback?.clock ?? performance.now();
   let matchOvertime = null;
   let matchTicks = 0; // Simulated ticks played locally, for meter cooldowns.
-  let online = null, onlineRoster = '', onlineTurn = 0, onlineReplay = null, onlineDisconnected = false, onlinePhase = '';
   const cpuClient = createCPUClient();
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
   // cpuRules: the custom rules of the CPU match (New match → Custom), or null for cpuMode's built-in ones.
@@ -116,7 +115,7 @@
     const blitz = ububallMatch.planningMilliseconds(bugRules) !== null;
     status.style.removeProperty('--status-width'); status.style.width = 'max-content';
     let widest = 0;
-    for (const phaseText of ['Plan', 'In play', 'Goal', 'Final', 'Replay', ...(online?.active ? ['Waiting', 'Offline', 'Rejoining'] : ['CPU'])]) {
+    for (const phaseText of ['Plan', 'In play', 'Goal', 'Final', 'Replay', ...(state.online?.active ? ['Waiting', 'Offline', 'Rejoining'] : ['CPU'])]) {
       turnNode.textContent = '88'; phaseNode.textContent = phaseText; clock.textContent = '5s'; clock.hidden = !blitz;
       widest = Math.max(widest, status.getBoundingClientRect().width);
     }
@@ -258,18 +257,18 @@
   const ownCountOfView = () => {
     const L = matchLayout();
     if (theater) return theater.seat ? L.counts[1] : L.counts[0];
-    if (online?.active && online.state?.seat) return L.counts[1];
+    if (state.online?.active && state.online.state?.seat) return L.counts[1];
     return L.counts[0];
   };
   const anonymousName = i => formatAnonymousName(ububallReplay, i, ownCountOfView());
   const viewFouls = (f, seat, layout) => projectFouls(ububallMatch, f, seat, layout);
   const resolveEquippedSuper = (entry, slotIndex = 0) => calcEquippedSuper(P, entry, slotIndex);
   const restoreEntry = saved => decodeSavedEntry(P, ubu, saved, resolveEquippedSuper);
-  let activePlayback = null, lastSaved = Promise.resolve(null), lastCompletedReplay = null, onlinePlanFouls = null, guide = null;
+  let activePlayback = null, lastSaved = Promise.resolve(null), lastCompletedReplay = null, guide = null;
   let cameraMove = null, cameraDone = Promise.resolve(), resolveCameraDone = null, cameraStepRaf = 0, pendingExitCollection = null, afterCollectionShrink = null;
   let collectionShownLength = 1000, collectionTargetLength = 1000, collectionLengthRaf = 0, collectionRotateHold = false, collectionLengthOverride = null, collectionShrinkingBox = null, collectionLayout = null, collectionScrollRaf = 0;
   let foulInfo = null, foulInfoKey = '', foulBox = null, fieldBox = null, tapGuards = false;
-  let setupFor = 'cpu', changedSlot = -1, lobbyView = null, savedTeams = null, teamIndex = -1, lineupMove = null, lobbyGeneration = 0, rulesGameNumber = 0, fullscreenRequest = null, videoCancelled = false;
+  let setupFor = 'cpu', changedSlot = -1, lobbyView = null, savedTeams = null, teamIndex = -1, lineupMove = null, lobbyGeneration = 0, rulesGameNumber = 0, fullscreenRequest = null;
   const quickPlayKey = 'ububall-last-cpu-setup';
   let lastCpuSetup = null;
   try {
@@ -306,11 +305,6 @@
     get fieldBox() { return typeof fieldBox !== 'undefined' ? fieldBox : null; }, set fieldBox(v) { fieldBox = v; },
     get setupFor() { return typeof setupFor !== 'undefined' ? setupFor : 'cpu'; }, set setupFor(v) { setupFor = v; },
     get lineupMove() { return typeof lineupMove !== 'undefined' ? lineupMove : null; }, set lineupMove(v) { lineupMove = v; },
-    get onlineRoster() { return onlineRoster; }, set onlineRoster(v) { onlineRoster = v; },
-    get onlineTurn() { return onlineTurn; }, set onlineTurn(v) { onlineTurn = v; },
-    get onlineDisconnected() { return onlineDisconnected; }, set onlineDisconnected(v) { onlineDisconnected = v; },
-    get onlinePhase() { return onlinePhase; }, set onlinePhase(v) { onlinePhase = v; },
-    get onlinePlanFouls() { return typeof onlinePlanFouls !== 'undefined' ? onlinePlanFouls : null; }, set onlinePlanFouls(v) { onlinePlanFouls = v; },
     get fieldView() { return fieldView; }, set fieldView(v) { fieldView = v; },
     get fieldEffects() { return typeof fieldEffects !== 'undefined' ? fieldEffects : null; }, set fieldEffects(v) { fieldEffects = v; },
     dirtyMeters,
@@ -363,8 +357,6 @@
     get cardShot() { return cardShot; }, set cardShot(v) { cardShot = v; },
     get matchOvertime() { return matchOvertime; }, set matchOvertime(v) { matchOvertime = v; },
     get matchTicks() { return matchTicks; }, set matchTicks(v) { matchTicks = v; },
-    get online() { return online; }, set online(v) { online = v; },
-    get onlineReplay() { return onlineReplay; }, set onlineReplay(v) { onlineReplay = v; },
     cpuClient,
     inDiscord,
     get cpuGeneration() { return cpuGeneration; }, set cpuGeneration(v) { cpuGeneration = v; },
@@ -564,7 +556,6 @@
     get ballisticAvailable() { return lastCpuSetup?.level === 'ballistic' && hasBallisticWeights(setupRules(lastCpuSetup)); },
     get rulesGameNumber() { return rulesGameNumber; }, set rulesGameNumber(v) { rulesGameNumber = v; },
     get fullscreenRequest() { return fullscreenRequest; }, set fullscreenRequest(v) { fullscreenRequest = v; },
-    get videoCancelled() { return videoCancelled; }, set videoCancelled(v) { videoCancelled = v; },
     fitScorebug: (...a) => fitScorebug(...a),
     fitRoster: (...a) => fitRoster(...a),
     cornerTeams: (...a) => cornerTeams(...a),
@@ -781,9 +772,9 @@
   let activeStatsContext = null;
   // The tally and scores as this view sees them (the home team first).
   function viewTally() {
-    if (!online?.active) return { tally, scores };
+    if (!state.online?.active) return { tally, scores };
     const L = matchLayout();
-    const t = online.state.game?.tally || ububallMatch.newTally(L.skaters), seat = online.state.seat;
+    const t = state.online.state.game?.tally || ububallMatch.newTally(L.skaters), seat = state.online.state.seat;
     const order = items => onlineOrder(items, seat, L);
     return { tally: { goals: order(t.goals), assists: order(t.assists), saves: order(t.saves), topSpeed: order(t.topSpeed), cards: order(t.cards),
       bigSaves: order(t.bigSaves || Array(L.skaters).fill(0)), checks: order(t.checks || Array(L.skaters).fill(0)), shots: order(t.shots || Array(L.skaters).fill(0)),
@@ -812,14 +803,14 @@
   }
   function maybeAutoIdleTurn() {
     cancelAutoIdleTurn();
-    if (online?.active || demo || theater || phase !== 'plan') return;
+    if (state.online?.active || demo || theater || phase !== 'plan') return;
     if (!ububallMatch.teamUnavailable(simBodies, 0)) return;
     const gen = cpuGeneration;
     planBanner = banner('All ubus out · idle turn', 1200, 'plan');
     say('All your ubus are out this turn — advancing automatically…');
     idleTurnTimer = setTimeout(() => {
       idleTurnTimer = 0;
-      if (gen !== cpuGeneration || phase !== 'plan' || online?.active || demo || theater) return;
+      if (gen !== cpuGeneration || phase !== 'plan' || state.online?.active || demo || theater) return;
       if (!ububallMatch.teamUnavailable(simBodies, 0)) return;
       $('launch').click();
     }, 750);
@@ -830,8 +821,8 @@
     startPlanClock();
     const ownCount = matchLayout().counts[0];
     if (selected >= ownCount) selected = 0;
-    const allOut = !online?.active && !demo && !theater && ububallMatch.teamUnavailable(simBodies, 0);
-    if (!online?.active && !allOut && !(pulseMode() && roundTurns > 0)) planBanner = banner('Plan your shot…', 1300, 'plan');
+    const allOut = !state.online?.active && !demo && !theater && ububallMatch.teamUnavailable(simBodies, 0);
+    if (!state.online?.active && !allOut && !(pulseMode() && roundTurns > 0)) planBanner = banner('Plan your shot…', 1300, 'plan');
     plans = Array.from({ length: ownCount }, (_, i) => keepGuard && !allOut && plans?.[i]?.guard ? { ...plans[i] } : idlePlan());
     prepareCPU(); // Snapshot before any human planning input.
     sync();
@@ -1165,7 +1156,7 @@
     const planning = phase === 'plan';
     const isGoal = phase === 'goal';
     $('phase').textContent = phase === 'replay' ? 'Replay' : phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : phase === 'cpu-wait' ? 'CPU' :
-      phase === 'waiting' ? onlineDisconnected ? 'Rejoining' : online?.state?.connected.includes(false) ? 'Offline' : 'Waiting' : 'In play';
+      phase === 'waiting' ? state.onlineDisconnected ? 'Rejoining' : state.online?.state?.connected.includes(false) ? 'Offline' : 'Waiting' : 'In play';
     $('turn-label').textContent = turn;
     for (const team of [0, 1]) {
       // A goal pops the score; a side reaching 4 goals is on match point.
@@ -1381,11 +1372,11 @@
     }
     renderKnobs();
     if (statDrawer.matches(':popover-open')) updateStatDrawerSuper(Number(statDrawer.dataset.player));
-    if (online?.active) {
+    if (state.online?.active) {
       $('launch').disabled = phase !== 'plan';
       $('launch-label').textContent = phase === 'plan' ? 'Lock moves' : phase === 'play' ? 'In motion…' : phase === 'over' ? 'Match complete' : 'Waiting…';
       $('new-match').disabled = true;
-      $('launch').hidden = online.spectating || phase === 'over';
+      $('launch').hidden = state.online.spectating || phase === 'over';
     }
     if (bench?.rec) bench.rec.syncMs += (performance.now() - _tSync);
   }
@@ -1631,7 +1622,7 @@
           stateBadge.hidden = true;
           pill.append(ring, superImg, stateBadge);
           pill.onclick = () => {
-            if (i < ownCount && phase === 'plan' && !theater && !online?.spectating && selected !== i) {
+            if (i < ownCount && phase === 'plan' && !theater && !state.online?.spectating && selected !== i) {
               selectUbu(i);
               return;
             }
@@ -1903,7 +1894,7 @@
   })();
   addEventListener('pagehide', () => {
     flushScheduledSave();
-    if (recording && !demo && (online?.active || inDiscord)) saveRecording();
+    if (recording && !demo && (state.online?.active || inDiscord)) saveRecording();
     presenter.dispose?.();
   });
   // Guides, remembered on this device and set from the pause menu or the replay viewer: Moves draws each
@@ -2009,8 +2000,8 @@
     replayStats, renderStats, openMatchStats, openStats, downloadReplay, openReplay, openReplays, listReplays
   } = statsController;
   $('launch').onclick = async () => {
-    if (online?.active) {
-      if (phase === 'plan' && online.send(networkMoves(), true)) { phase = 'waiting'; drag = null; sync(); draw(); }
+    if (state.online?.active) {
+      if (phase === 'plan' && state.online.send(networkMoves(), true)) { phase = 'waiting'; drag = null; sync(); draw(); }
       return;
     }
     if (phase === 'over') {
@@ -2033,7 +2024,7 @@
     fieldEffects.guardSetTimes?.clear();
     phase = 'cpu-wait'; drag = null; sync(); say('CPU is finishing its plan…');
     await cpuReady;
-    if (generation !== cpuGeneration || phase !== 'cpu-wait' || online?.active) return;
+    if (generation !== cpuGeneration || phase !== 'cpu-wait' || state.online?.active) return;
     if ($('field-spin').contains(document.activeElement)) document.activeElement.blur();
     gameAudio()?.stop();
     drag = null;
@@ -2120,8 +2111,8 @@
   const replaySkip = $('skip-goal-replay');
   replaySkip.onclick = async () => {
     if (!goalReplay || demo) return;
-    if (online?.active) {
-      try { await online.skipReplay(); } catch (error) { say(error.message); }
+    if (state.online?.active) {
+      try { await state.online.skipReplay(); } catch (error) { say(error.message); }
     } else if (phase === 'over') {
       endGoalReplay();
       stopFanfare();
@@ -2519,9 +2510,9 @@
     return favorites.length === 3 ? favorites : null;
   }
   async function adoptAccountTeam() {
-    if (!signedIn() || online?.active || !onGuestTeam()) return;
+    if (!signedIn() || state.online?.active || !onGuestTeam()) return;
     const entries = await accountTeam();
-    if (!entries || online?.active || !onGuestTeam()) return;
+    if (!entries || state.online?.active || !onGuestTeam()) return;
     draft = entries;
     if (demo) newDemoGame(entries); else if (!matchInProgress()) newMatch(false, draft, { standby: true });
     updateHome();
@@ -2862,7 +2853,7 @@
     if (customToggle.checked) rulesEditor.load(rules);
     modeSummary();
     $('rules-status').textContent = '';
-    if (purpose === 'rules') rulesGameNumber = online.state.gameNumber;
+    if (purpose === 'rules') rulesGameNumber = state.online.state.gameNumber;
     preferBallistic = purpose === 'cpu' && level === 'ballistic';
     const levelRadio = document.querySelector(`input[name="cpu-level"][value="${level}"]`) || document.querySelector('input[name="cpu-level"][value="medium"]');
     if (levelRadio) levelRadio.checked = true;
@@ -2893,7 +2884,7 @@
       else {
         const readyOk = await ownTeamReady(); // The server opened any signup pack as this seat was taken.
         if (gen !== lobbyGeneration || setupFor !== 'lobby' || lobbyView !== view) return;
-        if (!readyOk) { await online?.leave(); return; }
+        if (!readyOk) { await state.online?.leave(); return; }
         draft = roster.length === 3 && roster.every(entry => ubuList.get(entry.key)?.model) ? roster.map(entry => ({ ...entry })) : [null, null, null];
         if (draft.some(d => !d) && signedIn()) {
           try {
@@ -2927,18 +2918,18 @@
       button.disabled = true; $('rules-status').textContent = '';
       try {
         const gameNumber = purpose === 'rules' ? rulesGameNumber : lobbyView.state.gameNumber;
-        await online.rules(chosenMode(), gameNumber);
+        await state.online.rules(chosenMode(), gameNumber);
         if (purpose === 'rules') closeSheet();
         else setupStep('team');
       } catch (error) { $('rules-status').textContent = error.message; }
       finally { button.disabled = false; }
       return;
     }
-    closeSheet(); online.create(chosenMode());
+    closeSheet(); state.online.create(chosenMode());
   };
   $('team-back').onclick = async () => {
     if (setupFor === 'lobby' && lobbyView.ready) {
-      try { await online.unready(); }
+      try { await state.online.unready(); }
       catch (error) { $('roster-status').textContent = error.message; return; }
     }
     setupStep('mode');
@@ -2949,11 +2940,11 @@
       const button = $('start-match');
       button.disabled = true;
       try {
-        if (lobbyView.ready) await online.unready();
+        if (lobbyView.ready) await state.online.unready();
         else {
           if (draft.some(d => !d)) return;
           const supers = draft.map((d, i) => resolveEquippedSuper(d, i).id);
-          await online.ready(lobbyView.guestTeam ? { supers } : { serials: draft.map(d => d.key), supers });
+          await state.online.ready(lobbyView.guestTeam ? { supers } : { serials: draft.map(d => d.key), supers });
           if (!lobbyView.guestTeam) rememberTeam();
         }
       } catch (error) { $('roster-status').textContent = error.message; }
@@ -2985,8 +2976,8 @@
     }
     button.disabled = true;
     try {
-      if (online?.active) {
-        if (!await online.leave()) return;
+      if (state.online?.active) {
+        if (!await state.online.leave()) return;
       } else if (matchInProgress()) {
         if (!await confirmCpuEnd(true)) return;
         finishCpuMatch();
@@ -3016,14 +3007,14 @@
     try { localStorage.setItem(quickPlayKey, JSON.stringify(lastCpuSetup)); } catch {}
     newMatch(true, draft, { opponents });
     enterMatch();
-    online?.contextChanged();
+    state.online?.contextChanged();
     if (!firstTurnSeen) {
       firstTurnStep = 'aim';
       updateFirstTurnGuide();
     }
   }
   $('cancel-roster').onclick = closeSheet;
-  $('lobby-leave').onclick = () => online.leave();
+  $('lobby-leave').onclick = () => state.online.leave();
   // A modal pauses the simulation; cancelling preserves the current turn.
   const hudSuperBtn = $('stadium-super-btn');
   gameUi.dropdown($('super-info'), $('super-info-panel'), { align: 'end', prepare: () => {
@@ -3076,7 +3067,7 @@
       if (!await ownTeamReady()) return;
       let team = roster;
       const tempTeam = onGuestTeam() || roster.some(entry => !entry?.key || entry.key.startsWith('replay-'));
-      if (online?.active || (signedIn() && tempTeam)) team = signedIn() ? await accountTeam() : guestTeam;
+      if (state.online?.active || (signedIn() && tempTeam)) team = signedIn() ? await accountTeam() : guestTeam;
       if (location.pathname === '/' && !sheetOpen()) {
         openSetup('mode', 'cpu', lastCpuSetup?.mode, lastCpuSetup?.level, team || [null, null, null]);
       }
@@ -3103,13 +3094,13 @@
     setQuickPlayStatus('');
   }
   async function runQuickPlay() {
-    if (online?.active || matchInProgress()) { cancelQuickPlay(); enterMatch(); return; }
+    if (state.online?.active || matchInProgress()) { cancelQuickPlay(); enterMatch(); return; }
     if (quickPlayInFlight) return;
     const button = $('home-play'), retryBtn = $('quick-play-retry');
     const attempt = ++quickPlayAttempt;
     const startOwner = currentOwner();
     const stillValid = () => attempt === quickPlayAttempt && currentOwner() === startOwner &&
-      !online?.active && !matchInProgress() && location.pathname === '/' && !sheetOpen();
+      !state.online?.active && !matchInProgress() && location.pathname === '/' && !sheetOpen();
     quickPlayInFlight = true;
     button.disabled = true;
     if (retryBtn) retryBtn.disabled = true;
@@ -3187,9 +3178,9 @@
   window.addEventListener('popstate', () => {
     if (location.pathname !== '/') return;
     if (history.state?.match) {
-      if (online?.active || matchInProgress()) enterMatch('match');
+      if (state.online?.active || matchInProgress()) enterMatch('match');
       else if (theater) enterMatch('replay');
-    } else if (online?.spectating) void online.leave().then(exitMatchMode);
+    } else if (state.online?.spectating) void state.online.leave().then(exitMatchMode);
     else if (isSetupShot() && isMatchShot(returnShot)) {
       history.pushState({ match: true }, '', location.href);
       cancelSheet();
@@ -3203,7 +3194,7 @@
   if (typeof window.setUbuScreenTransition === 'function') window.setUbuScreenTransition(screenTransition);
   else document.addEventListener('DOMContentLoaded', () => window.setUbuScreenTransition?.(screenTransition), { once: true });
   document.addEventListener('click', async event => {
-    if (typeof window.setUbuScreenGuard === 'function' || !online?.active) return;
+    if (typeof window.setUbuScreenGuard === 'function' || !state.online?.active) return;
     const link = event.target.closest('a[href]');
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target || link.hasAttribute('download')) return;
     const url = new URL(link.href, location.origin);
@@ -3211,15 +3202,15 @@
     if (url.pathname !== '/mint' && url.pathname !== '/collection') return;
     event.preventDefault();
     event.stopPropagation();
-    if (!(await online.leave())) return;
+    if (!(await state.online.leave())) return;
     link.click();
   }, true);
   window.addEventListener('ubu:screen', event => {
     if (event.detail === 'play') {
       if (!isHomeShot() && !isSetupShot() && !isMatchShot()) { setShot(homeShot); castTo(false); }
       updateHome();
-      online?.contextChanged?.();
-      if (!matchInProgress() && !online?.active && isHomeShot()) startDemo();
+      state.online?.contextChanged?.();
+      if (!matchInProgress() && !state.online?.active && isHomeShot()) startDemo();
     } else {
       cancelQuickPlay();
       if (shot !== event.detail) {
@@ -3230,8 +3221,8 @@
       }
     }
   });
-  online = ububallOnline(onlineCallbacks);
-  $('online-rematch').onclick = () => online.rematch();
+  state.online = ububallOnline(onlineCallbacks);
+  $('online-rematch').onclick = () => state.online.rematch();
   if (!inDiscord) {
     restoredMatch = restoreActiveMatch();
     if (!restoredMatch) newMatch(false, draft, { standby: true });
@@ -3355,7 +3346,7 @@
     showMode(fieldView.rules);
   }
   function startDemo() {
-    if (demo || !isHomeShot() || matchInProgress() || online?.active) return;
+    if (demo || !isHomeShot() || matchInProgress() || state.online?.active) return;
     demo = true; document.body.classList.add('demo-match'); setPortrait(false);
     newDemoGame(); updateHome();
     void demoLoop(++demoRun);

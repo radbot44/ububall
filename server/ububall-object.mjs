@@ -13,7 +13,7 @@ const CLIENT_HTTP_ERRORS = new Set([
 ]);
 const CLIENT_WS_ERRORS = new Set([
   'Invalid message.', 'Match is not over.', 'Your opponent left the match.', 'Not a match player.',
-  'The game changed. Plan your moves again.', 'Turn is not editable.', 'Classic has no supers.',
+  'The game changed. Plan your moves again.', 'Turn is not editable.', 'These rules have no supers.',
   'Super unavailable.', 'Submit exactly three moves.', 'Invalid move.', 'Invalid mode.',
   'Unsupported match rules.', 'Both teams must submit.', 'Cannot begin turn.'
 ]);

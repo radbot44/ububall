@@ -316,7 +316,6 @@
       rosterSlot: 0,
       lastCpuSetup: null,
       rulesGameNumber: 0,
-      videoCancelled: false,
       knobs: [],
       collectionShownLength: 1000,
       collectionTargetLength: 1000,
@@ -773,25 +772,23 @@
     return null;
   }
 
-  function statsFallback() {
-    if (root.ububallStats) return root.ububallStats;
-    if (typeof require === 'function') {
-      try { return require('./ububall-stats.js'); } catch { return null; }
-    }
-    return null;
-  }
-
   function makeLookup(deps = {}) {
     const state = wrapSessionState(deps.state ?? deps.session ?? deps);
     const act = deps.actions || null;
-    const fn = name => deps[name] ?? act?.[name] ?? state[name];
-    const $ = id => fn('$')?.(id);
+    // Every hook a controller looks up must be wired: a missing one is a wiring bug, so it throws here
+    // instead of quietly doing nothing.
+    const fn = name => {
+      const hook = deps[name] ?? act?.[name] ?? state[name];
+      if (hook === undefined) throw new Error(`Playback hook "${name}" is not wired.`);
+      return hook;
+    };
+    const $ = id => fn('$')(id);
     const getDoc = () => deps.document ?? state.document ?? root.document ?? (typeof document !== 'undefined' ? document : null);
     const getWin = () => deps.window ?? state.window ?? root.window ?? root;
     const getPerf = () => deps.performance ?? state.performance ?? root.performance ?? (typeof performance !== 'undefined' ? performance : null);
     const getRaf = () => (deps.requestAnimationFrame !== undefined ? deps.requestAnimationFrame : (act?.requestAnimationFrame !== undefined ? act.requestAnimationFrame : state.requestAnimationFrame)) ?? root.requestAnimationFrame;
-    const getSetTimeout = () => fn('setTimeout') ?? (typeof setTimeout === 'function' ? setTimeout : null);
-    const getClearTimeout = () => fn('clearTimeout') ?? (typeof clearTimeout === 'function' ? clearTimeout : null);
+    const getSetTimeout = () => deps.setTimeout ?? act?.setTimeout ?? state.setTimeout ?? (typeof setTimeout === 'function' ? setTimeout : null);
+    const getClearTimeout = () => deps.clearTimeout ?? act?.clearTimeout ?? state.clearTimeout ?? (typeof clearTimeout === 'function' ? clearTimeout : null);
     return { state, act, fn, $, getDoc, getWin, getPerf, getRaf, getSetTimeout, getClearTimeout };
   }
 
@@ -834,19 +831,19 @@
     function creditSave(body, own, iron = false) {
       const P = getP(), ububallMatch = getMatch();
       if (iron && body) body.ironGuard = true;
-      fn('popup')?.(body, iron ? (own ? 'Trap!' : 'Big save!') : own ? 'Save...' : 'Save!');
+      fn('popup')(body, iron ? (own ? 'Trap!' : 'Big save!') : own ? 'Save...' : 'Save!');
       if (iron) {
-        fn('steamRing')?.(body.x, body.y, body.radius);
-        fn('gameAudio')?.()?.playIronSave?.();
+        fn('steamRing')(body.x, body.y, body.radius);
+        fn('gameAudio')()?.playIronSave?.();
       } else {
-        fn('gameAudio')?.()?.playSave?.({ own: Boolean(own) });
+        fn('gameAudio')()?.playSave?.({ own: Boolean(own) });
       }
       if ((state.phase !== undefined && state.phase !== 'play') || own || state.online?.active || state.goalReplay || state.theater || state.activePlayback) return;
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
       const simBodies = state.simBodies || [];
       const idx = viewBodies.indexOf(body);
       const simBody = idx >= 0 && simBodies[idx] ? simBodies[idx] : body;
-      const classic = Boolean(fn('classicMode')?.());
+      const classic = Boolean(fn('classicMode')());
       for (const changed of ububallMatch.gainMeter(P, simBodies, state.stats, simBody, ububallMatch.meterRules(P).save, classic)) {
         const cIdx = simBodies.indexOf(changed);
         const vb = cIdx >= 0 && viewBodies[cIdx] ? viewBodies[cIdx] : changed;
@@ -864,7 +861,7 @@
       const ia = viewBodies.indexOf(a), ib = viewBodies.indexOf(b);
       const sa = ia >= 0 && simBodies[ia] ? simBodies[ia] : a;
       const sb = ib >= 0 && simBodies[ib] ? simBodies[ib] : b;
-      const classic = Boolean(fn('classicMode')?.());
+      const classic = Boolean(fn('classicMode')());
       for (const changed of ububallMatch.contactMeter(P, simBodies, state.stats, sa, sb, speed, tick, classic, passerSlot)) {
         const cIdx = simBodies.indexOf(changed);
         const vb = cIdx >= 0 && viewBodies[cIdx] ? viewBodies[cIdx] : changed;
@@ -876,7 +873,7 @@
     function flushMeters() {
       const meters = state.dirtyMeters;
       if (!meters) return;
-      const setFill = fn('setMeterFill') ?? presFallback()?.setMeterFill;
+      const setFill = fn('setMeterFill');
       const P = getP();
       const hudSuperText = $('stadium-super-text');
       for (const body of meters) {
@@ -926,7 +923,7 @@
 
     function localPlayBlocked() {
       const doc = getDoc();
-      const isHome = fn('isHomeShot') ?? (() => state.shot === 'home' || state.shot === 'lobby');
+      const isHome = fn('isHomeShot');
       const rosterDlg = $('roster-dialog');
       return (state.shot !== 'match' && state.shot !== 'replay' && !(state.demo && isHome())) ||
         Boolean(doc?.hidden) ||
@@ -946,7 +943,7 @@
     }
 
     function updateLocalPlanClock(blocked = localPlayBlocked()) {
-      const blitz = Boolean(fn('blitzMode')?.());
+      const blitz = Boolean(fn('blitzMode')());
       if (state.online?.active || state.phase !== 'plan' || !blitz) return;
       const now = getPerf()?.now?.() ?? 0;
       if (blocked) state.planPausedAt ??= now;
@@ -969,7 +966,7 @@
     function updateClock() {
       const setHidden = (el, next) => { if (el && el.hidden !== next) el.hidden = next; };
       const clock = $('blitz-clock');
-      const blitz = Boolean(fn('blitzMode')?.());
+      const blitz = Boolean(fn('blitzMode')());
       const progress = $('match-progress'), M = getMatch(), rules = state.fieldView.rules;
       if (progress && rules) {
         const th = state.theater, snapshot = th?.replay.turns[th.index];
@@ -1017,26 +1014,26 @@
     const { state, fn } = makeLookup(deps);
     const ububallMatch = deps.ububallMatch ?? state.ububallMatch;
     const delta = deps.delta ?? 0;
-    const active = deps.active !== undefined ? deps.active : !fn('localPlayBlocked')?.();
+    const active = deps.active !== undefined ? deps.active : !fn('localPlayBlocked')();
     const phase = state.phase;
     const theater = state.theater;
     const goalReplay = state.goalReplay;
     const postGoal = state.postGoal;
-    const pulseFrozen = Boolean(fn('pulseMode')?.()) && (state.roundTurns || 0) > 0 && (phase === 'plan' || phase === 'cpu-wait' || phase === 'waiting');
-    const exporting = typeof fn('isExporting') === 'function' ? fn('isExporting')() : Boolean(theater?.exporting);
-    const clockNow = typeof fn('clockNow') === 'function' ? fn('clockNow')() : 0;
+    const pulseFrozen = Boolean(fn('pulseMode')()) && (state.roundTurns || 0) > 0 && (phase === 'plan' || phase === 'cpu-wait' || phase === 'waiting');
+    const exporting = fn('isExporting')();
+    const clockNow = fn('clockNow')();
     let speed = 1;
     if (!active || clockNow < (state.hitStopUntil || 0) || pulseFrozen) speed = 0;
     else if (theater) speed = theater.paused || exporting ? 0 : theater.speed;
     else if (goalReplay) speed = goalReplay.played >= goalReplay.total ? 0.5 : ububallMatch.replaySpeed(goalReplay.total - goalReplay.played);
     else if (postGoal) speed = ububallMatch.postGoalSpeed(postGoal.ticks);
     const simDelta = delta * speed;
-    if (active && !theater?.paused && !exporting) fn('updatePopups')?.(delta, state.fieldEffects?.popups ?? state.popups);
-    if (active && !theater?.paused && !exporting && !pulseFrozen) fn('updateEffects')?.(simDelta);
+    if (active && !theater?.paused && !exporting) fn('updatePopups')(delta, state.fieldEffects?.popups ?? state.popups);
+    if (active && !theater?.paused && !exporting && !pulseFrozen) fn('updateEffects')(simDelta);
     let handledReplay = false;
     if (theater) {
       handledReplay = true;
-      if (active && !exporting) fn('advanceReplay')?.(delta);
+      if (active && !exporting) fn('advanceReplay')(delta);
     }
     return { simDelta, speed, pulseFrozen, exporting, handledReplay };
   }
@@ -1051,31 +1048,31 @@
       const P = getP(), ububallMatch = getMatch();
       const delta = state.lastTime ? Math.min(1 / 15, Math.max(0, (time - state.lastTime) / 1000)) : 0;
       state.lastTime = time;
-      const active = !fn('localPlayBlocked')?.();
-      fn('updateLocalPlanClock')?.(!active);
-      fn('updateClock')?.();
+      const active = !fn('localPlayBlocked')();
+      fn('updateLocalPlanClock')(!active);
+      fn('updateClock')();
       const perfNow = getPerf()?.now?.() ?? 0;
       if (state.online?.active) {
-        if (state.phase === 'plan') state.online.send?.(fn('networkMoves')?.());
+        if (state.phase === 'plan') state.online.send?.(fn('networkMoves')());
         if (state.goalReplayAt && perfNow >= state.goalReplayAt) {
           state.goalReplayAt = 0;
-          fn('startGoalReplay')?.();
+          fn('startGoalReplay')();
         }
       } else {
-        if (active && fn('blitzMode')?.() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
+        if (active && fn('blitzMode')() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
         if (state.goalReplayAt) {
           if (active) state.goalReplayDelayMs -= delta * 1000;
           if (active && state.goalReplayDelayMs <= 0) {
             state.goalReplayAt = 0; state.goalReplayDelayMs = 0;
             if (state.phase === 'over' && !state.demo) {
               const lead = state.scores[0] - state.scores[1];
-              fn('banner')?.(lead === 0 ? 'Draw' : lead > 0 ? 'You win!' : 'CPU wins!', 3500, lead === 0 ? undefined : lead > 0 ? 'home' : 'away');
+              fn('banner')(lead === 0 ? 'Draw' : lead > 0 ? 'You win!' : 'CPU wins!', 3500, lead === 0 ? undefined : lead > 0 ? 'home' : 'away');
             }
-            fn('startGoalReplay')?.();
+            fn('startGoalReplay')();
           }
         }
       }
-      if ((state.goalReplay && !state.demo) || (state.replaySkip && !state.replaySkip.hidden)) fn('updateReplaySkip')?.(state.goalReplay);
+      if ((state.goalReplay && !state.demo) || (state.replaySkip && !state.replaySkip.hidden)) fn('updateReplaySkip')(state.goalReplay);
       if (!active) { state.lastTime = 0; state.accumulator = 0; postGoalState.steps = 0; }
       const fx = state.fieldEffects || {};
       const hadEffects = fx.particles?.length || fx.fireworks?.length || fx.trails?.some?.(trail => trail.length) || fx.shockwaves?.length || fx.goalCall || fx.fireWarp || fx.koWarp ||
@@ -1096,7 +1093,7 @@
           const liveFx = deps.liveFx ?? state.liveFx;
           if (state.postGoal) {
             postGoalState.onTick = () => { state.elapsed += P.DT; };
-            if (!fn('advancePostGoal')?.(state.postGoal, postGoalState, simDelta, liveFx, () => stepSync?.(state.postGoal.sim || state.simBodies, 0), 48, hitStop,
+            if (!fn('advancePostGoal')(state.postGoal, postGoalState, simDelta, liveFx, () => stepSync?.(state.postGoal.sim || state.simBodies, 0), 48, hitStop,
               typeof capPose === 'function' ? () => capPose(state.postGoal.sim || state.simBodies, 0) : null)) state.postGoal = null;
             syncView?.(state.postGoal?.sim || state.simBodies, 0);
             if (state.postGoal && typeof syncInterp === 'function') {
@@ -1110,18 +1107,18 @@
               if (typeof capPose === 'function') capPose(state.simBodies, 0);
               const tick = ububallMatch.playTick(P, state.simBodies, state.play, liveFx, state.tally), { goal } = tick;
               state.elapsed += P.DT; state.accumulator -= P.DT;
-              ububallMatch.lapseFouls(P, state.simBodies, state.fouls); fn('traceGuide')?.(state.simBodies);
+              ububallMatch.lapseFouls(P, state.simBodies, state.fouls); fn('traceGuide')(state.simBodies);
               stepSync?.(state.simBodies, 0);
-              fn('applyTickEvents')?.(state.simBodies, {
+              fn('applyTickEvents')(state.simBodies, {
                 saves: tick.saves, struck: tick.struck, stop: tick.stop, applyIron: false,
                 viewFn: (_, s) => (state.fieldView?.bodies || state.bodies)[s.index], isGoal: goal !== null,
                 onStop: () => { state.accumulator = 0; if (typeof clrPose === 'function') clrPose(); }
               });
-              fn('noteEvents')?.(Math.round(state.elapsed / P.DT), tick.saves, tick.stop);
-              fn('recordTrails')?.();
+              fn('noteEvents')(Math.round(state.elapsed / P.DT), tick.saves, tick.stop);
+              fn('recordTrails')();
               if (goal !== null || P.settled(state.simBodies) || Math.round(state.elapsed / P.DT) >= ububallMatch.liveTurnTicks(state.fieldView.rules, state.matchTicks, state.matchOvertime)) {
                 postGoalState.steps = 0;
-                fn('finishTurn')?.(goal);
+                fn('finishTurn')(goal);
                 if (typeof clrPose === 'function') clrPose();
                 if (goal !== null) break;
               }
@@ -1132,13 +1129,13 @@
             }
           }
           if (state.bench?.rec) state.bench.rec.simMs += ((getPerf()?.now?.() ?? 0) - _tSim);
-          if (state.phase === 'play' || state.postGoal) fn('emitSkaterEffects')?.(simDelta);
-          fn('draw')?.();
+          if (state.phase === 'play' || state.postGoal) fn('emitSkaterEffects')(simDelta);
+          fn('draw')();
         } else if (state.goalReplay && active) {
-          fn('advanceGoalReplay')?.(delta);
+          fn('advanceGoalReplay')(delta);
         } else if (state.online?.active && active && (state.postGoal || (state.onlineReplay && !state.onlineReplay.settledSynced))) {
           const turnRunning = Boolean(state.onlineReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks);
-          if (turnRunning) fn('playOnlineReplay')?.();
+          if (turnRunning) fn('playOnlineReplay')();
           else if (state.postGoal) {
             postGoalState.onTick = null;
             const seat = state.postGoal.seat ?? state.online.state?.seat ?? 0;
@@ -1147,21 +1144,21 @@
             const syncView = fn('syncViewBodies');
             const syncInterp = fn('syncInterpolatedBodies');
             const clockNowFn = fn('clockNow');
-            if (!fn('advancePostGoal')?.(state.postGoal, postGoalState, simDelta, replayFx, () => syncView?.(state.postGoal.sim, seat), 48, () => state.hitStopUntil || 0,
+            if (!fn('advancePostGoal')(state.postGoal, postGoalState, simDelta, replayFx, () => syncView?.(state.postGoal.sim, seat), 48, () => state.hitStopUntil || 0,
               typeof capPose === 'function' ? () => capPose(state.postGoal.sim, seat) : null)) state.postGoal = null;
             if (state.postGoal && typeof syncInterp === 'function') {
               syncInterp((clockNowFn?.() ?? 0) < (state.hitStopUntil || 0) ? 1 : postGoalState.steps, state.postGoal.sim, seat);
             }
           }
-          if ((state.onlineReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks) || state.postGoal) fn('emitSkaterEffects')?.(simDelta);
-          fn('draw')?.();
-        } else if (active && (state.dragDirty || hadEffects || (state.phase === 'plan' && (deps.presenter ?? state.presenter)?.getPredictionCache?.()?.data?.goal !== null) || (!(deps.reducedMotion ?? state.reducedMotion)?.matches && (fn('foulsShowing')?.() || (state.fieldView?.bodies || state.bodies || []).some(b => b.meter >= 100 || b.superArm || b.superActive || (P.dazeSlow && P.dazeSlow(b) > 0)))))) {
-          if (state.dragDirty) { state.dragDirty = false; state.drawingDragFrame = true; fn('sync')?.(); }
-          try { fn('draw')?.(); } finally { state.drawingDragFrame = false; }
+          if ((state.onlineReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks) || state.postGoal) fn('emitSkaterEffects')(simDelta);
+          fn('draw')();
+        } else if (active && (state.dragDirty || hadEffects || (state.phase === 'plan' && (deps.presenter ?? state.presenter)?.getPredictionCache?.()?.data?.goal !== null) || (!(deps.reducedMotion ?? state.reducedMotion)?.matches && (fn('foulsShowing')() || (state.fieldView?.bodies || state.bodies || []).some(b => b.meter >= 100 || b.superArm || b.superActive || (P.dazeSlow && P.dazeSlow(b) > 0)))))) {
+          if (state.dragDirty) { state.dragDirty = false; state.drawingDragFrame = true; fn('sync')(); }
+          try { fn('draw')(); } finally { state.drawingDragFrame = false; }
         }
       }
-      if (state.firstTurnStep !== null) fn('animateFirstTurnGuide')?.(time, active);
-      fn('flushMeters')?.();
+      if (state.firstTurnStep !== null) fn('animateFirstTurnGuide')(time, active);
+      fn('flushMeters')();
       getRaf()?.(frame);
     }
 
@@ -1188,7 +1185,7 @@
       const { tally: t } = fn('viewTally')();
       const ububallMatch = getMatch();
       const h = winner === null ? { comeback: false, shutout: false } : ububallMatch.honours(t, scores, winner);
-      const matchMvpFn = fn('matchMvp') ?? statsFallback()?.matchMvp;
+      const matchMvpFn = fn('matchMvp');
       const mvp = matchMvpFn({ ...t, topShot: t.topSpeed });
       $('summary-score').textContent = scores.join(' – ');
       const progress = $('summary-progress'), rules = state.fieldView.rules;
@@ -1205,7 +1202,7 @@
       $('summary-mvp').textContent = mvp === null ? 'No MVP awarded' : `MVP · ${state.fieldView.entries[mvp].model.parts.fullName}`;
       $('summary-play-again').hidden = Boolean(s);
       $('summary-rematch').hidden = !s;
-      if (s) fn('updateRematch')?.(s);
+      if (s) fn('updateRematch')(s);
       else $('summary-rematch-status').textContent = '';
       summary.showModal();
     }
@@ -1269,7 +1266,7 @@
         else {
           state.cpu = result.plans;
           state.cpuDone = true;
-          if (state.phase === 'plan') fn('saveActiveMatch')?.();
+          if (state.phase === 'plan') fn('saveActiveMatch')();
         }
       });
     }
@@ -1295,7 +1292,7 @@
     const scale = (deps.gameUi ?? state.gameUi).scale();
     const width = r.controlWidth, height = r.controlHeight;
     const P = matchPhysics(deps.P ?? state.P, state.fieldView?.rules), frameW = () => P?.rink?.frame?.w ?? 1000;
-    const impFn = fn('impulseGeometry') ?? ((body, pl) => presFallback()?.impulseGeometry?.(P, body, pl));
+    const impFn = fn('impulseGeometry');
     const arrow = stagePoint(impFn(b, state.plans[state.selected]));
     let y = arrow.y > center.y + 8 * scale ? center.y - height - b.radius * (state.fieldView?.portrait ? r.height : r.width) / frameW() - 24 * scale
       : center.y + b.radius * (state.fieldView?.portrait ? r.height : r.width) / frameW() + 5 * scale;
@@ -1388,7 +1385,7 @@
   function emitSpinDetent(state, fn, index, prevSpin, nextSpin, nowMs = Date.now()) {
     const p = Number(prevSpin) || 0, n = Number(nextSpin) || 0;
     if (Math.abs(n - p) < 1e-4) return;
-    const audio = fn('gameAudio')?.();
+    const audio = fn('gameAudio')();
     if (!audio?.playSpinTick) return;
     const b = (state.fieldView?.bodies || state.bodies)?.[index];
     const crossedZero = (Math.abs(p) > 0.005 && Math.abs(n) <= 0.005) || (p * n < 0);
@@ -1446,13 +1443,13 @@
   function bindMatchShortcuts(deps = {}) {
     const { state, fn, $, getDoc, getRaf } = makeLookup(deps);
     const doc = getDoc();
-    const isMatchShot = () => (fn('isMatchShot') ? fn('isMatchShot')() : state.shot === 'match' || state.shot === 'replay');
-    const playableShot = () => (fn('playableShot') ? fn('playableShot')() : state.shot === 'match' && !state.cameraMove);
+    const isMatchShot = () => fn('isMatchShot')();
+    const playableShot = () => fn('playableShot')();
 
     function onKeydown(e) {
       if (e.key === 'Escape') {
-        if (state.foulInfo) fn('closeFoulInfo')?.();
-        else if (isMatchShot() && !fn('ownsFullscreen')?.() && !doc?.querySelector?.('dialog[open]')) fn('openPause')?.();
+        if (state.foulInfo) fn('closeFoulInfo')();
+        else if (isMatchShot() && !fn('ownsFullscreen')() && !doc?.querySelector?.('dialog[open]')) fn('openPause')();
         return;
       }
       if (!playableShot() || state.theater || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -1462,7 +1459,7 @@
       if (e.key === ' ') {
         e.preventDefault();
         state.selected = (state.selected + 1) % ownCount;
-        fn('sync')?.(); fn('draw')?.();
+        fn('sync')(); fn('draw')();
         return;
       }
       if (e.key === 'Enter') {
@@ -1475,19 +1472,19 @@
         if (idx < ownCount) {
           e.preventDefault();
           state.selected = idx;
-          fn('sync')?.(); fn('draw')?.();
+          fn('sync')(); fn('draw')();
           return;
         }
       }
       if (e.key === 'g' || e.key === 'G') {
         e.preventDefault();
-        fn('toggleGuard')?.(state.selected);
+        fn('toggleGuard')(state.selected);
         return;
       }
       const repeatDefer = Boolean(e.repeat && typeof getRaf() === 'function');
       const persistKeyChange = () => {
-        if (e.repeat && typeof fn('scheduleSaveActiveMatch') === 'function') fn('scheduleSaveActiveMatch')();
-        else fn('saveActiveMatch')?.();
+        if (e.repeat) fn('scheduleSaveActiveMatch')();
+        else fn('saveActiveMatch')();
       };
       const knobKeyMap = {
         w: ['power', 10, 5], W: ['power', 10, 5],
@@ -1498,10 +1495,10 @@
         e: ['spin', 20, 10], E: ['spin', 20, 10]
       };
       const spec = knobKeyMap[e.key];
-      if (spec && fn('knobEditable')?.(state.selected)) {
+      if (spec && fn('knobEditable')(state.selected)) {
         e.preventDefault();
         const [kind, shiftDelta, baseDelta] = spec;
-        fn('setKnob')?.(kind, state.selected, fn('knobValue')(kind, state.selected) + (e.shiftKey ? shiftDelta : baseDelta), repeatDefer);
+        fn('setKnob')(kind, state.selected, fn('knobValue')(kind, state.selected) + (e.shiftKey ? shiftDelta : baseDelta), repeatDefer);
         persistKeyChange();
       }
     }
@@ -1524,35 +1521,35 @@
     function flushScheduledSave() {
       if (!saveActiveMatchTimer) return;
       cancelScheduledSave();
-      if (state.phase === 'plan') fn('saveActiveMatch')?.();
+      if (state.phase === 'plan') fn('saveActiveMatch')();
     }
 
     function scheduleSaveActiveMatch() {
       if (state.phase !== 'plan') return;
       const setT = getSetTimeout();
-      if (typeof setT !== 'function') { fn('saveActiveMatch')?.(); return; }
+      if (typeof setT !== 'function') { fn('saveActiveMatch')(); return; }
       cancelScheduledSave();
       saveActiveMatchTimer = setT(() => {
         saveActiveMatchTimer = 0;
-        if (state.phase === 'plan') fn('saveActiveMatch')?.();
+        if (state.phase === 'plan') fn('saveActiveMatch')();
       }, 200);
     }
 
     const spinEl = $('shot-spin');
     if (spinEl) {
       spinEl.oninput = () => {
-        if (!fn('knobEditable')?.(state.selected)) return;
+        if (!fn('knobEditable')(state.selected)) return;
         const prevSpin = state.plans[state.selected].spin || 0;
         const nextSpin = Number(spinEl.value) * 0.01;
         state.plans[state.selected].spin = nextSpin;
         state.plans[state.selected].guard = false;
         emitSpinDetent(state, fn, state.selected, prevSpin, nextSpin, (typeof performance !== 'undefined' ? performance.now() : Date.now()));
         if (typeof getRaf() === 'function') state.dragDirty = true;
-        else { fn('sync')?.(); fn('draw')?.(); }
+        else { fn('sync')(); fn('draw')(); }
       };
       spinEl.onchange = () => {
-        if (state.dragDirty) { state.dragDirty = false; fn('sync')?.(); fn('draw')?.(); }
-        if (state.phase === 'plan') fn('saveActiveMatch')?.();
+        if (state.dragDirty) { state.dragDirty = false; fn('sync')(); fn('draw')(); }
+        if (state.phase === 'plan') fn('saveActiveMatch')();
       };
     }
 
@@ -1579,10 +1576,10 @@
     async function demoAim(run, i, target, current) {
       const viewBodies = state.fieldView?.bodies || state.bodies;
       const b = viewBodies[i];
-      state.selected = i; fn('sync')?.(); fn('draw')?.();
+      state.selected = i; fn('sync')(); fn('draw')();
       const demoWait = fn('demoWait');
       if (b.stunned || target.guard || !(target.power > 0)) {
-        state.plans[i] = { ...target }; fn('sync')?.(); fn('draw')?.();
+        state.plans[i] = { ...target }; fn('sync')(); fn('draw')();
         await demoWait(run, 500);
         return;
       }
@@ -1617,14 +1614,14 @@
           state.plans[i] = { ...target, power: target.power * eased };
           const arrow = fn('impulseGeometry')(b, state.plans[i]);
           placeFinger(arrow.x, arrow.y, rects);
-          if (useRaf) state.dragDirty = true; else { fn('sync')?.(); fn('draw')?.(); }
+          if (useRaf) state.dragDirty = true; else { fn('sync')(); fn('draw')(); }
           if (k < 1) nextTick(step); else resolve();
         };
         nextTick(step);
       });
       if (run !== state.demoRun) throw state.DEMO_STOP;
       if (!current()) { hideFinger(); return; }
-      state.plans[i] = { ...target }; fn('sync')?.(); fn('draw')?.();
+      state.plans[i] = { ...target }; fn('sync')(); fn('draw')();
       await demoWait(run, 300);
       hideFinger();
       await demoWait(run, 300);
@@ -1639,34 +1636,12 @@
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     let replayTickStruck = false;
 
-    const currentReplay = () => state.activePlayback || state.theater || null;
+    // Which bodies and seat the field shows are session rules (attachSessionMethods), shared with the presenter.
+    const currentReplay = () => state.currentReplay();
+    const activeOnlineSim = () => state.activeOnlineSim();
+    const shownSim = () => state.shownSim();
+    const shownSeat = () => state.shownSeat();
     const replayHitStop = th => th.fx?.hitStopUntil ?? state.hitStopUntil ?? 0;
-
-    function activeOnlineSim() {
-      const pg = state.postGoal || null;
-      const onl = state.online || null;
-      const onlRep = state.onlineReplay || null;
-      if (pg?.sim) return pg.sim;
-      if (onlRep) {
-        if ((onlRep.currentTick ?? 0) < onlRep.ticks) return onlRep.simBodies;
-        if (onlRep.postGoalSim) return onlRep.postGoalSim;
-      }
-      return onl?.state?.game?.bodies ?? onlRep?.simBodies;
-    }
-
-    function shownSim() {
-      const rep = state.goalReplay || currentReplay();
-      if (rep) return rep.sim;
-      if (state.online?.active) return activeOnlineSim();
-      return state.postGoal?.sim ?? state.simBodies;
-    }
-
-    function shownSeat() {
-      const rep = state.goalReplay || currentReplay();
-      if (rep) return rep.seat;
-      if (state.online?.active) return state.postGoal?.seat ?? state.online.state?.seat ?? 0;
-      return 0;
-    }
 
     const replayView = (cb, th = currentReplay()) => fn('toViewBody')(
       cb,
@@ -1697,50 +1672,50 @@
       const stop = turn.stops.find(s => s.tick === tick)?.ms;
       const struck = replayTickStruck;
       replayTickStruck = false;
-      fn('applyTickEvents')?.(sim, { saves, struck, stop, applyIron: true, syncFn: syncReplay, viewFn: b => replayView(b) });
+      fn('applyTickEvents')(sim, { saves, struck, stop, applyIron: true, syncFn: syncReplay, viewFn: b => replayView(b) });
     }
 
     const replayFx = {
       hit: contact => {
         if (contact.spinStruck && (state.goalReplay || currentReplay())) replayTickStruck = true;
         syncReplayTick();
-        fn('handleCollision')?.({ ...contact, a: replayView(contact.a), b: replayView(contact.b) });
+        fn('handleCollision')({ ...contact, a: replayView(contact.a), b: replayView(contact.b) });
       },
       wall: (body, velocity, wallType, nx, ny, rimmed = false, spinBite = 0, counterScuff = 0) => {
         syncReplayTick();
         const seat = shownSeat();
-        fn('handleWall')?.(replayView(body), velocity, wallType, seat ? -nx : nx, seat ? -ny : ny, rimmed, spinBite, counterScuff);
+        fn('handleWall')(replayView(body), velocity, wallType, seat ? -nx : nx, seat ? -ny : ny, rimmed, spinBite, counterScuff);
       },
       shock: (source, radius, type = null) => {
         syncReplayTick();
-        fn('handleShockwave')?.(replayView(source), radius, type);
+        fn('handleShockwave')(replayView(source), radius, type);
       },
       super: (key, stage, body, target = null) => {
         syncReplayTick();
-        fn('handleSuper')?.(key, stage, replayView(body), target ? replayView(target) : null);
+        fn('handleSuper')(key, stage, replayView(body), target ? replayView(target) : null);
       },
       launch: (body, idx, kind, preVx, preVy, postVx, postVy, strength) => {
         syncReplayTick();
         const seat = shownSeat();
         const sSign = seat ? -1 : 1;
         const viewIdx = viewIndex(idx, seat, layoutOf(shownSim()));
-        fn('handleLaunch')?.(replayView(body), viewIdx, kind, preVx * sSign, preVy * sSign, postVx * sSign, postVy * sSign, strength);
+        fn('handleLaunch')(replayView(body), viewIdx, kind, preVx * sSign, preVy * sSign, postVx * sSign, postVy * sSign, strength);
       }
     };
 
     function nextReplaySegment() {
       const P = getP();
-      const before = fn('trailPositions')?.() || [];
+      const before = fn('trailPositions')() || [];
       const r = state.goalReplay, segment = r.segments[++r.index];
       r.sim = stripPresentation(structuredClone(segment.bodies)); r.tick = 0;
       P.startTurn(r.sim, segment.plans, replayFx.super, replayFx.launch);
       syncReplay();
-      fn('clearDiscontinuousTrails')?.(before);
+      fn('clearDiscontinuousTrails')(before);
     }
 
     function restartGoalReplay() {
       Object.assign(state.goalReplay, { index: -1, played: 0, steps: 0, doneAt: 0, doneHoldMs: 0, loops: (state.goalReplay.loops || 0) + 1 });
-      fn('clearEffects')?.();
+      fn('clearEffects')();
       nextReplaySegment();
     }
 
@@ -1751,11 +1726,11 @@
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
       state.scoringPlayer = viewBodies[state.goalReplay.scorer] || null;
       state.goalReplay = null;
-      fn('clearPose')?.();
-      fn('clearEffects')?.();
+      fn('clearPose')();
+      fn('clearEffects')();
       syncReplay();
       viewBodies.slice(0, getMatch().skaterEndOf(viewBodies)).forEach(b => state.dirtyMeters?.add(b));
-      fn('sync')?.(); fn('draw')?.();
+      fn('sync')(); fn('draw')();
     }
 
     function startGoalReplay() {
@@ -1768,7 +1743,7 @@
       }
       const segments = (state.playSegments || []).filter(s => s.ticks);
       if (!segments.length || (state.online?.active && state.online.state?.phase !== 'resolving')) {
-        if (!state.online?.active && state.phase === 'over') fn('openSummary')?.();
+        if (!state.online?.active && state.phase === 'over') fn('openSummary')();
         return;
       }
       endGoalReplay();
@@ -1783,7 +1758,7 @@
       };
       state.scoringPlayer = viewBodies[scorer] || null;
       restartGoalReplay();
-      fn('draw')?.();
+      fn('draw')();
     }
 
     function advanceGoalReplay(delta) {
@@ -1791,24 +1766,24 @@
       delta = Math.min(1 / 15, Math.max(0, delta));
       const r = state.goalReplay;
       r.elapsedMs = (r.elapsedMs || 0) + delta * 1000;
-      const clockNow = fn('clockNow')?.() ?? 0;
-      if (clockNow < (state.hitStopUntil || 0)) { fn('draw')?.(); return; }
+      const clockNow = fn('clockNow')() ?? 0;
+      if (clockNow < (state.hitStopUntil || 0)) { fn('draw')(); return; }
       const now = getPerf()?.now?.() ?? 0;
       if (state.online?.active ? (r.doneAt && now >= r.doneAt) : (r.doneHoldMs > 0 && (r.doneHoldMs -= delta * 1000) <= 0)) {
         restartGoalReplay();
-        fn('draw')?.();
+        fn('draw')();
         return;
       }
       const post = r.played >= r.total;
       const speed = post ? 0.5 : ububallMatch.replaySpeed(r.total - r.played);
       let steppedReplay = false;
-      fn('runPlaybackTicks')?.(r, delta, speed, 48, () => state.hitStopUntil || 0, () => {
+      fn('runPlaybackTicks')(r, delta, speed, 48, () => state.hitStopUntil || 0, () => {
         steppedReplay = true;
-        fn('capturePose')?.(r.sim, r.seat);
+        fn('capturePose')(r.sim, r.seat);
         if (r.played < r.total) {
           if (r.tick >= r.segments[r.index].ticks) {
             nextReplaySegment();
-            fn('clearPose')?.();
+            fn('clearPose')();
           }
           if (P.step(r.sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super) !== null && P.ballOnFire(ububallMatch.ballOf(r.sim)) && state.fieldEffects?.netFire) {
             state.fieldEffects.netFire.lit = true;
@@ -1816,22 +1791,22 @@
           r.tick++; r.played++;
           replayEvents(r.segments[r.index], r.tick, r.sim);
           syncReplayTick();
-          fn('recordTrails')?.();
+          fn('recordTrails')();
           if (r.played >= r.total) {
             r.doneAt = (getPerf()?.now?.() ?? 0) + ububallMatch.GOAL_REPLAY_HOLD;
             r.doneHoldMs = ububallMatch.GOAL_REPLAY_HOLD;
           }
-        } else if (fn('stepPostGoalFrame')?.(r.sim, replayFx, syncReplayTick)) {
-          fn('clearPose')?.();
+        } else if (fn('stepPostGoalFrame')(r.sim, replayFx, syncReplayTick)) {
+          fn('clearPose')();
           return 'reset';
         }
       });
       if (steppedReplay && state.goalReplay) syncReplay();
       if (state.goalReplay && state.goalReplay.sim) {
-        fn('syncInterpolatedBodies')?.((fn('clockNow')?.() ?? 0) < (state.hitStopUntil || 0) ? 1 : state.goalReplay.steps, state.goalReplay.sim, state.goalReplay.seat);
+        fn('syncInterpolatedBodies')((fn('clockNow')() ?? 0) < (state.hitStopUntil || 0) ? 1 : state.goalReplay.steps, state.goalReplay.sim, state.goalReplay.seat);
       }
-      fn('emitSkaterEffects')?.(delta * speed);
-      fn('draw')?.();
+      fn('emitSkaterEffects')(delta * speed);
+      fn('draw')();
     }
 
     return {
@@ -1954,16 +1929,16 @@
     }
 
     function clearActiveMatch() {
-      fn('cancelScheduledSave')?.();
+      fn('cancelScheduledSave')();
       try { getStorage()?.removeItem?.('ububall-active-match'); } catch {}
     }
 
     function saveActiveMatch(launchState = null) {
       const P = getP(), ububallMatch = getMatch(), ububallReplay = getReplayMod();
-      fn('cancelScheduledSave')?.();
+      fn('cancelScheduledSave')();
       if (state.inDiscord) return;
       if (state.demo || state.online?.active || state.phase === 'over' || !state.recording) {
-        (fn('clearActiveMatch') ?? clearActiveMatch)();
+        clearActiveMatch();
         return;
       }
       try {
@@ -2007,7 +1982,7 @@
       const P = getP(), ububallMatch = getMatch();
       const rules = state.fieldView.rules;
       const L = layoutOf(rules);
-      fn('clearEffects')?.();
+      fn('clearEffects')();
       if (state.fieldEffects) {
         state.fieldEffects.kickoffGlow = 1;
         state.fieldEffects.netFire = null;
@@ -2020,41 +1995,21 @@
         state.matchTicks = 0;
         state.matchOvertime = null;
         state.tally = ububallMatch.newTally(L.skaters);
-        fn('closeSummary')?.();
+        fn('closeSummary')();
         state.cpuMatchSeed = (Math.random() * 0x100000000) >>> 0;
       }
       const oldBodies = state.authoritativeBodies || state.simBodies;
       state.authoritativeBodies = null;
-      const result = ububallMatch.kickoff(P, rules, state.stats);
       const entries = state.fieldView?.entries || [];
-      const classic = Boolean(fn('classicMode')?.());
-      const resSuper = (e, i) => fn('resolveEquippedSuper') ? fn('resolveEquippedSuper')(e, i) : resolveEquippedSuper(P, e, i);
-      result.slice(0, L.skaters).forEach((b, i) => {
-        ububallMatch.applyStats(P, b, state.stats[i], rules);
+      const skaters = Array.from({ length: L.skaters }, (_, i) => {
         const entry = entries[i];
-        if (entry?.model) {
-          b.personality = entry.model.personality;
-          const sObj = entry.equippedSuper || resSuper(entry, i);
-          b.equippedSuper = sObj ? { id: sObj.id, key: sObj.key, bonusTicks: sObj.bonusTicks || 0, bonusRefund: sObj.bonusRefund || 0 } : null;
-          b.superBonusTicks = sObj?.bonusTicks || 0;
-          b.superBonusRefund = sObj?.bonusRefund || 0;
-          if (isNewMatch) {
-            const rating = entry.model.rating ?? 511;
-            b.meter = ububallMatch.startingMeter(rules, rating);
-            b.stunned = false;
-          } else {
-            b.meter = oldBodies?.[i]?.meter ?? 0;
-            b.stunned = oldBodies?.[i]?.stunned || false;
-            if (oldBodies?.[i]?.stunTurns) b.stunTurns = oldBodies[i].stunTurns;
-            if (oldBodies?.[i]?.penaltyTurns) { b.penaltyTurns = oldBodies[i].penaltyTurns; b.carded = true; }
-          }
-          if (classic) { b.meter = 0; b.equippedSuper = null; b.superBonusTicks = 0; b.superBonusRefund = 0; }
-          b.superArm = false;
-          b.superActive = null;
-        }
+        return { stats: state.stats[i], supers: entry?.model?.supers, rating: entry?.model?.rating,
+          superId: entry?.model ? (entry.equippedSuper || resolveEquippedSuper(P, entry, i)).id : null };
       });
+      const result = ububallMatch.kickoffBodies(P, rules, skaters, isNewMatch ? null : oldBodies);
+      result.slice(0, L.skaters).forEach((b, i) => { if (entries[i]?.model) b.personality = entries[i].model.personality; });
       state.simBodies = result;
-      fn('syncViewBodies')?.(state.simBodies, 0);
+      fn('syncViewBodies')(state.simBodies, 0);
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
       viewBodies.slice(0, L.skaters).forEach(b => { b.superArm = false; });
       return viewBodies;
@@ -2062,7 +2017,7 @@
 
     function restoreActiveMatch() {
       const basePhysics = deps.P ?? state.P, ubu = getUbu(), ububallMatch = getMatch(), ububallReplay = getReplayMod();
-      const clearFn = fn('clearActiveMatch') ?? clearActiveMatch;
+      const clearFn = clearActiveMatch;
       try {
         const raw = getStorage()?.getItem?.('ububall-active-match');
         if (!raw) return false;
@@ -2072,7 +2027,7 @@
           return false;
         }
         state.authoritativeBodies = null;
-        fn('endGoalReplay')?.();
+        fn('endGoalReplay')();
         state.playSegments = [];
         state.cpuMode = saved.mode || 'standard';
         let savedRules = null;
@@ -2093,19 +2048,19 @@
         const doc = getDoc();
         const radio = doc?.querySelector?.(`input[name="cpu-level"][value="${state.cpuLevel}"]`);
         if (radio) radio.checked = true;
-        doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
-        fn('showMode')?.(state.fieldView.rules);
+        doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
+        fn('showMode')(state.fieldView.rules);
 
-        const resSuper = (e, i) => fn('resolveEquippedSuper') ? fn('resolveEquippedSuper')(e, i) : resolveEquippedSuper(P, e, i);
-        const restoreFn = fn('restoreEntry') ?? (s => restoreEntry(P, ubu, s, (e, i) => resSuper(e, i)));
+        const resSuper = fn('resolveEquippedSuper');
+        const restoreFn = fn('restoreEntry');
         state.roster = saved.roster.map(restoreFn);
         state.draft = [...state.roster];
         state.fieldView.entries = saved.teamEntries.map(restoreFn);
         const normalStats = fn('normalStats');
-        const classic = Boolean(fn('classicMode')?.());
+        const classic = Boolean(fn('classicMode')());
         state.stats = state.fieldView.entries.map(entry => classic ? normalStats() : { ...(entry?.model?.stats || normalStats()) });
-        fn('stopFanfare')?.();
-        fn('gameAudio')?.()?.stop?.();
+        fn('stopFanfare')();
+        fn('gameAudio')()?.stop?.();
 
         state.scores = [...saved.scores];
         state.turn = saved.turn;
@@ -2134,7 +2089,7 @@
         if (saved.matchTicks == null) {
           for (const b of restored) if (b.meterTick > state.matchTicks) delete b.meterTick;
         }
-        fn('buildTeam')?.();
+        fn('buildTeam')();
         restored.slice(0, L.skaters).forEach((b, i) => {
           const entry = state.fieldView.entries[i];
           if (entry?.model) {
@@ -2146,40 +2101,40 @@
           }
         });
         state.simBodies = stripPresentation(restored);
-        fn('syncViewBodies')?.(state.simBodies, 0);
+        fn('syncViewBodies')(state.simBodies, 0);
         state.selected = 0;
         state.drag = null;
 
         if (saved.phase === 'play' && Array.isArray(saved.turnPlans) && saved.turnPlans.length === L.skaters) {
           state.plans = saved.turnPlans.slice(0, L.counts[0]);
-          (fn('recordSegment') ?? recordSegment)(state.simBodies, saved.turnPlans);
-          (fn('beginGuide') ?? beginGuide)(state.simBodies, saved.turnPlans, 0);
+          recordSegment(state.simBodies, saved.turnPlans);
+          beginGuide(state.simBodies, saved.turnPlans, 0);
           const liveFx = deps.liveFx ?? state.liveFx;
           P.startTurn(state.simBodies, saved.turnPlans, liveFx?.super ?? fn('handleSuper'), liveFx?.launch ?? fn('handleLaunch'));
-          fn('syncViewBodies')?.(state.simBodies, 0);
+          fn('syncViewBodies')(state.simBodies, 0);
           state.elapsed = state.accumulator = 0;
           state.phase = 'play';
-          fn('say')?.('Turn in motion…');
+          fn('say')('Turn in motion…');
         } else {
           state.phase = 'plan';
-          fn('dirtyPrediction')?.();
+          fn('dirtyPrediction')();
           if (Array.isArray(saved.plans) && saved.plans.length === L.counts[0]) {
             state.plans = saved.plans;
           } else {
             state.plans = Array.from({ length: L.counts[0] }, () => fn('idlePlan')());
           }
-          fn('startPlanClock')?.();
+          fn('startPlanClock')();
           if (saved.cpuDone && Array.isArray(saved.cpu) && saved.cpu.length === L.counts[1]) {
             state.cpu = saved.cpu;
             state.cpuDone = true;
             state.cpuReady = Promise.resolve();
           } else {
-            fn('prepareCPU')?.(Array.isArray(saved.cpu) && saved.cpu.length === L.counts[1] ? saved.cpu : null);
+            fn('prepareCPU')(Array.isArray(saved.cpu) && saved.cpu.length === L.counts[1] ? saved.cpu : null);
           }
-          fn('say')?.(L.counts[0] === 1 ? 'Plan your next launch.' : 'Plan your next launches.');
+          fn('say')(L.counts[0] === 1 ? 'Plan your next launch.' : 'Plan your next launches.');
         }
-        fn('sync')?.();
-        fn('draw')?.();
+        fn('sync')();
+        fn('draw')();
         return true;
       } catch {
         clearFn();
@@ -2189,31 +2144,31 @@
 
     function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null } = {}) {
       const ububallReplay = getReplayMod();
-      fn('clearReplayViewer')?.();
+      fn('clearReplayViewer')();
       state.authoritativeBodies = null;
-      fn('endGoalReplay')?.();
+      fn('endGoalReplay')();
       state.playSegments = [];
-      (fn('saveRecording') ?? saveRecording)();
+      saveRecording();
       state.fieldView.mode = state.cpuMode;
       // Custom rules from New match, otherwise the chosen mode's built-in ones.
       state.fieldView.rules = state.cpuRules ?? getRules().builtIn(state.cpuMode);
       getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
       const L = layoutOf(state.fieldView.rules);
       const doc = getDoc();
-      doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
-      fn('showMode')?.(state.fieldView.rules);
-      const homeTeam = fn('fitRoster') ? fn('fitRoster')(team, L.counts[0]) : team.slice(0, L.counts[0]);
+      doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
+      fn('showMode')(state.fieldView.rules);
+      const homeTeam = fn('fitRoster')(team, L.counts[0]);
       const candidates = opponents ?? (state.cpuRules && state.cpuTeam?.length >= L.counts[1] ? state.cpuTeam : null);
       const makeOpponents = () => fn('starterEntries')('cpu', 'CPU ubu', L.counts[1]);
       state.cpuTeam = candidates ? candidates.slice(0, L.counts[1]) : makeOpponents();
       const normalStats = fn('normalStats');
       state.stats = [...homeTeam, ...state.cpuTeam].map(entry => getMatch().equalStats(state.fieldView.rules) ? normalStats() : { ...(entry.model.stats || normalStats()) });
-      fn('stopFanfare')?.();
-      fn('gameAudio')?.()?.stop?.();
+      fn('stopFanfare')();
+      fn('gameAudio')()?.stop?.();
       state.roster = [...homeTeam];
       state.fieldView.entries = [...state.roster, ...state.cpuTeam];
       state.fieldView.bodies = kickoff(true);
-      fn('buildTeam')?.();
+      fn('buildTeam')();
       state.scores = [0, 0]; state.turn = 1; state.selected = 0; state.phase = 'plan'; state.elapsed = state.accumulator = 0; state.drag = null;
       const active = !state.demo && !standby;
       if (active) {
@@ -2224,16 +2179,16 @@
         });
       }
       if (standby) {
-        fn('dirtyPrediction')?.();
+        fn('dirtyPrediction')();
         state.plans = Array.from({ length: L.counts[0] }, () => fn('idlePlan')());
-        fn('sync')?.();
+        fn('sync')();
       } else {
-        fn('resetPlans')?.();
+        fn('resetPlans')();
       }
-      if (active) (fn('saveActiveMatch') ?? saveActiveMatch)();
-      fn('say')?.('Drag from an ubu toward your target to aim. Drag its arrowhead to adjust power and direction.');
-      fn('draw')?.();
-      if (playJingle) fn('gameAudio')?.()?.playGameStart?.();
+      if (active) saveActiveMatch();
+      fn('say')('Drag from an ubu toward your target to aim. Drag its arrowhead to adjust power and direction.');
+      fn('draw')();
+      if (playJingle) fn('gameAudio')()?.playGameStart?.();
     }
 
     function finishTurn(goal) {
@@ -2242,19 +2197,19 @@
       if (state.playSegments?.length) state.playSegments[state.playSegments.length - 1].ticks = ticks;
       const ace = goal !== null && !state.roundTurns;
       const call = goal === null ? null : ububallMatch.callGoal(P, state.simBodies, state.play, state.tally, goal, ace);
-      if (goal !== null && fn('ballOnFire')?.()) fn('lightNet')?.(goal); else fn('quench')?.();
-      const before = fn('trailPositions')?.() || [];
+      if (goal !== null && fn('ballOnFire')()) fn('lightNet')(goal); else fn('quench')();
+      const before = fn('trailPositions')() || [];
       ububallMatch.finishTurn(
         P, state.simBodies, state.stats, state.scores, goal, state.fieldView.rules,
         { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null },
         state.fouls, state.tally
       );
       const L = layoutOf(state.fieldView.rules);
-      fn('syncViewBodies')?.(state.simBodies, 0);
-      fn('clearDiscontinuousTrails')?.(before);
+      fn('syncViewBodies')(state.simBodies, 0);
+      fn('clearDiscontinuousTrails')(before);
       if (state.fouls.faceoff) state.play = ububallMatch.newPlay(null, L.skaters);
-      (fn('noteTurn') ?? noteTurn)(ticks, goal === null ? null : { team: goal, label: call.label, scorer: call.own ? null : call.scorer, assist: call.assist }, state.fouls.cards);
-      fn('announceFouls')?.();
+      noteTurn(ticks, goal === null ? null : { team: goal, label: call.label, scorer: call.own ? null : call.scorer, assist: call.assist }, state.fouls.cards);
+      fn('announceFouls')();
       if (goal !== null) ububallMatch.noteScore(state.tally, state.scores);
       state.roundTurns++;
       state.matchTicks += ticks;
@@ -2263,9 +2218,9 @@
       if (outcome.ended) {
         if (state.recording) {
           state.recording.final = { scores: [...state.scores], winner: outcome.winner };
-          (fn('saveRecording') ?? saveRecording)();
+          saveRecording();
         }
-        (fn('clearActiveMatch') ?? clearActiveMatch)();
+        clearActiveMatch();
       }
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
       viewBodies.slice(0, L.skaters).forEach(b => state.dirtyMeters?.add(b));
@@ -2275,8 +2230,8 @@
         P.stop(state.simBodies);
         state.authoritativeBodies = structuredClone(state.simBodies);
         state.phase = outcome.ended ? 'over' : 'goal';
-        fn('celebrate')?.(goal, ububallMatch.ballOf(viewBodies), call.label, call.own ? null : viewBodies[call.scorer] || null);
-        if (call.assist !== null) fn('popup')?.(viewBodies[call.assist], 'Assist');
+        fn('celebrate')(goal, ububallMatch.ballOf(viewBodies), call.label, call.own ? null : viewBodies[call.scorer] || null);
+        if (call.assist !== null) fn('popup')(viewBodies[call.assist], 'Assist');
         const scorer = viewBodies[call.scorer] || viewBodies[goal === 0 ? 0 : L.counts[0]];
         const perfNow = getPerf()?.now?.() ?? 0;
         state.goalReplayAt = perfNow + ububallMatch.GOAL_REPLAY_DELAY + 800;
@@ -2284,15 +2239,15 @@
         state.postGoal = { ticks: 0, sim: celebSim, seat: 0 };
         state.scoringPlayer = scorer;
         const scorerName = scorer?.name || (goal === 0 ? 'Your ubu' : 'CPU ubu');
-        fn('goalTab')?.(goal, call.label, call.own ? null : scorerName);
-        const callText = fn('callText')?.(call.label, scorerName) || '';
-        const honourText = outcome.ended && outcome.winner !== null ? fn('honourText')?.(outcome.winner) || '' : '';
-        fn('say')?.(state.phase === 'over'
+        fn('goalTab')(goal, call.label, call.own ? null : scorerName);
+        const callText = fn('callText')(call.label, scorerName) || '';
+        const honourText = outcome.ended && outcome.winner !== null ? fn('honourText')(outcome.winner) || '' : '';
+        fn('say')(state.phase === 'over'
           ? `${outcome.winner === null ? 'Draw.' : outcome.winner === 0 ? 'You win!' : 'CPU wins.'} ${callText}${honourText} Tap the replay for results.`
           : `${goal === 0 ? 'You score!' : 'CPU scores.'} ${callText} Ready for the next kickoff.`
         );
-        fn('loopFanfare')?.(scorer?.voice);
-        fn('sync')?.();
+        fn('loopFanfare')(scorer?.voice);
+        fn('sync')();
         if (state.phase === 'goal') {
           const launchEl = $('launch'), launchLabel = $('launch-label');
           if (launchEl) launchEl.disabled = false;
@@ -2300,16 +2255,16 @@
         }
       } else if (outcome.ended) {
         state.phase = 'over';
-        fn('say')?.(outcome.winner === null ? 'Draw.' : outcome.winner === 0 ? 'You win!' : 'CPU wins.');
-        fn('sync')?.();
-        fn('openSummary')?.();
+        fn('say')(outcome.winner === null ? 'Draw.' : outcome.winner === 0 ? 'You win!' : 'CPU wins.');
+        fn('sync')();
+        fn('openSummary')();
       } else {
-        state.turn++; state.phase = 'plan'; fn('resetPlans')?.(true);
-        (fn('saveActiveMatch') ?? saveActiveMatch)();
-        const ft = fn('foulText')?.();
-        fn('say')?.(ft || (fn('pulseMode')?.() && !P.settled(state.simBodies) ? 'Pulse paused. Adjust your launches or guard to brake.' : 'Field settled. Plan your next three launches.'));
+        state.turn++; state.phase = 'plan'; fn('resetPlans')(true);
+        saveActiveMatch();
+        const ft = fn('foulText')();
+        fn('say')(ft || (fn('pulseMode')() && !P.settled(state.simBodies) ? 'Pulse paused. Adjust your launches or guard to brake.' : 'Field settled. Plan your next three launches.'));
       }
-      fn('draw')?.();
+      fn('draw')();
     }
 
     function onGuestTeam() {
@@ -2390,7 +2345,7 @@
       const ububallMatch = getMatch(), ububallReplay = getReplayMod();
       if (s.phase === 'plan') state.onlinePlanFouls = structuredClone(s.game.fouls);
       if (state.recordingOnline || s.phase === 'over') return;
-      fn('saveRecording')?.();
+      fn('saveRecording')();
       state.lastCompletedReplay = null;
       const [me, them] = onlineNames(s), classic = !ububallMatch.supersOn(s.game.rules);
       state.recording = ububallReplay.create({
@@ -2413,7 +2368,7 @@
         bodies: r.initialBodies,
         plans: r.plans
       });
-      const sv = fn('saveEvent') ?? ((tick, e) => ({ tick, index: e.index, own: e.own, iron: Boolean(e.iron) }));
+      const sv = fn('saveEvent');
       Object.assign(t, {
         ticks: r.ticks,
         cards: [...(s.game.fouls?.cards || [])],
@@ -2426,7 +2381,7 @@
     function finishOnlineRecording(s) {
       if (!state.recordingOnline || s.phase !== 'over') return;
       if (s.game.phase === 'over') state.recording.final = { scores: [...s.game.scores], winner: s.game.winner };
-      fn('saveRecording')?.();
+      fn('saveRecording')();
     }
 
     function playOnlineReplay() {
@@ -2434,11 +2389,8 @@
       const replay = state.onlineReplay;
       if (!replay || !replay.simBodies || !state.online?.state) return;
       const seat = state.online.state.seat;
-      const syncSim = () => fn('syncViewBodies')?.(replay.simBodies, seat);
-      const syncTickFn = fn('syncTickBodies');
-      const syncTick = () => (typeof syncTickFn === 'function' ? syncTickFn(replay.simBodies, seat) : syncSim());
-      const capPose = fn('capturePose');
-      const syncInterp = fn('syncInterpolatedBodies');
+      const syncSim = () => fn('syncViewBodies')(replay.simBodies, seat);
+      const syncTick = () => fn('syncTickBodies')(replay.simBodies, seat);
       const pgState = deps.postGoalState ?? state.postGoalState ?? fallbackPostGoalState;
       const replayFx = deps.replayFx ?? state.replayFx;
       const res = fn('stepOnlineTurn')({
@@ -2449,10 +2401,8 @@
         fx: replayFx,
         syncSim,
         syncTick,
-        onBeforeStep: typeof capPose === 'function' ? () => capPose(replay.simBodies, seat) : null,
-        syncInterpolated: typeof syncInterp === 'function'
-          ? alpha => syncInterp((fn('clockNow')?.() ?? 0) < (state.hitStopUntil || 0) ? 1 : alpha, replay.simBodies, seat)
-          : null,
+        onBeforeStep: () => fn('capturePose')(replay.simBodies, seat),
+        syncInterpolated: alpha => fn('syncInterpolatedBodies')(fn('clockNow')() < (state.hitStopUntil || 0) ? 1 : alpha, replay.simBodies, seat),
         toView: b => fn('toViewBody')(b, replay.simBodies, seat),
         onGoalReached: () => {
           const perfNow = getPerf()?.now?.() ?? 0;
@@ -2461,49 +2411,48 @@
           replay.postGoalSim = celebSim;
           state.postGoal = { ticks: 0, sim: celebSim, seat };
           pgState.steps = 0;
-          fn('syncViewBodies')?.(celebSim, seat);
+          fn('syncViewBodies')(celebSim, seat);
           const viewBodies = state.fieldView?.bodies || state.bodies || [];
           const L = layoutOf(replay.simBodies);
           const viewGoal = replay.goal === seat ? 0 : 1;
           const toViewIdx = index => index == null ? null : viewIndex(index, seat, L);
-          fn('celebrate')?.(viewGoal, ububallMatch.ballOf(viewBodies), replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null);
-          if (fn('ballOnFire')?.()) fn('lightNet')?.(viewGoal);
-          if (toViewIdx(replay.assist) !== null) fn('popup')?.(viewBodies[toViewIdx(replay.assist)], 'Assist');
+          fn('celebrate')(viewGoal, ububallMatch.ballOf(viewBodies), replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null);
+          if (fn('ballOnFire')()) fn('lightNet')(viewGoal);
+          if (toViewIdx(replay.assist) !== null) fn('popup')(viewBodies[toViewIdx(replay.assist)], 'Assist');
           const viewScorerIndex = toViewIdx(replay.scorer);
           const ownCount = seat ? L.counts[1] : L.counts[0];
           const scorer = viewScorerIndex !== null ? viewBodies[viewScorerIndex] : viewBodies[viewGoal === 0 ? 0 : ownCount];
           state.scoringPlayer = scorer;
           const [home, them] = onlineNames(state.online.state), scoringTeam = viewGoal === 0 ? home : them;
           const scorerName = scorer?.name || (state.online.spectating ? `${scoringTeam}'s ubu` : viewGoal === 0 ? 'Your ubu' : `${them}'s ubu`);
-          fn('goalTab')?.(viewGoal, replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : scorerName);
-          const callTxt = fn('callText')?.(replay.label || 'GOAL', scorerName) || '';
-          const honourTxt = fn('honourText')?.(0) || '';
-          const honourAway = fn('honourText')?.(1) || '';
-          fn('say')?.(state.online.spectating
+          fn('goalTab')(viewGoal, replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : scorerName);
+          const callTxt = fn('callText')(replay.label || 'GOAL', scorerName) || '';
+          const honourTxt = fn('honourText')(0) || '';
+          const honourAway = fn('honourText')(1) || '';
+          fn('say')(state.online.spectating
             ? `${scoringTeam} ${state.online.state.game.winner !== null ? 'wins' : 'scores'}. ${callTxt}`
             : state.online.state.game.winner !== null
               ? (viewGoal === 0 ? `You win! ${callTxt}${honourTxt}` : `${them} wins. ${callTxt}${honourAway}`)
               : `${viewGoal === 0 ? 'You score!' : `${them} scores.`} ${callTxt} Ready for the next kickoff.`
           );
-          fn('loopFanfare')?.(scorer?.voice);
-          fn('sync')?.();
+          fn('loopFanfare')(scorer?.voice);
+          fn('sync')();
         },
         onSettledTurnEnd: () => {
           if (replay.goal === null && !replay.settledSynced) {
-            const before = fn('trailPositions')?.() || [];
-            fn('syncViewBodies')?.(state.online.state.game.bodies, seat);
-            fn('clearDiscontinuousTrails')?.(before);
+            const before = fn('trailPositions')() || [];
+            fn('syncViewBodies')(state.online.state.game.bodies, seat);
+            fn('clearDiscontinuousTrails')(before);
             replay.settledSynced = true;
           } else if (replay.goal !== null) {
             replay.settledSynced = true;
           }
           if (!replay.fouled) {
             replay.fouled = true;
-            const vfFn = fn('viewFouls') ?? ((f, st) => viewFouls(ububallMatch, f, st));
-            state.fouls = vfFn(state.online.state.game.fouls, seat);
-            fn('announceFouls')?.();
-            const ft = fn('foulText')?.();
-            if (replay.goal === null && ft) fn('say')?.(ft);
+            state.fouls = fn('viewFouls')(state.online.state.game.fouls, seat, layoutOf(replay.simBodies));
+            fn('announceFouls')();
+            const ft = fn('foulText')();
+            if (replay.goal === null && ft) fn('say')(ft);
           }
         }
       });
@@ -2518,200 +2467,184 @@
       }
     }
 
+    // The page around the rink: online mode, labels, rules, rematch and any sheet the state closes.
+    function showOnlineChrome(s) {
+      const doc = getDoc();
+      fn('clearReplayViewer')();
+      if (!doc?.body?.classList?.contains?.('online-match')) {
+        fn('stopDemo')(); fn('endGoalReplay')(); fn('stopFanfare')();
+      }
+      doc?.body?.classList?.add?.('online-match');
+      if (state.setupFor === 'rules' && (!s.canChangeRules || s.phase !== 'plan') && fn('sheetOpen')()) fn('closeSheet')();
+      if (s.game && s.phase !== 'lobby') fn('enterMatch')('match');
+      const openLbl = $('online-open-label'), openNote = $('online-open-note');
+      if (openLbl) openLbl.textContent = s.spectator ? 'Watching a match' : 'Online match';
+      if (openNote) openNote.hidden = true;
+      const [me, them] = onlineNames(s);
+      $('home-label').textContent = me;
+      $('opponent-label').textContent = them;
+      $('opponent-heading').textContent = `${them}'s team`;
+      $('new-match').disabled = true;
+      state.fieldView.mode = s.mode;
+      state.fieldView.rules = s.game?.rules ?? getRules().builtIn(s.mode);
+      getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
+      doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
+      fn('showMode')(state.fieldView.rules);
+      updateRematch(s);
+      if (state.onlinePhase === 'over' && s.phase !== 'over') fn('closeSummary')();
+    }
+
+    // The two teams' entries, in this seat's view order, rebuilt only when the rosters change.
+    function adoptOnlineRoster(s, L) {
+      const rosterKey = JSON.stringify(s.rosters);
+      if (rosterKey === state.onlineRoster) return;
+      const P = getP(), ubu = getUbu(), ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
+      state.onlineRoster = rosterKey;
+      state.fieldView.entries = onlineOrder(s.rosters.flat(), s.seat, L).map((entry, idx) => {
+        const model = ubu.decode(ubu.fromCode(entry.dna));
+        const serial = entry.serial || null;
+        return {
+          key: serial || `online-${idx}`,
+          label: serial && ubuListObj?.serialLabel ? ubuListObj.serialLabel(serial) : 'Online ubu',
+          model,
+          dna: entry.dna,
+          equippedSuper: { ...P.SUPERS[entry.superId], ...P.superMastery(model.supers, entry.superId) }
+        };
+      });
+      fn('buildTeam')();
+    }
+
+    // A new turn's replay plays the server's initial bodies (equipped supers included) and plans.
+    function startOnlineReplay(s) {
+      const P = getP(), replay = state.onlineReplay = s.replay;
+      replay.currentTick = 0;
+      replay.simBodies = stripPresentation(structuredClone(replay.initialBodies));
+      const sv = fn('saveEvent');
+      fn('recordSegment')(replay.simBodies, replay.plans, replay.ticks, replay.saves.map(e => sv(e.tick, e)), structuredClone(replay.stops));
+      if (!s.spectator) recordOnlineTurn(s);
+      fn('beginGuide')(replay.simBodies, replay.plans, s.seat);
+      const rfx = deps.replayFx ?? state.replayFx;
+      P.startTurn(replay.simBodies, replay.plans, rfx?.super, rfx?.launch);
+    }
+
+    // What the field shows: a goal celebration keeps the field; a playing replay shows its simulation;
+    // otherwise the server's bodies, with the player's armed supers for planning.
+    function showOnlineField(s, fresh, armed) {
+      if (state.goalReplay || state.postGoal || state.onlineReplay?.postGoalSim) return;
+      const replay = state.onlineReplay;
+      if (replay && replay.currentTick < replay.ticks) { fn('syncViewBodies')(replay.simBodies, s.seat); return; }
+      const before = !fresh && !s.replay ? fn('trailPositions')() : null;
+      fn('syncViewBodies')(s.game.bodies, s.seat);
+      if (before) fn('clearDiscontinuousTrails')(before);
+      if (s.spectator) return;
+      const viewBodies = state.fieldView?.bodies || state.bodies || [];
+      state.plans.forEach((p, i) => { viewBodies[i].superArm = fresh ? s.moves[i].superArm : armed[i]; });
+    }
+
     const callbacks = {
       async playCpu() {
-        if (await fn('ownTeamReady')?.()) fn('startCpuMatch')?.(state.roster, 'standard', 'easy');
+        if (await fn('ownTeamReady')()) fn('startCpuMatch')(state.roster, 'standard', 'easy');
       },
-      cpuActive() { return Boolean(state.inDiscord && fn('matchInProgress')?.()); },
-      resumeCpu() { fn('enterMatch')?.(); $('pause-menu')?.close?.(); },
+      cpuActive() { return Boolean(state.inDiscord && fn('matchInProgress')()); },
+      resumeCpu() { fn('enterMatch')(); $('pause-menu')?.close?.(); },
       prepareOnline() {
         const sheetOpenFn = fn('sheetOpen');
-        fn('clearReplayViewer')?.();
-        if (!state.online?.active && fn('matchInProgress')?.()) fn('finishCpuMatch')?.();
+        fn('clearReplayViewer')();
+        if (!state.online?.active && fn('matchInProgress')()) fn('finishCpuMatch')();
         if (sheetOpenFn?.() && state.setupFor !== 'lobby') {
-          if (fn('isSetupShot')?.()) state.handoffToMatch = true;
-          fn('closeSheet')?.();
+          if (fn('isSetupShot')()) state.handoffToMatch = true;
+          fn('closeSheet')();
           state.lineupMove?.cancel?.(); state.lineupMove = null; $('roster-slots')?.replaceChildren?.();
         }
-        fn('stopDemo')?.();
+        fn('stopDemo')();
         state.cpuClient?.cancel?.(); state.cpuClient?.dispose?.();
         state.demoClient?.dispose?.();
-        fn('closeFirstTurnGuide')?.();
-        fn('closeFoulInfo')?.();
-        $('pause-menu')?.close?.(); fn('closeSummary')?.();
+        fn('closeFirstTurnGuide')();
+        fn('closeFoulInfo')();
+        $('pause-menu')?.close?.(); fn('closeSummary')();
       },
-      chooseMode(mode) { fn('openSetup')?.('mode', 'online', mode); },
-      editRules(mode) { fn('openSetup')?.('mode', 'rules', mode); },
+      chooseMode(mode) { fn('openSetup')('mode', 'online', mode); },
+      editRules(mode) { fn('openSetup')('mode', 'rules', mode); },
       onNewGame() {
-        fn('saveRecording')?.();
+        fn('saveRecording')();
         state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
         state.postGoal = null; state.onlinePhase = ''; state.onlinePlanFouls = null;
-        fn('closeSummary')?.(); fn('endGoalReplay')?.(); fn('stopFanfare')?.();
+        fn('closeSummary')(); fn('endGoalReplay')(); fn('stopFanfare')();
       },
-      lobby(view, open) { void fn('showLobby')?.(view, open); },
-      closeLobby(...args) { return fn('closeLobby')?.(...args); },
+      lobby(view, open) { void fn('showLobby')(view, open); },
+      closeLobby(...args) { return fn('closeLobby')(...args); },
+      // Each server state is applied in one order: the page around the rink, the teams, the turn, the
+      // replay, the scoreboard and plans, then the field. Only showOnlineField moves the field's bodies.
       onState(s) {
-        const P = getP(), ubu = getUbu(), ububallMatch = getMatch();
-        const doc = getDoc();
-        fn('clearReplayViewer')?.();
-        if (!doc?.body?.classList?.contains?.('online-match')) {
-          fn('stopDemo')?.(); fn('endGoalReplay')?.(); fn('stopFanfare')?.();
-        }
-        doc?.body?.classList?.add?.('online-match');
-        const isSheetOpen = typeof fn('sheetOpen') === 'function' ? fn('sheetOpen')() : $('roster-dialog')?.classList?.contains?.('open');
-        if (state.setupFor === 'rules' && (!s.canChangeRules || s.phase !== 'plan') && isSheetOpen) {
-          if (typeof fn('closeSheet') === 'function') fn('closeSheet')();
-          else $('roster-dialog')?.classList?.remove?.('open');
-        }
-        if (s.game && s.phase !== 'lobby') fn('enterMatch')?.('match');
-        const openLbl = $('online-open-label'), openNote = $('online-open-note');
-        if (openLbl) openLbl.textContent = s.spectator ? 'Watching a match' : 'Online match';
-        if (openNote) openNote.hidden = true;
-        const [me, them] = onlineNames(s);
-        $('home-label').textContent = me;
-        $('opponent-label').textContent = them;
-        $('opponent-heading').textContent = `${them}'s team`;
-        $('new-match').disabled = true;
-        state.fieldView.mode = s.mode;
-        state.fieldView.rules = s.game?.rules ?? getRules().builtIn(s.mode);
-        getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
-        doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')?.()));
-        fn('showMode')?.(state.fieldView.rules);
-        updateRematch(s);
-        if (state.onlinePhase === 'over' && s.phase !== 'over') fn('closeSummary')?.();
-        if (!s.game) { state.phase = 'waiting'; state.onlineReplay = null; fn('sync')?.(); fn('draw')?.(); return; }
-        const rosterKey = JSON.stringify(s.rosters);
+        showOnlineChrome(s);
+        if (!s.game) { state.phase = 'waiting'; state.onlineReplay = null; fn('sync')(); fn('draw')(); return; }
         const L = layoutOf(state.fieldView.rules);
-        const ownN = s.seat ? L.counts[1] : L.counts[0];
-        const ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
-        if (rosterKey !== state.onlineRoster) {
-          state.onlineRoster = rosterKey;
-          state.fieldView.entries = onlineOrder(s.rosters.flat(), s.seat, L).map((entry, idx) => {
-            const model = ubu.decode(ubu.fromCode(entry.dna));
-            const mastery = P.superMastery(model.supers, entry.superId);
-            const serial = entry.serial || null;
-            return {
-              key: serial || `online-${idx}`,
-              label: serial && ubuListObj?.serialLabel ? ubuListObj.serialLabel(serial) : 'Online ubu',
-              model,
-              dna: entry.dna,
-              equippedSuper: { ...P.SUPERS[entry.superId], ...mastery }
-            };
-          });
-          fn('buildTeam')?.();
-        }
+        adoptOnlineRoster(s, L);
         if (!s.spectator) recordOnline(s);
         const fresh = state.onlineTurn !== s.turn || state.onlineDisconnected || (s.phase === 'plan' && state.onlinePhase !== 'plan');
         const justFinished = s.phase === 'over' && state.onlinePhase !== 'over' && s.winner !== null;
         state.onlinePhase = s.phase;
         state.onlineDisconnected = false;
+        const ownN = s.seat ? L.counts[1] : L.counts[0];
         const viewBodies = state.fieldView?.bodies || state.bodies || [];
         const armed = viewBodies.slice(0, ownN).map(b => Boolean(b.superArm));
         if (s.spectator || fresh || !(s.planOpen ?? s.connected.every(Boolean)) || s.locked[s.seat]) state.drag = null;
         if (fresh) {
-          fn('dirtyPrediction')?.();
-          state.onlineTurn = s.turn; state.scoringPlayer = null; fn('clearEffects')?.();
-          const ball = ububallMatch.ballOf(s.game.bodies);
+          const P = getP(), ball = getMatch().ballOf(s.game.bodies);
+          fn('dirtyPrediction')();
+          state.onlineTurn = s.turn; state.scoringPlayer = null; fn('clearEffects')();
           if (s.phase === 'plan' && ball && ball.x === P.rink.cx && ball.y === P.rink.cy && state.fieldEffects) state.fieldEffects.kickoffGlow = 1;
         }
-        if (s.phase !== 'resolving' || fresh || (state.onlineReplay && state.onlineReplay.turn !== s.replay?.turn)) {
-          state.postGoal = null; fn('endGoalReplay')?.(); fn('stopFanfare')?.();
+        // The shown replay is one server turn's. A state without that turn's replay retires it (and any goal
+        // celebration) before anything reads it; from here on state.onlineReplay is this state's replay or null.
+        const staleReplay = Boolean(state.onlineReplay && state.onlineReplay.turn !== s.replay?.turn);
+        if (staleReplay) state.onlineReplay = null;
+        if (s.phase !== 'resolving' || fresh || staleReplay) {
+          state.postGoal = null; fn('endGoalReplay')(); fn('stopFanfare')();
         }
-        const before = !fresh && !s.replay && !state.goalReplay && !state.postGoal ? (fn('trailPositions')?.() || null) : null;
-        if (!state.goalReplay && !state.postGoal && !(state.onlineReplay && state.onlineReplay.postGoalSim)) {
-          fn('syncViewBodies')?.(s.game.bodies, s.seat);
-        }
-        if (before) fn('clearDiscontinuousTrails')?.(before);
-        if (!s.replay) {
-          const vfFn = fn('viewFouls') ?? ((f, st, lay) => viewFouls(ububallMatch, f, st, lay));
-          state.fouls = vfFn(s.game.fouls, s.seat, L);
-        }
+        if (!s.replay) state.fouls = fn('viewFouls')(s.game.fouls, s.seat, L);
         state.stats = onlineOrder(s.game.stats, s.seat, L);
-        const goalAlreadyShown = Boolean(state.onlineReplay && state.onlineReplay.turn === s.replay?.turn && state.onlineReplay.goalPlayed);
-        const rawScores = (s.phase === 'resolving' && s.replay?.goal !== null && !goalAlreadyShown)
-          ? s.game.scores.map((sc, gi) => gi === s.replay.goal ? sc - 1 : sc)
-          : s.game.scores;
+        // The scoreboard holds a goal back until its replay reaches it.
+        const goalPending = s.phase === 'resolving' && s.replay?.goal !== null && !state.onlineReplay?.goalPlayed;
+        const rawScores = goalPending ? s.game.scores.map((sc, gi) => gi === s.replay.goal ? sc - 1 : sc) : s.game.scores;
         state.scores = s.seat ? [...rawScores].reverse() : [...rawScores];
         state.turn = s.turn;
-        const idlePlanFn = fn('idlePlan') ?? (() => ({ angle: 0, power: 0, spin: 0, guard: false }));
-        if (s.spectator) state.plans = Array.from({ length: ownN }, idlePlanFn);
+        if (s.spectator) state.plans = Array.from({ length: ownN }, fn('idlePlan'));
         else if (fresh) {
           state.plans = s.moves.map(p => ({
             ...p,
             angle: p.power === 0 ? 0 : (((p.angle + (s.seat ? Math.PI : 0)) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)
           }));
         }
-        if (!s.spectator) state.plans.forEach((p, i) => { viewBodies[i].superArm = fresh ? s.moves[i].superArm : armed[i]; });
-        if (!s.replay) {
-          state.onlineReplay = null;
-        } else if (state.onlineReplay?.turn !== s.replay.turn) {
-          state.onlineReplay = s.replay;
-          state.onlineReplay.currentTick = 0;
-          state.onlineReplay.simBodies = stripPresentation(structuredClone(s.replay.initialBodies));
-          const classic = Boolean(fn('classicMode')?.());
-          const simEntries = Array.isArray(state.fieldView.entries) && state.fieldView.entries.length >= L.skaters
-            ? onlineOrder(state.fieldView.entries, s.seat, s.seat ? { counts: [L.counts[1], L.counts[0]], skaters: L.skaters } : L)
-            : null;
-          state.onlineReplay.simBodies.forEach((b, i) => {
-            if (i < L.skaters) {
-              const cached = simEntries?.[i];
-              if (cached) {
-                const mastery = classic ? null : (cached.equippedSuper?.bonusTicks !== undefined ? cached.equippedSuper : P.superMastery(cached.model?.supers, cached.equippedSuper?.id));
-                b.equippedSuper = classic || !cached.equippedSuper ? null : {
-                  id: cached.equippedSuper.id,
-                  key: cached.equippedSuper.key || P.SUPERS[cached.equippedSuper.id]?.key,
-                  bonusTicks: mastery?.bonusTicks || 0,
-                  bonusRefund: mastery?.bonusRefund || 0
-                };
-                b.superBonusTicks = mastery?.bonusTicks || 0;
-                b.superBonusRefund = mastery?.bonusRefund || 0;
-              } else {
-                const entry = (i < L.counts[0] ? s.rosters[0]?.[i] : s.rosters[1]?.[i - L.counts[0]]);
-                if (entry) {
-                  const model = ubu.decode(ubu.fromCode(entry.dna));
-                  const mastery = classic ? null : P.superMastery(model.supers, entry.superId);
-                  b.equippedSuper = classic ? null : { id: entry.superId, key: P.SUPERS[entry.superId]?.key, bonusTicks: mastery?.bonusTicks || 0, bonusRefund: mastery?.bonusRefund || 0 };
-                  b.superBonusTicks = mastery?.bonusTicks || 0;
-                  b.superBonusRefund = mastery?.bonusRefund || 0;
-                }
-              }
-            }
-          });
-          const sv = fn('saveEvent') ?? ((tick, e) => ({ tick, index: e.index, own: e.own, iron: Boolean(e.iron) }));
-          fn('recordSegment')?.(state.onlineReplay.simBodies, state.onlineReplay.plans, s.replay.ticks, s.replay.saves.map(e => sv(e.tick, e)), structuredClone(s.replay.stops));
-          if (!s.spectator) recordOnlineTurn(s);
-          fn('beginGuide')?.(state.onlineReplay.simBodies, state.onlineReplay.plans, s.seat);
-          const rfx = deps.replayFx ?? state.replayFx;
-          P.startTurn(state.onlineReplay.simBodies, state.onlineReplay.plans, rfx?.super, rfx?.launch);
-          fn('syncViewBodies')?.(state.onlineReplay.simBodies, s.seat);
-        }
+        if (s.replay && !state.onlineReplay) startOnlineReplay(s);
+        showOnlineField(s, fresh, armed);
         if (!s.spectator) finishOnlineRecording(s);
         state.phase = s.phase === 'over' ? 'over' : s.phase === 'resolving' ? 'play' : !s.spectator && (s.planOpen ?? s.connected.every(Boolean)) && !s.locked[s.seat] ? 'plan' : 'waiting';
-        fn('sync')?.();
-        if (state.onlineReplay && !state.goalReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks) playOnlineReplay();
-        fn('draw')?.();
-        if (justFinished) fn('openSummary')?.();
+        fn('sync')();
+        if (state.onlineReplay && !state.goalReplay && state.onlineReplay.currentTick < state.onlineReplay.ticks) playOnlineReplay();
+        fn('draw')();
+        if (justFinished) fn('openSummary')();
       },
       onDisconnect(reconnecting) {
         state.onlineDisconnected = reconnecting; state.phase = 'waiting'; state.drag = null;
-        fn('sync')?.(); fn('draw')?.();
+        fn('sync')(); fn('draw')();
       },
-      onError(message) { fn('say')?.(message); fn('banner')?.(message, 3000); },
+      onError(message) { fn('say')(message); fn('banner')(message, 3000); },
       onOutdated() {
         const doc = getDoc();
-        fn('stopDemo')?.();
+        fn('stopDemo')();
         state.phase = 'waiting'; state.drag = null; state.postGoal = null;
-        fn('endGoalReplay')?.(); fn('stopFanfare')?.(); fn('gameAudio')?.()?.stop?.();
-        fn('closeLobby')?.(); fn('closeSummary')?.();
-        fn('closeFoulInfo')?.();
-        if (typeof fn('sheetOpen') === 'function' && fn('sheetOpen')() && typeof fn('closeSheet') === 'function') fn('closeSheet')();
+        fn('endGoalReplay')(); fn('stopFanfare')(); fn('gameAudio')()?.stop?.();
+        fn('closeLobby')(); fn('closeSummary')();
+        fn('closeFoulInfo')();
+        if (fn('sheetOpen')()) fn('closeSheet')();
         for (const dlg of doc?.querySelectorAll?.('dialog[open]') || []) {
           if (dlg.dataset.blocking !== 'true') dlg.close();
         }
         for (const pop of doc?.querySelectorAll?.('[popover]:popover-open') || []) {
           try { pop.hidePopover(); } catch {}
         }
-        fn('sync')?.(); fn('draw')?.();
+        fn('sync')(); fn('draw')();
         getGameUi()?.blocking?.({
           title: 'Game updated',
           message: 'Ububall has updated. Refresh the page to continue playing.',
@@ -2721,26 +2654,26 @@
       onLeave() {
         const doc = getDoc(), win = getWin();
         const ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
-        fn('saveRecording')?.();
+        fn('saveRecording')();
         state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
         state.postGoal = null; state.onlinePhase = ''; state.scoringPlayer = null; state.onlinePlanFouls = null;
         doc?.body?.classList?.remove?.('online-match');
         $('online-open-label').textContent = 'Play online';
         $('online-open-note').hidden = false;
         $('new-match').disabled = false; $('online-forfeit').hidden = true;
-        $('online-rematch').hidden = true; $('launch').hidden = false; fn('closeSummary')?.();
+        $('online-rematch').hidden = true; $('launch').hidden = false; fn('closeSummary')();
         $('online-change-rules').hidden = true;
-        fn('stopDemo')?.();
+        fn('stopDemo')();
         state.phase = 'over'; state.drag = null;
-        fn('endGoalReplay')?.(); fn('stopFanfare')?.(); fn('gameAudio')?.()?.stop?.();
+        fn('endGoalReplay')(); fn('stopFanfare')(); fn('gameAudio')()?.stop?.();
         if (!state.roster.length || state.roster.some(entry => !entry?.model || (!entry.key?.startsWith('guest-') && !ubuListObj?.get?.(entry.key)?.model))) {
           state.roster = [...(state.guestTeam || [])];
         }
         state.draft = [...state.roster];
-        fn('exitMatchMode')?.();
-        fn('startDemo')?.();
+        fn('exitMatchMode')();
+        fn('startDemo')();
         void win?.ubuStarter?.refresh?.().catch(() => {});
-        void fn('adoptAccountTeam')?.().catch(() => {});
+        void fn('adoptAccountTeam')().catch(() => {});
       }
     };
 
@@ -2814,9 +2747,9 @@
     const localPlayBlocked = () => planClock.localPlayBlocked();
 
     const CARD_TEXT = deps.CARD_TEXT ?? state.CARD_TEXT ?? 'no meter, back to spawn, out for a turn';
-    const ubuCount = n => (fn('ubuCount') ? fn('ubuCount')(n) : `${n} ubu${n === 1 ? '' : 's'}`);
-    const sideName = team => (fn('sideName') ? fn('sideName')(team) : $(team ? 'opponent-label' : 'home-label')?.textContent || (team ? 'CPU' : 'You'));
-    const sideHas = team => (fn('sideHas') ? fn('sideHas')(team) : sideName(team) + (sideName(team) === 'You' ? ' have' : ' has'));
+    const ubuCount = n => fn('ubuCount')(n);
+    const sideName = team => fn('sideName')(team);
+    const sideHas = team => fn('sideHas')(team);
 
     let foulBoxEl = deps.foulBox ?? state.foulBox ?? null;
     if (!foulBoxEl && doc?.createElement && getStageArea()?.append) {
@@ -2836,7 +2769,7 @@
       state.foulInfo = info;
       state.foulInfoKey = '';
       if (fb) fb.hidden = false;
-      fn('draw')?.();
+      fn('draw')();
     }
 
     function closeFoulInfoImpl() {
@@ -2844,7 +2777,7 @@
       if (!state.foulInfo) return;
       state.foulInfo = null;
       if (fb) fb.hidden = true;
-      fn('draw')?.();
+      fn('draw')();
     }
     const closeFoulInfo = rawOverrides.closeFoulInfo ?? closeFoulInfoImpl;
     if (foulBoxEl?.querySelector) {
@@ -2857,7 +2790,7 @@
       const viewBodies = state.fieldView?.bodies || state.bodies || [];
       const ubus = viewBodies.slice(0, ububallMatch.skaterEndOf(viewBodies));
       if (state.foulInfo.kind === 'corner') {
-        const [home, away] = (fn('cornerTeams')?.() || [[], []]).map(list => list.length);
+        const [home, away] = (fn('cornerTeams')() || [[], []]).map(list => list.length);
         return ['Corner stalling', [
           { text: `The ball has been in this corner for ${state.fouls.cornerTurns} turns.` },
           { text: 'Clear it out this turn.', act: true },
@@ -2881,7 +2814,7 @@
     function updateFoulInfo() {
       if (!state.foulInfo) return;
       const fb = state.foulBox ?? foulBoxEl;
-      if (state.foulInfo.kind === 'crease' ? !state.fouls?.crease?.[state.foulInfo.team] : !fn('stalling')?.()) {
+      if (state.foulInfo.kind === 'crease' ? !state.fouls?.crease?.[state.foulInfo.team] : !fn('stalling')()) {
         state.foulInfo = null;
         if (fb) fb.hidden = true;
         return;
@@ -2954,7 +2887,7 @@
         if (state.firstTurnStarted !== null) {
           state.firstTurnStarted = null;
           arrow.removeAttribute('d');
-          fn('hideFinger')?.();
+          fn('hideFinger')();
         }
         return;
       }
@@ -2963,14 +2896,14 @@
       if (!body) return;
       state.firstTurnStarted ??= time;
       const still = Boolean(getReducedMotion()?.matches), age = still ? 1550 : (time - state.firstTurnStarted) % 2500;
-      if (age >= 2000) { arrow.removeAttribute('d'); fn('hideFinger')?.(); return; }
+      if (age >= 2000) { arrow.removeAttribute('d'); fn('hideFinger')(); return; }
       const progress = Math.max(0, Math.min(1, (age - 450) / 850));
       const eased = 1 - (1 - progress) ** 3;
       const impFn = fn('impulseGeometry');
       const sample = impFn(body, { angle: 0, power: 0.65 });
       const distance = (state.pullBehind ? 84 : sample.distance) * eased;
       const impulse = impFn(body, { angle: 0, power: aimPower(distance, sample) });
-      fn('placeFinger')?.(body.x + (state.pullBehind ? -distance : distance), body.y);
+      fn('placeFinger')(body.x + (state.pullBehind ? -distance : distance), body.y);
       const finger = $('demo-finger');
       if (finger) {
         finger.toggleAttribute('hidden', false);
@@ -3023,7 +2956,7 @@
         emitSpinDetent(state, fn, i, prevSpin, plan.spin || 0, getPerf()?.now?.() ?? Date.now());
       }
       if (deferDraw) { state.dragDirty = true; return; }
-      fn('sync')?.(); fn('draw')?.();
+      fn('sync')(); fn('draw')();
     }
 
     function aimPowerImpl(distance, arrow) {
@@ -3125,7 +3058,7 @@
         state.collectionShownLength = state.collectionTargetLength;
         rs?.style?.removeProperty?.('--collection-hold-h');
         state.layoutDirty = true;
-        fn('draw')?.();
+        fn('draw')();
         return;
       }
       state.collectionShownLength += diff * 0.24;
@@ -3133,7 +3066,7 @@
         rs.style?.setProperty?.('--collection-hold-h', Math.round(rs.clientWidth * state.collectionShownLength / 600) + 'px');
       }
       state.layoutDirty = true;
-      fn('draw')?.();
+      fn('draw')();
       const raf = getRaf();
       if (typeof raf === 'function') state.collectionLengthRaf = raf(stepCollectionLength);
     }
@@ -3184,7 +3117,7 @@
         const p = Math.min(1, Math.max(0, (ts - t0) / Math.max(1, durationMs)));
         const eased = cubicBezier(0.3, 0.8, 0.2, 1, p);
         fv.rinkOverride = p >= 1 ? finalOverride : presMod.lerpRink(fromRink, toRink, eased);
-        fn('draw')?.();
+        fn('draw')();
         if (p < 1 && state.cameraMove) state.rinkMorphRaf = raf(step);
         else state.rinkMorphRaf = 0;
       };
@@ -3234,7 +3167,7 @@
       settleCameraPromise();
       updateFirstTurnGuide();
       state.layoutDirty = true;
-      fn('draw')?.();
+      fn('draw')();
     }
 
     function camera(change, prevShot = state.shot, nextShot = state.shot) {
@@ -3245,7 +3178,7 @@
       const presMod = deps.ububallPresentation ?? state.ububallPresentation ?? presFallback();
       const fromRink = pres?.shownRink?.() ?? null;
       const collectionMorphStart = prevShot === 'collection' ? (fv?.rinkOverride ?? presMod?.STANDARD_SHOWN ?? null) : null;
-      const targetOverride = fn('targetRinkFor')?.(nextShot) ?? null;
+      const targetOverride = fn('targetRinkFor')(nextShot) ?? null;
       let from = rs.getBoundingClientRect(), turned = Boolean(fv?.portrait);
       let fromCollection = prevShot === 'collection' && nextShot !== 'collection';
       let savedExit = null;
@@ -3286,7 +3219,7 @@
           if (fv) fv.rinkOverride = null;
           change();
           state.layoutDirty = true;
-          fn('draw')?.();
+          fn('draw')();
           return;
         }
         const standardRink = presMod?.STANDARD_SHOWN ?? null;
@@ -3297,13 +3230,13 @@
         rs.classList.add('collection-rotating');
         change();
         state.layoutDirty = true;
-        fn('draw')?.();
+        fn('draw')();
         const to1 = rs.getBoundingClientRect();
         if (!(to1.width > 0 && to1.height > 0)) {
           if (fv) fv.rinkOverride = null;
           clearCameraArtifacts();
           state.layoutDirty = true;
-          fn('draw')?.();
+          fn('draw')();
           return;
         }
         const dx = from.left + from.width / 2 - (to1.left + to1.width / 2);
@@ -3325,7 +3258,7 @@
           state.collectionRotateHold = false;
           rs.classList.remove('collection-rotating');
           state.layoutDirty = true;
-          fn('draw')?.();
+          fn('draw')();
           const to2 = rs.getBoundingClientRect();
           const minH = to1.height || (to2.width * 5 / 3);
           const fullH = Math.max(minH, to2.height);
@@ -3349,7 +3282,7 @@
               const eased = 1 - (1 - p) ** 3;
               state.collectionLengthOverride = 1000 + (targetLen - 1000) * eased;
               state.layoutDirty = true;
-              fn('draw')?.();
+              fn('draw')();
               if (p < 1) state.cameraStepRaf = raf(tickStretch);
             };
             state.cameraStepRaf = raf(tickStretch);
@@ -3371,7 +3304,7 @@
           if (fv) fv.rinkOverride = targetOverride;
           state.pendingExitCollection = null;
           state.layoutDirty = true;
-          fn('draw')?.();
+          fn('draw')();
           return;
         }
         const wCol = from.width, pxPerUnit = Math.max(0.01, wCol / 600), hMin = wCol * 5 / 3;
@@ -3396,7 +3329,7 @@
           const needMorph = Boolean(startRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(startRink, toRink));
           if (fv) fv.rinkOverride = needMorph ? startRink : targetOverride;
           state.layoutDirty = true;
-          fn('draw')?.();
+          fn('draw')();
           const runDeferred = state.afterCollectionShrink;
           state.afterCollectionShrink = null;
           runDeferred?.();
@@ -3450,7 +3383,7 @@
           rs.style?.setProperty?.('--shrink-left', `${from.left}px`);
           rs.style?.setProperty?.('--shrink-top', `${visStartTop}px`);
           state.layoutDirty = true;
-          fn('draw')?.();
+          fn('draw')();
           const t0 = getPerf()?.now?.() ?? 0;
           const shrinkMove = state.cameraMove = rs.animate([{ opacity: 1 }, { opacity: 1 }], { duration: dur, easing: 'cubic-bezier(.35, 0, .25, 1)' });
           posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
@@ -3464,7 +3397,7 @@
                 state.collectionShrinkingBox.stageTop = shrinkFromTop + (rotStageTop - shrinkFromTop) * eased;
               }
               state.layoutDirty = true;
-              fn('draw')?.();
+              fn('draw')();
               if (p < 1) state.cameraStepRaf = raf(tickShrink);
             };
             state.cameraStepRaf = raf(tickShrink);
@@ -3488,17 +3421,17 @@
       if (!rs.animate || compactPhoneStage() || turned || fv?.portrait || reduced || d?.hidden || !from.width) {
         if (fv) fv.rinkOverride = targetOverride;
         state.layoutDirty = true;
-        fn('draw')?.();
+        fn('draw')();
         return;
       }
       if (fv) fv.rinkOverride = morphNeeded ? fromRink : targetOverride;
       state.layoutDirty = true;
-      fn('draw')?.();
+      fn('draw')();
       const to = rs.getBoundingClientRect();
       if (!to.width) {
         if (fv) fv.rinkOverride = targetOverride;
         state.layoutDirty = true;
-        fn('draw')?.();
+        fn('draw')();
         return;
       }
       const dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2;
@@ -3564,7 +3497,7 @@
           setPortrait(false);
         }
         syncFullscreenButton();
-        fn('fitScorebug')?.();
+        fn('fitScorebug')();
       }, prevShot, next);
       updateReplaySkip(state.shot === 'match' ? state.goalReplay : null);
     }
@@ -3820,9 +3753,9 @@
       state.dragMode = null;
       state.dragDirty = false;
       updateAimLoupe();
-      if (state.phase === 'plan') fn('saveActiveMatch')?.();
+      if (state.phase === 'plan') fn('saveActiveMatch')();
       updateFirstTurnGuide();
-      fn('sync')?.(); fn('draw')?.();
+      fn('sync')(); fn('draw')();
     }
     const endCanvasDrag = rawOverrides.endCanvasDrag ?? endCanvasDragImpl;
 
@@ -3842,8 +3775,8 @@
           startSpinDrag(event, canvas);
           return;
         }
-        fn('gameAudio')?.()?.getAudioContext?.();
-        const warning = fn('warningAt')?.(point(event));
+        fn('gameAudio')()?.getAudioContext?.();
+        const warning = fn('warningAt')(point(event));
         if (warning) { openFoulInfo(warning); return; }
         if (state.foulInfo) { closeFoulInfo(); return; }
         if (!playableShot() || state.phase !== 'plan') return;
@@ -3876,7 +3809,7 @@
           maxOffsetPx: TOUCH_AIM_OFFSET_PX * scale
         });
         canvas.setPointerCapture?.(state.drag);
-        fn('sync')?.(); fn('draw')?.();
+        fn('sync')(); fn('draw')();
       };
       canvas.onpointermove = event => {
         if (!isMatchShot() || state.cameraMove) { if (canvas.style) canvas.style.cursor = 'default'; return; }
@@ -3886,7 +3819,7 @@
         }
         const p = point(event);
         if (state.drag !== event.pointerId || !playableShot() || state.phase !== 'plan') {
-          if (fn('warningAt')?.(p)) { if (canvas.style) canvas.style.cursor = 'pointer'; }
+          if (fn('warningAt')(p)) { if (canvas.style) canvas.style.cursor = 'pointer'; }
           else if (playableShot() && state.phase === 'plan') {
             const target = fieldTarget(event);
             if (canvas.style) canvas.style.cursor = target.index < 0 ? 'default' : target.mode === 'arrow' ? 'grab' : 'crosshair';
@@ -3934,7 +3867,7 @@
           return;
         }
         if (state.drag !== event.pointerId) return;
-        if (event.type === 'pointerup' && state.dragMode === 'aim' && !state.dragMoved && state.tapGuards) fn('toggleGuard')?.(state.selected);
+        if (event.type === 'pointerup' && state.dragMode === 'aim' && !state.dragMoved && state.tapGuards) fn('toggleGuard')(state.selected);
         endCanvasDrag();
       };
       canvas.onlostpointercapture = event => {
@@ -3974,8 +3907,8 @@
     function teamHint(classic) {
       const hint = $('roster-hint');
       if (!hint) return;
-      const locked = Boolean(fn('teamLocked')?.());
-      const fixed = Boolean(fn('fixedTeam')?.());
+      const locked = Boolean(fn('teamLocked')());
+      const fixed = Boolean(fn('fixedTeam')());
       const text = locked ? 'Your team is locked in. Choose Change team to edit it.' :
         fixed ? (classic ? 'Guests play with these three ubus.' : 'Guests play with these three ubus. Pick each ubu’s super with its super button.') : '';
       hint.textContent = text;
@@ -4018,7 +3951,7 @@
       if (!sheet) return;
       const hadLineup = (slotsEl?.childElementCount || 0) > 0;
       const ububallMatch = getMatch();
-      const renderFn = fn('ubuRender') ?? state.ubuRender;
+      const renderFn = fn('ubuRender');
       sheet.dataset.step = step; sheet.dataset.for = state.setupFor;
       const nextBtn = $('sheet-next');
       if (nextBtn) {
@@ -4029,10 +3962,10 @@
       const startBtn = $('sheet-start');
       if (startBtn) startBtn.hidden = !shortcut;
       if (shortcut) {
-        const allowCustom = Boolean(fn('customOn')?.());
+        const allowCustom = Boolean(fn('customOn')());
         const complete = allowCustom ? state.draft.length >= 1 : (state.draft.length === 3 && state.draft.every(entry => entry?.model));
-        const signed = Boolean(fn('signedIn')?.());
-        const slots = state.draft.length === 3 && state.draft.every(entry => entry?.model) && signed ? fn('teamSlotsOf')?.(state.draft) : null;
+        const signed = Boolean(fn('signedIn')());
+        const slots = state.draft.length === 3 && state.draft.every(entry => entry?.model) && signed ? fn('teamSlotsOf')(state.draft) : null;
         const selectedTeam = state.savedTeams?.teams?.[state.teamIndex];
         const same = fn('sameSlots');
         const name = same?.(slots, selectedTeam?.slots) ? selectedTeam.name : state.savedTeams?.teams?.find(team => same?.(slots, team.slots))?.name;
@@ -4052,10 +3985,10 @@
       if (step === 'team') {
         const tmEl = $('team-mode');
         if (tmEl) tmEl.textContent = state.setupFor === 'lobby' ? ububallMatch.modeName(state.lobbyView.state.mode) : ububallMatch.rulesName(fn('chosenRules')() ?? getRules().builtIn('standard'));
-        if (!fn('fixedTeam')?.()) { void fn('loadCollection')?.(); void fn('loadTeams')?.(); }
-        fn('rosterSlots')?.();
+        if (!fn('fixedTeam')()) { void fn('loadCollection')(); void fn('loadTeams')(); }
+        fn('rosterSlots')();
       } else {
-        if (state.setupFor === 'cpu') fn('rosterSlots')?.();
+        if (state.setupFor === 'cpu') fn('rosterSlots')();
         else if (!sheetOpen()) slotsEl?.replaceChildren?.();
       }
       const startMatchEl = $('start-match');
@@ -4087,7 +4020,7 @@
       closeFoulInfo();
       sheet.classList.add('open');
       setShot(sheet.dataset.step === 'team' ? 'team' : 'rules');
-      fn('castTo')?.(true);
+      fn('castTo')(true);
       const rs = getRinkStage();
       if ($('roster-slots')?.childElementCount) {
         if (rs?.classList?.contains?.('collection-shrinking')) {
@@ -4126,7 +4059,7 @@
         state.lineupMove?.cancel?.(); state.lineupMove = null; $('roster-slots')?.replaceChildren?.();
         if (state.cast) {
           getCancelRaf()?.(state.cast.frame);
-          fn('castHome')?.();
+          fn('castHome')();
           state.cast = null;
         }
         if (state.fieldView) state.fieldView.castHidden = false;
@@ -4135,7 +4068,7 @@
       }
       const back = state.returnShot === 'replay' && !state.theater ? homeShot : state.returnShot;
       setShot(back, { keepPortrait: isMatchShot(back) });
-      fn('castTo')?.(false);
+      fn('castTo')(false);
       if ($('roster-slots')?.childElementCount) skateLineup(false);
     }
 
@@ -4144,7 +4077,7 @@
       getScrollTo()?.(0, 0);
       fitSetupShot();
       state.layoutDirty = true;
-      fn('draw')?.();
+      fn('draw')();
     });
 
     const addEvt = getAddEvt();
@@ -4189,9 +4122,9 @@
 
     function updateFullscreenUI() {
       syncFullscreenButton();
-      fn('fitScorebug')?.();
+      fn('fitScorebug')();
       state.layoutDirty = true;
-      fn('draw')?.();
+      fn('draw')();
     }
 
     async function exitOwnedFullscreenImpl() {
@@ -4235,7 +4168,7 @@
         rot.title = next ? 'Switch to landscape orientation' : 'Switch to portrait orientation';
         rot.setAttribute('aria-label', next ? 'Switch to landscape orientation' : 'Switch to portrait orientation');
       }
-      fn('draw')?.();
+      fn('draw')();
     }
     const setPortrait = rawOverrides.setPortrait ?? setPortraitImpl;
 
@@ -4276,19 +4209,19 @@
       const qSetup = $('quick-play-setup');
       if (qSetup) qSetup.hidden = Boolean(active);
       const qSignIn = $('quick-play-signin');
-      if (qSignIn) qSignIn.hidden = Boolean(active || fn('signedIn')?.());
+      if (qSignIn) qSignIn.hidden = Boolean(active || fn('signedIn')());
       const { mode, level, team } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
       if (qSetup) {
         const levelLabel = level === 'ballistic' && !state.ballisticAvailable ? 'Choose CPU' : level[0].toUpperCase() + level.slice(1);
         qSetup.textContent = [state.lastCpuSetup?.rules ? ububallMatch.rulesName(state.lastCpuSetup.rules) : ububallMatch.modeName(mode), levelLabel,
-          team ? 'Last team' : fn('signedIn')?.() ? 'Your team' : 'Guest team'].join(' · ');
+          team ? 'Last team' : fn('signedIn')() ? 'Your team' : 'Guest team'].join(' · ');
       }
     }
 
     function enterMatch(next = 'match') {
       const l = getLoc(), h = getHistory(), UrlCtor = getURL() ?? URL;
       if (l?.pathname !== '/') return;
-      if (state.demo) { fn('stopDemo')?.(); fn('newMatch')?.(true); }
+      if (state.demo) { fn('stopDemo')(); fn('newMatch')(true); }
       if (!h?.state?.match && h && UrlCtor) {
         const url = new UrlCtor(l.href || 'https://ububall.com/');
         if (state.online?.spectating) {
@@ -4303,7 +4236,7 @@
       $('roster-slots')?.replaceChildren?.();
       if (state.cast) {
         getCancelRaf()?.(state.cast.frame);
-        fn('castHome')?.();
+        fn('castHome')();
         state.cast = null;
       }
       if (state.fieldView) state.fieldView.castHidden = false;
@@ -4314,12 +4247,11 @@
     function exitMatchMode() {
       closeFirstTurnGuide();
       closeFoulInfo();
-      fn('closeSummary')?.();
-      fn('stopFanfare')?.();
-      fn('gameAudio')?.()?.stopMotion?.();
-      if (fn('isExporting')?.()) {
-        if (typeof fn('cancelExport') === 'function') fn('cancelExport')();
-        else { state.videoCancelled = true; fn('cancelVideo')?.(); }
+      fn('closeSummary')();
+      fn('stopFanfare')();
+      fn('gameAudio')()?.stopMotion?.();
+      if (fn('isExporting')()) {
+        fn('cancelExport')();
       }
       state.returnShot = homeShot;
       state.returnPortrait = false;
@@ -4329,7 +4261,7 @@
       }
       const drawer = getStatDrawer();
       if (drawer?.matches?.(':popover-open')) drawer.hidePopover();
-      fn('endReplay')?.();
+      fn('endReplay')();
       if (!matchInProgress()) state.cpuClient?.dispose?.();
       if (getLoc()?.pathname !== '/') state.demoClient?.dispose?.();
       if (!isHomeShot()) {
@@ -4337,7 +4269,7 @@
         $('roster-slots')?.replaceChildren?.();
         if (state.cast) {
           getCancelRaf()?.(state.cast.frame);
-          fn('castHome')?.();
+          fn('castHome')();
           state.cast = null;
         }
         if (state.fieldView) state.fieldView.castHidden = false;
@@ -4347,7 +4279,7 @@
       }
       updateHome();
       state.online?.contextChanged?.();
-      if (!matchInProgress() && getLoc()?.pathname === '/') fn('startDemo')?.();
+      if (!matchInProgress() && getLoc()?.pathname === '/') fn('startDemo')();
     }
 
     function openPause() {
@@ -4379,15 +4311,15 @@
     });
 
     function finishCpuMatchImpl() {
-      fn('saveRecording')?.();
-      fn('clearActiveMatch')?.();
+      fn('saveRecording')();
+      fn('clearActiveMatch')();
       state.cpuGeneration++;
       state.cpuClient?.cancel?.();
       state.cpuClient?.dispose?.();
       state.draft = [...(state.roster || [])];
       state.phase = 'over';
       state.drag = null;
-      closeFirstTurnGuide(); closeFoulInfo(); fn('endGoalReplay')?.(); fn('stopFanfare')?.(); fn('gameAudio')?.()?.stop?.();
+      closeFirstTurnGuide(); closeFoulInfo(); fn('endGoalReplay')(); fn('stopFanfare')(); fn('gameAudio')()?.stop?.();
     }
     const finishCpuMatch = rawOverrides.finishCpuMatch ?? finishCpuMatchImpl;
 
@@ -4398,13 +4330,13 @@
         if (state.online?.active) {
           if (!await state.online.leave()) return;
         } else if (endMatch && matchInProgress()) {
-          if (!await fn('confirmCpuEnd')?.()) return;
+          if (!await fn('confirmCpuEnd')()) return;
           finishCpuMatch();
         }
         exitMatchMode();
         const h = getHistory();
         if (h?.state?.match) h.back();
-        if (!matchInProgress()) fn('startDemo')?.();
+        if (!matchInProgress()) fn('startDemo')();
       } finally {
         button.disabled = false;
       }
@@ -4414,18 +4346,17 @@
       try { getStorage()?.removeItem?.('ububall-orientation'); } catch {}
       getGameUi()?.updateScale?.();
       fitOrientation();
-      fn('draw')?.();
+      fn('draw')();
     });
 
     function leavePlayOverlays() {
       closeFirstTurnGuide();
       closeFoulInfo();
-      fn('closeSummary')?.();
-      fn('stopFanfare')?.();
-      fn('gameAudio')?.()?.stopMotion?.();
-      if (fn('isExporting')?.()) {
-        if (typeof fn('cancelExport') === 'function') fn('cancelExport')();
-        else { state.videoCancelled = true; fn('cancelVideo')?.(); }
+      fn('closeSummary')();
+      fn('stopFanfare')();
+      fn('gameAudio')()?.stopMotion?.();
+      if (fn('isExporting')()) {
+        fn('cancelExport')();
       }
       state.returnShot = homeShot;
       state.returnPortrait = false;
@@ -4436,8 +4367,8 @@
       }
       const drawer = getStatDrawer();
       if (drawer?.matches?.(':popover-open')) drawer.hidePopover();
-      fn('endReplay')?.();
-      fn('hideFinger')?.();
+      fn('endReplay')();
+      fn('hideFinger')();
       $('field-banner')?.classList?.remove?.('show');
       if (!matchInProgress()) state.cpuClient?.dispose?.();
       state.lineupMove?.cancel?.(); state.lineupMove = null;
@@ -4457,7 +4388,7 @@
         leavePlayOverlays();
         setShot(nextScreen, { beforeLayout: applyDom });
         void exitOwnedFullscreen();
-        fn('castTo')?.(true);
+        fn('castTo')(true);
         return;
       }
       setShot(homeShot, { beforeLayout: applyDom });
@@ -4466,9 +4397,9 @@
       const rs = getRinkStage();
       if (openingRoster) return;
       if (rs?.classList?.contains?.('collection-shrinking')) {
-        state.afterCollectionShrink = () => { if (isHomeShot()) fn('castTo')?.(false); };
+        state.afterCollectionShrink = () => { if (isHomeShot()) fn('castTo')(false); };
       } else {
-        fn('castTo')?.(false);
+        fn('castTo')(false);
       }
     }
 

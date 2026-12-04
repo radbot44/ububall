@@ -87,7 +87,7 @@ test('replay takeover transforms seat-1 state without presentation leaks, preser
     cpuGeneration: 0, cpuClient: { cancel: dummy, dispose: dummy }, videoLogo: dummy,
     showMode: dummy, classicMode: () => false, normalStats: () => ({}),
     anonymousName: i => `Anon ${i}`, anonymousNames: false,
-    buildTeam: dummy, replayMarks: dummy,
+    buildTeam: dummy, replayMarks: dummy, fitRoster: (team, n) => team.slice(0, n), cancelScheduledSave: dummy,
     enterMatch: (next = 'match') => { context.shot = next; context.document.body.dataset.shot = next; },
     setShot: next => { context.shot = next; context.document.body.dataset.shot = next; },
     updateReplayBar: dummy, updateHome: dummy,

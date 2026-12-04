@@ -91,6 +91,7 @@ test('local Blitz preserves the deadline across blocked frames and hidden time',
     document: { hidden: false, querySelector: () => gameDialog ? {} : null },
     $: id => id === 'pause-menu' ? dialog : { open: false },
     foulInfo: null, online: null, shot: 'match', demo: false, phase: 'plan', matchMode: 'blitz', matchRules: ububallRules.builtIn('blitz'), blitzMode: () => true,
+    isHomeShot: () => context.shot === 'home' || context.shot === 'lobby',
     ububallMatch: { planningMilliseconds: () => 5000 }, planDeadline: 0, planPausedAt: null
   };
   const { startPlanClock, localPlayBlocked, updateLocalPlanClock } = ububallPlayback.createPlanClockController(context);
@@ -133,7 +134,8 @@ test('active match save and restore enforces matching matchVersion and physicsVe
     tally: {}, roster: [{ dna: 'a', label: 'a' }], teamEntries: [{ dna: 'a', label: 'a' }], stats: [],
     bodies: P.kickoff(), simBodies: P.kickoff(), plans: [], cpu: [], cpuDone: false,
     authoritativeBodies: null, kickoffGlow: 0, netFire: null, scoringPlayer: null, roundTurns: 0, matchTicks: 0, play: {},
-    clearEffects: dummy, closeSummary: dummy, saveRecording: dummy, resetPlans: dummy,
+    clearEffects: dummy, closeSummary: dummy, saveRecording: dummy, resetPlans: dummy, clearReplayViewer: dummy, cancelScheduledSave: dummy, dirtyPrediction: dummy,
+    fitRoster: (team, n) => team.slice(0, n),
     resolveEquippedSuper: () => P.SUPERS[0], anonymousName: i => `Anon ${i}`, anonymousNames: false,
     shownSim: () => P.kickoff(), shownSeat: () => 0,
     endGoalReplay: dummy, showMode: dummy, classicMode: () => false,
@@ -281,6 +283,7 @@ test('online seat-1 replay transition preserves display identity, local roster, 
     trailPositions: () => context.bodies.map(b => ({ x: b.x, y: b.y })),
     clearDiscontinuousTrails: dummy,
     recordSegment: dummy, saveEvent: (tick, e) => ({ tick, ...e }),
+    clockNow: () => 0, sheetOpen: () => false, idlePlan: () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false }),
     sync: dummy, draw: dummy, recordTrails: dummy, emitSkaterEffects: dummy,
     announceFouls: dummy, foulText: () => '', say: dummy, popup: dummy, impact: dummy,
     creditSave: dummy, celebrate: dummy, ballOnFire: () => false, lightNet: dummy,
@@ -371,9 +374,16 @@ test('online seat-1 replay transition preserves display identity, local roster, 
   assert.ok(endedGoalReplays >= 1);
   assert.equal(context.onlineReplay.turn, 2);
 
-  // 5. Next plan phase rotates seat-1 plan angles by +PI and clears onlineReplay
+  // Turn 2's goal plays out, leaving the post-goal celebration bodies on screen.
+  nowMs += Math.ceil((ticks + 2) * P.DT * 1000);
+  env.playOnlineReplay();
+  assert.ok(context.onlineReplay.postGoalSim);
+
+  // 5. Next plan phase rotates seat-1 plan angles by +PI, clears onlineReplay and shows the server's kickoff
+  const kickoffBodies = P.kickoff();
   const nextPlanState = {
     ...resolvingState, phase: 'plan', turn: 3, locked: [false, false], replay: null,
+    game: { ...resolvingState.game, bodies: structuredClone(kickoffBodies) },
     moves: [
       { angle: Math.PI / 2, power: 0.75, spin: 0, superArm: true, guard: false },
       { angle: 0, power: 0, spin: 0, superArm: false, guard: false },
@@ -387,6 +397,8 @@ test('online seat-1 replay transition preserves display identity, local roster, 
   assert.ok(Math.abs(context.plans[0].angle - 1.5 * Math.PI) < 1e-9);
   assert.equal(context.bodies[0].superArm, true);
   for (let i = 0; i < 7; i++) assert.equal(context.bodies[i], displayRefs[i]);
+  assert.equal(context.bodies[0].x, 1000 - kickoffBodies[3].x);
+  assert.equal(context.bodies[0].y, 600 - kickoffBodies[3].y);
 });
 
 test('straight vertical shots skip threat simulation, but curved shots do not', () => {

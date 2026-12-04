@@ -140,6 +140,29 @@
     if (!spots[0] || !spots[1]) throw new Error('Kickoff formation does not fit on this rink.');
     return W.kickoff({ counts: layout.counts, spots });
   }
+  // A game's bodies at kickoff, for online rooms and local matches alike. skaters[i] = { stats, superId,
+  // supers, rating }: the formation fits their sizes and each gets its stats and equipped super. A new game
+  // starts each meter from the rating; a restart after a goal (previous = the bodies before it) carries
+  // meters, stuns and penalty turns.
+  function kickoffBodies(P, rules, skaters, previous = null) {
+    const W = physics(P, rules), classic = !supersOn(rules);
+    const bodies = kickoff(P, rules, skaters.map(s => s.stats || {}));
+    skaters.forEach((s, i) => {
+      const b = bodies[i], before = previous?.[i];
+      applyStats(W, b, s.stats, rules);
+      const mastery = classic || s.superId == null ? null : W.superMastery(s.supers, s.superId);
+      b.equippedSuper = mastery ? { ...W.SUPERS[s.superId], ...mastery } : null;
+      b.superBonusTicks = mastery?.bonusTicks || 0;
+      b.superBonusRefund = mastery?.bonusRefund || 0;
+      b.meter = classic ? 0 : before ? before.meter ?? 0 : startingMeter(rules, s.rating ?? 511);
+      b.stunned = Boolean(before?.stunned);
+      if (before?.stunTurns) b.stunTurns = before.stunTurns;
+      if (before?.penaltyTurns) { b.penaltyTurns = before.penaltyTurns; b.carded = true; }
+      b.superArm = false;
+      b.superActive = null;
+    });
+    return bodies;
+  }
   function resetToKickoff(P, bodies, rules, radii = null) {
     const W = rules ? physics(P, rules) : P;
     const spots = kickoffSpots(W, rules, radii || bodyRadiiByTeam(bodies));
@@ -1337,6 +1360,6 @@
     return { state: next, replay: { version: VERSION, turn: state.turn, plans, ticks, goal, scorer: call.scorer, assist: call.assist,
       label: call.label, saves: saved, struck, stops, initialBodies } };
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

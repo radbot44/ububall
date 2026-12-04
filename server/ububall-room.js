@@ -111,21 +111,13 @@ class MatchRoom {
     s.deadline = null; s.remaining = null; s.playUntil = null; s.replay = null;
   }
   kickoff(gameRules, previous = null) {
-    const s = this.state, W = rules.physics(P, gameRules), bodies = W.kickoff(), stats = [];
-    s.rosters.flat().forEach((entry, i) => {
-      const model = ubu.decode(ubu.fromCode(entry.dna)), b = bodies[i], classic = !rules.supersOn(gameRules);
-      stats.push(rules.equalStats(gameRules) ? {} : model.stats);
-      rules.applyStats(W, b, stats[i], gameRules);
-      b.playerIndex = i;
-      const mastery = classic ? null : P.superMastery(model.supers, entry.superId);
-      b.equippedSuper = classic ? null : { ...P.SUPERS[entry.superId], ...mastery };
-      b.superBonusTicks = mastery?.bonusTicks || 0;
-      b.superBonusRefund = mastery?.bonusRefund || 0;
-      b.meter = classic ? 0 : previous ? previous[i].meter : Math.min(100, model.rating / 1020 * 100);
-      b.stunned = previous ? Boolean(previous[i].stunned) : false;
-      b.superArm = false;
+    const skaters = this.state.rosters.flat().map(entry => {
+      const model = ubu.decode(ubu.fromCode(entry.dna));
+      return { stats: rules.equalStats(gameRules) ? {} : model.stats, superId: entry.superId, supers: model.supers, rating: model.rating };
     });
-    return { bodies, stats };
+    const bodies = rules.kickoffBodies(P, gameRules, skaters, previous);
+    bodies.forEach((b, i) => { if (i < skaters.length) b.playerIndex = i; });
+    return { bodies, stats: skaters.map(s => s.stats) };
   }
   advance(now) {
     const s = this.state;

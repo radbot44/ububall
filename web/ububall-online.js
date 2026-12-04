@@ -101,13 +101,10 @@ function ububallOnline(hooks) {
   }
   function updateWatchControls(next) {
     $('pause-watch-controls').hidden = !next || Boolean(next.spectator);
-    for (const location of ['pause']) {
-      const toggle = $(location + '-allow-watch');
-      toggle.setAttribute('aria-pressed', String(Boolean(next?.watchAllowed)));
-      toggle.querySelector('.setting-value').textContent = next?.watchAllowed ? 'On' : 'Off';
-      const copy = $(location + '-copy-watch');
-      copy.hidden = !next?.watchAllowed;
-    }
+    const toggle = $('pause-allow-watch');
+    toggle.setAttribute('aria-pressed', String(Boolean(next?.watchAllowed)));
+    toggle.querySelector('.setting-value').textContent = next?.watchAllowed ? 'On' : 'Off';
+    $('pause-copy-watch').hidden = !next?.watchAllowed;
   }
   function isOutdatedState(next) {
     if (!next || typeof next !== 'object') return false;
@@ -511,7 +508,6 @@ function ububallOnline(hooks) {
     lobby = result;
     const owner = session?.owner ?? null;
     const me = owner ? result.users.find(user => user.owner === owner) : null;
-    $('activity-online-count').textContent = result.users.length + ' online';
     const challenge = result.challenges[0];
     const available = !pendingMatch && !lobbyBusy && !switching && !challenge;
     const readyButton = $('online-friends');
@@ -737,22 +733,19 @@ function ububallOnline(hooks) {
       button.style.boxSizing = '';
     }, 1500);
   }
-  for (const location of ['pause']) {
-    const button = $(location + '-allow-watch'), copy = $(location + '-copy-watch');
-    button.onclick = () => toggleWatch(button);
-    copy.onclick = async () => {
-      if (!state?.watchAllowed) return;
-      try { receive(await api('/api/ububall/' + encodeURIComponent(id) + '/share-watch', {})); }
-      catch (error) { status(error.message, true); return; }
-      const link = new URL('/', publicOrigin());
-      link.searchParams.set('watch', id + '.' + state.watchKey);
-      try { await navigator.clipboard.writeText(link.href); flashCopied(copy, 'Copied!'); }
-      catch {
-        void gameUi.confirm({ title: 'Watch link', message: 'Copy this link to share the live match.', confirmLabel: 'Done',
-          input: { value: link.href, maxLength: link.href.length, readOnly: true } });
-      }
-    };
-  }
+  $('pause-allow-watch').onclick = () => toggleWatch($('pause-allow-watch'));
+  $('pause-copy-watch').onclick = async () => {
+    if (!state?.watchAllowed) return;
+    try { receive(await api('/api/ububall/' + encodeURIComponent(id) + '/share-watch', {})); }
+    catch (error) { status(error.message, true); return; }
+    const link = new URL('/', publicOrigin());
+    link.searchParams.set('watch', id + '.' + state.watchKey);
+    try { await navigator.clipboard.writeText(link.href); flashCopied($('pause-copy-watch'), 'Copied!'); }
+    catch {
+      void gameUi.confirm({ title: 'Watch link', message: 'Copy this link to share the live match.', confirmLabel: 'Done',
+        input: { value: link.href, maxLength: link.href.length, readOnly: true } });
+    }
+  };
   // Phones get their share sheet, so the invite goes straight to a chat app.
   $('online-share').hidden = !(window.ubuPlatform?.isNative ? window.ubuPlatform.canShare() : (navigator.share && matchMedia('(pointer: coarse)').matches));
   $('online-share').onclick = () => (window.ubuPlatform?.isNative
