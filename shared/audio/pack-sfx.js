@@ -2,7 +2,7 @@
 'use strict';
 const { decaySeconds, parseVoiceInfo } = require('./theory.js');
 const { panFromField, getPan, routePanner, getAudioContext, sharedChains, createMasterChain, superPlayback, getActivePlayback, setActivePlayback, isOfflineContext, stopAll, getAudioMode } = require('./buses.js');
-const { playTone, strike, grainNoise, noiseGrain, blip, electricSnap } = require('./synth.js');
+const { playTone, strike, grainNoise, noiseGrain, blip } = require('./synth.js');
 function playVoice(voice, customCtx = null, options = {}) {
   if (!options.overlap) stopAll();
   const ctx = customCtx || getAudioContext();
@@ -207,7 +207,52 @@ function playBallHit(options = {}) {
   }
 }
 
-// One second of white noise per audio context; grains read random slices of it.
+// Closely spaced micro-arcs fuse into a buzz. The last few strikes are far
+// enough apart to hear the same discharge breaking up into individual ticks.
+const chargeArcBuffers = new WeakMap();
+function chargeArcBuffer(ctx) {
+  if (chargeArcBuffers.has(ctx)) return chargeArcBuffers.get(ctx);
+  const rate = ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, Math.ceil(.54 * rate), rate);
+  const samples = buffer.getChannelData(0);
+
+  function arc(at, strength, lifetime, brightness) {
+    const first = Math.round(at * rate);
+    const last = Math.min(samples.length, first + Math.ceil(lifetime * 6 * rate));
+    let hiss = 0;
+    for (let i = first; i < last; i++) {
+      const t = (i - first) / rate, phase = 2 * Math.PI * brightness * t;
+      hiss += .34 * (Math.random() * 2 - 1 - hiss);
+      const ring = .50 * Math.sin(phase) + .21 * Math.sin(phase * 2.37);
+      const attack = Math.min(1, t / .00025);
+      samples[i] += strength * attack * Math.exp(-t / lifetime) * (ring + hiss);
+    }
+  }
+
+  // Two irregular surges with a quieter, still-live connection between them.
+  for (let t = 0; t < .365;) {
+    const first = Math.exp(-((t - .045) ** 2) / .0028);
+    const second = Math.exp(-((t - .225) ** 2) / .0035);
+    const drive = .20 + .70 * first + .80 * second;
+    const spacing = (.0048 - .0016 * drive) * (.75 + .50 * Math.random());
+    arc(t, drive * (.74 + .26 * Math.random()), .0013 + drive * .0011, 1000 + drive * 440 + Math.random() * 300);
+    t += spacing;
+  }
+  for (const [at, strength] of [[.366, .98], [.374, .58], [.389, .73], [.416, .45], [.428, .32], [.482, .86], [.488, .33]]) {
+    arc(at, strength, .0019, 1750 + Math.random() * 350);
+  }
+  chargeArcBuffers.set(ctx, buffer);
+  return buffer;
+}
+
+function packBuzz(ctx, dest, start, stage, pan = 0) {
+  const source = ctx.createBufferSource(), gain = ctx.createGain();
+  source.buffer = chargeArcBuffer(ctx);
+  gain.gain.setValueAtTime(.48 + .07 * stage, start);
+  source.connect(gain);
+  gain.connect(routePanner(ctx, dest, { pan }));
+  source.start(start);
+}
 
 function playPack(kind, options = {}) {
   const ctx = options.ctx || getAudioContext();
@@ -225,34 +270,15 @@ function playPack(kind, options = {}) {
       const pan = (i - 1) * 0.5, landAt = now + i * 0.12;
       noiseGrain(ctx, master, landAt, 0.09, { freq: 2600, to: 900, level: 0.5, pan });
       const st = slotCharges ? slotCharges[i] : (i === 1 ? fallbackCharge : 0);
-      if (st > 0) {
-        const lvl = 0.07 + st * 0.032;
-        blip(ctx, master, landAt + 0.035, 0.09 + st * 0.014, 180 + st * 22, 310 + st * 48, lvl * 0.75, pan);
-        for (let s = 0; s < st; s++) {
-          electricSnap(ctx, master, landAt + 0.045 + s * 0.028 + Math.random() * 0.012, lvl, pan);
-        }
-      }
+      if (st > 0) packBuzz(ctx, master, landAt + .05, st, pan);
     }
   } else if (kind === 'pick') {
     blip(ctx, master, now, 0.14, 420, 940, 0.45);
     noiseGrain(ctx, master, now, 0.05, { freq: 3200, to: 1800, level: 0.25 });
     const st = clampStage(options.charge ?? options.stage);
-    if (st > 0) {
-      const lvl = 0.09 + st * 0.035;
-      blip(ctx, master, now + 0.015, 0.16, 220, 480 + st * 85, lvl * 0.85);
-      for (let s = 0; s <= st; s++) {
-        electricSnap(ctx, master, now + 0.03 + s * 0.026 + Math.random() * 0.01, lvl, (Math.random() - 0.5) * 0.45);
-      }
-    }
+    if (st > 0) packBuzz(ctx, master, now + .065, st);
   } else if (kind === 'charge') {
-    const st = Math.max(1, clampStage(options.stage ?? options.charge ?? 3));
-    const lvl = 0.09 + st * 0.038;
-    blip(ctx, master, now, 0.14 + st * 0.03, 155, 290 + st * 68, lvl * 0.9);
-    blip(ctx, master, now + 0.04, 0.12 + st * 0.025, 340, 680 + st * 110, lvl * 0.48);
-    const snaps = 1 + st * 2;
-    for (let s = 0; s < snaps; s++) {
-      electricSnap(ctx, master, now + 0.02 + s * (0.28 / snaps) + Math.random() * 0.014, lvl, (Math.random() - 0.5) * 0.6);
-    }
+    packBuzz(ctx, master, now, Math.max(1, clampStage(options.stage ?? options.charge ?? 3)));
   } else if (kind === 'crack') {
     // An eggshell tap: a light tick, with more small crackles as the crack spreads.
     const stage = options.stage || 1;
@@ -260,17 +286,12 @@ function playPack(kind, options = {}) {
     blip(ctx, master, now, 0.02, 1700, 1400, 0.08);
     for (let i = 1; i < stage * 2; i++) noiseGrain(ctx, master, now + 0.01 + Math.random() * 0.05 * stage, 0.003, { freq: 2600 + Math.random() * 3000, q: 2, level: 0.12 + 0.04 * stage });
     const st = clampStage(options.charge);
-    if (st > 0) electricSnap(ctx, master, now + 0.014, 0.08 + st * 0.028);
+    if (st > 0) packBuzz(ctx, master, now + .02, st);
   } else if (kind === 'reveal') {
     blip(ctx, master, now, 0.11, 520, 1040, 0.28);
     blip(ctx, master, now + 0.055, 0.16, 780, 1320, 0.2);
     noiseGrain(ctx, master, now, 0.04, { freq: 4200, to: 2400, level: 0.12 });
-    if (options.charged) {
-      blip(ctx, master, now + 0.085, 0.15, 660, 1760, 0.18);
-      for (let s = 0; s < 4; s++) {
-        electricSnap(ctx, master, now + 0.07 + s * 0.045 + Math.random() * 0.012, 0.16 - s * 0.02, (s - 1.5) * 0.22);
-      }
-    }
+    if (options.charged) packBuzz(ctx, master, now + .085, 2);
     if (options.material) {
       const baseOffset = options.charged ? 0.13 : 0.075;
       [[1568, 2093, -0.25], [1976, 2637, 0.2], [2349, 3136, 0]].forEach(([f0, f1, pan], idx) => {
@@ -383,12 +404,8 @@ function playUnwrap(type, seconds, options = {}) {
   }
   const charge = Math.max(0, Math.min(5, Math.trunc(options.charge) || 0));
   if (charge > 0) {
-    const lvl = 0.07 + charge * 0.032;
-    scatter(0.05, 0.58, 4 + charge * 5, (t, speed) => {
-      electricSnap(ctx, master, t, lvl * (0.65 + speed * 0.35), rand(-0.45, 0.45));
-    });
     const burstAt = at(type === 'cookie' ? 0.28 : type === 'plastic' ? 0.52 : 0.22);
-    blip(ctx, master, burstAt, Math.min(0.22, 0.1 + charge * 0.02), 210, 540 + charge * 110, lvl * 0.8);
+    packBuzz(ctx, master, burstAt, charge);
   }
 }
 

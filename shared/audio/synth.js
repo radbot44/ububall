@@ -532,19 +532,6 @@ function blip(ctx, dest, start, length, from, to, level, pan = 0) {
   osc.stop(start + length + 0.02);
 }
 
-// A crisp Volt electric arc snap: filtered high-band static tick + descending spark chirp.
-function electricSnap(ctx, dest, start, level = 0.22, pan = 0) {
-  const dur = 0.007 + Math.random() * 0.011;
-  noiseGrain(ctx, dest, start, dur, {
-    freq: 4600 + Math.random() * 4200,
-    to: 1800 + Math.random() * 1400,
-    q: 2.6,
-    level: Math.min(0.65, level * 1.15),
-    pan
-  });
-  blip(ctx, dest, start, 0.016 + Math.random() * 0.016, 1750 + Math.random() * 1500, 420 + Math.random() * 260, level * 0.55, pan);
-}
-
 // Pack shop sounds: 'deal' flicks three packs onto the ice, 'pick' pops the chosen pack to
 // centre, 'charge' previews a Charged Pack stage (1-5), 'crack' taps an egg (options.stage 1-3),
 // 'reveal' chimes on spotlight reveal (with electric/sparkle accents for charged/material ubus),
@@ -583,5 +570,5 @@ function smoothNoise(ctx, dest, start, length, { freq, mid = freq, to = freq, q 
 // all 6 skaters can move simultaneously without muddying the mix.
 
 module.exports = {
-  pulseWaves, playTone, strike, grainNoiseBuffers, grainNoise, noiseGrain, blip, electricSnap, smoothNoise
+  pulseWaves, playTone, strike, grainNoiseBuffers, grainNoise, noiseGrain, blip, smoothNoise
 };

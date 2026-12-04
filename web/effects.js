@@ -331,7 +331,7 @@
           id: 'launch-skate-push',
           title: 'Launch Skate Push-Off: Sprinter Snap vs. Bruiser Dig',
           when: 'Releasing **Launch team** from a loaded coil (`startTurn` `kind === "push"`, `launchNicks`, `ubuRecoils`, `playLaunchPush`).',
-          visual: 'Coiled ubus snap forward out of their rings leaving twin V-shaped skate-blade heel nicks and backward shaved-ice puffs—crisp & high for featherweight sprinters, deep & crunchy for heavy bruisers, and silent at 0% power.',
+          visual: 'Coiled ubus snap forward out of their rings leaving twin V-shaped skate-blade heel nicks and backward shaved-ice puffsâ€”crisp & high for featherweight sprinters, deep & crunchy for heavy bruisers, and silent at 0% power.',
           soundLabel: 'Play skate push',
           variants: [
             { id: 'trio-stereo', label: '3-Skater Stereo Spring Uncoil' },
@@ -555,7 +555,7 @@
         {
           id: 'slipstream-draft',
           title: 'Tailgating & Pack Draft (Front Wind Cone & Slipstream)',
-          when: 'Skater drafts behind any fast skater (`tailgateFactor > 0.22` cone, `> 0.35` wind; Pack Draft boosts teammate Synergy × Chemistry wake up to 65% friction cut).',
+          when: 'Skater drafts behind any fast skater (`tailgateFactor > 0.22` cone, `> 0.35` wind; Pack Draft boosts teammate Synergy Ã— Chemistry wake up to 65% friction cut).',
           visual: 'Translucent pale-cyan aerodynamic wind cone parting around the front of the drafting ubu, wake streaks, and continuous rushing wind.',
           soundLabel: 'Play slipstream wind',
           duration: 2.6,
@@ -720,7 +720,7 @@
               ctx.place(0, 320, 300, { vx: 560, vy: 0 });
               ctx.place(6, 470, 300, { vx: 0, vy: 0 });
             } else if (variant === 'glancing-graze') {
-              // Skater clips the top edge of the ball tangentially — watch the ball kick downward-right with a thin sideways shik!
+              // Skater clips the top edge of the ball tangentially â€” watch the ball kick downward-right with a thin sideways shik!
               ctx.place(1, 200, 120);
               ctx.place(2, 200, 480);
               ctx.place(3, 820, 140);
@@ -868,11 +868,11 @@
         {
           id: 'ball-control-dribble',
           title: 'Ball Control: Soft Touch, Rim Orbit, Cradle Cut, Wrist Snap & Wall Give-and-Go',
-          when: 'Carrying or positioning an uncontested non-burning ball (`< 50%` Soft Touch / Rim Orbit hip-tuck, spinning Cradle Cut, `>= 50%` `±55°` Wrist Snap, Guard Self-Trap, or banked Wall Give-and-Go self-Snap).',
+          when: 'Carrying or positioning an uncontested non-burning ball (`< 50%` Soft Touch / Rim Orbit hip-tuck, spinning Cradle Cut, `>= 50%` `Â±55Â°` Wrist Snap, Guard Self-Trap, or banked Wall Give-and-Go self-Snap).',
           visual: 'Planning aim shows an inner pocket cradle arc on the ball, hip-orbit target dot below 50%, and crisp 50% Wrist-Snap threshold notch; live play pairs cushioned felt brushes, cupping blade swishes, `"Trap!"` dead-stops, whip-flex Wrist Snaps, and `"ONE-TIMER!"` Wall Give-and-Go redirects.',
           soundLabel: 'Play touch / snap',
           variants: [
-            { id: 'wrist-plan', label: 'Pocket Aim UI -> 42° Wrist Snap Snipe' },
+            { id: 'wrist-plan', label: 'Pocket Aim UI -> 42Â° Wrist Snap Snipe' },
             { id: 'soft', label: 'Soft Touch + Rim Orbit Hip-Tuck' },
             { id: 'cradle', label: 'Spinning Cradle Cut (Co-Curve Carry)' },
             { id: 'wall-snap', label: '1v1 Wall Give-and-Go Self-Snap' },
@@ -1075,7 +1075,7 @@
         {
           id: 'snap-one-timer',
           title: 'Snap One-Timer & Tape-to-Tape Redirect (Team Colors)',
-          when: 'Non-guarding skater (>=140 px/s) redirects a live teammate pass (>=180 px/s, `snapped = true`, scaled by passer Synergy × shooter Chemistry).',
+          when: 'Non-guarding skater (>=140 px/s) redirects a live teammate pass (>=180 px/s, `snapped = true`, scaled by passer Synergy Ã— shooter Chemistry).',
           visual: 'Team-colored shockwave ring, contact flash, and 20 directional & V-wing team-colored streaks/sparks, +30 fire pre-heat ticks, and 60-100ms hit-stop.',
           soundLabel: 'Play snap crack',
           variants: [
@@ -1437,7 +1437,7 @@
         },
         {
           id: 'super-stalwart',
-          title: '00 · Stalwart (Steel Anchor & Impact Shockwave)',
+          title: '00 Â· Stalwart (Steel Anchor & Impact Shockwave)',
           when: 'Launching and sliding with Stalwart active (`launch`, `markIce`) and absorbing checks or shots (`impact`).',
           visual: 'Gold & indigo aura (`#ffd166` / `#4f5fc2`), 3x braking slide leaving continuous skidmarks everywhere while live, golden burst + 36 px shockwave on impact.',
           soundLabel: 'Play steel clank',
@@ -1463,9 +1463,9 @@
         },
         {
           id: 'super-knockout',
-          title: '01 · Knockout (Heavyweight POW, Directional Shock-Cone & Stunned State)',
+          title: '01 Â· Knockout (Heavyweight POW, Directional Shock-Cone & Stunned State)',
           when: 'Touching an opposing skater while Knockout is active (`handleSuper("knockout", "impact")`).',
-          visual: 'Crimson & pink conic shader aura (`#ee2b47` / `#ff7197`) with multi-pass bloom, heavyweight arcade POW punch, damped squash-and-stretch KO warp + radial space-warp wavefront with RGB chromatic dispersion, directional crimson shock-cone & blow-through streak shards behind the target, and target dimmed with `💫` stun stars.',
+          visual: 'Crimson & pink conic shader aura (`#ee2b47` / `#ff7197`) with multi-pass bloom, heavyweight arcade POW punch, damped squash-and-stretch KO warp + radial space-warp wavefront with RGB chromatic dispersion, directional crimson shock-cone & blow-through streak shards behind the target, and target dimmed with `ðŸ’«` stun stars.',
           soundLabel: 'Play knockout POW',
           duration: 2.5,
           playSound: ctx => ctx.audio()?.playSuper('knockout', 'impact'),
@@ -1484,7 +1484,7 @@
         },
         {
           id: 'super-sticky',
-          title: '02 · Sticky (Goop Splat Grab, Release Burst & Emerald Tether)',
+          title: '02 Â· Sticky (Goop Splat Grab, Release Burst & Emerald Tether)',
           when: 'Grabbing the ball (`handleSuper("sticky", "impact")`), holding (`drawStickyTether`), and releasing the ball (`checkStickyRelease`).',
           visual: 'Emerald aura (`#42c66b`), goop-splat/jelly bubble/streak particles and shockwave on both ball grab and release, and pulsing tangent energy bridge (`#44dd66` / `#d9ffe3`).',
           soundLabel: 'Play goop splat',
@@ -1504,9 +1504,9 @@
         },
         {
           id: 'super-cannonball',
-          title: '03 · Cannonball (Explosive Blast, Side Fire Jets & Ground Scorch)',
+          title: '03 Â· Cannonball (Explosive Blast, Side Fire Jets & Ground Scorch)',
           when: 'Striking the ball with Cannonball active (`handleSuper("cannonball", "impact")`).',
-          visual: 'Fiery red/orange conic shader aura with multi-pass bloom; on ball impact, a quick fanned burst of fireball `flame` jets ejecting forward at ±45° toward the ball, light-grey gunpowder smoke puffs shooting forward along the ball direction at ~50% ball speed, charred ground scorch + glowing embers (`fx.burns`), `#ff634d` blast burst + 48 px shockwave, radial space-warp wavefront, `ballFlare = 1` + `ballWarpFlare = 1` heat-devil flare, instant fireball ignition, and hit-stop + shake.',
+          visual: 'Fiery red/orange conic shader aura with multi-pass bloom; on ball impact, a quick fanned burst of fireball `flame` jets ejecting forward at Â±45Â° toward the ball, light-grey gunpowder smoke puffs shooting forward along the ball direction at ~50% ball speed, charred ground scorch + glowing embers (`fx.burns`), `#ff634d` blast burst + 48 px shockwave, radial space-warp wavefront, `ballFlare = 1` + `ballWarpFlare = 1` heat-devil flare, instant fireball ignition, and hit-stop + shake.',
           soundLabel: 'Play cannonball boom',
           duration: 2.6,
           playSound: ctx => ctx.audio()?.playSuper('cannonball', 'impact'),
@@ -1526,7 +1526,7 @@
         },
         {
           id: 'super-magnet',
-          title: '04 · Magnet (Tractor Beam & Flowing Polarity Chevrons)',
+          title: '04 Â· Magnet (Tractor Beam & Flowing Polarity Chevrons)',
           when: 'Ball enters 190 px of an active Magnet skater (`handleSuper("magnet", "pull")`).',
           visual: 'Blue & red polarity aura (`#3388ff` / `#ff3344`), dual bowed field lines, animated inward-flowing polarity chevrons (`#7ec8ff` / `#ff6b7a`), and proximity-pitched tractor-beam hum.',
           soundLabel: 'Play magnet beam',
@@ -1546,7 +1546,7 @@
         },
         {
           id: 'super-colossus',
-          title: '05 · Colossus (Cracked Ice Dent, Growth Lines & Titan Expansion)',
+          title: '05 Â· Colossus (Cracked Ice Dent, Growth Lines & Titan Expansion)',
           when: 'Launching with Colossus armed (`handleSuper("colossus", "launch")`), swelling across 40 expansion ticks, and hitting full size (`colossusProgress >= 1`).',
           visual: 'Golden titan aura (`#ffe043` / `#c8961e`), golden growth-ring burst and radial growth lines while swelling to 1.5x max size/mass, slamming down a big circular ice dent with branching fracture cracks fading like skidmarks (`fx.skids`) and ice-shard spray upon reaching full size, and sky-splitting thunderclap.',
           soundLabel: 'Play colossus thunder',
@@ -1567,7 +1567,7 @@
         },
         {
           id: 'super-shockwave',
-          title: '06 · Shockwave (Dramatic Blast & Repulsion Forcefield Rings)',
+          title: '06 Â· Shockwave (Dramatic Blast & Repulsion Forcefield Rings)',
           when: 'Opponent enters 170 px of an active Shockwave skater (`handleShockwave`), followed by active repulsion (`b.shockwaveFired`).',
           visual: 'Charged conic shader aura before trigger; dramatic 3-ring sonic blast with radial space-warp wavefront, subtle RGB chromatic dispersion, multi-pass emissive bloom, core flash, 26 radial streak shards & screen shake on trigger; then pulsing forcefield rings that continuously grow and fade while repelling opponents.',
           soundLabel: 'Play shockwave pulse',
@@ -1589,7 +1589,7 @@
         },
         {
           id: 'super-ghost',
-          title: '07 · Ghost (Translucent Phase Shift & Ectoplasmic Pass-Through)',
+          title: '07 Â· Ghost (Translucent Phase Shift & Ectoplasmic Pass-Through)',
           when: 'Launching with Ghost armed (`handleSuper("ghost", "launch")`) and phasing through opposing skaters (`playSuper("ghost", "phase")`).',
           visual: 'Cyan & alabaster conic shader aura (`#33e0ff` / `#f8f6f2`), 45%-opacity body skating straight through blockers, and crisp geometric concentric cyan phase ripples + radial refraction with RGB chromatic split and airy shimmer wisp as the Ghost passes through each defender.',
           soundLabel: 'Play ghost shimmer',
@@ -1642,7 +1642,7 @@
               ctx.plans[0] = { angle: 0, power: 0.75, spin: 0, guard: false };
             }
             ctx.presenter.dirtyPrediction();
-            ctx.bugTab('Goal camping · Home', { team: 0 });
+            ctx.bugTab('Goal camping Â· Home', { team: 0 });
             ctx.audio()?.playFoul('warning');
             if (variant === 'inspect') ctx.openFoulInfo({ kind: 'crease', team: 0 });
           }
@@ -1709,8 +1709,8 @@
             ctx.presenter.clearDiscontinuousTrails(before);
             for (const i of ctx.fouls.cards) ctx.presenter.popup(ctx.bodies[i], 'Yellow card');
             if (ctx.fouls.faceoff) ctx.bugTab('Corner reset');
-            ctx.bugTab(`${ctx.fouls.cards.length} yellow cards · Home`, { team: 0 });
-            ctx.bugTab('Power play · Away', { team: 1, colour: true });
+            ctx.bugTab(`${ctx.fouls.cards.length} yellow cards Â· Home`, { team: 0 });
+            ctx.bugTab('Power play Â· Away', { team: 1, colour: true });
             ctx.syncMeters();
             ctx.audio()?.playFoul('card');
           }
@@ -1791,7 +1791,7 @@
           id: 'goal-replay-voice',
           title: 'Goal Replay Slow-Motion & Ubu Signature Voice',
           when: 'Post-goal instant replay (`ububallMatch.replaySpeed` ramp) and Ubu voice call (`playVoice`).',
-          visual: 'Re-simulates the scoring play ramping smoothly into 0.25x-0.5x slow motion with top `REPLAY · SLOW MOTION` watermark.',
+          visual: 'Re-simulates the scoring play ramping smoothly into 0.25x-0.5x slow motion with top `REPLAY Â· SLOW MOTION` watermark.',
           soundLabel: 'Play Ubu voice',
           duration: 4.2,
           playSound: ctx => ctx.audio()?.playVoice(ctx.voice()),
@@ -1811,7 +1811,7 @@
           id: 'stage-cast-scatter',
           title: 'Cast Scatter & Return (`castTo`)',
           when: 'Entering or leaving `rules`, `team`, `mint`, or `collection` (`castTo(true)` / `castTo(false)`).',
-          visual: 'Display-only skater & ball cast flies straight out from centre ice `(500, 300)` (`820 px` quadratic ease, `50ms` per-body stagger, `±5 rad` spin) without altering simulation bodies, then skates back to exact positions on return.',
+          visual: 'Display-only skater & ball cast flies straight out from centre ice `(500, 300)` (`820 px` quadratic ease, `50ms` per-body stagger, `Â±5 rad` spin) without altering simulation bodies, then skates back to exact positions on return.',
           variants: [
             { id: 'scatter-return', label: 'Scatter Out + Return' },
             { id: 'scatter', label: 'Scatter Off Ice' },
@@ -1841,7 +1841,7 @@
           id: 'stage-lineup-arrival',
           title: 'Choose Team Lineup Skate-In & Skate-Out (`skateLineup`)',
           when: 'Opening or closing the docked Choose Team / Rules panel (`openSheet`, `skateLineup(true/false)`).',
-          visual: 'Active match or demo cast scatters off the ice while your three home ubus (`Back`, `Top`, `Bottom`) glide in from the home goal (`-45cqw → 0`, `480ms` after `240ms` lead) inside on-ice kickoff position cards; closing skates the lineup back out (`260ms`) as the cast returns.',
+          visual: 'Active match or demo cast scatters off the ice while your three home ubus (`Back`, `Top`, `Bottom`) glide in from the home goal (`-45cqw â†’ 0`, `480ms` after `240ms` lead) inside on-ice kickoff position cards; closing skates the lineup back out (`260ms`) as the cast returns.',
           variants: [
             { id: 'arrive', label: 'Scatter + Lineup Skate-In' },
             { id: 'depart', label: 'Lineup Skate-Out + Cast Return' }
@@ -1855,21 +1855,19 @@
         {
           id: 'stage-mint-scamper',
           title: 'Ubu Mint Spotlights, Charged & Special Packs, Reveal & Scamper (`mintLights`, `playPack`)',
-          when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1–5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
-          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) flash forked Volt discharges along closed seams until the wrapper separates. Silhouetted Charged ubus flicker with fine rim arcs while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
+          when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1â€“5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
+          visual: 'Charged Packs (`charge` 1â€“5 top-decile Ability ubus) flash angular Volt bolts along the seams. Each piece carries its glow as it moves and fades. The electric buzz surges twice, then breaks into uneven static ticks. Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
           soundLabel: 'Play pack sound',
           variants: [
             { id: 'scamper-5', label: '5-Ubu Reveal + Scamper' },
             { id: 'scamper-3', label: '3-Ubu Starter Scamper' },
             { id: 'special-reveal', label: 'Charged + Material Silhouettes & Reveal' },
-            { id: 'charge-1', label: 'Charged Pack (Stage 1)' },
-            { id: 'charge-3', label: 'Charged Pack (Stage 3)' },
-            { id: 'charge-5', label: 'Charged Pack (Stage 5)' },
+            ...[1, 2, 3, 4, 5].map(stage => ({ id: 'charge-' + stage, label: 'Charged Pack (Stage ' + stage + ')' })),
             { id: 'deal', label: 'Deal 3 Packs' },
             { id: 'pick', label: 'Pick Pack to Centre' },
             { id: 'crack', label: 'Egg Crack (3 Taps)' }
           ],
-          duration: 3.1,
+          duration: 7.8,
           playSound: (ctx, variant = 'scamper-5') => {
             const a = ctx.audio();
             if (!a?.playPack) return;
@@ -1971,6 +1969,8 @@
     let lineupAnim = null;
     let mintSpots = [];
     let mintTargetSpots = [];
+    let previewWrapper = 'cookie';
+    let packPreviews = [];
 
     // Sandbox control state
     let paused = false;
@@ -2261,6 +2261,8 @@
       }
       mintSpots = [];
       mintTargetSpots = [];
+      packPreviews = [];
+      $('fx-mint-packs').replaceChildren();
       const fxMint = $('fx-mint');
       if (fxMint) fxMint.hidden = true;
       const fxMintUbus = $('fx-mint-ubus');
@@ -2467,63 +2469,51 @@
       fxMint.hidden = false;
       host.replaceChildren();
 
-      if (variant?.startsWith('charge-')) {
-        const st = Math.max(1, Math.min(5, Number(variant.slice(7)) || 3));
-        const voltMix = ['#ffecd2', '#82b6ff', '#579aff', '#2c7eff', '#126fff', '#0066FF'][st];
-        const xs = [23, 50, 77];
-        setFxMintSpots(xs.map((x, i) => ({
-          id: 'p-' + i, x, y: 50, r: i === 1 ? 15 + st * 0.9 : 14.5, alpha: i === 1 ? 1 : 0.85,
-          color: i === 1 ? voltMix : '#ffecd2'
-        })));
-        activeAudio()?.playPack?.('deal', { charges: [0, st, 0] });
-        timedCallbacks.push({
-          at: 0.42,
-          fn: () => {
-            setFxMintSpots([{ id: 'p-1', x: 50, y: 50, r: 19 + st * 0.9, alpha: 1, color: voltMix }]);
-            activeAudio()?.playPack?.('pick', { charge: st });
-          }
+      const charged = variant.startsWith('charge-');
+      if (charged || ['deal', 'pick', 'crack'].includes(variant)) {
+        const charge = charged ? Number(variant.slice(7)) : 0;
+        const egg = variant === 'crack';
+        const single = charged || egg;
+        const types = single ? [egg ? 'egg' : previewWrapper] : ['foil', 'gift', previewWrapper];
+        const xs = single ? [50] : [23, 50, 77];
+        const hints = view.entries.slice(0, 5).map(e => ({ background: e.model.attributes.background.hex }));
+        const volt = ['#ffecd2', '#82b6ff', '#579aff', '#2c7eff', '#126fff', '#0066ff'][charge];
+        packPreviews = types.map((type, i) => {
+          const box = doc.createElement('div'), canvas = doc.createElement('canvas');
+          box.className = 'fx-pack-preview' + (single ? ' solo' : '');
+          box.style.left = xs[i] + '%';
+          box.append(canvas);
+          $('fx-mint-packs').append(box);
+          const scene = createPackScene(canvas, { preview: true });
+          scene.setHints(type, hints, charge);
+          scene.previewFrame(0, 0, 0, isReduced());
+          return { box, scene, opensAt: Infinity, taps: 0 };
         });
-        timedCallbacks.push({
-          at: 0.78,
-          fn: () => activeAudio()?.playPack?.('charge', { stage: st })
-        });
+        setFxMintSpots(xs.map((x, i) => ({ id: 'p-' + i, x, y: 50, r: single ? 22 : 14, alpha: 1, color: volt })));
         paintFxMintLights();
-        return;
-      }
-      if (variant === 'deal') {
-        const xs = [23, 50, 77];
-        setFxMintSpots(xs.map((x, i) => ({
-          id: 'p-' + i, x, y: 50, r: 16, alpha: 0.95,
-          color: view.entries[i]?.model?.attributes?.background?.hex || '#ffecd2'
-        })));
-        activeAudio()?.playPack?.('deal');
-        paintFxMintLights();
-        return;
-      }
-      if (variant === 'pick' || variant === 'crack') {
-        const xs = [23, 50, 77];
-        setFxMintSpots(xs.map((x, i) => ({ id: 'p-' + i, x, y: 50, r: 15, alpha: 0.9, color: '#ffecd2' })));
-        if (variant === 'pick') {
-          timedCallbacks.push({
-            at: 0.25,
-            fn: () => {
-              setFxMintSpots([{ id: 'p-1', x: 50, y: 50, r: 21, alpha: 1, color: '#ff9954' }]);
-              activeAudio()?.playPack?.('pick');
-            }
-          });
-        } else {
-          setFxMintSpots([{ id: 'egg', x: 50, y: 50, r: 18, alpha: 0.95, color: '#ffecd2' }]);
-          [1, 2, 3].forEach(stage => {
-            timedCallbacks.push({
-              at: (stage - 1) * 0.42 + 0.12,
-              fn: () => {
-                setFxMintSpots([{ id: 'egg', x: 50, y: 50, r: 17 + stage * 2.2, alpha: 1, color: stage === 3 ? '#ff9954' : '#ffecd2' }]);
-                activeAudio()?.playPack?.('crack', { stage });
-              }
-            });
+        if (!egg) activeAudio()?.playPack?.('deal', { charges: types.map(() => charge) });
+        if (variant === 'deal') return;
+        const selected = packPreviews[single ? 0 : 2];
+        if (!egg) timedCallbacks.push({ at: .5, fn: () => {
+          for (const pack of packPreviews) pack.box.hidden = pack !== selected;
+          selected.box.style.left = '50%';
+          selected.box.classList.add('solo');
+          setFxMintSpots([{ id: 'p-1', x: 50, y: 50, r: 22, alpha: 1, color: volt }]);
+          activeAudio()?.playPack?.('pick', { charge });
+        } });
+        if (charged) timedCallbacks.push({ at: .85, fn: () => activeAudio()?.playPack?.('charge', { stage: charge }) });
+        const opensAt = egg ? 1.45 : 2.5;
+        if (selected.scene.getType() === 'egg') {
+          for (let tap = 1; tap <= 3; tap++) timedCallbacks.push({
+            at: opensAt - (3 - tap) * .52 - .08,
+            fn: () => { selected.taps = tap; activeAudio()?.playPack?.('crack', { stage: tap, charge }); }
           });
         }
-        paintFxMintLights();
+        selected.opensAt = opensAt;
+        timedCallbacks.push({ at: opensAt, fn: () => {
+          setFxMintSpots([{ id: 'opened', x: 50, y: 50, r: 18, alpha: .45, color: '#ffecd2' }]);
+          activeAudio()?.playUnwrap?.(selected.scene.getType(), selected.scene.durationMs / 1000, { charge });
+        } });
         return;
       }
 
@@ -2551,7 +2541,7 @@
 
       ubuEls.forEach((u, i) => {
         timedCallbacks.push({
-          at: (isSpecialDemo ? 0.55 : 0.35) + i * 0.18,
+          at: (isSpecialDemo ? 2.15 : 0.35) + i * 0.18,
           fn: () => {
             u.el.classList.remove('is-silhouetted');
             u.el.classList.add('is-revealed');
@@ -2566,7 +2556,7 @@
         });
       });
 
-      const scamperAt = 0.45 + count * 0.18 + 0.35;
+      const scamperAt = (isSpecialDemo ? 2.25 : .45) + count * 0.18 + 0.35;
       timedCallbacks.push({
         at: scamperAt,
         fn: () => {
@@ -2608,6 +2598,11 @@
         castState.t = castState.away ? Math.min(1, castState.t + step) : Math.max(0, castState.t - step);
         if (castState.away ? castState.t < 1 : castState.t > 0) applyCastPose(castState.t);
         else finishCastIfDone();
+      }
+      for (const pack of packPreviews) {
+        if (pack.box.hidden) continue;
+        const openTime = Math.max(0, elapsed - pack.opensAt) * 1000;
+        pack.scene.previewFrame(elapsed * 1000, openTime, pack.taps, isReduced());
       }
       if (mintTargetSpots.length) {
         const byId = new Map(mintSpots.map(s => [s.id, s]));
@@ -2737,7 +2732,7 @@
 
       presenter.celebrate(goalTeam, ball, label, label === 'OWN GOAL' || label.endsWith('WINS!') ? null : scoringPlayer);
       const tabCall = label.replace(/!$/, '').toLowerCase();
-      bugTab(scoringPlayer && !label.endsWith('WINS!') ? `${tabCall} · ${scoringPlayer.name}` : tabCall, { team: goalTeam, colour: true });
+      bugTab(scoringPlayer && !label.endsWith('WINS!') ? `${tabCall} Â· ${scoringPlayer.name}` : tabCall, { team: goalTeam, colour: true });
       if (scoringPlayer?.voice) presenter.loopFanfare(scoringPlayer.voice);
       phase = 'goal';
       postGoal = { ticks: 0 };
@@ -2882,14 +2877,14 @@
       const bSpeed = ball ? Math.round(Math.hypot(ball.vx, ball.vy)) : 0;
       const bPace = ball ? Math.round(Math.max(bSpeed, ball.pace || 0)) : 0;
       const heat = ball ? presenter.ballHeat(ball).toFixed(1) : '0.0';
-      const fireTag = presenter.ballOnFire() ? ' · FIRE' : '';
-      const stopTag = clockMs < hitStopUntil ? ' · HIT-STOP' : '';
+      const fireTag = presenter.ballOnFire() ? ' Â· FIRE' : '';
+      const stopTag = clockMs < hitStopUntil ? ' Â· HIT-STOP' : '';
       const label = activeDemo ? activeDemo.title : 'Idle';
       const rInfo = presenter.getRendererInfo ? presenter.getRendererInfo() : { backend: 'canvas2d' };
       const rTag = rInfo.backend === 'webgl2' ? 'WebGL2' : 'Canvas2D';
       $('stage-telemetry').textContent =
         `[${rTag}] ${label} | ${phase.toUpperCase()} ${elapsed.toFixed(2)}s | Ball ${bSpeed} px/s (pace ${bPace}, heat ${heat}${fireTag}) | ` +
-        `Particles ${fx.particles.length} · Waves ${fx.shockwaves.length} · Skids ${fx.skids.length} · Burns ${fx.burns.length}${stopTag}`;
+        `Particles ${fx.particles.length} Â· Waves ${fx.shockwaves.length} Â· Skids ${fx.skids.length} Â· Burns ${fx.burns.length}${stopTag}`;
     }
 
     const workbenchCtx = {
@@ -3038,6 +3033,7 @@
               vBtn.type = 'button';
               vBtn.className = 'variant-pill' + (idx === 0 ? ' is-selected' : '');
               vBtn.textContent = v.label;
+              vBtn.dataset.variant = v.id;
               vBtn.onclick = () => {
                 selectedVariant = v.id;
                 for (const sibling of varRow.children) sibling.classList.toggle('is-selected', sibling === vBtn);
@@ -3046,6 +3042,22 @@
               varRow.append(vBtn);
             });
             top.append(varRow);
+          }
+
+          if (item.id === 'stage-mint-scamper') {
+            const label = doc.createElement('label'), select = doc.createElement('select');
+            label.className = 'fx-wrapper-picker';
+            label.append('Pack wrapper', select);
+            const names = ['Cellophane', 'Foil', 'Alloy blob', 'Gumball capsule', 'Speckled egg', 'Gift box', 'Fortune cookie', 'Wax-sealed envelope'];
+            createPackScene.types.forEach((id, i) => select.add(new Option(names[i], id)));
+            select.value = previewWrapper;
+            select.onchange = () => {
+              previewWrapper = select.value;
+              if (!selectedVariant.startsWith('charge-') && !['deal', 'pick'].includes(selectedVariant)) {
+                top.querySelector('[data-variant="charge-3"]').click();
+              } else runDemo(item, selectedVariant);
+            };
+            top.append(label);
           }
 
           const actions = doc.createElement('div');
@@ -3101,7 +3113,7 @@
 
       const superSelect = $('ctl-super');
       P.SUPERS.forEach(s => {
-        const opt = Object.assign(doc.createElement('option'), { value: String(s.id), textContent: `${String(s.id).padStart(2, '0')} · ${s.name}` });
+        const opt = Object.assign(doc.createElement('option'), { value: String(s.id), textContent: `${String(s.id).padStart(2, '0')} Â· ${s.name}` });
         if (s.id === selectedSuperId) opt.selected = true;
         superSelect.append(opt);
       });
@@ -3143,7 +3155,7 @@
       $('voice-ubu-name').textContent = entry.model.parts.fullName;
       if (ubuAudio?.parseVoiceInfo) {
         const info = ubuAudio.parseVoiceInfo(entry.model.voice);
-        $('voice-summary').textContent = `${info.instrument} · ${info.rootName} · ${info.scale} · ${info.tempoBpm} BPM`;
+        $('voice-summary').textContent = `${info.instrument} Â· ${info.rootName} Â· ${info.scale} Â· ${info.tempoBpm} BPM`;
       }
     }
 

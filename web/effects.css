@@ -142,6 +142,15 @@ body.effects-page {
   height: .72rem;
 }
 
+#fx-mint-packs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.fx-pack-preview {
+  position: absolute; top: 50%; width: 46%; aspect-ratio: 1.4;
+  translate: -50% -50%; transition: left .3s ease-out, width .3s ease-out;
+}
+.fx-pack-preview.solo { width: 78%; }
+.fx-pack-preview canvas { position: absolute; inset: -30% -15%; width: 130%; height: 160%; }
+.fx-wrapper-picker { display: inline-flex; align-items: center; gap: .5rem; font-size: .8rem; }
+
 .effects-stage-area #fx-mint .mint-ubu {
   pointer-events: none;
 }

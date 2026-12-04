@@ -21,13 +21,12 @@
     return sharedGrainCanvas;
   }
 
-  // Narrow ribbons taper into forked tips. Both the canvas and SVG use the same profiles.
-  const filaments = [
-    'M0 0 8 -2 12 -1 17 -6 21 -4 27 -8 25 -5 40 -11 23 -3 25 -6 21 -3 17 -4 13 0 8 -.6 Z M17 -5 18 -10 24 -14 19 -9 18 -5 Z',
-    'M0 0 7 2 14 -3 17 -2 22 -7 28 -6 39 -12 28 -5 23 -5 17 0 14 -1 8 3 Z M14 -2 14 -7 20 -11 15 -6 15 -2 Z',
-    'M0 0 10 -4 14 -2 20 -8 26 -7 29 -11 41 -13 30 -10 27 -6 21 -6 15 0 10 -2 Z M26 -7 32 -5 38 -7 32 -4 Z'
+  const boltShapes = [
+    'M0 0 L12 -8 L17 2 L29 -9 L41 -4',
+    'M0 0 L14 -7 L11 3 L27 -4 L37 -13',
+    'M0 0 L10 -10 L19 -4 L22 -12 L39 -8'
   ];
-  const filamentPaths = filaments.map(d => new Path2D(d));
+  const boltPaths = boltShapes.map(d => new Path2D(d));
 
   function makeElectricArcs(className) {
     const wrap = document.createElement('span');
@@ -36,18 +35,23 @@
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '-64 -64 128 128');
-    for (const [i, angle] of [-108, -24, 68, 164].entries()) {
+    const rotation = Math.random() * 360;
+    for (let i = 0; i < 4; i++) {
       const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', filaments[i % filaments.length]);
-      path.setAttribute('transform', `rotate(${angle}) translate(0 -38) rotate(11) scale(.73 .58)`);
-      path.setAttribute('class', `volt-arc volt-arc-${i + 1}`);
+      const angle = rotation + i * 90 + Math.random() * 22;
+      const scale = .72 + Math.random() * .18;
+      path.setAttribute('d', boltShapes[Math.floor(Math.random() * boltShapes.length)]);
+      path.setAttribute('transform', `rotate(${angle}) translate(-14 -40) scale(${scale})`);
+      path.setAttribute('class', 'volt-arc');
+      path.style.animationDuration = (1.05 + Math.random() * .85) + 's';
+      path.style.animationDelay = -Math.random() * 2 + 's';
       svg.append(path);
     }
     wrap.append(svg);
     return wrap;
   }
 
-  function createPackScene(canvas) {
+  function createPackScene(canvas, { preview = false } = {}) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     let sheet = null, sheetCtx = null;
@@ -68,7 +72,7 @@
     let packHints = null, packCharge = 0, silhouetteReveal = false, paintClock = 0;
     const CHARGE_POWER = [0, .16, .34, .56, .78, 1];
     const chargeRolls = new Uint16Array(192);
-    let chargeVisible = false;
+    let previewDirty = true;
     const chargePower = () => CHARGE_POWER[packCharge] || 0;
     const chargePulse = (speed = .0052, shift = 0) => .84 + .16 * Math.sin(paintClock * speed + shift);
     let color, candyColors, previousColor = -1, currentType = null;
@@ -115,6 +119,53 @@
         wash.addColorStop(0, hint.background); wash.addColorStop(.4, hint.background + 'dd'); wash.addColorStop(1, hint.background + '00');
         target.fillStyle = wash; target.fillRect(-135, -135, 270, 270);
       });
+    }
+
+    // Draw in the piece's own coordinate system, inheriting its clip and opacity.
+    function edgeCharge(target, x1, y1, x2, y2, seed = 0) {
+      if (!packCharge) return;
+      const power = chargePower(), length = Math.hypot(x2 - x1, y2 - y1);
+      target.save();
+      target.translate((x1 + x2) / 2, (y1 + y2) / 2);
+      target.rotate(Math.atan2(y2 - y1, x2 - x1));
+      target.save();
+      target.scale(length * .62, 13 + 22 * power);
+      const glow = target.createRadialGradient(0, 0, 0, 0, 0, 1);
+      glow.addColorStop(0, '#c4ecff');
+      glow.addColorStop(.24, '#409eff');
+      glow.addColorStop(.60, '#0066ff99');
+      glow.addColorStop(1, '#0066ff00');
+      target.globalAlpha *= (.44 + .42 * power) * chargePulse(.004, seed);
+      target.fillStyle = glow;
+      target.fillRect(-1, -1, 2, 2);
+      target.restore();
+
+      const roll = i => chargeRolls[i % chargeRolls.length] / 65536;
+      for (let i = 0; i < Math.ceil(packCharge / 2); i++) {
+        const index = seed * 11 + i * 19;
+        const clock = paintClock / (360 + roll(index) * 270) + roll(index + 1);
+        const phase = clock % 1;
+        const intensity = phase < .23 ? 1 : phase > .30 && phase < .48 ? .65 : 0;
+        if (!intensity && !reduced.matches) continue;
+        const strike = index + Math.floor(clock) * 13;
+        const bolt = boltPaths[Math.floor(roll(strike + 2) * boltPaths.length)];
+        target.save();
+        target.translate((roll(strike + 3) - .5) * length * .85, 0);
+        target.rotate(-Math.PI / 2 + (roll(strike + 4) - .5) * 1.25);
+        target.scale(.62 + power * .82, roll(strike + 5) < .5 ? -1 : 1);
+        target.globalAlpha *= reduced.matches ? .72 : intensity;
+        target.shadowColor = '#087bff';
+        target.shadowBlur = 6;
+        target.strokeStyle = '#368bff';
+        target.lineWidth = 3.5;
+        target.stroke(bolt);
+        target.shadowBlur = 0;
+        target.strokeStyle = '#dcf6ff';
+        target.lineWidth = 1.65;
+        target.stroke(bolt);
+        target.restore();
+      }
+      target.restore();
     }
 
     // Pressurized Volt energy glowing along a wrapper's structural seam or fracture line.
@@ -290,7 +341,7 @@
       const shineX = -70 + pointer * 22;
       target.fillStyle = gradient(target, shineX - 55, -135, shineX + 100, 135, [[0, '#ffffff00'], [.31, '#ffffff00'], [.4, '#ffffff50'], [.43, '#ffffffa0'], [.46, '#ffffff12'], [.57, '#ffffff00'], [.8, '#ffffff22'], [1, '#ffffff00']]);
       target.fillRect(-110, -135, 220, 270);
-      if (chargeVisible) {
+      if (packCharge) {
         const pwr = chargePower(), pulse = chargePulse(.006, 1.1);
         const core = target.createRadialGradient(pointer * 16, pointerY * 12, 4, 0, 0, 118);
         core.addColorStop(0, `rgba(214, 240, 255, ${(.14 + .38 * pwr * pulse).toFixed(3)})`);
@@ -309,7 +360,7 @@
       // A narrow printed band leaves the colored cellophane visible above and below.
       target.fillStyle = gradient(target, 0, -29, 0, 29, [[0, '#101217b8'], [.5, '#101217e8'], [1, '#101217b8']]);
       target.fillRect(-112, -29, 224, 58);
-      if (chargeVisible) {
+      if (packCharge) {
         const pwr = chargePower();
         for (const y of [-29, 29]) voltSeam(target, [{ x: -108, y }, { x: 108, y }], pwr * .85, .62);
       }
@@ -366,18 +417,20 @@
 
     function renderPlastic(t) {
       ensureSheet();
-      const untwist = ease(.03, .49, t), flat = ease(currentType.dischargeEnd, .65, t), peel = ease(.59, .94, t);
+      const untwist = ease(.03, .49, t), flat = ease(currentType.separationStart, .65, t), peel = ease(.59, .94, t);
       sheetCtx.resetTransform(); sheetCtx.clearRect(0, 0, sheet.width, sheet.height);
       sheetCtx.setTransform(2, 0, 0, 2, 600, 360);
       sheetCtx.save();
       for (const side of [-1, 1]) plasticFilm(side, flat, untwist, sheetCtx);
-      if (chargeVisible && flat < .95) {
+      if (packCharge && flat < .95) {
         const pwr = chargePower() * (1 - flat * .85) * (1 + .48 * Math.sin(Math.PI * untwist));
         for (const side of [-1, 1]) {
           voltSeam(sheetCtx, [{ x: side * 116, y: 0 }, { x: side * (134 + 36 * pwr), y: 0 }], pwr, .85);
         }
       }
       plasticCenter(flat, sheetCtx);
+      edgeCharge(sheetCtx, -84, -68, 84, -68);
+      edgeCharge(sheetCtx, 84, 68, -84, 68, 1);
       sheetCtx.restore();
       plasticKnot(-1, untwist, sheetCtx); plasticKnot(1, untwist, sheetCtx);
 
@@ -641,13 +694,14 @@
         sheetCtx.restore();
       }
 
-      if (chargeVisible && foilTear.length > 2) {
+      if (packCharge && foilTear.length > 2) {
         const pwr = chargePower();
         // Hairline Volt fracture grows from the center of the tear path outward across Stages 1-5.
         const mid = (foilTear.length - 1) / 2;
         const halfSpan = 1.6 + packCharge * ((mid - 1.2) / 5);
         const sub = foilTear.filter((_, i) => Math.abs(i - mid) <= halfSpan);
         if (sub.length >= 2) {
+          edgeCharge(sheetCtx, sub[0].x, sub[0].y, sub.at(-1).x, sub.at(-1).y);
           voltSeam(sheetCtx, sub, pwr, .78 + .26 * pwr);
           if (packCharge >= 3) {
             for (let i = 1; i < sub.length - 1; i += 2) {
@@ -669,7 +723,7 @@
     }
 
     function renderFoil(t) {
-      const rip = ease(currentType.dischargeEnd, 0.65, t);
+      const rip = ease(currentType.separationStart, 0.65, t);
       renderFoilSheet();
 
       // Ambient drop shadow ONLY when unopened (never casts on top of revealed ubus)
@@ -801,6 +855,7 @@
       }
       ctx.font = "700 34px 'Uburoom Sans', 'DM Sans', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#00000060'; ctx.fillText(starterLabel, pointer * 5, 79 + pointerY * 3);
+      edgeCharge(ctx, starterTear[2].x, starterTear[2].y, starterTear[10].x, starterTear[10].y);
       ctx.fillStyle = '#fff'; ctx.fillText(starterLabel, pointer * 5, 77 + pointerY * 3);
       ctx.restore();
     }
@@ -810,7 +865,7 @@
       ctx.lineTo(strip ? -STARTER_W - 8 : STARTER_W + 8, STARTER_H + 8); ctx.closePath(); ctx.clip();
     }
     function renderStarter(t) {
-      const rip = ease(currentType.dischargeEnd, .3, t), slide = ease(.28, .72, t);
+      const rip = ease(currentType.separationStart, .3, t), slide = ease(.28, .72, t);
       if (!rip) {
         ctx.save(); ctx.beginPath(); ctx.ellipse(-pointer * 8, STARTER_H + 16, STARTER_W * .8, 11, 0, 0, Math.PI * 2);
         ctx.shadowColor = '#00000070'; ctx.shadowBlur = 14; ctx.fillStyle = '#00000024'; ctx.fill(); ctx.restore();
@@ -848,7 +903,7 @@
     }
 
     function renderBlob(t) {
-      const split = ease(currentType.dischargeEnd, .60, t), become = ease(.67, .84, t);
+      const split = ease(currentType.separationStart, .60, t), become = ease(.67, .84, t);
       const radius = mix(96, 66, split);
       const lobes = Array.from({ length: count }, (_, i) => {
         const angle = i * Math.PI * 2 / count - Math.PI / 2;
@@ -916,6 +971,12 @@
       if (become < 1) {
         ctx.save(); ctx.globalAlpha *= 1 - become;
         ctx.drawImage(blobCanvas, -300, -180, 600, 360);
+        if (packCharge) lobes.forEach(({ x, y }, i) => {
+          const a = i * Math.PI * 2 / count - Math.PI / 2;
+          ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
+          edgeCharge(ctx, -15, -24, 15, -24, i);
+          ctx.restore();
+        });
         ctx.restore();
       }
       if (become) {
@@ -965,7 +1026,7 @@
       glitter = Array.from({ length: 36 }, (_, i) => ({ a: .15 + u(10 + i) * 2.85, d: .25 + u(50 + i) * .65, s: .8 + u(i + 20) * 1.6 }));
     }
     function renderGumball(t) {
-      const twist = ease(.04, .34, t), pop = ease(currentType.dischargeEnd, .48, t), away = ease(.44, .6, t);
+      const twist = ease(.04, .34, t), pop = ease(currentType.separationStart, .48, t), away = ease(.44, .6, t);
       const R = 112, base = hintHex(0), shake = Math.sin(t * 110) * 2.4 * Math.sin(Math.PI * twist);
       ctx.save(); ctx.translate(shake, 10);
       ctx.save(); ctx.globalAlpha = 1 - away;
@@ -985,30 +1046,16 @@
       }
       ctx.fillStyle = gradient(ctx, -R, 0, R, 0, [[0, tint(base, .45)], [.5, tint(base, .15)], [1, tint(base, -.3)]]);
       ctx.fillRect(-R, -2, R * 2, 10);
+      edgeCharge(ctx, 88, 3, -88, 3, 1);
       ctx.restore();
-      if (chargeVisible && away < 1) {
-        const pwr = chargePower() * (1 - away);
-        ctx.save();
-        const domeGlow = ctx.createRadialGradient(0, -34 - pop * 18, 4, 0, -28, R * (.72 + .28 * pwr));
-        domeGlow.addColorStop(0, `rgba(224, 243, 255, ${(.16 + .44 * pwr).toFixed(3)})`);
-        domeGlow.addColorStop(.48, `rgba(0, 102, 255, ${(.14 + .36 * pwr).toFixed(3)})`);
-        domeGlow.addColorStop(1, 'rgba(0, 102, 255, 0)');
-        ctx.fillStyle = domeGlow;
-        ctx.beginPath(); ctx.arc(0, -8, R, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
       // Gumballs jump as the dome pops, then give way to the ubus.
       ctx.save(); ctx.globalAlpha = 1 - ease(.44, .58, t);
       gumballs.forEach((g, i) => ball(g.x, g.y - Math.sin(Math.PI * pop) * (22 + i * 4), 25, hintHex(i)));
       ctx.restore();
-      if (chargeVisible && away < 1) {
-        const pwr = chargePower() * (1 - away) * (1 + .35 * Math.sin(Math.PI * pop));
-        const halfW = R * (.38 + .62 * (packCharge / 5));
-        voltSeam(ctx, [{ x: -halfW, y: -2 + pop * 8 }, { x: halfW, y: -2 + pop * 8 }], pwr, .88);
-      }
       // Clear dome: tick marks along its rim travel as it twists; it then flies off.
       ctx.save(); ctx.globalAlpha = 1 - away;
       ctx.translate(away * 60, -pop * 60 - away * 170); ctx.rotate(-pop * .3 - away * .5);
+      edgeCharge(ctx, -88, 0, 88, 0);
       ctx.beginPath(); ctx.arc(0, 0, R, Math.PI, Math.PI * 2); ctx.closePath();
       ctx.fillStyle = '#ffffff12'; ctx.fill();
       ctx.strokeStyle = '#ffffff66'; ctx.lineWidth = 2.2; ctx.stroke();
@@ -1055,14 +1102,15 @@
       }
       ctx.restore();
       const shown = Math.min(1, eggTaps / 3), mid = (crack.length - 1) / 2;
-      const chargeShown = chargeVisible ? Math.min(1, .18 + packCharge * .16 + shown * .45) : 0;
+      const chargeShown = packCharge ? Math.min(1, .18 + packCharge * .16 + shown * .45) : 0;
       const crackSpan = Math.max(shown, chargeShown);
       if (crackSpan) {
         const pts = crack.filter((_, i) => Math.abs(i - mid) <= mid * crackSpan + .01);
         if (pts.length >= 2) {
-          if (chargeVisible) {
+          if (packCharge) {
             const pwr = Math.min(1.15, chargePower() + shown * .24);
             ctx.save(); eggPath(ctx); ctx.clip();
+            edgeCharge(ctx, pts[0].x, pts[0].y, pts.at(-1).x, pts.at(-1).y);
             voltSeam(ctx, pts, pwr, .82 + shown * .25);
             if (packCharge >= 3) {
               for (let i = 1; i < pts.length - 1; i += 2) {
@@ -1080,12 +1128,12 @@
       }
     }
     function renderEgg(t) {
-      const now = performance.now(), since = now - knockAt;
+      const now = preview ? paintClock : performance.now(), since = now - knockAt;
       let rock = since < 700 ? Math.sin(since / 34) * Math.exp(-since / 200) * .16 : 0;
       // While it waits for taps, the egg gives an occasional nudge to invite one.
       if (awaitTap && since > 1600) rock += Math.sin(now / 90) * Math.max(0, Math.sin(now / 900)) ** 8 * .08;
       if (awaitTap || since < 700) requestPaint();
-      const lift = ease(currentType.dischargeEnd, .3, t), drop = ease(.2, .48, t);
+      const lift = ease(currentType.separationStart, .3, t), drop = ease(.2, .48, t);
       ctx.save(); ctx.translate(0, 4); ctx.rotate(rock);
       ctx.save(); ctx.globalAlpha = 1 - drop;
       ctx.beginPath(); ctx.ellipse(0, 122, 70, 9, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000038'; ctx.filter = 'blur(6px)'; ctx.fill(); ctx.filter = 'none';
@@ -1144,7 +1192,7 @@
       });
     }
     function renderGift(t) {
-      const untie = ease(.04, .3, t), lid = ease(currentType.dischargeEnd, .44, t), fall = ease(.42, .62, t);
+      const untie = ease(.04, .3, t), lid = ease(currentType.separationStart, .44, t), fall = ease(.42, .62, t);
       // Depth runs back and up; the pointer turns the box a little.
       const d = [40 + pointer * 14, -26 + pointerY * 7];
       ctx.save(); ctx.translate(-14, 10);
@@ -1153,25 +1201,14 @@
       ctx.restore();
       ctx.save(); ctx.globalAlpha = 1 - fall; ctx.translate(0, fall * 70);
       block(-96, -28, 192, 134, d, false, true, untie);
+      edgeCharge(ctx, 88, -28, -88, -28, 1);
       ctx.restore();
-      if (chargeVisible && fall < 1) {
-        const pwr = chargePower() * (1 - fall);
-        const span = 36 + packCharge * 12.8;
-        // Volt light leaking out from the gap directly beneath the overhanging lid.
-        voltSeam(ctx, [{ x: -span, y: -28 + fall * 70 }, { x: span, y: -28 + fall * 70 }], pwr, .86);
-        if (packCharge >= 2) {
-          const sFrac = Math.min(1, (packCharge - 1) / 4);
-          voltSeam(ctx, [
-            { x: 96, y: -28 + fall * 70 },
-            { x: 96 + d[0] * sFrac, y: -28 + fall * 70 + d[1] * sFrac }
-          ], pwr * .82, .72);
-        }
-      }
       // The lid overhangs the box a little; the bow sits on its top face.
       ctx.save(); ctx.globalAlpha = 1 - ease(.36, .52, t);
       ctx.translate(-lid * 70, -lid * 150); ctx.rotate(-lid * .8);
       block(-104, -64, 208, 36, [d[0] * 1.04, d[1] * 1.04], true, true, untie);
       ctx.fillStyle = '#00000030'; ctx.fillRect(-104, -28, 208, 3);
+      edgeCharge(ctx, -94, -28, 94, -28);
       ctx.save(); ctx.globalAlpha *= 1 - untie;
       ctx.translate(d[0] / 2, -64 + d[1] / 2 - untie * 30); ctx.scale(1 - untie * .6, 1 - untie * .6);
       for (const side of [-1, 1]) {
@@ -1236,7 +1273,7 @@
       ctx.bezierCurveTo(35, -87, 40, -78, 28, -68);
       ctx.bezierCurveTo(-13, -25, -51, 29, -79, 80); ctx.closePath();
       ctx.fillStyle = '#875025'; ctx.fill();
-      if (chargeVisible) {
+      if (packCharge) {
         const pwr = chargePower();
         const tSpan = .28 + packCharge * .144;
         const pocketPts = [
@@ -1244,6 +1281,7 @@
           { x: -12, y: -6 },
           { x: mix(6, 34, tSpan), y: mix(-28, -63, tSpan) }
         ];
+        edgeCharge(ctx, -35, 12, 31, -67);
         voltSeam(ctx, pocketPts, pwr, .88);
       }
       cookieFront(ctx);
@@ -1322,11 +1360,14 @@
         ctx.beginPath(); ctx.moveTo(bx, by); rim();
         ctx.strokeStyle = '#a9682c'; ctx.lineWidth = 5; ctx.lineCap = 'butt'; ctx.stroke();
         ctx.strokeStyle = '#f4ce83'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.save(); ctx.globalAlpha *= turn;
+        edgeCharge(ctx, bx + nx * .35, by + ny * .35, 32 + nx * .35, -80 + ny * .35, side + 1);
+        ctx.restore();
       }
       ctx.restore();
     }
     function renderCookie(t) {
-      const strain = ease(.04, .26, t), snap = ease(currentType.dischargeEnd, .49, t), apart = ease(.65, .84, t), slip = ease(.27, .49, t);
+      const strain = ease(.04, .26, t), snap = ease(currentType.separationStart, .49, t), apart = ease(.65, .84, t), slip = ease(.27, .49, t);
       if (apart === 1) return;
       const shiver = Math.sin(t * 160) * 1.6 * strain * (1 - snap);
       let target = ctx;
@@ -1411,7 +1452,7 @@
       ctx.beginPath(); ctx.moveTo(x + 9, y + H - 9); ctx.lineTo(0, 12); ctx.lineTo(x + W - 9, y + H - 9); ctx.stroke();
     }
     function renderEnvelope(t) {
-      const crackT = ease(.06, .18, t), open = ease(currentType.dischargeEnd, .42, t), rise = ease(.38, .58, t), fan = ease(.56, .82, t), away = ease(.52, .72, t);
+      const crackT = ease(.06, .18, t), open = ease(currentType.separationStart, .42, t), rise = ease(.38, .58, t), fan = ease(.56, .82, t), away = ease(.52, .72, t);
       const W = 250, H = 160, top = -H / 2, drop = 16 + away * 60;
       ctx.save(); ctx.translate(0, drop); ctx.globalAlpha = 1 - away;
       ctx.beginPath(); ctx.ellipse(0, H / 2 + 8, W * .5, 9, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000038'; ctx.filter = 'blur(6px)'; ctx.fill(); ctx.filter = 'none';
@@ -1421,6 +1462,8 @@
         ctx.beginPath(); ctx.moveTo(-W / 2, top); ctx.lineTo(W / 2, top); ctx.lineTo(0, tipY); ctx.closePath();
         ctx.fillStyle = inside ? gradient(ctx, 0, top, 0, tipY, [[0, '#d9cdb8'], [1, '#efe6d6']]) : gradient(ctx, 0, top, 0, tipY, [[0, '#f7f0e2'], [1, '#e6dbc7']]);
         ctx.fill(); ctx.strokeStyle = '#00000020'; ctx.lineWidth = 1.2; ctx.stroke();
+        edgeCharge(ctx, -W * .43, mix(top, tipY, .14), 0, tipY);
+        edgeCharge(ctx, 0, tipY, W * .43, mix(top, tipY, .14), 1);
       };
       if (inside) flap();
       // The ubus climb out of the opening, small, then spread into the reveal fan. They are drawn
@@ -1453,117 +1496,21 @@
 
     // Available pack types: randomly chosen when generated
     const PACK_TYPES = [
-      { id: 'plastic', dischargeEnd: .49, name: 'Plastic Cellophane', setup: setupPlastic, render: renderPlastic, duration: 3600, reveal: .59, end: .96 },
-      { id: 'foil', dischargeEnd: .08, name: 'Crinkly Foil', setup: setupFoil, render: renderFoil, duration: 3600, reveal: .18, end: .96 },
-      { id: 'blob', dischargeEnd: .10, name: 'Powdered Alloy', setup: setupBlob, render: renderBlob, duration: 4800, reveal: null, end: 1 },
-      { id: 'gumball', dischargeEnd: .34, name: 'Gumball Capsule', setup: setupGumball, render: renderGumball, duration: 3000, reveal: .46, end: .96 },
-      { id: 'egg', dischargeEnd: .02, name: 'Speckled Egg', setup: setupEgg, render: renderEgg, duration: 2600, reveal: .12, end: .96, taps: 3 },
-      { id: 'gift', dischargeEnd: .28, name: 'Gift Box', setup: setupGift, render: renderGift, duration: 3000, reveal: .38, end: .96 },
-      { id: 'cookie', dischargeEnd: .26, name: 'Fortune Cookie', setup: setupCookie, render: renderCookie, duration: 3200, reveal: .68, end: .96 },
-      { id: 'envelope', dischargeEnd: .18, name: 'Wax-Sealed Envelope', setup: setupEnvelope, render: renderEnvelope, duration: 3000, reveal: null, end: 1 },
-      { id: 'starter', dischargeEnd: .05, name: 'Starter Pack', setup: setupStarter, render: renderStarter, duration: 2600, reveal: .26, end: .96, sound: 'foil' }
+      { id: 'plastic', separationStart: .49, name: 'Plastic Cellophane', setup: setupPlastic, render: renderPlastic, duration: 3600, reveal: .59, end: .96 },
+      { id: 'foil', separationStart: .08, name: 'Crinkly Foil', setup: setupFoil, render: renderFoil, duration: 3600, reveal: .18, end: .96 },
+      { id: 'blob', separationStart: .10, name: 'Powdered Alloy', setup: setupBlob, render: renderBlob, duration: 4800, reveal: null, end: 1 },
+      { id: 'gumball', separationStart: .34, name: 'Gumball Capsule', setup: setupGumball, render: renderGumball, duration: 3000, reveal: .46, end: .96 },
+      { id: 'egg', separationStart: .02, name: 'Speckled Egg', setup: setupEgg, render: renderEgg, duration: 2600, reveal: .12, end: .96, taps: 3 },
+      { id: 'gift', separationStart: .28, name: 'Gift Box', setup: setupGift, render: renderGift, duration: 3000, reveal: .38, end: .96 },
+      { id: 'cookie', separationStart: .26, name: 'Fortune Cookie', setup: setupCookie, render: renderCookie, duration: 3200, reveal: .68, end: .96 },
+      { id: 'envelope', separationStart: .18, name: 'Wax-Sealed Envelope', setup: setupEnvelope, render: renderEnvelope, duration: 3000, reveal: null, end: 1 },
+      { id: 'starter', separationStart: .05, name: 'Starter Pack', setup: setupStarter, render: renderStarter, duration: 2600, reveal: .26, end: .96, sound: 'foil' }
     ];
 
     function settlePending() {
       const tap = awaitTap, done = finish;
       awaitTap = null; finish = null;
       tap?.(); done?.();
-    }
-
-    // Seam emitter segments { x1, y1, x2, y2, nx, ny } in wrapper coordinates for each pack type.
-    function seamSegments(typeId) {
-      if (typeId === 'plastic') {
-        return [
-          { x1: -128, y1: -18, x2: -128, y2: 18, nx: -1, ny: 0 },
-          { x1: 128, y1: -18, x2: 128, y2: 18, nx: 1, ny: 0 },
-          { x1: -78, y1: -88, x2: 78, y2: -88, nx: 0, ny: -1 },
-          { x1: -78, y1: 88, x2: 78, y2: 88, nx: 0, ny: 1 }
-        ];
-      }
-      if (typeId === 'foil') {
-        return [
-          { x1: -106, y1: -4, x2: 0, y2: 6, nx: -.15, ny: -.98 },
-          { x1: 0, y1: 6, x2: 106, y2: -4, nx: .15, ny: .98 },
-          { x1: -98, y1: -56, x2: -112, y2: 12, nx: -.95, ny: -.3 },
-          { x1: 98, y1: -56, x2: 112, y2: 12, nx: .95, ny: -.3 }
-        ];
-      }
-      if (typeId === 'blob') {
-        return Array.from({ length: 5 }, (_, i) => {
-          const a = (i + .5) * Math.PI * 2 / 5 - Math.PI / 2;
-          const cx = Math.cos(a) * 62, cy = Math.sin(a) * 58;
-          const tx = -Math.sin(a) * 18, ty = Math.cos(a) * 18;
-          return { x1: cx - tx, y1: cy - ty, x2: cx + tx, y2: cy + ty, nx: Math.cos(a), ny: Math.sin(a) };
-        });
-      }
-      if (typeId === 'gumball') {
-        return [
-          { x1: -110, y1: 8, x2: -24, y2: 8, nx: -.55, ny: -.83 },
-          { x1: 24, y1: 8, x2: 110, y2: 8, nx: .55, ny: -.83 },
-          { x1: -72, y1: 8, x2: 72, y2: 8, nx: 0, ny: -1 }
-        ];
-      }
-      if (typeId === 'egg') {
-        return [
-          { x1: -90, y1: 2, x2: 0, y2: -4, nx: -.45, ny: -.89 },
-          { x1: 0, y1: -4, x2: 90, y2: 2, nx: .45, ny: -.89 },
-          { x1: -76, y1: 4, x2: 76, y2: 4, nx: 0, ny: .95 }
-        ];
-      }
-      if (typeId === 'gift') {
-        return [
-          { x1: -112, y1: -18, x2: 84, y2: -18, nx: -.15, ny: -.98 },
-          { x1: 82, y1: -18, x2: 124, y2: -44, nx: .82, ny: -.57 },
-          { x1: -112, y1: -18, x2: 84, y2: -18, nx: -.1, ny: .99 }
-        ];
-      }
-      if (typeId === 'cookie') {
-        return [
-          { x1: -68, y1: 94, x2: -10, y2: 8, nx: -.78, ny: -.62 },
-          { x1: -10, y1: 8, x2: 38, y2: -48, nx: -.62, ny: -.78 },
-          { x1: 20, y1: -58, x2: 78, y2: -32, nx: .52, ny: -.85 }
-        ];
-      }
-      if (typeId === 'envelope') {
-        return [
-          { x1: -122, y1: -64, x2: 0, y2: 28, nx: -.62, ny: .78 },
-          { x1: 0, y1: 28, x2: 122, y2: -64, nx: .62, ny: .78 },
-          { x1: -96, y1: -64, x2: 96, y2: -64, nx: 0, ny: -1 }
-        ];
-      }
-      return [{ x1: -90, y1: 0, x2: 90, y2: 0, nx: 0, ny: -1 }];
-    }
-
-    function drawDischarges(now) {
-      const seams = seamSegments(currentType.id);
-      const roll = i => chargeRolls[i % chargeRolls.length] / 65536;
-      const power = chargePower();
-      for (let i = 0; i < packCharge + 1; i++) {
-        // Each emitter holds one shape through a strike and its weaker restrike.
-        const clock = now / (360 + roll(i) * 270) + roll(i + 9);
-        const cycle = Math.floor(clock), phase = clock - cycle;
-        const intensity = phase < .18 ? 1 : phase > .23 && phase < .34 ? .48 : 0;
-        if (!intensity && !reduced.matches) continue;
-        const seed = cycle * 13 + i * 19;
-        const seam = seams[Math.floor(roll(seed) * seams.length)];
-        const along = roll(seed + 1);
-        ctx.save();
-        ctx.translate(mix(seam.x1, seam.x2, along), mix(seam.y1, seam.y2, along));
-        ctx.rotate(Math.atan2(seam.ny, seam.nx) + (roll(seed + 2) - .5) * 1.1);
-        ctx.scale((.55 + power * .65) * (.7 + roll(seed + 3) * .6), roll(seed + 4) < .5 ? -.85 : .85);
-        ctx.globalAlpha *= reduced.matches ? .72 : intensity;
-        const bolt = filamentPaths[Math.floor(roll(seed + 5) * filamentPaths.length)];
-        ctx.shadowColor = '#087bff';
-        ctx.shadowBlur = 4;
-        ctx.strokeStyle = '#247fff';
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = .95;
-        ctx.stroke(bolt);
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#e4faff';
-        ctx.fill(bolt);
-        ctx.restore();
-      }
     }
 
     function recolor(packTypeId) {
@@ -1743,9 +1690,7 @@
         ctx.translate(pointer * 4 + (hum ? Math.sin(paintClock * .09) * hum : 0), pointerY * 3 + (hum ? Math.cos(paintClock * .11) * hum * .75 : 0));
         ctx.transform(Math.cos(pointer * .22), pointer * pointerY * .035, -pointer * pointerY * .025, Math.cos(pointerY * .20), 0, 0);
         ctx.rotate(pointer * .025);
-        chargeVisible = packCharge > 0 && progress < currentType.dischargeEnd;
         currentType.render(progress);
-        if (chargeVisible) drawDischarges(paintClock);
         ctx.restore();
       }
       if (settling || (packCharge > 0 && !reduced.matches && progress < (currentType?.end ?? 1))) requestPaint();
@@ -1755,31 +1700,50 @@
       }
     }
 
-    function requestPaint() { if (!frame) frame = requestAnimationFrame(paint); }
+    function requestPaint() {
+      if (preview) previewDirty = true;
+      else if (!frame) frame = requestAnimationFrame(paint);
+    }
 
-    canvas.parentElement.addEventListener('pointermove', event => {
-      if (reduced.matches || event.pointerType === 'touch' || finish) return;
-      const box = canvas.parentElement.getBoundingClientRect ? canvas.parentElement : canvas;
-      const r = box.getBoundingClientRect();
-      if (!(r.width > 0) || !(r.height > 0)) return;
-      aimX = clamp((event.clientX - r.left) / r.width) * 2 - 1;
-      aimY = clamp((event.clientY - r.top) / r.height) * 2 - 1;
-      requestPaint();
-    });
-    canvas.parentElement.addEventListener('pointerleave', () => { aimX = aimY = 0; requestPaint(); });
-    new ResizeObserver(requestPaint).observe(canvas);
-    reduced.addEventListener('change', () => {
-      aimX = aimY = pointer = pointerY = 0;
-      if (reduced.matches) {
-        if (awaitTap) { const tap = awaitTap; awaitTap = null; tap(); }
-        if (finish) started = performance.now() - duration();
-      }
-      requestPaint();
-    });
+    if (!preview) {
+      canvas.parentElement.addEventListener('pointermove', event => {
+        if (reduced.matches || event.pointerType === 'touch' || finish) return;
+        const box = canvas.parentElement.getBoundingClientRect ? canvas.parentElement : canvas;
+        const r = box.getBoundingClientRect();
+        if (!(r.width > 0) || !(r.height > 0)) return;
+        aimX = clamp((event.clientX - r.left) / r.width) * 2 - 1;
+        aimY = clamp((event.clientY - r.top) / r.height) * 2 - 1;
+        requestPaint();
+      });
+      canvas.parentElement.addEventListener('pointerleave', () => { aimX = aimY = 0; requestPaint(); });
+      new ResizeObserver(requestPaint).observe(canvas);
+      reduced.addEventListener('change', () => {
+        aimX = aimY = pointer = pointerY = 0;
+        if (reduced.matches) {
+          if (awaitTap) { const tap = awaitTap; awaitTap = null; tap(); }
+          if (finish) started = performance.now() - duration();
+        }
+        requestPaint();
+      });
+    }
 
     recolor();
 
     return {
+      get durationMs() { return duration(); },
+      previewFrame(time, openTime, taps, still) {
+        silhouetteReveal = true;
+        const next = still && openTime > 0 ? 1 : clamp(openTime / duration());
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        const resized = canvas.width !== Math.round(canvas.clientWidth * dpr) || canvas.height !== Math.round(canvas.clientHeight * dpr);
+        const idleCharge = packCharge && !still && next < currentType.end;
+        if (!previewDirty && !resized && !idleCharge && next === progress && !taps) return;
+        progress = next;
+        if (eggTaps !== taps) knockAt = time;
+        eggTaps = taps;
+        paint(still ? 1200 : time);
+        previewDirty = false;
+      },
       async play(amount = 5, models = [], options = {}) {
         count = amount; aimX = aimY = pointer = pointerY = 0;
         silhouetteReveal = Boolean(options?.silhouette);
