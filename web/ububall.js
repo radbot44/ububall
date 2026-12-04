@@ -2,11 +2,11 @@
 (() => {
   const $ = id => document.getElementById(id), P = ububallPhysics;
   const inDiscord = Boolean(window.ubuActivity);
+  // The live match's field view, set up here before the session exists and then its starting fieldView
+  // (a replay swaps in its own).
   const liveField = {};
-  let fieldView = liveField;
-  fieldView.canvas = $('rink');
-  fieldView.ctx = null;
-  let layoutDirty = true, renderWidth = 1, renderHeight = 1, deviceWidth = 0, deviceHeight = 0;
+  liveField.canvas = $('rink');
+  liveField.ctx = null;
   const dirtyMeters = new Set();
   // Guests field temporary ubus they cannot keep; the CPU gets a fresh squad each match.
   const starterEntries = (prefix, label, count = 3) => {
@@ -30,16 +30,15 @@
   const cpuStarters = starterEntries('cpu', 'CPU ubu');
   let rosterSlot = 0;
   const idlePlan = () => ({ angle: 0, power: 0, spin: 0, guard: false });
-  fieldView.bodies = P.kickoff();
-  let elapsed = 0, accumulator = 0, lastTime = 0, skaters = [];
-  fieldView.portrait = false;
-  fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
-  fieldView.anonymous = false;
+  liveField.bodies = P.kickoff();
+  liveField.portrait = false;
+  liveField.mode = 'standard'; liveField.rules = ububallRules.builtIn('standard');
+  liveField.anonymous = false;
   let restoredMatch = false;
   // The screen the page opens on.
   const startShot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home');
   if (document.body?.dataset) document.body.dataset.shot = startShot;
-  fieldView.field = null;
+  liveField.field = null;
   const clockNow = () => state.videoClock ?? state.activePlayback?.clock ?? performance.now();
   const cpuClient = createCPUClient();
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
@@ -64,9 +63,9 @@
     ? (window.__ubuBench ||= { flags: {}, rec: null }) : null;
   const gameAudio = () => bench?.flags.noAudio ? null : (state.videoAudio || state.activePlayback?.audio || (state.demo ? null : window.ubuAudio));
   // What the match's rules play like: no supers (Classic), a planning clock (Blitz), timed turns (Pulse).
-  const classicMode = () => !ububallMatch.supersOn(fieldView.rules);
-  const blitzMode = () => ububallMatch.planningMilliseconds(fieldView.rules) !== null;
-  const pulseMode = () => ububallMatch.timedTurns(fieldView.rules);
+  const classicMode = () => !ububallMatch.supersOn(state.fieldView.rules);
+  const blitzMode = () => ububallMatch.planningMilliseconds(state.fieldView.rules) !== null;
+  const pulseMode = () => ububallMatch.timedTurns(state.fieldView.rules);
   // The scorebug's rules, in order, each in its colour (a letter on narrow scorebugs): the parts of
   // a built-in ruleset, or Custom for any other.
   let bugRules = ububallRules.builtIn('standard');
@@ -182,10 +181,10 @@
   const knobRow = document.querySelector('.stadium-actions .knob-row');
   const rinkStage = document.querySelector('.rink-stage');
   const rinkWrap = document.querySelector('.rink-wrap');
-  if (startShot !== 'home' && startShot !== 'lobby') { fieldView.castHidden = true; rinkWrap.classList.add('cast-away'); }
-  fieldView.badgeCanvas = document.createElement('canvas'); fieldView.badgeCanvas.className = 'field-badges';
-  fieldView.badgeCanvas.setAttribute('aria-hidden', 'true'); rinkWrap.append(fieldView.badgeCanvas);
-  fieldView.badgeCtx = fieldView.badgeCanvas.getContext('2d');
+  if (startShot !== 'home' && startShot !== 'lobby') { liveField.castHidden = true; rinkWrap.classList.add('cast-away'); }
+  liveField.badgeCanvas = document.createElement('canvas'); liveField.badgeCanvas.className = 'field-badges';
+  liveField.badgeCanvas.setAttribute('aria-hidden', 'true'); rinkWrap.append(liveField.badgeCanvas);
+  liveField.badgeCtx = liveField.badgeCanvas.getContext('2d');
   const btnFullscreen = $('btn-fullscreen'), btnRotate = $('btn-rotate');
   const radians = value => value * Math.PI / 180;
   const normalStats = () => ({
@@ -194,7 +193,7 @@
     power: 127, reach: 127, strength: 127, stability: 127,
     efficiency: 127, synergy: 127, chemistry: 127
   });
-  fieldView.entries = [...guestTeam, ...cpuStarters];
+  liveField.entries = [...guestTeam, ...cpuStarters];
   // A goal's tab names the call and its scorer (an own goal names no one).
   function goalTab(team, label, scorer) {
     const call = label.replace(/!$/, '').toLowerCase();
@@ -223,7 +222,7 @@
   const {
     anonymousName: formatAnonymousName, createReplayTheater
   } = ububallTheater;
-  const matchLayout = () => ububallMatch.rosterLayout(fieldView.rules);
+  const matchLayout = () => ububallMatch.rosterLayout(state.fieldView.rules);
   const ownCountOfView = () => {
     const L = matchLayout();
     if (state.theater) return state.theater.seat ? L.counts[1] : L.counts[0];
@@ -235,7 +234,6 @@
   const resolveEquippedSuper = (entry, slotIndex = 0) => calcEquippedSuper(P, entry, slotIndex);
   const restoreEntry = saved => decodeSavedEntry(P, ubu, saved, resolveEquippedSuper);
   let collectionLayout = null;
-  let fieldBox = null;
   let changedSlot = -1, rulesGameNumber = 0;
   const quickPlayKey = 'ububall-last-cpu-setup';
   function readLastCpuSetup() {
@@ -272,17 +270,9 @@
     get guides() { return typeof guides !== 'undefined' ? guides : null; },
     get ubuList() { return typeof ubuList !== 'undefined' ? ubuList : null; },
     get postGoalState() { return typeof postGoalState !== 'undefined' ? postGoalState : null; },
-    get fieldBox() { return typeof fieldBox !== 'undefined' ? fieldBox : null; }, set fieldBox(v) { fieldBox = v; },
-    get fieldView() { return fieldView; }, set fieldView(v) { fieldView = v; },
-    get fieldEffects() { return typeof fieldEffects !== 'undefined' ? fieldEffects : null; }, set fieldEffects(v) { fieldEffects = v; },
     dirtyMeters,
-    get layoutDirty() { return layoutDirty; }, set layoutDirty(v) { layoutDirty = v; },
-    get renderWidth() { return renderWidth; }, set renderWidth(v) { renderWidth = v; },
-    get renderHeight() { return renderHeight; }, set renderHeight(v) { renderHeight = v; },
-    get deviceWidth() { return deviceWidth; }, set deviceWidth(v) { deviceWidth = v; },
-    get deviceHeight() { return deviceHeight; }, set deviceHeight(v) { deviceHeight = v; },
-    get visibleRinkHeight() { return typeof visibleRinkHeight !== 'undefined' ? visibleRinkHeight : 600; }, set visibleRinkHeight(v) { visibleRinkHeight = v; },
     shownScores,
+    fieldView: liveField,
     shot: startShot,
     returnShot: inDiscord ? 'lobby' : 'home',
     pullBehind: storedIs('ububall-aim-style', 'pull'),
@@ -301,15 +291,10 @@
     tally: ububallMatch.newTally(),
     // Goal camping and corner stalling warnings and cards, as this view sees them (see ububallMatch.FOULS).
     fouls: ububallMatch.newFouls(),
-    get elapsed() { return elapsed; }, set elapsed(v) { elapsed = v; },
-    get accumulator() { return accumulator; }, set accumulator(v) { accumulator = v; },
-    get lastTime() { return lastTime; }, set lastTime(v) { lastTime = v; },
-    get skaters() { return skaters; }, set skaters(v) { skaters = v; },
     rinkWrap,
     cpuClient,
     inDiscord,
     DEMO_STOP,
-    get hitStopUntil() { return typeof hitStopUntil !== 'undefined' ? hitStopUntil : 0; }, set hitStopUntil(v) { hitStopUntil = v; },
     viewTally: (...a) => viewTally(...a),
     matchMvp: (...a) => matchMvp(...a),
     updateRematch: (...a) => updateRematch(...a),
@@ -535,10 +520,9 @@
     getShownSeat: () => shownSeat()
   });
   const { projectBody, viewBodies, toViewBody, syncViewBodies, syncTickBodies, capturePose, clearPose, syncInterpolatedBodies } = projector;
-  let fieldEffects = createEffectsState([], materialStyles);
-  let hitStopUntil = 0;
+  state.fieldEffects = createEffectsState([], materialStyles);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let visibleRinkHeight = 600, themeColors = null;
+  let themeColors = null;
   const impulseGeometry = (body, plan) => calcImpulseGeometry(P, body, plan);
   const presenter = createRinkPresenter({
     P,
@@ -547,7 +531,7 @@
     state,
     guideShown: (key, g) => guideShown(key, g),
     getPredictionTickLimit: () => {
-      const rules = fieldView.rules, cap = rules.settings.victory.time;
+      const rules = state.fieldView.rules, cap = rules.settings.victory.time;
       return cap == null || state.matchOvertime ? undefined : Math.max(0, cap - state.matchTicks);
     },
     isReducedMotion: () => reducedMotion.matches,
@@ -556,7 +540,7 @@
     uiScale: () => gameUi.scale(),
     anonymousName: i => anonymousName(i),
     contactMeter: (a, b, speed, passerSlot) => contactMeter(a, b, speed, passerSlot),
-    onAssetLoad: () => { if (skaters.length) draw(); }
+    onAssetLoad: () => { if (state.skaters.length) draw(); }
   });
   const {
     rinkLogo, clearEffects, updateEffects, emitSkaterEffects,
@@ -579,13 +563,13 @@
     impactFor, applyTickEvents, stepPostGoalFrame, runPlaybackTicks, advancePostGoal, stepOnlineTurn
   } = createPlaybackDriver({
     P,
-    getPhysics: () => ububallPlayback.matchPhysics(P, fieldView.rules),
+    getPhysics: () => ububallPlayback.matchPhysics(P, state.fieldView.rules),
     ububallMatch,
     clockNow: () => clockNow(),
     impact: (ms, shake) => impact(ms, shake),
     creditSave: (body, own, iron) => creditSave(body, own, iron),
     popup: (body, text) => popup(body, text),
-    getBallView: () => ububallMatch.ballOf(fieldView.bodies),
+    getBallView: () => ububallMatch.ballOf(state.fieldView.bodies),
     traceGuide: (sim, g) => traceGuide(sim, g),
     recordTrails: () => recordTrails()
   });
@@ -633,18 +617,18 @@
   bindMatchShortcuts({ state });
   // Calls out the cards and the corner reset just given.
   function announceFouls() {
-    for (const i of state.fouls.cards) popup(fieldView.bodies[i], 'Yellow card');
+    for (const i of state.fouls.cards) popup(state.fieldView.bodies[i], 'Yellow card');
     for (const team of [0, 1]) {
-      const carded = state.fouls.cards.filter(i => fieldView.bodies[i].team === team);
-      if (carded.length === 1) bugTab(`Yellow card · ${fieldView.bodies[carded[0]].name || sideName(team)}`, { team });
+      const carded = state.fouls.cards.filter(i => state.fieldView.bodies[i].team === team);
+      if (carded.length === 1) bugTab(`Yellow card · ${state.fieldView.bodies[carded[0]].name || sideName(team)}`, { team });
       else if (carded.length) bugTab(`${carded.length} yellow cards · ${sideName(team)}`, { team });
     }
     for (const team of [0, 1]) if (state.fouls.crease[team]) bugTab(`Goal camping · ${sideName(team)}`, { team });
-    const stallTurns = ububallMatch.physics(P, fieldView.rules).option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
+    const stallTurns = ububallMatch.physics(P, state.fieldView.rules).option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
     if (state.fouls.cornerTurns === stallTurns) bugTab('Corner stalling');
     if (state.fouls.faceoff) bugTab('Corner reset');
     // The side with more ubus on the ice for the coming turn is on the power play.
-    const skatersView = fieldView.bodies.slice(0, ububallMatch.skaterEndOf(fieldView.bodies));
+    const skatersView = state.fieldView.bodies.slice(0, ububallMatch.skaterEndOf(state.fieldView.bodies));
     const out = [0, 1].map(team => skatersView.filter(b => b.team === team && b.carded).length);
     if (out[0] !== out[1]) { const team = out[0] < out[1] ? 0 : 1; bugTab(`Power play · ${sideName(team)}`, { team, colour: true }); }
     // A card whistles; a warning only just given sounds its alert.
@@ -655,7 +639,7 @@
     const notes = [];
     if (state.fouls.faceoff) notes.push('Corner stalling: the ball is reset to centre ice.');
     for (const team of [0, 1]) {
-      const carded = state.fouls.cards.filter(i => fieldView.bodies[i].team === team).length;
+      const carded = state.fouls.cards.filter(i => state.fieldView.bodies[i].team === team).length;
       if (carded) notes.push(`Yellow card: ${sideHas(team)} ${ubuCount(carded)} out for a turn.`);
     }
     for (const team of [0, 1]) if (state.fouls.crease[team]) notes.push(`Goal camping: ${sideName(team)} must thin out the crease this turn.`);
@@ -760,7 +744,7 @@
     const wrap = document.createElement('div'); wrap.className = 'super-panel'; wrap.id = `super-panel-${playerIndex}`;
     const topRow = document.createElement('div'); topRow.className = 'super-row';
     const label = document.createElement('span'); label.className = 'super-name-badge'; label.id = `super-name-${playerIndex}`;
-    const initialSuper = fieldView.bodies?.[playerIndex]?.equippedSuper || fieldView.entries[playerIndex]?.equippedSuper || P.SUPERS[0];
+    const initialSuper = state.fieldView.bodies?.[playerIndex]?.equippedSuper || state.fieldView.entries[playerIndex]?.equippedSuper || P.SUPERS[0];
     const icon = document.createElement('img');
     icon.className = 'super-icon';
     icon.id = `super-icon-${playerIndex}`;
@@ -772,11 +756,11 @@
     nameSpan.textContent = initialSuper.name;
     label.append(icon, nameSpan);
     const pct = document.createElement('span'); pct.className = 'super-pct'; pct.id = `super-pct-${playerIndex}`;
-    pct.textContent = `${Math.round(fieldView.bodies?.[playerIndex]?.meter ?? 0)}%`;
+    pct.textContent = `${Math.round(state.fieldView.bodies?.[playerIndex]?.meter ?? 0)}%`;
     topRow.append(label, pct);
     const meterTrack = document.createElement('div'); meterTrack.className = 'super-meter-track';
     const meterFill = document.createElement('i'); meterFill.className = 'super-meter-fill'; meterFill.id = `super-fill-${playerIndex}`;
-    setMeterFill(meterFill, fieldView.bodies?.[playerIndex]?.meter ?? 0);
+    setMeterFill(meterFill, state.fieldView.bodies?.[playerIndex]?.meter ?? 0);
     meterTrack.append(meterFill);
     wrap.append(topRow, meterTrack);
     return wrap;
@@ -1006,7 +990,7 @@
   knobRow.append(...['angle', 'power', 'spin'].map(makeKnob));
   function renderKnobs() {
     for (const knob of knobs) {
-      const i = state.selected, b = fieldView.bodies[i];
+      const i = state.selected, b = state.fieldView.bodies[i];
       if (!b || !state.plans[i]) continue;
       const value = knobValue(knob.kind, i);
       // Power sweeps 270° from lower left; spin runs either way from the top with an arrowhead; angle is an arrow.
@@ -1034,7 +1018,7 @@
       const editable = knobEditable(i);
       knob.wrap.classList.toggle('disabled', !editable);
       knob.svg.setAttribute('aria-disabled', String(!editable));
-      knob.svg.setAttribute('aria-label', `${knob.kind[0].toUpperCase() + knob.kind.slice(1)} for ${fieldView.entries[i]?.model?.parts.fullName || 'ubu'}`);
+      knob.svg.setAttribute('aria-label', `${knob.kind[0].toUpperCase() + knob.kind.slice(1)} for ${state.fieldView.entries[i]?.model?.parts.fullName || 'ubu'}`);
       knob.svg.setAttribute('aria-valuenow', Math.round(value));
       knob.svg.setAttribute('aria-valuetext', knob.kind === 'angle' ? `${shown} degrees` : knob.kind === 'power' ? `${shown}% power` :
         shown === 0 ? 'No spin' : `${Math.abs(shown)}% ${shown < 0 ? 'counterclockwise' : 'clockwise'}`);
@@ -1057,7 +1041,7 @@
         const cell = $(team ? 'away-score' : 'home-score').parentElement;
         restartClassAnimation(cell, 'scored');
       }
-      if (!ububallMatch.victoryActive(fieldView.rules) && state.scores[team] === ububallMatch.goalsToWin(fieldView.rules) - 1 && shownScores[team] < state.scores[team] && state.phase !== 'over') bugTab(`Match point · ${sideName(team)}`, { team, colour: true });
+      if (!ububallMatch.victoryActive(state.fieldView.rules) && state.scores[team] === ububallMatch.goalsToWin(state.fieldView.rules) - 1 && shownScores[team] < state.scores[team] && state.phase !== 'over') bugTab(`Match point · ${sideName(team)}`, { team, colour: true });
       shownScores[team] = state.scores[team];
       $(team ? 'away-score' : 'home-score').textContent = state.scores[team];
     }
@@ -1066,7 +1050,7 @@
     const skaterCount = layout.skaters;
     if (state.selected >= ownCount) state.selected = 0;
     if (!state.plans[state.selected]) state.plans[state.selected] = idlePlan();
-    const curB = fieldView.bodies[state.selected];
+    const curB = state.fieldView.bodies[state.selected];
     const isDisabled = Boolean(curB?.stunned || curB?.carded);
     if (isDisabled) {
       state.plans[state.selected].power = state.plans[state.selected].spin = 0;
@@ -1077,7 +1061,7 @@
       selBar.hidden = !multi;
       selBar.dataset.count = String(ownCount);
       const selSlot = $('selected-ubu-slot'), selName = $('selected-ubu-name');
-      const curName = fieldView.entries[state.selected]?.model?.parts?.fullName || `Ubu ${state.selected + 1}`;
+      const curName = state.fieldView.entries[state.selected]?.model?.parts?.fullName || `Ubu ${state.selected + 1}`;
       if (selSlot) selSlot.textContent = `${state.selected + 1}/${ownCount}`;
       if (selName) selName.textContent = curName;
       const prevBtn = $('selected-prev'), nextBtn = $('selected-next'), pickBtn = $('selected-ubu-pick');
@@ -1094,7 +1078,7 @@
     $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? 'New match' : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : 'Launch team';
     const selPlan = state.plans[state.selected];
     const hasResettablePlan = Boolean(selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
-    const guardEnabled = fieldView.rules.settings.mechanics?.guard.enabled !== false;
+    const guardEnabled = state.fieldView.rules.settings.mechanics?.guard.enabled !== false;
     $('shot-guard').disabled = !guardEnabled || !knobEditable(state.selected);
     $('shot-reset').disabled = !knobEditable(state.selected) || !hasResettablePlan;
     $('shot-guard').setAttribute('aria-pressed', String(planning && Boolean(state.plans[state.selected]?.guard)));
@@ -1104,12 +1088,12 @@
     $('shot-spin').style.setProperty('--spin-start', Math.min(50, (spinValue + 100) / 2) + '%');
     $('shot-spin').style.setProperty('--spin-end', Math.max(50, (spinValue + 100) / 2) + '%');
     $('shot-spin').setAttribute('aria-valuetext', spinValue === 0 ? 'No spin' : `${Math.abs(spinValue)}% ${spinValue < 0 ? 'counterclockwise' : 'clockwise'}`);
-    $('shot-spin').setAttribute('aria-label', `Spin for ${fieldView.entries[state.selected]?.model?.parts?.fullName || 'selected ubu'}`);
+    $('shot-spin').setAttribute('aria-label', `Spin for ${state.fieldView.entries[state.selected]?.model?.parts?.fullName || 'selected ubu'}`);
     [...$('team').children].forEach((button, i) => {
       button.classList.toggle('selected', i === state.selected);
       const select = button.querySelector('.card-select');
       select.setAttribute('aria-pressed', String(i === state.selected)); select.disabled = !planning;
-      const body = fieldView.bodies[i], plan = state.plans[i] || idlePlan();
+      const body = state.fieldView.bodies[i], plan = state.plans[i] || idlePlan();
       const canAct = body && !body.carded && !body.stunned;
       const guarded = canAct && (planning ? plan.guard : state.phase === 'play' && body.guarding);
       const aimed = canAct && (plan.power > 0 || plan.spin || body.superArm);
@@ -1125,7 +1109,7 @@
         else if (body?.stunned) small.textContent = 'Stunned this turn';
         else if (guarded) small.textContent = dazeCut ? `Guarding · Dazed (-${dazeCut}%)` : 'Guarding';
         else if (!aimed) {
-          const idleLabel = archetypeOfModel(fieldView.entries[i]?.model) || 'Idle';
+          const idleLabel = archetypeOfModel(state.fieldView.entries[i]?.model) || 'Idle';
           small.textContent = dazeCut ? `${idleLabel} · Dazed (-${dazeCut}%)` : idleLabel;
         }
         else small.textContent = `${Math.round(plan.power * 100)}% power · ${spin ? spin + '% spin' : 'no spin'}${dazeCut ? ` · Dazed (-${dazeCut}%)` : ''}`;
@@ -1137,7 +1121,7 @@
       ? Object.entries(actions).filter(([, count]) => count).map(([action, count]) => count + ' ' + action).join(' · ')
       : 'No moves planned';
     delete $('launch').dataset.tip;
-    fieldView.bodies.slice(0, skaterCount).forEach((b, i) => {
+    state.fieldView.bodies.slice(0, skaterCount).forEach((b, i) => {
       const isHome = i < ownCount;
       const awayCard = !isHome ? $(`player-${i}`) : null;
       const shield = awayCard?.querySelector('.card-guard');
@@ -1146,7 +1130,7 @@
         const awaySmall = awayCard.querySelector('small.away');
         if (awaySmall) {
           const dazeCut = b && P.dazeSlow ? Math.round(P.dazeSlow(b) * 100) : 0;
-          const baseLabel = archetypeOfModel(fieldView.entries[i]?.model) || $('opponent-label').textContent;
+          const baseLabel = archetypeOfModel(state.fieldView.entries[i]?.model) || $('opponent-label').textContent;
           awaySmall.textContent = b.carded ? 'Yellow card · sits out this turn'
             : b.stunned ? 'Stunned this turn'
             : dazeCut ? `${baseLabel} · Dazed (-${dazeCut}%)`
@@ -1168,15 +1152,15 @@
       }
       const panel = $(`super-panel-${i}`);
       panel?.classList.toggle('armed', Boolean(b.superArm));
-      panel?.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b));
-      const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b) ? 'Ready' : `${Math.round(b.meter || 0)}%`;
+      panel?.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b));
+      const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b) ? 'Ready' : `${Math.round(b.meter || 0)}%`;
       if (pctNode) pctNode.textContent = statusText;
       const pill = $(`portrait-pill-${i}`);
       if (pill) {
         const meterVal = Math.max(0, Math.min(100, b.meter || 0));
         pill.style.setProperty('--meter', `${meterVal.toFixed(1)}%`);
         pill.classList.toggle('selected', isHome && i === state.selected);
-        pill.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b));
+        pill.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b));
         pill.classList.toggle('armed', Boolean(b.superArm));
         pill.classList.toggle('carded', Boolean(b.carded));
         pill.classList.toggle('stunned', Boolean(b.stunned));
@@ -1220,7 +1204,7 @@
           : stateKind === 'iron-guard' || stateKind === 'guard' ? 'Guarding'
           : stateKind === 'aimed' ? 'Move planned'
           : '';
-        const ubuName = fieldView.entries[i]?.model?.parts?.fullName || `Ubu ${i + 1}`;
+        const ubuName = state.fieldView.entries[i]?.model?.parts?.fullName || `Ubu ${i + 1}`;
         pill.setAttribute('aria-label', [ubuName, !classicMode() && `${superTitle} ${statusText}`, stateLabel].filter(Boolean).join(' · '));
       }
     });
@@ -1230,7 +1214,7 @@
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
       const sName = s.displayName || s.name;
-      if (!superHintSeen && !state.demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
+      if (!superHintSeen && !state.demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
         superHintSeen = true;
         superHintFor = curB;
         try { localStorage.setItem('ububall-super-hint', 'seen'); } catch {}
@@ -1245,7 +1229,7 @@
         const masteryBonus = s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)}s duration, +${s.bonusRefund}% refund)` : '';
         hudSuperIcon.dataset.tip = `${sName}: ${s.desc}${masteryBonus}`;
       }
-      const canArm = planning && (ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB)) && knobEditable(state.selected);
+      const canArm = planning && (ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB)) && knobEditable(state.selected);
       hudSuperBtn.disabled = !canArm;
       hudSuperBtn.setAttribute('aria-pressed', String(Boolean(curB.superArm)));
       hudSuperBtn.classList.toggle('armed', Boolean(curB.superArm));
@@ -1256,7 +1240,7 @@
           hudSuperText.textContent = 'Stunned';
         } else if (curB.superArm) {
           hudSuperText.textContent = 'Armed';
-        } else if (ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), curB)) {
+        } else if (ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB)) {
           hudSuperText.textContent = `Arm ${s.name}`;
         } else {
           hudSuperText.textContent = `${s.name} ${Math.floor(curB.meter || 0)}%`;
@@ -1292,7 +1276,7 @@
   function updateStatDrawerSuper(i) {
     const card = $('stat-drawer-super');
     if (!card || Number(card.dataset.player) !== i) return;
-    const body = fieldView.bodies?.[i];
+    const body = state.fieldView.bodies?.[i];
     const meterVal = Math.max(0, Math.min(100, body?.meter || 0));
     card.classList.toggle('armed', Boolean(body?.superArm));
     card.classList.toggle('ready', !body?.superArm && meterVal >= 100);
@@ -1303,7 +1287,7 @@
   }
   function renderDrawerSuperCard(entry, i) {
     if (classicMode()) return null;
-    const body = fieldView.bodies?.[i];
+    const body = state.fieldView.bodies?.[i];
     const rawAbility = body?.equippedSuper || entry?.equippedSuper;
     const ability = rawAbility && rawAbility.copies != null
       ? rawAbility
@@ -1356,7 +1340,7 @@
   }
   function openStatDrawer(i) {
     if (drawerClosed.player === i && performance.now() - drawerClosed.at < 400) return;
-    const entry = fieldView.entries[i], close = document.createElement('button');
+    const entry = state.fieldView.entries[i], close = document.createElement('button');
     close.type = 'button'; close.className = 'icon-button'; close.setAttribute('aria-label', 'Close stats'); close.append(gameUi.icon('x'));
     close.onclick = () => statDrawer.hidePopover();
     const titles = document.createElement('div'); titles.className = 'card-titles';
@@ -1386,7 +1370,7 @@
     showSidebars(sidebarsShown);
     $('btn-sidebars').onclick = () => {
       showSidebars(document.body.classList.contains('sidebars-hidden'));
-      layoutDirty = true;
+      state.layoutDirty = true;
       draw();
     };
   }
@@ -1405,8 +1389,8 @@
       align: 'center',
       prepare: () => {
         const ownCount = ownCountOfView(), menu = $('selected-ubu-menu');
-        menu.replaceChildren(...fieldView.entries.slice(0, ownCount).map((entry, i) => {
-          const b = fieldView.bodies[i], pl = state.plans[i];
+        menu.replaceChildren(...state.fieldView.entries.slice(0, ownCount).map((entry, i) => {
+          const b = state.fieldView.bodies[i], pl = state.plans[i];
           const item = document.createElement('button');
           item.type = 'button';
           item.className = 'selected-ubu-item';
@@ -1429,16 +1413,16 @@
   function buildTeam() {
     if (statDrawer.matches(':popover-open')) statDrawer.hidePopover();
     const ownCount = ownCountOfView();
-    const skaterCount = fieldView.entries.length;
-    fieldEffects.materialEmitters = createMaterialEmitters(fieldView.entries, materialStyles);
+    const skaterCount = state.fieldView.entries.length;
+    state.fieldEffects.materialEmitters = createMaterialEmitters(state.fieldView.entries, materialStyles);
     $('team').replaceChildren();
     $('home-lineup').replaceChildren();
     if ($('cpu-team')) $('cpu-team').replaceChildren();
-    fieldView.entries.forEach((entry, i) => {
+    state.fieldView.entries.forEach((entry, i) => {
       if (entry.model && entry.model.stats) state.stats[i] = classicMode() ? normalStats() : { ...entry.model.stats };
     });
-    skaters = mountSkaterSprites($('skaters'), fieldView.entries, ubuRender, () => draw());
-    fieldView.entries.slice(0, ownCount).forEach((entry, i) => {
+    state.skaters = mountSkaterSprites($('skaters'), state.fieldView.entries, ubuRender, () => draw());
+    state.fieldView.entries.slice(0, ownCount).forEach((entry, i) => {
       const button = document.createElement('div'); button.className = 'team-card'; button.id = `player-${i}`;
       const select = document.createElement('button'); select.type = 'button'; select.className = 'card-select';
       const titles = document.createElement('div'); titles.className = 'card-titles';
@@ -1469,7 +1453,7 @@
       $('home-lineup').append(lineup);
     });
     if ($('cpu-team')) {
-      fieldView.entries.slice(ownCount, skaterCount).forEach((entry, idx) => {
+      state.fieldView.entries.slice(ownCount, skaterCount).forEach((entry, idx) => {
         const i = idx + ownCount;
         const card = document.createElement('div'); card.className = 'team-card cpu-card'; card.id = `player-${i}`;
         const header = document.createElement('div'); header.className = 'card-header';
@@ -1491,7 +1475,7 @@
         const group = document.createElement('div');
         group.className = `portrait-roster-group ${side}`;
         if (count > 3) group.dataset.many = 'true';
-        fieldView.entries.slice(start, start + count).forEach((entry, offset) => {
+        state.fieldView.entries.slice(start, start + count).forEach((entry, offset) => {
           const i = start + offset;
           const pill = document.createElement('button');
           pill.type = 'button';
@@ -1532,7 +1516,7 @@
     if (!stageArea || !rinkStage || !rinkWrap) return;
     if (state.collectionShrinkingBox) {
       collectionLayout = null;
-      visibleRinkHeight = 600;
+      state.visibleRinkHeight = 600;
       const { left: sx = 0, stageTop = 0, width: sw, length: sl, canvasH = 0 } = state.collectionShrinkingBox;
       const safeW = Math.max(1, sw);
       const vh = (typeof window !== 'undefined' && window.innerHeight) || document.documentElement?.clientHeight || 800;
@@ -1548,7 +1532,7 @@
       rinkWrap.style.top = '';
       rinkWrap.style.left = '';
       rinkWrap.style.transform = '';
-      fieldView.collectionPortrait = {
+      state.fieldView.collectionPortrait = {
         length: sl,
         viewTop: Math.max(0, 600 * ((visTop - stageTop) / safeW)),
         viewSpan: 600 * (wrapH / safeW)
@@ -1556,7 +1540,7 @@
       return;
     }
     if (state.shot === 'collection') {
-      visibleRinkHeight = 600;
+      state.visibleRinkHeight = 600;
       rinkStage.style.width = '';
       rinkStage.style.height = '';
       const stageW = Math.max(120, rinkStage.clientWidth || stageArea.clientWidth || stadium?.clientWidth || 600);
@@ -1570,7 +1554,7 @@
         rinkWrap.style.left = '';
         rinkWrap.style.transform = '';
         state.collectionShownLength = state.collectionTargetLength = 1000;
-        fieldView.collectionPortrait = { length: 1000, viewTop: 0, viewSpan: 1000 };
+        state.fieldView.collectionPortrait = { length: 1000, viewTop: 0, viewSpan: 1000 };
         return;
       }
       const naturalH = Math.max(minH, $('collection-world')?.offsetHeight || rinkStage.offsetHeight || minH);
@@ -1606,19 +1590,19 @@
       const scrollTop = typeof window !== 'undefined' ? (window.scrollY || window.pageYOffset || 0) : 0;
       const stickyTop = stageRect.top < 0 && offsetPx < shownH - wrapH ? wrapRect.top : 0;
       collectionLayout = { stageW, shownH, wrapH, stageDocTop: stageRect.top + scrollTop, stickyTop };
-      fieldView.collectionPortrait = {
+      state.fieldView.collectionPortrait = {
         length: state.collectionShownLength,
         viewTop: 600 * (offsetPx / stageW),
         viewSpan: 600 * (wrapH / stageW)
       };
       return;
     }
-    fieldView.collectionPortrait = null;
+    state.fieldView.collectionPortrait = null;
     collectionLayout = null;
     rinkWrap.style.marginBottom = '';
     rinkStage.style?.removeProperty?.('--collection-hold-h');
-    if (!fieldView.portrait && !isMatchShot()) {
-      visibleRinkHeight = 600;
+    if (!state.fieldView.portrait && !isMatchShot()) {
+      state.visibleRinkHeight = 600;
       rinkStage.style.width = '';
       rinkStage.style.height = '';
       rinkWrap.style.width = '';
@@ -1634,7 +1618,7 @@
 
     if (!availH) {
       const vh = window.innerHeight || document.documentElement.clientHeight || 600;
-      availH = fieldView.portrait ? Math.min(vh * 0.72, 680) : Math.min(vh * 0.8, 600);
+      availH = state.fieldView.portrait ? Math.min(vh * 0.72, 680) : Math.min(vh * 0.8, 600);
     }
 
     availW = Math.max(120, availW);
@@ -1644,15 +1628,15 @@
     const cssVisibleH = Number(getComputedStyle(stageArea).getPropertyValue('--visible-rink-height')) || 600;
     const rk = presenter?.worldRink?.() ?? presenter?.shownRink?.();
     const minVisibleH = rk?.frame?.h ? Math.min(600, Math.ceil(((rk.bottom - rk.top) + 36) / rk.frame.h * 600)) : 516;
-    visibleRinkHeight = fieldView.portrait ? 600 : Math.max(cssVisibleH, minVisibleH);
-    const scale = fieldView.portrait ? Math.min(availW / 600, availH / 1000) : Math.min(availW / 1000, availH / visibleRinkHeight);
-    const stageW = Math.floor(scale * (fieldView.portrait ? 600 : 1000));
-    const stageH = Math.floor(scale * (fieldView.portrait ? 1000 : 600));
+    state.visibleRinkHeight = state.fieldView.portrait ? 600 : Math.max(cssVisibleH, minVisibleH);
+    const scale = state.fieldView.portrait ? Math.min(availW / 600, availH / 1000) : Math.min(availW / 1000, availH / state.visibleRinkHeight);
+    const stageW = Math.floor(scale * (state.fieldView.portrait ? 600 : 1000));
+    const stageH = Math.floor(scale * (state.fieldView.portrait ? 1000 : 600));
 
     rinkStage.style.width = stageW + 'px';
     rinkStage.style.height = stageH + 'px';
 
-    if (fieldView.portrait) {
+    if (state.fieldView.portrait) {
       rinkWrap.style.width = stageH + 'px';
       rinkWrap.style.height = stageW + 'px';
       rinkWrap.style.top = '50%';
@@ -1668,18 +1652,18 @@
   }
   function draw() {
     const _tDraw = bench?.rec ? performance.now() : 0;
-    if (layoutDirty && !fieldView.field) {
-      const w0 = fieldView.canvas.clientWidth, h0 = fieldView.canvas.clientHeight;
+    if (state.layoutDirty && !state.fieldView.field) {
+      const w0 = state.fieldView.canvas.clientWidth, h0 = state.fieldView.canvas.clientHeight;
       fitStadium();
-      renderWidth = fieldView.canvas.clientWidth; renderHeight = fieldView.canvas.clientHeight;
-      if (renderWidth !== w0 || renderHeight !== h0) { deviceWidth = 0; deviceHeight = 0; }
+      state.renderWidth = state.fieldView.canvas.clientWidth; state.renderHeight = state.fieldView.canvas.clientHeight;
+      if (state.renderWidth !== w0 || state.renderHeight !== h0) { state.deviceWidth = 0; state.deviceHeight = 0; }
       measureField();
-      layoutDirty = false;
+      state.layoutDirty = false;
     }
-    if (!fieldView.field) positionSpinControl();
+    if (!state.fieldView.field) positionSpinControl();
     themeColors = presenter.getThemeColors();
     presenter.drawScene();
-    if (!fieldView.field) {
+    if (!state.fieldView.field) {
       updateFoulInfo();
       updateAimLoupe();
     }
@@ -1713,24 +1697,24 @@
     state.cast.shown = [];
   }
   function castTo(away) {
-    const bodies = fieldView.bodies;
+    const bodies = state.fieldView.bodies;
     if (state.cast && state.cast.bodies !== bodies) { cancelAnimationFrame(state.cast.frame); castHome(); state.cast = null; }
     if (!state.cast) {
-      if (away === !!fieldView.castHidden) return;
+      if (away === !!state.fieldView.castHidden) return;
       state.cast = { bodies, home: bodies.map(b => ({ x: b.x, y: b.y, rotation: b.rotation })), shown: [], t: away ? 0 : 1, frame: 0 };
     }
     cancelAnimationFrame(state.cast.frame);
-    fieldView.castHidden = false; rinkWrap.classList.remove('cast-away');
+    state.fieldView.castHidden = false; rinkWrap.classList.remove('cast-away');
     let last = performance.now();
     const step = now => {
       if (!state.cast) return;
-      if (fieldView.bodies !== state.cast.bodies) { castTo(away); draw(); return; }
+      if (state.fieldView.bodies !== state.cast.bodies) { castTo(away); draw(); return; }
       const moved = reducedMotion.matches ? 1 : Math.min(.1, (now - last) / 1000) / CAST_SECONDS;
       last = now;
       state.cast.t = away ? Math.min(1, state.cast.t + moved) : Math.max(0, state.cast.t - moved);
       if (away ? state.cast.t < 1 : state.cast.t > 0) { castPose(state.cast.t); draw(); state.cast.frame = requestAnimationFrame(step); return; }
       castHome(); state.cast = null;
-      fieldView.castHidden = away; rinkWrap.classList.toggle('cast-away', away);
+      state.fieldView.castHidden = away; rinkWrap.classList.toggle('cast-away', away);
       draw();
     };
     step(last);
@@ -1908,10 +1892,10 @@
     }
     gameAudio()?.getAudioContext();
     if (state.phase === 'goal') {
-      if (state.postGoal) { if (state.postGoal.sim) P.stop(state.postGoal.sim); P.stop(fieldView.bodies); state.postGoal = null; }
+      if (state.postGoal) { if (state.postGoal.sim) P.stop(state.postGoal.sim); P.stop(state.fieldView.bodies); state.postGoal = null; }
       stopFanfare(); gameAudio()?.stop();
       endGoalReplay();
-      fieldView.bodies = kickoff(); state.turn++; state.phase = 'plan'; resetPlans(); say('Kickoff. Plan your next launches.');
+      state.fieldView.bodies = kickoff(); state.turn++; state.phase = 'plan'; resetPlans(); say('Kickoff. Plan your next launches.');
       saveActiveMatch();
       draw(); return;
     }
@@ -1920,7 +1904,7 @@
     closeFirstTurnGuide(true);
     const generation = state.cpuGeneration;
     stopGuardSettle();
-    fieldEffects.guardSetTimes?.clear();
+    state.fieldEffects.guardSetTimes?.clear();
     state.phase = 'cpu-wait'; state.drag = null; sync(); say('CPU is finishing its plan…');
     await state.cpuReady;
     if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
@@ -1928,16 +1912,16 @@
     gameAudio()?.stop();
     state.drag = null;
     const layout = matchLayout();
-    const userPlans = ububallMatch.validatePlans(state.plans.map((p, i) => ({ ...p, superArm: Boolean(fieldView.bodies[i]?.superArm || p.superArm) })), layout.counts[0]);
+    const userPlans = ububallMatch.validatePlans(state.plans.map((p, i) => ({ ...p, superArm: Boolean(state.fieldView.bodies[i]?.superArm || p.superArm) })), layout.counts[0]);
     const cpuPlans = ububallMatch.validatePlans(state.cpu, layout.counts[1]);
     const turnPlans = [...userPlans, ...cpuPlans];
-    fieldView.bodies.slice(0, layout.counts[0]).forEach(b => { b.superArm = false; });
+    state.fieldView.bodies.slice(0, layout.counts[0]).forEach(b => { b.superArm = false; });
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
     if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
     saveActiveMatch({ bodies: state.simBodies, turnPlans });
-    ububallMatch.physics(P, fieldView.rules).startTurn(state.simBodies, turnPlans, liveFx.super, liveFx.launch);
+    ububallMatch.physics(P, state.fieldView.rules).startTurn(state.simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(state.simBodies, 0);
-    elapsed = accumulator = 0; state.phase = 'play'; sync(); say('Turn in motion…');
+    state.elapsed = state.accumulator = 0; state.phase = 'play'; sync(); say('Turn in motion…');
     if (!state.demo && state.shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
   };
   const { cancelScheduledSave, flushScheduledSave, scheduleSaveActiveMatch } = bindSpinSlider({ state });
@@ -1948,7 +1932,7 @@
       const nextSpin = Math.max(-1, Math.min(1, Math.round((prevSpin + delta) * 10) / 10));
       state.plans[state.selected].spin = nextSpin; state.plans[state.selected].guard = false;
       if (Math.abs(nextSpin - prevSpin) > 1e-4) {
-        const b = fieldView.bodies[state.selected];
+        const b = state.fieldView.bodies[state.selected];
         const center = (Math.abs(prevSpin) > 0.005 && Math.abs(nextSpin) <= 0.005) || (prevSpin * nextSpin < 0);
         gameAudio()?.playSpinTick?.(b ? { spin: center ? 0 : nextSpin, center, x: b.x, y: b.y } : { spin: center ? 0 : nextSpin, center });
       }
@@ -1971,14 +1955,14 @@
       presenter.pruneGuardSetTimes?.();
       return;
     }
-    const active = presenter.pruneGuardSetTimes ? presenter.pruneGuardSetTimes() : Boolean(fieldEffects.guardSetTimes?.size);
+    const active = presenter.pruneGuardSetTimes ? presenter.pruneGuardSetTimes() : Boolean(state.fieldEffects.guardSetTimes?.size);
     draw();
     if (active && presenter.pruneGuardSetTimes?.() && typeof requestAnimationFrame === 'function') {
       guardSettleRaf = requestAnimationFrame(animateGuardSettle);
     }
   }
   function toggleGuard(i) {
-    if (fieldView.rules.settings.mechanics?.guard.enabled === false) return;
+    if (state.fieldView.rules.settings.mechanics?.guard.enabled === false) return;
     if (!knobEditable(i)) return;
     const nextGuard = !state.plans[i].guard;
     state.plans[i] = { ...state.plans[i], guard: nextGuard };
@@ -1993,7 +1977,7 @@
   $('shot-reset').onclick = () => {
     if (!knobEditable(state.selected)) return;
     state.plans[state.selected] = idlePlan();
-    fieldView.bodies[state.selected].superArm = false;
+    state.fieldView.bodies[state.selected].superArm = false;
     sync(); draw();
     saveActiveMatch();
   };
@@ -2481,7 +2465,7 @@
       window.ubuAudio.setSoundVolume?.(soundVolume / 100);
       window.ubuAudio.setMusicVolume?.(musicVolume / 100);
       window.ubuAudio.setAudioMode?.(audioMode);
-      window.ubuAudio.setOrientation?.(fieldView.portrait);
+      window.ubuAudio.setOrientation?.(state.fieldView.portrait);
     }
   }
 
@@ -2582,7 +2566,7 @@
       if (isSetupShot()) {
         const target = targetRinkFor(state.shot);
         if (state.cameraMove) state.pendingRinkOverride = target;
-        else { fieldView.rinkOverride = target; draw(); }
+        else { state.fieldView.rinkOverride = target; draw(); }
       }
     } finally {
       syncingSetupLineup = false;
@@ -2716,7 +2700,7 @@
   }
   // A resumed Ballistic match whose rules no model here covers asks before playing on against Ububall God.
   async function confirmResumedBallistic() {
-    if (state.cpuLevel !== 'ballistic' || await checkBallistic(fieldView.rules).catch(() => false) || state.cpuLevel !== 'ballistic') return;
+    if (state.cpuLevel !== 'ballistic' || await checkBallistic(state.fieldView.rules).catch(() => false) || state.cpuLevel !== 'ballistic') return;
     const dialog = gameUi.blocking({
       title: 'Ballistic unavailable',
       message: 'This match was against Ballistic, but no Ballistic model on this device covers its rules. Continue the match against Ububall God?',
@@ -2917,14 +2901,14 @@
   // A modal pauses the simulation; cancelling preserves the current turn.
   const hudSuperBtn = $('stadium-super-btn');
   gameUi.dropdown($('super-info'), $('super-info-panel'), { align: 'end', prepare: () => {
-    const ability = fieldView.bodies[state.selected]?.equippedSuper || P.SUPERS[0];
+    const ability = state.fieldView.bodies[state.selected]?.equippedSuper || P.SUPERS[0];
     $('super-info-name').textContent = ability.displayName || ability.name;
     $('super-info-description').textContent = ability.desc;
   } });
   if (hudSuperBtn) {
     hudSuperBtn.onclick = () => {
-      const b = fieldView.bodies[state.selected];
-      if (!classicMode() && b && ububallMatch.superAvailable(ububallMatch.physics(P, fieldView.rules), b) && knobEditable(state.selected)) {
+      const b = state.fieldView.bodies[state.selected];
+      if (!classicMode() && b && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b) && knobEditable(state.selected)) {
         b.superArm = !b.superArm;
         dirtyPrediction();
         sync(); draw();
@@ -3130,7 +3114,7 @@
     if (isMatchShot()) fitOrientation();
     if (!restoredMatch && state.lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(state.lastCpuSetup));
     const initRink = targetRinkFor(state.shot);
-    if (initRink) { fieldView.rinkOverride = initRink; draw(); }
+    if (initRink) { state.fieldView.rinkOverride = initRink; draw(); }
   } else if (history.state?.match) {
     // Discord opens the friends queue. Online matches and watch links resume through their URLs.
     const { match, ...homeState } = history.state;
@@ -3140,7 +3124,7 @@
     if (document.hidden) {
       stopGuardSettle();
       flushScheduledSave();
-    } else if (state.phase === 'plan' && fieldEffects.guardSetTimes?.size) {
+    } else if (state.phase === 'plan' && state.fieldEffects.guardSetTimes?.size) {
       if (!reducedMotion.matches && presenter.pruneGuardSetTimes?.()) {
         if (!guardSettleRaf && typeof requestAnimationFrame === 'function') {
           guardSettleRaf = requestAnimationFrame(animateGuardSettle);
@@ -3150,44 +3134,44 @@
       }
     }
     updateLocalPlanClock(localPlayBlocked());
-    lastTime = 0; accumulator = 0;
+    state.lastTime = 0; state.accumulator = 0;
   });
   reducedMotion.addEventListener?.('change', () => {
     if (!reducedMotion.matches) return;
     stopGuardSettle();
-    if (fieldEffects.guardSetTimes?.size) {
-      fieldEffects.guardSetTimes.clear();
+    if (state.fieldEffects.guardSetTimes?.size) {
+      state.fieldEffects.guardSetTimes.clear();
       if (state.phase === 'plan') draw();
     }
   });
   const ro = new ResizeObserver(entries => {
     gameUi.updateScale?.();
     for (const entry of entries) {
-      if (entry.target === fieldView.canvas) {
+      if (entry.target === state.fieldView.canvas) {
         const box = entry.devicePixelContentBoxSize?.[0];
-        deviceWidth = box ? box.inlineSize : 0;
-        deviceHeight = box ? box.blockSize : 0;
+        state.deviceWidth = box ? box.inlineSize : 0;
+        state.deviceHeight = box ? box.blockSize : 0;
       }
     }
-    layoutDirty = true;
+    state.layoutDirty = true;
     draw();
   });
-  try { ro.observe(fieldView.canvas, { box: 'device-pixel-content-box' }); } catch { ro.observe(fieldView.canvas); }
+  try { ro.observe(state.fieldView.canvas, { box: 'device-pixel-content-box' }); } catch { ro.observe(state.fieldView.canvas); }
   if (stadium) ro.observe(stadium);
   if (stageArea) ro.observe(stageArea);
   if ($('collection-world')) ro.observe($('collection-world'));
   ro.observe($('field-spin')); // Its size places it; it has none until first shown.
-  const resizeField = () => { gameUi.updateScale?.(); fitSetupShot(); layoutDirty = true; draw(); };
+  const resizeField = () => { gameUi.updateScale?.(); fitSetupShot(); state.layoutDirty = true; draw(); };
   const flushCollectionScroll = () => {
     state.collectionScrollRaf = 0;
     if (state.shot !== 'collection' || state.collectionRotateHold || bench?.flags.noCollectionScrollDraw) return;
-    if (!layoutDirty && collectionLayout && fieldView.collectionPortrait) {
+    if (!state.layoutDirty && collectionLayout && state.fieldView.collectionPortrait) {
       const { stageW, shownH, wrapH, stageDocTop, stickyTop } = collectionLayout;
       const scrollTop = window.scrollY || window.pageYOffset || 0;
       const offsetPx = Math.max(0, Math.min(shownH - wrapH, scrollTop + stickyTop - stageDocTop));
       const nextViewTop = 600 * (offsetPx / stageW);
-      if (Math.abs(nextViewTop - fieldView.collectionPortrait.viewTop) < 0.01) return;
-      fieldView.collectionPortrait.viewTop = nextViewTop;
+      if (Math.abs(nextViewTop - state.fieldView.collectionPortrait.viewTop) < 0.01) return;
+      state.fieldView.collectionPortrait.viewTop = nextViewTop;
     }
     draw();
   };
@@ -3219,7 +3203,7 @@
     const topSide = angle === 270 || angle === -90 ? 'right' : 'left';
     const side = sidebarSide === 'left' || sidebarSide === 'right' ? sidebarSide : topSide;
     stadium.dataset.controlsSide = side;
-    layoutDirty = true;
+    state.layoutDirty = true;
     setSettingPill(sidebarSetting, side);
   }
   sidebarSetting.onclick = e => {
@@ -3242,7 +3226,7 @@
     state.demoLevels = Math.random() < .5 ? ['hard', 'medium'] : ['medium', 'hard'];
     demoGame++; hideFinger(); newMatch(false, team);
     $('home-label').textContent = 'Saffron'; $('opponent-label').textContent = 'Amethyst';
-    showMode(fieldView.rules);
+    showMode(state.fieldView.rules);
   }
   function startDemo() {
     if (state.demo || !isHomeShot() || matchInProgress() || state.online?.active) return;
@@ -3281,7 +3265,7 @@
   // the player's own ubus arrive after sign-in), it stops and the loop starts the new turn's.
   async function demoPlanTurn(run) {
     const game = demoGame, t = state.turn, current = () => game === demoGame && state.phase === 'plan' && state.turn === t;
-    const planning = demoClient.plan({ version: ububallMatch.VERSION, rules: fieldView.rules, bodies: state.simBodies, stats: state.stats, scores: state.scores, turn: state.turn, fouls: state.fouls, clock: state.matchTicks, roundTurns: state.roundTurns, play: ububallMatch.newPlay(state.play, matchLayout().skaters) },
+    const planning = demoClient.plan({ version: ububallMatch.VERSION, rules: state.fieldView.rules, bodies: state.simBodies, stats: state.stats, scores: state.scores, turn: state.turn, fouls: state.fouls, clock: state.matchTicks, roundTurns: state.roundTurns, play: ububallMatch.newPlay(state.play, matchLayout().skaters) },
       { level: state.demoLevels[0], seed: state.turn }, 0);
     await planBanner; await demoWait(run, 600);
     const result = await planning;
@@ -3309,13 +3293,13 @@
       getState: () => ({
         shot: state.shot,
         phase: state.phase,
-        canvasW: fieldView.canvas.width,
-        canvasH: fieldView.canvas.height,
-        cssW: fieldView.canvas.clientWidth,
-        cssH: fieldView.canvas.clientHeight,
+        canvasW: state.fieldView.canvas.width,
+        canvasH: state.fieldView.canvas.height,
+        cssW: state.fieldView.canvas.clientWidth,
+        cssH: state.fieldView.canvas.clientHeight,
         ...(presenter.getRendererInfo ? presenter.getRendererInfo() : {})
       }),
-      markDirty: () => { layoutDirty = true; dirtyPrediction(); draw(); },
+      markDirty: () => { state.layoutDirty = true; dirtyPrediction(); draw(); },
       prepareRoster() {
         stopDemo();
         cpuClient.cancel(); cpuClient.dispose?.();
@@ -3344,8 +3328,8 @@
         state.roster = entries.slice(0, 3);
         state.draft = [...state.roster];
         state.cpuTeam = entries.slice(3, 6);
-        fieldView.entries = [...entries];
-        fieldView.mode = 'standard'; fieldView.rules = ububallRules.builtIn('standard');
+        state.fieldView.entries = [...entries];
+        state.fieldView.mode = 'standard'; state.fieldView.rules = ububallRules.builtIn('standard');
         state.stats = entries.map(e => ({ ...e.model.stats }));
         buildTeam();
       },
@@ -3356,12 +3340,12 @@
         stopDemo();
         cancelActiveCamera();
         state.shot = 'match';
-        fieldView.rinkOverride = null;
+        state.fieldView.rinkOverride = null;
         if (document.body?.dataset) document.body.dataset.shot = 'match';
-        fieldView.castHidden = false;
+        state.fieldView.castHidden = false;
         rinkWrap.classList.remove('cast-away');
         fitOrientation();
-        layoutDirty = true;
+        state.layoutDirty = true;
       },
       async startScenario(kind) {
         if (kind === 'collectionCold' || kind === 'collectionWarm') {
@@ -3404,7 +3388,7 @@
           state.simBodies.slice(0, 6).forEach((b, i) => {
             ububallMatch.applyStats(P, b, state.stats[i], ububallRules.builtIn('standard'));
             b.meter = 40;
-            b.equippedSuper = fieldView.entries[i].equippedSuper;
+            b.equippedSuper = state.fieldView.entries[i].equippedSuper;
           });
           const turnPlans = [
             { angle: 0.15, power: 0.55, spin: 0, guard: false, superArm: false },
@@ -3417,9 +3401,9 @@
           state.play = ububallMatch.newPlay(); state.tally = ububallMatch.newTally(); state.fouls = ububallMatch.newFouls();
           P.startTurn(state.simBodies, turnPlans, liveFx.super);
           syncViewBodies(state.simBodies, 0);
-          elapsed = accumulator = 0; state.phase = 'play';
+          state.elapsed = state.accumulator = 0; state.phase = 'play';
           sync(); draw();
-          return () => { if (state.phase !== 'play') { state.phase = 'play'; elapsed = 0.1; } };
+          return () => { if (state.phase !== 'play') { state.phase = 'play'; state.elapsed = 0.1; } };
         }
 
         if (kind === 'chaos' || kind === 'celebration') {
@@ -3429,7 +3413,7 @@
             b.x = coords[i][0]; b.y = coords[i][1];
             ububallMatch.applyStats(P, b, state.stats[i], ububallRules.builtIn('standard'));
             b.meter = 100;
-            b.equippedSuper = fieldView.entries[i].equippedSuper;
+            b.equippedSuper = state.fieldView.entries[i].equippedSuper;
           });
           const turnPlans = [
             { angle: 0.12, power: 1.0, spin: 0.95, guard: false, superArm: true },
@@ -3450,24 +3434,24 @@
             syncViewBodies(state.simBodies, 0);
             presenter.recordTrails();
             presenter.emitSkaterEffects(1 / 60);
-            presenter.sparkBall(fieldView.bodies[6], 1 / 60);
-            presenter.burnIce(fieldView.bodies[6]);
+            presenter.sparkBall(state.fieldView.bodies[6], 1 / 60);
+            presenter.burnIce(state.fieldView.bodies[6]);
             presenter.updateEffects(1 / 60);
           }
           state.simBodies[6].onFire = true; state.simBodies[6].fireTicks = 720; state.simBodies[6].pace = 3;
-          fieldEffects.fireWarp = { x: fieldView.bodies[6].x, y: fieldView.bodies[6].y, nx: 1, ny: 0, life: 2.5, duration: 2.5, ubuIndex: 0 };
-          elapsed = 0.2; accumulator = 0; state.phase = 'play';
+          state.fieldEffects.fireWarp = { x: state.fieldView.bodies[6].x, y: state.fieldView.bodies[6].y, nx: 1, ny: 0, life: 2.5, duration: 2.5, ubuIndex: 0 };
+          state.elapsed = 0.2; state.accumulator = 0; state.phase = 'play';
           if (kind === 'celebration') {
             state.playSegments = [{ bodies: structuredClone(state.simBodies), plans: turnPlans, ticks: 200, saves: [], stops: [] }];
-            state.scoringPlayer = fieldView.bodies[0];
-            presenter.celebrate(0, fieldView.bodies[6], 'BLAZING GOAL!', fieldView.bodies[0]);
+            state.scoringPlayer = state.fieldView.bodies[0];
+            presenter.celebrate(0, state.fieldView.bodies[6], 'BLAZING GOAL!', state.fieldView.bodies[0]);
             presenter.lightNet(0);
             startGoalReplay();
             return null;
           }
           sync(); draw();
           return () => {
-            if (state.phase !== 'play') { state.phase = 'play'; elapsed = 0.2; }
+            if (state.phase !== 'play') { state.phase = 'play'; state.elapsed = 0.2; }
             state.simBodies[6].onFire = true; state.simBodies[6].fireTicks = 600; state.simBodies[6].pace = 3;
             if (Math.hypot(state.simBodies[6].vx, state.simBodies[6].vy) < 350) { state.simBodies[6].vx = 620; state.simBodies[6].vy = -210; }
           };
@@ -3478,7 +3462,7 @@
           state.simBodies.slice(0, 6).forEach((b, i) => {
             ububallMatch.applyStats(P, b, state.stats[i], ububallRules.builtIn('standard'));
             b.meter = 100; b.superArm = i < 2;
-            b.equippedSuper = fieldView.entries[i].equippedSuper;
+            b.equippedSuper = state.fieldView.entries[i].equippedSuper;
           });
           syncViewBodies(state.simBodies, 0);
           state.fouls = ububallMatch.newFouls();
@@ -3492,7 +3476,7 @@
           ];
           state.recording = ububallReplay.create({
             mode: 'standard', names: ['You', 'CPU'],
-            ubus: fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper.id }))
+            ubus: state.fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper.id }))
           });
           for (let t = 1; t <= 30; t++) {
             const entry = ububallReplay.addTurn(state.recording, { turn: t, scores: [2, 2], fouls: state.fouls, bodies: state.simBodies, plans: [...state.plans, ...state.plans] });
