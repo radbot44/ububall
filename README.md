@@ -16,7 +16,7 @@ Run `npm run dev` to open the local Worker at http://127.0.0.1:8790/. Setup and 
 
 Install updates and deploy with **`.\install.ps1`** from either your local source checkout or the deployment copy at `ubumint-cloudflare`. The installed copy automatically forwards to the source checkout. It copies the current source into sibling `ubumint-cloudflare`, installs dependencies, runs both test suites and deploys. Use **`.\install.ps1 -DryRun`** to check everything without uploading. Local settings and existing mint keys live outside either checkout in **`%LOCALAPPDATA%\ubumint\settings.json`**; reinstalling code does not replace them. No stashing or editing tracked Wrangler files is needed. For first-time setup, see [first setup](docs/worker.md#first-setup-and-updates). Both test commands use the compact dot reporter.
 
-To install updates and start a fresh mint, use `.\install.ps1 -ResetMint`; to reset only the installed mint, run `.\deploy.ps1 -ResetMint` from the deployment folder. This explicitly replaces the mint identity/keys and session secret, selecting a fresh registry starting at serial 1 while preserving the domain, Discord credentials and allowance. Previous registry Durable Object storage is retained separately. See [reset details](docs/worker.md#fresh-mint-reset).
+To install updates and start a fresh mint, use `.\install.ps1 -ResetMint`; to reset only the installed mint, run `.\deploy.ps1 -ResetMint` from the deployment folder. This explicitly replaces the mint identity/keys and session secret, selecting a fresh registry starting at serial 1 while preserving the domain, Discord credentials and allowance. Previous registry Durable Object storage is retained separately and recorded in `RETIRED_MINT_IDS` so self-service account deletion scrubs retired registries as well. See [reset details](docs/worker.md#fresh-mint-reset).
 
 ## DNA, naming and file formats
 
@@ -40,3 +40,7 @@ Run tests with:
 - `npm run test:worker`: runs isolated Cloudflare Worker runtime integration tests against ephemeral local storage.
 
 CPU search and difficulty presets: [CPU planning](docs/cpu-simulation.md). Reproducible match experiments, benchmarks and model training: [CPU experiments](docs/cpu-experiments.md). Run `npm run test:cpu` for focused checks or `npm run sim:cpu -- --scenarios --a hard` for tactical diagnostics.
+
+## License and legal
+
+Source code in this repository is licensed under the [GNU Affero General Public License v3.0](LICENSE). Hosted service terms and data practices are documented in [TERMS_OF_SERVICE.md](TERMS_OF_SERVICE.md) and [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
