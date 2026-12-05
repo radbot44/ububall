@@ -679,34 +679,47 @@
       v.drawImage(scorebug.layer, 0, 0);
     }
 
-    async function encodeAudio(buffer, length) {
+    // `until` wraps each wait so a cancelled export stops waiting; `onProgress` gets 0..1.
+    async function encodeAudio(buffer, length, { until = p => p, onProgress = null } = {}) {
       if (!buffer || !AudioEncoder) return null;
       const mp4 = getMp4();
       const rate = buffer.sampleRate;
       for (const [codec, bitrate, frame] of [['mp4a.40.2', 160000, 1024], ['opus', 128000, 960]]) {
         const config = { codec, bitrate, sampleRate: rate, numberOfChannels: 2 };
-        if (!(await AudioEncoder.isConfigSupported(config).catch(() => ({}))).supported) continue;
+        if (!(await until(AudioEncoder.isConfigSupported(config).catch(() => ({})))).supported) continue;
         const samples = [];
-        let description = null, failure = null;
+        let description = null, failure = null, encoded = 0;
         const encoder = new AudioEncoder({
           error: error => { failure = error; },
           output: (chunk, meta) => {
             if (meta?.decoderConfig?.description) description = ownBytes(meta.decoderConfig.description);
             const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
             samples.push({ data, duration: chunk.duration ? Math.round(chunk.duration * rate / 1e6) : frame });
+            encoded = Math.max(encoded, (chunk.timestamp + (chunk.duration || 0)) * rate / 1e6);
           }
         });
-        encoder.configure(config);
-        const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
-        const chunkBuf = new Float32Array(4800 * 2);
-        for (let at = 0; at < length; at += 4800) {
-          const n = Math.min(4800, length - at);
-          const data = n === 4800 ? chunkBuf : chunkBuf.subarray(0, n * 2);
-          data.set(left.subarray(at, at + n)); data.set(right.subarray(at, at + n), n);
-          const audio = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(at * 1e6 / rate), data });
-          encoder.encode(audio); audio.close();
+        try {
+          encoder.configure(config);
+          const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+          const chunkBuf = new Float32Array(4800 * 2);
+          for (let at = 0; at < length && !failure; at += 4800) {
+            const n = Math.min(4800, length - at);
+            const data = n === 4800 ? chunkBuf : chunkBuf.subarray(0, n * 2);
+            data.set(left.subarray(at, at + n)); data.set(right.subarray(at, at + n), n);
+            const audio = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(at * 1e6 / rate), data });
+            encoder.encode(audio); audio.close();
+            if (encoder.encodeQueueSize > 20) {
+              await until(new Promise(resolve => {
+                encoder.addEventListener('dequeue', resolve, { once: true });
+                setTimeout(resolve, 3000);
+              }));
+              onProgress?.(Math.min(1, encoded / length));
+            }
+          }
+          if (!failure) await until(encoder.flush());
+        } finally {
+          if (encoder.state !== 'closed') encoder.close();
         }
-        await encoder.flush(); encoder.close();
         if (failure) throw failure;
         const opus = codec === 'opus';
         return {
@@ -722,6 +735,11 @@
       const dialog = $('export-dialog'), status = $('export-status'), progress = $('export-progress'), close = $('export-close');
       videoCancelled = false; exportingVideo = true; progress.value = 0; progress.hidden = false; status.textContent = 'Preparing…';
       let session = null, out = null, encoder = null, blob = null, stopAudio = null;
+      // Cancel ends every wait below, including the sound render and encode, which cannot be aborted.
+      let abort = null;
+      const aborted = new Promise(resolve => { abort = resolve; });
+      const until = promise => Promise.race([promise, aborted.then(() => { throw new Error('cancelled'); })]);
+      cancelVideo = () => abort();
       try {
         if (!getMp4() && window?.loadMp4Script) await window.loadMp4Script();
         const mp4 = getMp4();
@@ -736,7 +754,7 @@
                   bitrateMode, framerate: profile.fps, latencyMode: 'quality', hardwareAcceleration,
                   avc: { format: 'avc' }
                 };
-                if ((await VideoEncoder.isConfigSupported(option).catch(() => ({}))).supported) {
+                if ((await until(VideoEncoder.isConfigSupported(option).catch(() => ({})))).supported) {
                   config = option; vid = profile; break search;
                 }
               }
@@ -745,7 +763,7 @@
         }
         if (!videoCancelled && !config) { status.textContent = 'This browser cannot encode MP4 video.'; progress.hidden = true; close.textContent = 'Close'; return; }
         const skaters = getSkaters() || [];
-        if (!videoCancelled) await Promise.all([videoLogo(), ensureDisplayFont(), ...skaters.map(node => node?.firstChild?.decode?.().catch(() => {}))]);
+        if (!videoCancelled) await until(Promise.all([videoLogo(), ensureDisplayFont(), ...skaters.map(node => node?.firstChild?.decode?.().catch(() => {}))]));
         if (!videoCancelled) {
           session = createReplaySession(slice.replay, {
             file: slice.file,
@@ -758,7 +776,7 @@
           session.videoSpec = vid;
           session.videoField = videoField(session.rink, vid);
           session.field = { width: Math.round(session.videoField.width), height: Math.round(session.videoField.height) };
-          if (ensureEntrySprites) await ensureEntrySprites(session.entries);
+          if (ensureEntrySprites) await until(ensureEntrySprites(session.entries));
           const holdFrames = Math.ceil(VIDEO.hold * vid.fps), rate = 48000;
           const frameBudget = 1 + holdFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
@@ -775,7 +793,7 @@
           let v = null;
           let description = null, failure = null, wakeQueue = null;
           const wake = () => { if (wakeQueue) { const fn = wakeQueue; wakeQueue = null; fn(); } };
-          cancelVideo = wake;
+          cancelVideo = () => { abort(); wake(); };
           encoder = new VideoEncoder({
             error: error => { failure = error; wake(); },
             output: (chunk, meta) => {
@@ -799,7 +817,12 @@
             videoDone = true;
             pump();
           };
-          for (let mark = 1; mark < offline.length / rate; mark++) offline.suspend(mark).then(() => { waiting = mark; pump(); }, () => {});
+          const audioSeconds = offline.length / rate;
+          for (let mark = 1; mark < audioSeconds; mark++) offline.suspend(mark).then(() => {
+            waiting = mark;
+            if (videoDone && !videoCancelled) progress.value = .9 + .05 * mark / audioSeconds;
+            pump();
+          }, () => {});
           const rendering = offline.startRendering();
           rendering?.catch?.(() => {});
           gameAudio()?.stop?.();
@@ -859,12 +882,16 @@
               await yieldTask();
             }
           }
-          if (!videoCancelled && !failure) await encoder.flush();
+          if (!videoCancelled && !failure) await until(encoder.flush());
           if (failure) throw failure;
           if (!videoCancelled) {
             stopAudio();
             status.textContent = 'Mixing sound…';
-            const audio = await encodeAudio(await rendering, Math.round(frames / vid.fps * rate));
+            const mixed = await until(rendering);
+            status.textContent = 'Encoding sound…';
+            const audio = await encodeAudio(mixed, Math.round(frames / vid.fps * rate), {
+              until, onProgress: done => { progress.value = .95 + .05 * done; }
+            });
             if (!videoCancelled) {
               blob = new Blob(mp4.write({ width: vid.width, height: vid.height, timescale: 90000, description, samples }, audio), { type: 'video/mp4' });
               if (!audio) status.textContent = 'This browser cannot encode sound, so the video is silent.';
@@ -872,7 +899,7 @@
           }
         }
       } catch (error) {
-        status.textContent = `The video could not be made: ${error.message}`;
+        if (!videoCancelled) status.textContent = `The video could not be made: ${error.message}`;
       } finally {
         cancelVideo = null;
         stopFanfare();
