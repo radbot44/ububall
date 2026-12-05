@@ -121,10 +121,10 @@ test('reservations exclude other owners, survive slot swaps, expire, and cannot 
   assert.throws(() => mint.offer({ owner: '345678901234567890', request: request(1) }), /unavailable/);
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_offers')[0].n, 2);
   await mint.issue({ owner, request: first.request, choice: first.choices[0].choice });
-  assert.deepEqual(mint.offer({ owner, request: request(2) }), second);
+  assert.deepEqual(mint.offer({ owner: other, request: request(2) }), second);
   mint.exec('UPDATE pack_offers SET expires=0 WHERE owner=?', other);
-  await assert.rejects(mint.issue({ owner, request: second.request, choice: second.choices[0].choice }), /expired/);
-  const renewed = mint.offer({ owner, request: request(2) });
+  await assert.rejects(mint.issue({ owner: other, request: second.request, choice: second.choices[0].choice }), /expired/);
+  const renewed = mint.offer({ owner: other, request: request(2) });
   assert.notEqual(renewed.choices[0].choice, second.choices[0].choice);
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM issued')[0].n, 5);
 });
