@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestHarness } from 'wrangler';
-import { login, callback, activityLogin, session as activitySession } from '../server/auth.mjs';
+import { login, callback, activityLogin, session as activitySession, revocationKey } from '../server/auth.mjs';
 import file from '../shared/ubu-file.js';
 import ubu from '../shared/ubu.js';
 import rules from '../shared/ububall-rules.js';
@@ -730,5 +730,415 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
       if (lastStatus === 429) break;
     }
     assert.equal(lastStatus, 429);
+  });
+
+  await t.test('hosted /terms and /privacy routes render legal pages, redirect .html, and guard account deletion', async () => {
+    const termsRedirect = await fetch('/terms.html?from=app', { redirect: 'manual' });
+    assert.equal(termsRedirect.status, 301);
+    const termsLoc = new URL(termsRedirect.headers.get('Location'));
+    assert.equal(termsLoc.pathname, '/terms');
+    assert.equal(termsLoc.search, '?from=app');
+
+    const privacyRedirect = await fetch('/privacy.html', { redirect: 'manual' });
+    assert.equal(privacyRedirect.status, 301);
+    assert.equal(new URL(privacyRedirect.headers.get('Location')).pathname, '/privacy');
+
+    const termsRes = await fetch('/terms');
+    assert.equal(termsRes.status, 200);
+    const termsHtml = await termsRes.text();
+    assert.match(termsHtml, /Terms of Service/);
+    assert.match(termsHtml, /href="\/privacy#privacy-requests-and-account-deletion"[^>]*data-legal="privacy"/);
+    assert.doesNotMatch(termsHtml, /<a [^>]*><a /);
+
+    const privacyRes = await fetch('/privacy');
+    assert.equal(privacyRes.status, 200);
+    const privacyHtml = await privacyRes.text();
+    assert.match(privacyHtml, /Privacy Policy/);
+    assert.match(privacyHtml, /id="privacy-requests-and-account-deletion"/);
+    assert.doesNotMatch(privacyHtml, /<a [^>]*><a /);
+
+    // Unauthenticated, guest, missing-CSRF, and malformed-body deletion requests are rejected.
+    assert.equal((await fetch('/api/account/delete', { method: 'POST' })).status, 401);
+    const guestStart = await fetch('/api/guest', { method: 'POST', headers: { Origin: env.ORIGIN } });
+    const guestCookie = guestStart.headers.get('Set-Cookie').split(';')[0];
+    const guestBody = await guestStart.json();
+    assert.equal((await fetch('/api/account/delete', {
+      method: 'POST',
+      headers: { Cookie: guestCookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': guestBody.csrf, 'Content-Type': 'application/json' },
+      body: '{}'
+    })).status, 403);
+    assert.equal((await fetch('/api/account/delete', {
+      method: 'POST',
+      headers: { Cookie: user.cookie, Origin: env.ORIGIN, 'Content-Type': 'application/json' },
+      body: '{}'
+    })).status, 403);
+    assert.equal((await fetch('/api/account/delete', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ extra: true })
+    })).status, 400);
+  });
+
+  await t.test('account deletion revokes multiple concurrent sessions and tokens server-side, resets account state, and never reuses serials', async () => {
+    const doomedId = '777777777777777777';
+    // Sign the same disposable Discord account in twice on web, plus once on mobile PKCE and once in an Activity.
+    const s1 = await signedIn(doomedId);
+    const s2 = await signedIn(doomedId);
+    assert.notEqual(s1.cookie, s2.cookie);
+    assert.notEqual(s1.csrf, s2.csrf);
+    const h1 = { Cookie: s1.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': s1.csrf, 'Content-Type': 'application/json' };
+    const h2 = { Cookie: s2.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': s2.csrf, 'Content-Type': 'application/json' };
+
+    const verifier = Buffer.alloc(32, 11).toString('base64url');
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    const challenge = Buffer.from(digest).toString('base64url');
+    const mobStart = await login(new Request(`${env.ORIGIN}/auth/discord?platform=android&challenge=${challenge}`), env);
+    const mobState = new URL(mobStart.headers.get('Location')).searchParams.get('state');
+    const mobCb = await callback(new Request(`${env.ORIGIN}/auth/callback?code=mob&state=${mobState}`, {
+      headers: { Cookie: mobStart.headers.get('Set-Cookie').split(';')[0] }
+    }), env, async url => Response.json(url.endsWith('/token') ? { access_token: 'tok', token_type: 'Bearer' } : { id: doomedId, global_name: 'DoomedMobile' }));
+    const mobTicket = new URL(mobCb.headers.get('Location')).hash.slice('#ticket='.length);
+    const mobExRes = await fetch('/api/auth/mobile', {
+      method: 'POST',
+      headers: { Origin: 'https://localhost', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: mobTicket, verifier })
+    });
+    assert.equal(mobExRes.status, 200);
+    const mobSession = await mobExRes.json();
+    const hMob = {
+      Origin: 'https://localhost',
+      Authorization: `Bearer ${mobSession.token}`,
+      'X-Ubu-CSRF': mobSession.csrf,
+      'Content-Type': 'application/json'
+    };
+
+    const actOrigin = 'https://123.discordsays.com';
+    const actRes = await activityLogin(new Request(env.ORIGIN + '/auth/activity', { headers: { Origin: actOrigin } }), env,
+      { code: 'fixture', instance: 'revocation-check' }, async url => Response.json(url.endsWith('/token')
+        ? { access_token: 'fixture', token_type: 'Bearer' }
+        : url.endsWith('/users/@me')
+          ? { id: doomedId, global_name: 'DoomedAct' }
+          : { application_id: '123', instance_id: 'revocation-check', users: [doomedId] }));
+    const actCookie = actRes.headers.get('Set-Cookie').split(';')[0];
+    const actBody = await (await fetch('/api/session', { headers: { Cookie: actCookie } })).json();
+    const hAct = { Cookie: actCookie, Origin: actOrigin, 'X-Ubu-CSRF': actBody.csrf, 'Content-Type': 'application/json' };
+
+    for (const checkHeaders of [{ Cookie: s1.cookie }, { Cookie: s2.cookie }, hMob, { Cookie: actCookie }]) {
+      const check = await fetch('/api/session', { headers: checkHeaders });
+      assert.equal(check.status, 200);
+      assert.equal((await check.json()).owner, doomedId);
+    }
+
+    // Populate collection (signup + daily starters), favorite, saved team, pending pack offer, and pre-deletion socket ticket.
+    assert.equal((await starter('signup', h1)).status, 200);
+    assert.equal((await starter('daily', h1)).status, 200);
+    const waitOffer = async (reqId, reqHeaders) => {
+      const deadline = Date.now() + 20000;
+      while (true) {
+        const res = await offer(reqId, reqHeaders);
+        if (res.status !== 503 || Date.now() >= deadline) return res;
+        await res.text();
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    };
+    const pendingRes = await waitOffer('doomed_pending_0001', h2);
+    assert.equal(pendingRes.status, 200);
+    const pendingOffer = await pendingRes.json();
+    assert.equal(pendingOffer.choices.length, 3);
+
+    const beforeCol = await (await fetch('/api/ubus', { headers: h2 })).json();
+    const serialsBefore = beforeCol.ubus.map(u => u.serial);
+    assert.equal(serialsBefore.length, 6);
+    assert.equal((await fetch('/api/favorites', {
+      method: 'POST', headers: h1, body: JSON.stringify({ serial: serialsBefore[0], favorite: true })
+    })).status, 200);
+    assert.equal((await fetch('/api/teams', {
+      method: 'POST',
+      headers: h1,
+      body: JSON.stringify({
+        teams: [{ name: 'DoomedLineup', slots: serialsBefore.slice(0, 3).map(serial => ({ serial, super: null })) }],
+        last: serialsBefore.slice(0, 3).map(serial => ({ serial, super: null }))
+      })
+    })).status, 200);
+    assert.equal((await (await fetch('/api/teams', { headers: h2 })).json()).teams.length, 1);
+
+    const preMatch = await (await fetch('/api/ububall', { method: 'POST', headers: hMob, body: JSON.stringify({ mode: 'standard' }) })).json();
+    const preTicketRes = await fetch(`/api/ububall/${preMatch.id}/socket-ticket`, { method: 'POST', headers: hMob, body: '{}' });
+    assert.equal(preTicketRes.status, 200);
+    const { ticket: preDeleteSocketTicket } = await preTicketRes.json();
+
+    // Delete account from session 1 only.
+    const delRes = await fetch('/api/account/delete', { method: 'POST', headers: h1, body: '{}' });
+    assert.equal(delRes.status, 200);
+    assert.deepEqual(await delRes.json(), { ok: true });
+    assert.match(delRes.headers.get('Set-Cookie') || '', /__Host-ubu-session=;.*Max-Age=0/);
+
+    // Both old web sessions (session 1 replayed AND session 2 untouched) are rejected server-side across all routes.
+    for (const staleHeaders of [h1, h2]) {
+      const sesRes = await fetch('/api/session', { headers: { Cookie: staleHeaders.Cookie } });
+      assert.equal(sesRes.status, 401);
+      assert.match(sesRes.headers.get('Set-Cookie') || '', /__Host-ubu-session=;.*Max-Age=0/);
+      assert.equal((await fetch('/api/ubus', { headers: staleHeaders })).status, 401);
+      assert.equal((await fetch('/api/teams', { headers: staleHeaders })).status, 401);
+      assert.equal((await fetch('/api/starter', { headers: staleHeaders })).status, 401);
+      assert.equal((await offer('stale_offer_attempt', staleHeaders)).status, 401);
+      assert.equal((await fetch('/api/session/refresh', { method: 'POST', headers: staleHeaders, body: '{}' })).status, 401);
+      assert.equal((await fetch('/api/ububall', { method: 'POST', headers: staleHeaders, body: JSON.stringify({ mode: 'standard' }) })).status, 401);
+    }
+    // Pre-deletion mobile Bearer token, Activity cookie, and match socket ticket are also rejected with 401.
+    assert.equal((await fetch('/api/session', { headers: hMob })).status, 401);
+    assert.equal((await fetch('/api/ubus', { headers: hMob })).status, 401);
+    assert.equal((await fetch('/api/session', { headers: { Cookie: actCookie } })).status, 401);
+    assert.equal((await fetch('/api/ububall/lobby', {
+      method: 'POST', headers: hAct, body: JSON.stringify({ action: 'join', instance: 'revocation-check', connection: crypto.randomUUID() })
+    })).status, 401);
+    assert.equal((await fetch(`/api/ububall/${preMatch.id}/socket?ticket=${encodeURIComponent(preDeleteSocketTicket)}`, {
+      headers: { Origin: 'https://localhost', Upgrade: 'websocket' }
+    })).status, 401);
+
+    // Reloading the Worker restarts Durable Object isolates while preserving SQLite storage; old sessions remain revoked.
+    await server.update(options => ({ workers: options.workers.map(w => ({ ...w, vars: { ...w.vars } })) }));
+    assert.equal((await fetch('/api/session', { headers: { Cookie: s1.cookie } })).status, 401);
+    assert.equal((await fetch('/api/session', { headers: { Cookie: s2.cookie } })).status, 401);
+
+    // Fresh sign-in by the same Discord user works while old sessions stay dead, starts empty, and never reuses serials.
+    const s3 = await signedIn(doomedId);
+    const h3 = { Cookie: s3.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': s3.csrf, 'Content-Type': 'application/json' };
+    assert.equal((await (await fetch('/api/session', { headers: { Cookie: s3.cookie } })).json()).owner, doomedId);
+    assert.equal((await fetch('/api/session', { headers: { Cookie: s1.cookie } })).status, 401);
+    assert.equal((await fetch('/api/session', { headers: { Cookie: s2.cookie } })).status, 401);
+
+    assert.deepEqual(await (await fetch('/api/ubus', { headers: h3 })).json(), { ubus: [], next: null });
+    assert.deepEqual(await (await fetch('/api/teams', { headers: h3 })).json(), { teams: [], last: null });
+    const freshStarter = await (await fetch('/api/starter', { headers: h3 })).json();
+    assert.equal(freshStarter.signup, true);
+    assert.equal(freshStarter.daily, true);
+
+    assert.equal((await starter('signup', h3)).status, 200);
+    assert.equal((await starter('daily', h3)).status, 200);
+    const freshOfferRes = await waitOffer('fresh_offer_after_1', h3);
+    assert.equal(freshOfferRes.status, 200);
+    const freshOffer = await freshOfferRes.json();
+    assert.equal(freshOffer.request, 'fresh_offer_after_1');
+    assert.notEqual(freshOffer.request, pendingOffer.request);
+    const freshMintRes = await select(freshOffer.request, freshOffer.choices[0].choice, h3);
+    assert.equal(freshMintRes.status, 200);
+
+    const afterCol = await (await fetch('/api/ubus', { headers: h3 })).json();
+    const serialsAfter = afterCol.ubus.map(u => u.serial);
+    assert.equal(serialsAfter.length, 11);
+    assert.equal(new Set([...serialsBefore, ...serialsAfter]).size, serialsBefore.length + serialsAfter.length);
+    for (const serial of serialsAfter) {
+      assert.equal(serialsBefore.includes(serial), false);
+    }
+  });
+
+  await t.test('deletion scrubs active and prior mint registries, clears queue/lobby/challenges, and leaves only expected match room fields until expiry', async () => {
+    const auditId = '888888888888888888';
+    const peerId = '999999999999999999';
+    const chalId = '878787878787878787';
+    const unlistedOldMintId = (await server.getWorker().getEnv()).MINT_ID;
+    const priorMintId = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+    const activeMintId = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+    const emptyRetiredMintId = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
+    const waitOffer = async (reqId, reqHeaders) => {
+      const deadline = Date.now() + 20000;
+      while (true) {
+        const res = await offer(reqId, reqHeaders);
+        if (res.status !== 503 || Date.now() >= deadline) return res;
+        await res.text();
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    };
+
+    async function populateOwnerInCurrentMint(reqPrefix, teamName) {
+      const ses = await signedIn(auditId);
+      const h = { Cookie: ses.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': ses.csrf, 'Content-Type': 'application/json' };
+      assert.equal((await starter('signup', h)).status, 200);
+      assert.equal((await starter('daily', h)).status, 200);
+      assert.equal((await waitOffer(reqPrefix + '_pend', h)).status, 200);
+      const serials = (await (await fetch('/api/ubus', { headers: h })).json()).ubus.map(u => u.serial).sort();
+      assert.equal(serials.length, 6);
+      assert.equal((await fetch('/api/favorites', {
+        method: 'POST', headers: h, body: JSON.stringify({ serial: serials[0], favorite: true })
+      })).status, 200);
+      assert.equal((await fetch('/api/teams', {
+        method: 'POST', headers: h,
+        body: JSON.stringify({
+          teams: [{ name: teamName, slots: serials.slice(0, 3).map(serial => ({ serial, super: null })) }],
+          last: serials.slice(0, 3).map(serial => ({ serial, super: null }))
+        })
+      })).status, 200);
+      return { h, serials };
+    }
+
+    // 1. Populate auditId in an older reset registry NOT listed in RETIRED_MINT_IDS (unlistedOldMintId).
+    await populateOwnerInCurrentMint('unlisted_old_01', 'UnlistedTeam');
+
+    // 2. Rotate to priorMintId, populate auditId via real HTTP endpoints, then rotate to activeMintId with RETIRED_MINT_IDS listing priorMintId.
+    await server.update(options => ({ workers: options.workers.map(w => ({ ...w,
+      vars: { ...w.vars, MINT_ID: priorMintId, BATCH_SIZE: '20' }
+    })) }));
+    const { serials: priorSerials } = await populateOwnerInCurrentMint('prior_mint_0001', 'PriorMintTeam');
+
+    await server.update(options => ({ workers: options.workers.map(w => ({ ...w,
+      vars: { ...w.vars, MINT_ID: activeMintId, RETIRED_MINT_IDS: `${priorMintId},${emptyRetiredMintId}`, BATCH_SIZE: '20' }
+    })) }));
+    const { h: hActive, serials: activeSerials } = await populateOwnerInCurrentMint('active_mint_001', 'ActiveMintTeam');
+
+    // 3. Create a standalone private invite match, a live paired Activity match, public queue entry, and pending lobby challenge.
+    const inviteMatch = await (await fetch('/api/ububall', {
+      method: 'POST', headers: hActive, body: JSON.stringify({ mode: 'standard' })
+    })).json();
+    assert.ok(inviteMatch.id);
+
+    const lobbyName = 'del-audit-lobby', actOrigin = 'https://123.discordsays.com';
+    async function joinActivityMember(id, displayName) {
+      const res = await activityLogin(new Request(env.ORIGIN + '/auth/activity', { headers: { Origin: actOrigin } }), env,
+        { code: 'fixture', instance: lobbyName }, async url => Response.json(url.endsWith('/token')
+          ? { access_token: 'fixture', token_type: 'Bearer' }
+          : url.endsWith('/users/@me')
+            ? { id, global_name: displayName, avatar: 'b'.repeat(32) }
+            : { application_id: '123', instance_id: lobbyName, users: [auditId, peerId, chalId] }));
+      const Cookie = res.headers.get('Set-Cookie').split(';')[0];
+      const ses = await (await fetch('/api/session', { headers: { Cookie } })).json();
+      const connection = crypto.randomUUID();
+      const memberHeaders = { Cookie, Origin: actOrigin, 'X-Ubu-CSRF': ses.csrf, 'X-Ubu-Connection': connection, 'Content-Type': 'application/json' };
+      const joined = await fetch('/api/ububall/lobby', {
+        method: 'POST', headers: memberHeaders, body: JSON.stringify({ action: 'join', instance: lobbyName, connection })
+      });
+      assert.equal(joined.status, 200);
+      return { id, connection, headers: memberHeaders };
+    }
+    const auditAct = await joinActivityMember(auditId, 'Audit Player');
+    const peerAct = await joinActivityMember(peerId, 'Peer Player');
+    const chalAct = await joinActivityMember(chalId, 'Challenge Player');
+
+    // chalId sends a challenge to peerAct AND enters public queue, then deletes account -> proves challenges + queue cleanup.
+    const chalWeb = await signedIn(chalId);
+    const hChalWeb = { Cookie: chalWeb.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': chalWeb.csrf, 'Content-Type': 'application/json' };
+    const sentChal = await (await fetch('/api/ububall/lobby', {
+      method: 'POST', headers: chalAct.headers,
+      body: JSON.stringify({ action: 'challenge', instance: lobbyName, connection: chalAct.connection, target: peerId })
+    })).json();
+    assert.equal(sentChal.challenges.length, 1);
+    assert.equal((await fetch('/api/ububall/queue', {
+      method: 'POST', headers: hChalWeb, body: JSON.stringify({ queue: 'public', action: 'enter' })
+    })).status, 200);
+    assert.equal((await fetch('/api/account/delete', { method: 'POST', headers: hChalWeb, body: '{}' })).status, 200);
+
+    // Pair auditAct + peerAct into a live match, connect WebSockets on both seats, start 'plan' phase, and place auditId into public queue.
+    assert.equal((await fetch('/api/ububall/lobby', {
+      method: 'POST', headers: auditAct.headers, body: JSON.stringify({ action: 'ready', instance: lobbyName, connection: auditAct.connection })
+    })).status, 200);
+    const pairedBody = await (await fetch('/api/ububall/lobby', {
+      method: 'POST', headers: peerAct.headers, body: JSON.stringify({ action: 'ready', instance: lobbyName, connection: peerAct.connection })
+    })).json();
+    const pairedMatchId = pairedBody.assignment;
+    assert.ok(pairedMatchId);
+    const pairedPath = '/api/ububall/' + pairedMatchId;
+    const auditJoin = await (await fetch(pairedPath + '/join', { method: 'POST', headers: auditAct.headers, body: '{}' })).json();
+    const auditSeat = auditJoin.seat;
+    await fetch(pairedPath + '/join', { method: 'POST', headers: peerAct.headers, body: '{}' });
+    const auditWsRes = await fetch(pairedPath + '/socket', { headers: { ...auditAct.headers, Upgrade: 'websocket' } });
+    assert.equal(auditWsRes.status, 101);
+    const auditWs = auditWsRes.webSocket;
+    const auditWsEnded = new Promise(resolve => auditWs.addEventListener('message', event => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'ended') resolve(msg);
+    }));
+    auditWs.accept();
+    const peerWsRes = await fetch(pairedPath + '/socket', { headers: { ...peerAct.headers, Upgrade: 'websocket' } });
+    assert.equal(peerWsRes.status, 101);
+    const peerWs = peerWsRes.webSocket;
+    peerWs.accept();
+    const hostAct = auditSeat === 0 ? auditAct : peerAct;
+    const startedState = await (await fetch(pairedPath + '/rules', {
+      method: 'POST', headers: hostAct.headers, body: JSON.stringify({ mode: 'classic', gameNumber: 0 })
+    })).json();
+    assert.equal(startedState.phase, 'plan');
+
+    assert.equal((await fetch('/api/ububall/queue', {
+      method: 'POST', headers: hActive, body: JSON.stringify({ queue: 'public', action: 'enter' })
+    })).status, 200);
+
+    // 4. Delete auditId and inspect everything left behind across active mint, prior mint, empty/unlisted mints, queue, and match rooms.
+    const auditDelRes = await fetch('/api/account/delete', { method: 'POST', headers: hActive, body: '{}' });
+    assert.equal(auditDelRes.status, 200);
+    assert.equal((await auditWsEnded).code, 4003);
+    try { auditWs.close(); } catch {}
+    try { peerWs.close(); } catch {}
+
+    // Both active mint and configured prior mint (RETIRED_MINT_IDS) have zero owner rows and preserve unlinked serials.
+    for (const [mintName, expectedSerials] of [[priorMintId, priorSerials], [activeMintId, activeSerials]]) {
+      const mintSql = await server.getWorker().getDurableObjectStorage('MINT', { name: mintName });
+      for (const table of ['issued', 'saved_teams', 'pack_offers', 'pack_choices', 'pack_selections', 'mint_account_counts']) {
+        assert.equal((await mintSql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE owner = ?`, auditId))[0].n, 0, `${mintName}:${table}`);
+      }
+      const rows = await mintSql.exec('SELECT id, serial, owner, request, favorite, certificate FROM issued WHERE serial IN (' +
+        expectedSerials.map(() => '?').join(',') + ') ORDER BY serial', ...expectedSerials);
+      assert.equal(rows.length, expectedSerials.length);
+      assert.deepEqual(rows.map(r => r.serial), expectedSerials);
+      for (const row of rows) {
+        assert.equal(row.owner, 'deleted:' + row.id);
+        assert.equal(row.request, 'deleted:' + row.id);
+        assert.equal(row.favorite, 0);
+        assert.equal(String(row.certificate || '').includes(auditId), false);
+      }
+    }
+
+    // Empty retired mint ID creates zero tables, while an unlisted pre-tracking mint registry stays untouched until added to RETIRED_MINT_IDS.
+    const emptyRetiredSql = await server.getWorker().getDurableObjectStorage('MINT', { name: emptyRetiredMintId });
+    assert.equal((await emptyRetiredSql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='mint_state'")).length, 0);
+    const unlistedSql = await server.getWorker().getDurableObjectStorage('MINT', { name: unlistedOldMintId });
+    assert.equal((await unlistedSql.exec('SELECT COUNT(*) AS n FROM issued WHERE owner = ?', auditId))[0].n, 6);
+
+    const queueSql = await server.getWorker().getDurableObjectStorage('QUEUE', { name: 'ububall' });
+    for (const goneId of [auditId, chalId]) {
+      assert.equal((await queueSql.exec('SELECT COUNT(*) AS n FROM queue WHERE owner = ?', goneId))[0].n, 0);
+      assert.equal((await queueSql.exec('SELECT COUNT(*) AS n FROM lobby_members WHERE owner = ?', goneId))[0].n, 0);
+      assert.equal((await queueSql.exec('SELECT COUNT(*) AS n FROM lobby_connections WHERE owner = ?', goneId))[0].n, 0);
+      assert.equal((await queueSql.exec('SELECT COUNT(*) AS n FROM challenges WHERE sender = ? OR target = ?', goneId, goneId))[0].n, 0);
+    }
+    assert.equal((await queueSql.exec("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='rate_limits'"))[0].n, 0);
+    const delRows = await queueSql.exec('SELECT key, deleted_at FROM deleted_accounts');
+    const expectedAuditKey = await revocationKey(auditId, env);
+    assert.equal(delRows.some(r => r.key === expectedAuditKey && Number.isSafeInteger(r.deleted_at)), true);
+    assert.equal(JSON.stringify(delRows).includes(auditId), false);
+
+    // Inspect stored UbuballMatch rooms before expiry: tracked paired match forfeited cleanly; player ID, display name, and 3-ubu roster remain until expiry.
+    const pairedSql = await server.getWorker().getDurableObjectStorage('UBUBALL', { name: pairedMatchId });
+    const pairedStored = JSON.parse((await pairedSql.exec('SELECT data FROM match_state WHERE id = 1'))[0].data);
+    assert.equal(pairedStored.phase, 'over');
+    assert.equal(pairedStored.left[auditSeat], true);
+    assert.equal(pairedStored.replay, null);
+    assert.equal(pairedStored.players[auditSeat], auditId);
+    assert.equal(pairedStored.names[auditSeat], 'Audit Player');
+    assert.equal(pairedStored.rosters[auditSeat].length, 3);
+    for (const slot of pairedStored.rosters[auditSeat]) {
+      assert.deepEqual(Object.keys(slot).sort(), ['dna', 'serial', 'superId']);
+    }
+    assert.ok(pairedStored.expires > Date.now() && pairedStored.expires <= Date.now() + 86400000);
+
+    // Standalone unstarted invite match (not registered in UbuballQueue) retains players[0] and names[0] (with rosters[0] === null until team selection) until its 24h expiry while blocking deleted sessions.
+    const inviteSql = await server.getWorker().getDurableObjectStorage('UBUBALL', { name: inviteMatch.id });
+    const inviteStored = JSON.parse((await inviteSql.exec('SELECT data FROM match_state WHERE id = 1'))[0].data);
+    assert.equal(inviteStored.players[0], auditId);
+    assert.equal(inviteStored.rosters[0], null);
+    assert.equal((await fetch(`/api/ububall/${inviteMatch.id}/state`, { headers: hActive })).status, 401);
+
+    // Fast-forward pairedMatchId expiry and prove UbuballMatch.alarm() drops match_state via deleteAll().
+    pairedStored.expires = Date.now() + 60;
+    await pairedSql.exec('UPDATE match_state SET data = ? WHERE id = 1', JSON.stringify(pairedStored));
+    await server.getWorker().evictDurableObject('UBUBALL', { name: pairedMatchId });
+    await fetch(pairedPath + '/leave', { method: 'POST', headers: peerAct.headers, body: '{}' });
+    const alarmDeadline = Date.now() + 5000;
+    let remainingTables = 1;
+    while (Date.now() < alarmDeadline) {
+      remainingTables = (await pairedSql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='match_state'")).length;
+      if (remainingTables === 0) break;
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
+    assert.equal(remainingTables, 0);
   });
 });

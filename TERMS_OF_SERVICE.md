@@ -24,4 +24,4 @@ You can share your own gameplay clips, replays, and exported characters. Don't i
 
 Ububall may change, go offline, or be discontinued. It is provided as is, to the extent permitted by law. Nothing in these terms limits rights you cannot waive under applicable law. We will post updates to these terms here.
 
-For questions, contact [support@ububall.com](mailto:support@ububall.com). See the [Privacy Policy](PRIVACY_POLICY.md#privacy-requests-and-account-deletion) to request account deletion.
+For questions, contact [support@ububall.com](mailto:support@ububall.com). See the [Privacy Policy](PRIVACY_POLICY.md#privacy-requests-and-account-deletion) for account deletion.

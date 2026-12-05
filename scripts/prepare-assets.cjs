@@ -3,6 +3,7 @@ const { existsSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFil
 const { resolve, join } = require('node:path');
 const { buildSync } = require('esbuild');
 const ota = require('./ota-manifest.cjs');
+const { renderLegalPages } = require('./render-legal.cjs');
 const root = resolve(__dirname, '..');
 const target = join(root, 'dist', 'public');
 const targetAssets = join(target, 'assets');
@@ -31,11 +32,12 @@ const assetFiles = [
 
 // Remove files dropped from the lists so they are never served. The folder itself stays,
 // keeping a running wrangler dev watching it.
-const topFiles = [...webFiles, ...sharedFiles, 'discord-sdk.js', 'discord-sdk.js.LEGAL.txt', 'discord-sdk.LICENSE.md', ota.MANIFEST_NAME, ota.SIGNATURE_NAME, 'assets'];
+const topFiles = [...webFiles, ...sharedFiles, 'terms.html', 'privacy.html', 'discord-sdk.js', 'discord-sdk.js.LEGAL.txt', 'discord-sdk.LICENSE.md', ota.MANIFEST_NAME, ota.SIGNATURE_NAME, 'assets'];
 for (const name of readdirSync(target)) if (!topFiles.includes(name)) rmSync(join(target, name), { recursive: true, force: true });
 for (const name of readdirSync(targetAssets)) if (!assetFiles.includes(name)) rmSync(join(targetAssets, name), { recursive: true, force: true });
 
 for (const name of webFiles) copyFileSync(join(root, 'web', name), join(target, name));
+renderLegalPages(root, target);
 const bundledShared = new Set(['ubu.js', 'ubu-render.js', 'ubu-audio.js', 'ububall-physics.js', 'ububall-cpu.js']);
 for (const name of sharedFiles) {
   if (bundledShared.has(name)) {

@@ -22,13 +22,13 @@ Other players can see your display name and relevant lobby or match information.
 
 ## How long we keep it
 
-Match records expire automatically, but they may still include your display name or player ID until the room expires. Queue entries and challenges are short-lived. Guest sign-ins expire after seven days, and Discord Activity sign-ins after up to 24 hours. Other signed-in sessions can persist; sign out on shared devices. We keep collection and saved-team records while they support your account. A collection reset can leave older records in a separate registry; it isn't an account deletion. Device data stays until you remove it, clear site or app data, or uninstall the app.
+Match records expire automatically, but they may still include your display name, player ID, or fielded team until the room expires. Queue entries and challenges are short-lived. Guest sign-ins expire after seven days, and Discord Activity sign-ins after up to 24 hours. Other signed-in sessions can persist; sign out on shared devices. We keep collection and saved-team records while they support your account. A collection reset can leave older records in a separate registry; it isn't an account deletion. Device data stays until you remove it, clear site or app data, or uninstall the app.
 
 ## Privacy requests and account deletion
 
-Email [support@ububall.com](mailto:support@ububall.com?subject=Ububall%20account%20deletion) to request deletion of your Ububall account data, including your collection and saved teams. You do not need to reinstall the app. We may ask privately for information to verify that the account is yours. Don't post account identifiers or privacy requests in public GitHub issues.
+Delete your account from the Account menu when signed in, or email [support@ububall.com](mailto:support@ububall.com?subject=Ububall%20account%20deletion) to request deletion. You do not need to reinstall the app. If you email us, we may ask privately for information to verify that the account is yours. Don't post account identifiers or privacy requests in public GitHub issues.
 
-An account deletion request does not delete your Discord account or copies of replays and clips that others have saved or shared. Signing out or removing Ububall from Discord does not delete your Ububall data.
+Account deletion ends your existing Ububall sessions, removes your saved teams, pack state, and queue or lobby entries, and unlinks your Discord account from issued ubus in the active registry and configured retired registries without reusing serial numbers. Match rooms may still hold your player ID, display name, and fielded team until they expire, and registries from older resets before automatic tracking may require an email request. Deletion does not delete your Discord account or copies of replays and clips that others have saved or shared. Signing out or removing Ububall from Discord does not delete your Ububall data.
 
 You can use the same address to ask for access to or correction of your data, or to exercise other privacy rights available where you live. If you believe a child below the minimum age has provided information, contact us there so we can address it.
 

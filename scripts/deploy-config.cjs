@@ -5,6 +5,8 @@ const util = require('node:util');
 const { randomBytes, generateKeyPairSync, createPrivateKey, createPublicKey } = require('node:crypto');
 const [action, home] = process.argv.slice(2);
 const settingsPath = path.join(home, 'settings.json');
+const MINT_ID_RE = /^[A-Za-z0-9_-]{21}[AQgw]$/;
+const MAX_RETIRED_MINTS = 32;
 function parseJsonc(text) {
   const withoutComments = text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, match => match.startsWith('"') ? match : '');
   const withoutTrailingCommas = withoutComments.replace(/"(?:\\.|[^"\\])*"|,\s*([}\]])/g, (match, closer) => closer || match);
@@ -63,7 +65,15 @@ function validate(s) {
     throw Error(`Invalid saved secret: ${activityToken}`);
   }
   if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(s.secrets.SESSION_SECRET)) throw Error('Invalid session secret.');
-  if (!/^[A-Za-z0-9_-]{21}[AQgw]$/.test(v.MINT_ID)) throw Error('Invalid permanent mint ID.');
+  if (!MINT_ID_RE.test(v.MINT_ID)) throw Error('Invalid permanent mint ID.');
+  if (v.RETIRED_MINT_IDS !== undefined) {
+    if (typeof v.RETIRED_MINT_IDS !== 'string' || !v.RETIRED_MINT_IDS) throw Error('Invalid RETIRED_MINT_IDS.');
+    const retired = v.RETIRED_MINT_IDS.split(',');
+    if (retired.length > MAX_RETIRED_MINTS || new Set(retired).size !== retired.length ||
+        retired.some(id => !MINT_ID_RE.test(id) || id === v.MINT_ID)) {
+      throw Error('Invalid RETIRED_MINT_IDS.');
+    }
+  }
   for (const name of ['BATCH_SIZE', 'LIFETIME_MINT_LIMIT']) {
     if (!/^\d+$/.test(String(v[name])) || !Number.isSafeInteger(Number(v[name]))) throw Error(`Invalid ${name}.`);
   }
@@ -119,6 +129,9 @@ try {
     const previous = read(settingsPath);
     validate(previous);
     const s = freshIdentity(structuredClone(previous));
+    const priorRetired = previous.vars.RETIRED_MINT_IDS ? previous.vars.RETIRED_MINT_IDS.split(',') : [];
+    const nextRetired = [previous.vars.MINT_ID, ...priorRetired.filter(id => id !== previous.vars.MINT_ID && id !== s.vars.MINT_ID)].slice(0, MAX_RETIRED_MINTS);
+    s.vars.RETIRED_MINT_IDS = nextRetired.join(',');
     validate(s);
     const backup = path.join(home, 'backups', `reset-${Date.now()}-${randomBytes(4).toString('hex')}`);
     fs.mkdirSync(backup, { recursive: true, mode: 0o700 });
@@ -127,7 +140,7 @@ try {
     write(pending, s);
     fs.renameSync(pending, settingsPath);
     console.log(`Fresh mint identity saved. Previous settings: ${backup}`);
-    console.log('After deployment: fresh registry, serials restart at 1, old sessions expire. Previous Cloudflare registry is retained, not erased.');
+    console.log('After deployment: fresh registry, serials restart at 1, old sessions expire. Previous Cloudflare registry is retained and recorded in RETIRED_MINT_IDS.');
   }
   if (!['recover', 'setup', 'reset', 'build', 'build-reset'].includes(action)) throw Error('Unknown action.');
   const s = read(settingsPath);
