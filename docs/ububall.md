@@ -1,178 +1,417 @@
-# Ububall gameplay rules, stats and abilities
+# Ububall match rules
 
-Ububall is a 3v3 simultaneous-turn physics hockey game played on a curved-corner rink.
+Ububall is a simultaneous-turn physics hockey game on a curved-corner rink. Each turn, every player plans a launch, a Guard or nothing for each of their ubus. Then all plans play out at once in a deterministic 240 Hz simulation.
 
-Match rules: Ububall plays with DNA stats and supers. Classic, Pulse and Blitz are independent rules that combine freely. Each combination is a built-in ruleset in `shared/ububall-rules.js` ([rules-file.md](rules-file.md)), and `shared/ububall-match.js` plays it.
-- **Classic:** every ubu uses default stats and has no supers.
-- **Blitz:** 5 seconds to plan each turn.
-- **Pulse:** a turn ends after 1 second of simulation (or a goal, or a settled field) instead of waiting for the field to settle. Momentum carries into the next turn. Launches use the normal impulse but steer toward the arrow's velocity: the change in velocity is capped at one full launch, so an ubu's own launches can turn or brake it but never push it past its full-launch speed; only collisions and supers can. From rest this equals an ordinary launch, so turns that start settled are unaffected. A launch with no power leaves the ubu coasting. Supers can be armed on any turn and last that turn. The last ball touch carries across turns for goal credit.
+This document covers how a match plays: turns, stats, contact, ball control, fire, supers, fouls and scoring. Other topics live elsewhere:
 
-Guarding is an explicit choice in every mode: tap the selected ubu again (or use Guard) to guard instead of launching; the first tap only selects it. Guarding keeps the ubu's arrow, faded, so tapping again brings the launch back. A guarding ubu stays on guard into the next turn of the same round until it is tapped off or re-aimed; a kickoff clears it. A guarding ubu keeps its defensive bonuses for the turn and brakes sharply (it keeps 25% of its velocity and spin when the turn starts). An ubu with no launch and no guard coasts. A knocked-out (stunned) ubu is simply frozen for its turn: it cannot guard.
+- [dna.md](dna.md) owns the 1024-bit layout and decoding of every DNA field. This document covers only what the gameplay fields do.
+- [rules-file.md](rules-file.md) lists every match setting, its range, and the custom rules format.
+- [cpu-simulation.md](cpu-simulation.md) covers CPU planning and how personality affects it.
+- [rink-stage.md](rink-stage.md) covers screens, navigation and the persistent rink. [ububall-online.md](ububall-online.md) covers online play.
 
-Fouls (implemented by `callFouls` in `shared/ububall-match.js`, the same in every mode) are called at the end of every turn without a goal:
-- **Goal camping:** each goal has a crease, a half-circle around the goal mouth's centre (radius 80 px, initial tuning) that includes the net, and an attack zone from the end boards to a line across the rink at the rear kickoff spot (x 180 and 820, just inside where the corners curve). An ubu is in either when its centre is. A team is camping when more of its ubus are in its own crease than the larger of one and the opposing ubus in that zone (crease included): each attacker that deep allows one more defender in the crease. When a turn ends with a team camping, it is warned; if the next turn also ends with it camping, all of its ubus in the crease are yellow-carded.
-- **Corner stalling:** when the ball's centre ends 2 turns in a row in the same corner zone (anchored to the corner wall — 100 px on the standard rink, keeping a consistent pocket depth across smaller and larger corner radii and staying clear of the goal mouth), without leaving it beyond the 45 px hysteresis margin in between, the corner is warned. If the next turn ends with the ball still there, the team with more ubus overlapping that corner has them yellow-carded (an even count cards nobody), and the ball is reset to rest at centre ice (or the nearest clear spot on the centre line) with a fresh play: responsibility, assists and last touches are cleared.
-- **Yellow card:** the ubu's super meter empties, it returns to its kickoff spot, and it sits out the next turn: frozen, unable to guard or arm a super, and touching nothing (ubus, ball and blasts pass through it). It is drawn faded, without its reach ring, with a yellow card at its top right. A goal clears every warning.
-- A warning lapses the moment it stops applying during play (a camping team drops to its allowance, or the ball leaves the corner past its 45 px hysteresis margin, which also ends the corner count) and stays clear until the turn's end calls fouls again, so a team that clears it cannot be carded that turn, only warned afresh.
-- The crease and zone lines are drawn dashed, like the centre line. A warning shows an `alert-triangle` just outside the boards by that goal or corner, named "Goal Camping" or "Corner Stalling" beneath it, and flashes on the top right of each ubu it would card. Tapping that warning (in a match or the demo) opens a short explanation over the far half of the rink, naming the sides as the scoreboard does (You, CPU, the opponent's or a demo team's name): the count against the allowance, what must happen this turn to clear it, and what happens if it doesn't, closed with Got it. The rink lights its areas meanwhile: the crease and attack zone, or the corner, ringing the ubus that count. It updates as the field changes and closes once the warning lapses; while it is open, local play and the demo hold still. While planning, a warning the planned turn is predicted to clear (the prediction holds the opponents still) shows a green check in place of its alert beside the boards, as does each offending ubu predicted to get its centre out of the crease (or every corner offender, when the ball is predicted out of the corner). A new warning sounds a soft two-note alert and a card a light whistle. The scorebug's event tab also calls each card, new warning and corner reset, and a power play for the side with more ubus on the ice while the other sits out cards. The match summary counts each ubu's yellow cards as Fouls, and a goal replay shows a ubu carded during it faded with its card.
+**Scope of the numbers.** Unless a sentence says otherwise, every value here is the Standard ruleset's default. Most values come from a named tuning group (`DAZE`, `SNAP`, `DRIBBLE`, …) in `shared/physics/constants.js` or `shared/ububall-match.js`, and a custom ruleset can override them through the matching setting in [rules-file.md](rules-file.md). Custom rules can also change team sizes (1–8 per side), victory conditions, and whether Guard, Iron Saves, checks, dazes, fouls, fire, dribbling and each super are enabled. A rule described here as applying "every turn" applies whenever that mechanic is enabled.
 
-## DNA compatibility
+## Match structure
 
-DNA fields and their exact 1024-bit layout are defined only in [the DNA specification](dna.md); naming is defined in [the uburithm](uburithm.md). This document specifies the **gameplay meaning** of the stat, ability and personality fields, not a second copy of their binary schema.
+### Built-in rulesets
 
-## 2. Core Physical & Game Stats (Bits 374–493: 120 Bits)
+Standard Ububall is 3v3, first to 5 goals, with stats from DNA, supers on, untimed planning, and turns that run until the field settles. Classic, Pulse and Blitz each change one part of that and combine freely, so there are 8 built-in rulesets (`standard`, `classic`, `pulse`, `pulse-blitz`, and so on). They are defined in `shared/ububall-rules.js` and played by `shared/ububall-match.js`.
 
-Every stat is stored as an 8-bit unsigned integer (`0–255`, neutral `127`) and evaluated through an exponential multiplier curve, so each stat point changes the result by the same percentage: below neutral $m = (2/3)^{(127-raw)/127}$, above $m = 1.5^{(raw-127)/128}$. Reference points: $0 = 2/3\times$, $64 \approx 0.82\times$, $191 \approx 1.22\times$, $127 = 1.0\times$, $255 = 1.5\times$.
+| Ruleset | Changes from Standard |
+| :--- | :--- |
+| Standard | none |
+| Classic | every ubu plays with neutral stats (`stats.mode: equal`), and supers are off |
+| Pulse | each turn runs a fixed 1 s of simulation (240 ticks) instead of until the field settles; see [Pulse turns](#pulse-turns) |
+| Blitz | players get 5 s to plan each turn (CPUs are not timed) |
 
-| Category | Stat | Bits | Width | Values | Description |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Movement** | `Impulse` | 374–381 | 8 | 0–255 | Engine thrust / launch speed ceiling (`Ice Bite`: `Impulse^0.55 × Grip^0.18`) |
-| | `Traction` | 382–389 | 8 | 0–255 | Braking deceleration on ice, over a narrower span than most stats (multiplier^0.7, 0.75–1.33×; tuning) |
-| | `Spin` | 390–397 | 8 | 0–255 | Maximum launch rotation rate, plus `Carve Drive` launch boost when paired with above-neutral `Spin × Curve` |
-| | `Curve` | 398–405 | 8 | 0–255 | Bends intentional spin launches (`True Glide` damps involuntary check spin-outs), shapes struck ball curves, fuels `Carve Drive`, and multiplies spin strike transfer |
-| **Physical** | `Size` | 406–413 | 8 | 0–255 | Physical collision radius and `Wide Stance` proportional Guard reach ceiling (`max(37.5, baseRadius × mult)`). Size trade-offs (`SIZE`): smaller ubus launch faster (^−0.16), curve and re-steer moving launches sharper (^−0.45), and strike spin harder (^−0.5); bigger ubus lose slightly more speed off boards (^−0.4). |
-| | `Mass` | 414–421 | 8 | 0–255 | Body weight and collision momentum, over a narrower span than other stats (the square root of the multiplier, 0.82–1.22×; tuning). It does not slow the launch (full-launch speed comes from Impulse and Grip), so a heavier ubu shoots and checks harder and is harder to knock away; only Colossus's added weight slows a launch. Ubus have no air drag; the ball does. |
-| | `Bounciness` | 422–429 | 8 | 0–255 | `Board Spring` surface rebound (`0.66` skater board baseline so `0–255` stays unclipped up to the `0.95` cap, `0.82` for the ball, `0.96` posts, `0.60` net) and tangential corner `Rim-Around` exit spring. Guard and Iron Guard reduce effective Bounciness. Body and ball contacts use one fixed rebound (0.88). |
-| | `Grip` | 430–437 | 8 | 0–255 | Contact friction, spin transfer, and `Ice Bite` blade push-off (`^0.18` launch thrust, `^0.35` moving-cut agility) |
-| **Engagement** | `Power` | 438–445 | 8 | 0–255 | `Tempered Shot` velocity transfer to the ball (`multiplier^0.75`, with `√strikerPower` fireball overpower scaling) |
-| | `Reach` | 446–453 | 8 | 0–255 | Ball-only intercept/poke-check radius (`Sweet Spot`: full 100% power inside `max(radius, 25)`, tapering to 86% at the outer extended reach tip) |
-| | `Strength` | 454–461 | 8 | 0–255 | Check momentum delivered into opponents, which also deepens dazes (below) |
-| | `Stability` | 462–469 | 8 | 0–255 | Resistance to checks, momentum loss, glancing Hip Clip spin-outs, and dazes (divides them) |
-| **Super** | `Efficiency` | 470–477 | 8 | 0–255 | Meter gain rate from in-game events (squared multiplier, 0.44–2.25×) |
-| | `Synergy` | 478–485 | 8 | 0–255 | Outbound teammate meter share (`0.28×`), `Tape-to-Tape` pass meter & Snap boost, and `Pack Draft` lead slipstream |
-| | `Chemistry` | 486–493 | 8 | 0–255 | Inbound teammate meter share (`0.28×`), `Tape-to-Tape` pass reception meter & Snap boost, and `Pack Draft` trailing slipstream |
+3v3 and first to five are the built-in defaults, not limits on custom matches.
 
----
+### Turn cycle
 
-**Daze** (tuning in `DAZE`): when a check between opponents knocks the ubu that was hit by more than 250 px/s, it is dazed by (knock − 250) / 2850 ÷ its Stability, at most 20% per check (a neutral full-power check: 15%). The attacker, whichever drove into the contact faster, is not dazed by its own check; in an even head-on crash both are. Dazes stack up to 40%. Up to 15% a daze has no effect; beyond it the ubu's next launch speed is cut, rising evenly from 0 to 40% at the cap (30% daze: 24% slower); the daze clears when its next turn starts, whether it launches, guards or is stunned. Ubus dazed past 15% show a turning swirl above them and a "Dazed" note on their card with the launch cut.
+1. **Kickoff.** Teams line up at their kickoff spots with the ball at centre ice. A new game seeds each ubu's super meter (see [Super meter](#super-meter)). A kickoff after a goal keeps each ubu's meter, stun and remaining penalty turns.
+2. **Plan.** Each ubu gets a launch (direction, power and spin), a Guard, or nothing. It can also arm its super if its meter is full.
+3. **Resolve.** All plans start together. The simulation runs until a goal, until the field settles (Standard), or until the turn's time runs out (Pulse).
+4. **End of turn.** If a goal was scored, the scoring team gets the point and play returns to kickoff. Otherwise fouls are called (see [Fouls](#fouls)), and the next turn is planned from where everything stopped.
 
-## 3. Special Ability Loadout (Bits 494–509: 16 Bits)
+A *round* is the run of turns from one kickoff to the next goal.
 
-Collision stability: ordinary body/ball contacts cannot increase total kinetic energy. Bounciness scales the rebound coefficient (capped at elastic restitution); Power, Strength and Stability redistribute the normal collision response within the incoming energy budget. Cannonball's single-use extra ball impulse is applied separately, so its intended boost remains available without ordinary ricochets repeatedly amplifying it. Shockwave does not impart velocity to an immovable Stalwart.
+### Launch, Guard or coast
 
-Flaming ball: fire follows the ball's **pace**, its speed with any slowing by its striking team's own ubus left out. Friction and air drag slow the pace as they would a free-rolling ball, even while a teammate has stopped the ball; the boards, posts, net and an opponent's Magnet take their share off it; an opponent's touch takes the ball over, leaving its pace at its real speed; the pace never falls below the ball's real speed. With no teammate touches the pace is the ball's speed, so a lone shot plays exactly as before. The ball glows by its pace: orange from 540 px/s, red (with sparks) from 720, red hot from 800. Heat builds while the pace is above 840 px/s, pausing between 504 and 840 and lost at 504; with 60 ticks (0.25 s) of heat the ball catches fire once it really moves above 840 (Cannonball lights it at once), and it burns until its pace drops to 504. A ball must leave a lone hit at about 890 px/s to ignite: a default ubu's full-power shot (about 1000 px/s) does from about 89% power, and a weak hitter may not at all. A teammate who stops or slows a fireball keeps it lit at its pace (a loaded ball: a 1000 px/s fireball stays lit about 3 s even at rest), and a teammate's Sticky hold keeps it lit too; an opponent's Sticky smothers it. **Hot shot:** a teammate of the striker driving into a burning ball ramps its post-impact speed smoothly toward its pace over `drive` 60–140 px/s (full pace at 140 px/s or more), an energy source like Cannonball that only returns speed the ball already had, less friction. A loaded ball is slow, so it cannot overpower anyone (strength uses its real speed), and any opponent's touch takes it over. Standard turns still end the fire; in Pulse it carries into the next turn, so a Cannonball into a teammate's Guard can be fired on by another teammate next turn. A flaming ball banked off rink boards or posts experiences a frictionless, elastic rebound without speed loss (Meteor Bank). When a flaming ball strikes an ubu, it tries to overpower it based on striker energy $E = (v / \text{BASE\_LAUNCH\_SPEED}) \times \text{Power} \times 2.8$ against defender resistance $R = (\text{Mass}/3) \times \text{Stability} \times (1 + \delta^2) \times (\text{Guarding} ? 2 : 1) \times (\text{Colossus} ? \text{live mass} / \text{base mass} : 1)$ (reaching $1.5\times$ max mass / base mass once grown), where $\delta$ measures how squarely the ball meets the ubu at first contact (1 head-on, from the ball's heading against the line to the ubu's centre; Guard's longer reach does not hide it), and Guard counts the ubu's base stability. Guard doubles resistance and the head-on term counts at first contact, so a squared-up default Guard stops a default-power fireball while a glancing hit or a stronger shooter can still beat it. If $E > R$, the ball's effective mass ramps smoothly from its base mass up to the ubu's mass $\times E/R$ over $1 < E/R \le 4/3$ (continuous at $E = R$, with tangential friction capped by the real-mass normal impulse): it deflects and dazes the defender and never passes through it. The ordinary rebound and energy bound still apply, so a glancing hit keeps the ball near its line and its fire, while a dead-centre hit shoves the ubu ahead and leaves the ball following slowly, below fire speed. The overpowered ubu is not credited with a ball touch or contact meter and does not become the ball's striker. Stalwart stops any flaming shot. If an opposing defender in Guard stance resists the shot ($R \ge E$) and keeps the ball out of its net, it triggers an Iron Save: the ball's fire quenches, the ball and the Guard each keep only 10% of their speed off the hit (the ball dies at the Guard's feet and the Guard holds its ground), a minor 85 px shockwave repels nearby skaters with a metallic steam hiss, hit-stop holds for 150 ms, and a "Big save!" callout appears. A teammate in Guard stance meeting a friendly burning shot ($R \ge E$) or a crisp non-flaming teammate pass (speed or pace $\ge 175$ px/s) likewise cushions the ball to 10% speed as a friendly trap ("Trap!" callout, keeping any fire lit at its pace without awarding defensive save stats or meter). An Iron Save or friendly trap triggers a ~200 ms (48-tick) cooldown during which the ubu remains in Guard stance but cannot repeatedly Iron Save the ball. Upon an Iron Save, the ubu's regular Guard effects double (+50% reach capped at 37.5 px, +50% friction, +50% strength, +50% stability, -50% bounciness, and 4× fireball resistance) for the rest of the turn. While planning, a Guard badge turns iron when the predicted turn's burning ball would hit that ubu and not beat it, whether an opponent's fireball (an Iron Save) or a teammate's, such as a Cannonball sent into a guarded teammate.
+Guarding is an explicit choice: tap the selected ubu again (or use Guard) to guard instead of launching. The first tap only selects it. A guarding ubu keeps its arrow, faded, so tapping again brings the launch back. A guard stays planned into the next turn of the same round until the ubu is tapped off or re-aimed. A kickoff clears it.
 
-Snap (tuning in `SNAP`): when a non-guarding ubu drives at 140 px/s or more into a non-burning loose ball carrying a live pass (180 px/s or more) from a different teammate — or from its own last strike after a clean bounce off the boards or goalposts when `mechanics.dribble.wallSnap` is enabled (Wall Give-and-Go) — with no other ubu overlapping the ball, the one-timer redirects $0.35 \times \text{pass speed} \times \text{Power}$ along the ball's post-impact heading (scaled by teammate `Tape-to-Tape` Synergy × Chemistry on teammate passes, and strictly clamped within the pair's pre-impact translational + rotational kinetic energy so ordinary contacts never manufacture energy) and adds 30 ticks of pre-heat toward fire. Unbanked self-touches, opponent shots, Sticky grabs and burning balls (which use Hot shot) do not trigger Snap, and solo Wall Give-and-Go snaps never award teammate pass meter or self-assists.
+When the turn starts, a guarding ubu brakes sharply. It keeps 25% of its velocity and spin (`mechanics.guard.brake`), then holds its Guard bonuses for the turn (see [Guard and Iron Guard](#guard-and-iron-guard)). An ubu with no launch and no guard coasts. A stunned (knocked-out) ubu is frozen for its turn and cannot guard or arm a super.
 
-Post English (`SURFACES.post`): goalposts apply $1.45\times$ contact grip (`gripScale: 1.45`) within the rolling-contact bound and retain $100\%$ of post-bounce spin (`spinKeep: 1`) instead of halving it like boards and nets, so inside spin bites into the goal mouth while outside spin kicks wide.
+### Pulse turns
 
-Rim-arounds (tuning in `RIM`): a skater skimming one of the four 100 px curved corner arcs at normal impact speed $\le 190$ px/s and tangential speed $\ge 150$ px/s with co-rotating spin ($\omega \cdot v_t < 0$) keeps its armed spin strike, softens normal rebound to $0.35\times$, and retains $92\%$ of its spin so it hugs the corner glass and exits ready to strike. Spinning against the corner ($\omega \cdot v_t > 0$) spends the spin strike, checks tangential slip with $1.25\times$ grip, and halves spin. Flat boards and the ball always spend spin strikes and halve spin.
+A Pulse turn ends after 1 s of simulation, or earlier on a goal or a settled field. Without a goal, everything keeps moving into the next turn. With a goal, play returns to kickoff as usual.
 
-Ball control / dribbling (tuning in `DRIBBLE`): seven skill-based mechanics let an ubu carry, orbit, shield, bank, and snap-release a loose, non-burning, uncontested ball without new inputs or replacing `Sticky` or 3v3 passing:
-- **Soft Touch:** when a non-guarding, non-Cannonball, non-Sticky ubu meets a slow uncontested ball at closing speed below $360 \times \text{Grip}^{0.3}$ px/s (full cushion at or below $280 \times \text{Grip}^{0.3}$ px/s, roughly 40% launch power), normal ball rebound smoothly blends down from `0.88` toward `0.10`, `Power` blends toward `1.0`, and point-blank `strikeBoost` yields so the skater can walk the ball into space and finish inside Point-Blank range. Full-power passes and shots ($\ge 50\%$ power) are unaffected.
-- **Rim Orbit & Spin Hip-Tuck:** when a non-guarding ubu launches softly ($< 50\%$ power, non-Cannonball) with a slow non-burning ball already in uncontested close possession (within $24$ px of its ball-contact reach at launch, detected geometrically so settled Standard turns work identically to Pulse, with no opponent within poke range $+18$ px), 2-body center-of-mass orbital coupling rolls the ball around the outside of the skater's circumference for up to $1.0$ s (`240` ticks) toward `heading + spin × 78°` without ever adding kinetic energy. Micro-drags pivot the ball $360^\circ$ around the body (including pull-back toe-drags behind the skater's back), while launch spin tucks the ball onto the left or right hip and suppresses opposite gear-spin on head-on pocket touches. Any opponent check, poke contest, or separation cancels the orbit.
-- **Wrist Snap:** when launching hard ($\ge 50\%$ power, or with `Cannonball`) from uncontested close possession ($\le 24$ px) with the aim arrow within $\pm 55^\circ$ (scaled up to $1.18\times$ by `Grip` and `Reach`, fading out by $+20^\circ$), a brief pre-contact blade gather and steered orthonormal strike basis redirect the release cleanly along the aim arrow without needing a setup turn to rotate first. Aiming hard beyond $\sim 75^\circ$ away leaves the ball behind cleanly for drop passes or defensive retreats.
-- **Cradle Cut:** when a skater brushes the flank of a loose uncontested ball ($|v_t|/|v_n| \ge 0.20$, $|v_n| \le 420$ px/s, or on a soft/pocket spinning carry) while spinning *toward* that side ($\omega \cdot v_t > 0$, $|\omega| \ge 4$ rad/s), normal rebound softens down to $0.25\times$, opposite gear-spin kick is suppressed, skater spin retains $92\%$, and the ball inherits same-sign curve spin ($0.78 \times \omega \times \min(1.35, \sqrt{\text{Grip} \cdot \text{Curve}})$) plus flank carry matching ($0.62\times$), strictly clamped within pre-impact pair kinetic energy so both bodies curve together along one arc. Spinning the opposite way on a glancing approach produces the existing crisp gear-kick mixup.
-- **Nose Slipstream:** while a non-burning ball rolls at $\le 380$ px/s within $54$ px (1.5 ball widths) ahead of its own striker and no opponent is within poke range ($+18$ px margin), purely dissipative toe-drag matches the ball's braking deceleration to its carrier's `Traction` and `Grip` so the ball does not out-coast a braking ubu.
-- **Self-Trap Stop-Up:** a Guarding ubu meeting its own last-touched non-burning uncontested ball (ball or closing speed $\ge 40$ px/s, off `ironCooldownTicks`) cushions both itself and the ball to $10\%$ speed and spin (`"Trap!"` callout) without awarding `ironGuard`, blast shockwave, hit-stop, or save meter.
-- **Wall Give-and-Go (`mechanics.dribble.wallSnap`):** banking your own non-burning pass off the boards or goalposts arms `ball.wallBanked` until the next skater touch or turn end; driving into that live rebound ($\ge 180$ px/s ball speed, $\ge 140$ px/s skater drive) triggers an energy-clamped solo `Snap` redirect (+30 fire pre-heat ticks, scoring as `"ONE-TIMER!"` within 1.2 s) without awarding teammate pass meter.
+Launches in Pulse steer instead of adding speed. A launch uses the normal impulse, but it moves the ubu's velocity toward the arrow's velocity, and the change is capped at one full launch. An ubu's own launches can turn or brake it but never push it past its full-launch speed; only collisions and supers can. From rest this is an ordinary launch, so turns that start settled play exactly like Standard. A launch with no power leaves the ubu coasting.
 
-Tailgating (tuning in `TAILGATE`): any non-carded skater moving at 110 px/s or more in the wake cone behind any non-carded skater moving at 240 px/s or more (teammate or opponent, edge-to-edge gap below $95 \times \max(1, r_{\text{lead}} / 25)$ px, position and velocity alignment $\ge 0.80$) smoothly cuts its ice friction deceleration by up to $40\%$. The ball neither grants nor receives drafting.
+When a turn ends without a goal, both modes keep the play going: ball responsibility, last touches, any pending assist and the meter cooldown all carry into the next turn. They reset only on a goal or a corner faceoff. A Standard turn that settles also ends what was in motion: it stops every body, ends active supers, puts out the fire, releases a Sticky hold and clears the ball's striker. A Pulse turn keeps all of those. An active super runs on until its time runs out (see [Arming and duration](#arming-and-duration)), a burning ball stays lit at its pace, and the ball keeps its striker, so a pass in flight can still be Snapped or trapped next turn.
 
-Hip clips (tuning in `HIP_CLIP`): a fast glancing check between opposing skaters (relative speed $\ge 210$ px/s and $|v_t| \ge 1.05 |v_n|$) widens the Coulomb tangential friction cap toward the rolling-contact zero-slip limit ($+0.55 \sqrt{g_a g_b} |v_t| / (1/m_a + 1/m_b)$), imparting heavy spin that bends a moving skater off its line through `SKATER_CURVE` without increasing pair kinetic energy. `Stability` above $1\times$ divides angular velocity increases from a clip.
+## Stats
 
-Point-blank strike & Spin strike: any launching ubu arms a strike for the turn. If the ball is the first thing it touches, any remaining angular velocity on the ubu transfers to the ball times a gain, counter-rotating against the ubu in the same direction contact friction spins it (like meshing gears), capped at ±24 rad/s for the resulting ball spin, without adding translational velocity. Because spin decays, a long approach gives less. The gain is 1× from range and rises to 2× at point blank: at launch, measure the gap between the ubu's ball-contact hitbox (including Reach) and the ball's hitbox; the gain adds `p²(3−2p)` where `p = clamp(1 − gap / (4 × ball radius), 0, 1)`, so it starts rising within 2 ball diameters. Whenever an ubu within 2 ball diameters at launch strikes the ball first while moving into it at $\ge 180$ px/s (`SNAP.minPassSpeed`), the point-blank share of the gain drives the ball harder regardless of spin: it adds speed along the ball's new heading of `0.5 × (gain − 1) × the ubu's speed at contact`, so a touching-range strike adds half the ubu's speed, triggers hit-stop, the impact ring, and the bullwhip strike sound. When the ubu also has $|\omega| \ge 10$ rad/s at contact on that point-blank strike, it upgrades to a `"Spin strike!"` with the callout popup, an additional twirling sound, swirl-blade shockwaves, and a twirl vortex over the striking ubu. Base ubu maximum spin is 20 rad/s and every body loses 5 rad/s of spin each second while moving (30 rad/s once its linear motion settles with no active Magnet). A wall bounce (except a co-rotating corner Rim-Around) or touching another ubu first (teammate or opponent, even stationary) spends that ubu's strike; any other ubu touching the ball first cancels it. Simultaneous contacts grant no bonus. Only the opening approaching strike can apply it, never a rebound. Held, guarding and stunned ubus get none. Sticky contact consumes the opening strike without an extra bonus while attached; its settled position can supply a point-blank strike next turn. Preview, CPU search and gameplay share this implementation.
+Every gameplay stat is an 8-bit value (0–255, neutral 127). Each one is evaluated through an exponential multiplier curve, so every stat point changes the result by the same percentage:
 
-Four independent 4-bit slots encode an ubu's unlocked supers from the canonical 8 ability types (`slot_value % 8`):
-- **Super Slot 1:** Bits 494–497 (0–15)
-- **Super Slot 2:** Bits 498–501 (0–15)
-- **Super Slot 3:** Bits 502–505 (0–15)
-- **Super Slot 4:** Bits 506–509 (0–15)
+- below neutral: $m = (2/3)^{(127-\text{raw})/127}$
+- above neutral: $m = 1.5^{(\text{raw}-127)/128}$
 
-Before each match, players equip one active super per ubu from their unlocked slots.
+Reference points: 0 → 0.67×, 64 → about 0.82×, 127 → 1.0×, 191 → about 1.22×, 255 → 1.5×. Some stats use a narrower or wider span, as noted in the table. Bit positions are in [dna.md](dna.md).
 
-### The 8 Canonical Supers
+| Group | Stat | What it does |
+| :--- | :--- | :--- |
+| Movement | `Impulse` | Launch speed. Full-launch speed scales as `Impulse^0.55 × Grip^0.18` (`Ice Bite`). |
+| | `Traction` | Braking deceleration on the ice. Narrower span: `multiplier^0.7`, 0.75–1.33×. |
+| | `Spin` | Maximum launch rotation rate (base 20 rad/s × multiplier). Paired with above-neutral `Spin × Curve`, it also adds the `Carve Drive` launch boost. |
+| | `Curve` | How much intentional spin bends a launch, and how much it shapes struck-ball curves. It also fuels `Carve Drive` and multiplies spin-strike transfer. `True Glide` damps involuntary spin-outs from checks. |
+| Physical | `Size` | Collision radius (base 25 px × multiplier). Trade-offs (`balance.size`), as powers of the Size multiplier: smaller ubus launch faster (^−0.16), curve and re-steer moving launches more sharply (^−0.45), and strike spin harder (^−0.5); bigger ubus lose a little more speed off the boards (^−0.4). Size also sets the Guard reach ceiling (`Wingspan`). |
+| | `Mass` | Body weight and collision momentum. Narrower span: the square root of the multiplier, 0.82–1.22×. Mass does not slow the launch, so a heavier ubu shoots and checks harder and is harder to knock away; only Colossus's added weight slows a launch. |
+| | `Bounciness` | Rebound off the boards (`Board Spring`). Skaters use a 0.66 board baseline, capped at 0.95. Bounciness also sets the tangential exit spring of a corner `Rim-Around`. Guard and Iron Guard reduce it. Body–body and body–ball contacts use a fixed 0.88 rebound. |
+| | `Grip` | Contact friction and spin transfer. It also adds `Ice Bite` push-off: `^0.18` on launch thrust and `^0.35` on agility when cutting while moving. |
+| Engagement | `Power` | Velocity transferred to the ball (`Tempered Shot`, `multiplier^0.75`). Fireball overpower uses `√Power` (see [Fireball against an ubu](#fireball-against-an-ubu)). |
+| | `Reach` | Radius for intercepting and poke-checking the ball (ball contacts only). `Sweet Spot`: full power inside `max(radius, 25)`, tapering to 86% at the tip of the extended reach. |
+| | `Strength` | Check momentum delivered into opponents. It also deepens the dazes it causes. |
+| | `Stability` | Resistance to checks, momentum loss, glancing Hip Clip spin-outs (`Wide Stance`), and dazes (it divides them). |
+| Super | `Efficiency` | Rate of meter gain from match events. Wider span: the multiplier squared, 0.44–2.25×. |
+| | `Synergy` | Meter shared out to teammates, plus the passer's half of `Tape-to-Tape` (pass meter and Snap boost) and `Pack Draft` (as the lead skater). Squared multiplier. |
+| | `Chemistry` | Meter received from teammates, plus the receiver's half of `Tape-to-Tape` and `Pack Draft` (as the trailing skater). Squared multiplier. |
 
-| ID | Super | Archetype | Tactical Use | In-Game Mechanics |
+The `stats.strength` rules setting scales all stat multipliers, and Classic plays every ubu at neutral.
+
+## Movement and contact
+
+### Collision energy
+
+Ordinary body and ball contacts never increase total kinetic energy. Bounciness scales the rebound coefficient (capped at elastic). Power, Strength and Stability only redistribute the normal response within the incoming energy budget. A few named mechanics are deliberate energy sources and say so where they are described: Cannonball's extra ball impulse, the point-blank strike and Hot shots. Meteor Bank is not an energy source: it only keeps a burning ball's speed through a bounce. Cannonball's impulse is applied once, separately from the ordinary contact, so ordinary ricochets cannot amplify it again.
+
+### Guard and Iron Guard
+
+While guarding, an ubu multiplies its reach, friction, Strength and Stability by 1.25 and scales its Bounciness by 0.75. Each has a cap:
+
+- **Reach:** at most the larger of 37.5 px and its own radius × 1.25 (`Wingspan`).
+- **Friction:** at most 225 px/s².
+- **Strength and Stability:** at most 1.5×.
+- **Bounciness:** at least 0.67×.
+
+Guard also doubles fireball resistance.
+
+After an [Iron contact](#iron-save-and-friendly-trap) (an Iron Save or a friendly trap), the guarding ubu becomes an Iron Guard for the rest of the turn. Its multiplier rises to 1.5 (reach cap the larger of 37.5 px and radius × 1.5, friction cap 270 px/s², Strength/Stability cap 2×), Bounciness scales by 0.5 with a floor of 0.4×, and fireball resistance is 4×.
+
+### Checks and dazes
+
+**Daze** (`DAZE`): when a check between opponents knocks the ubu that was hit by more than 250 px/s, that ubu is dazed by (knock − 250) / 2850 ÷ its Stability. A single check adds at most 20%; a neutral full-power check adds about 15%. The attacker, whichever ubu drove into the contact faster, is not dazed by its own check. In an even head-on crash, both are.
+
+Dazes stack up to 40%. Up to 15% a daze has no effect. Beyond that, the ubu's next launch speed is cut, rising evenly from 0 to 40% at the cap (for example, 30% daze makes it 24% slower). The daze clears when the ubu's next turn starts, whether it launches, guards or is stunned. Active Stalwarts cannot be dazed.
+
+**Hip clips** (`HIP_CLIP`): a fast, glancing check between opposing skaters (relative speed ≥ 210 px/s and $|v_t| \ge 1.05\,|v_n|$) widens the tangential friction cap toward the rolling-contact zero-slip limit, $+0.55\sqrt{g_a g_b}\,|v_t| / (1/m_a + 1/m_b)$. That imparts heavy spin, which bends a moving skater off its line through skater curve, without increasing the pair's kinetic energy. Stability above 1× divides the spin a clip adds (`Wide Stance`; `mechanics.checks.wideStance` sets the exponent).
+
+### Boards, posts and corners
+
+Restitution off each surface for the ball (skaters use their Bounciness, capped as listed): boards 0.82, posts 0.96, net 0.60. Boards and nets halve spin on a bounce.
+
+**Post English** (`SURFACES.post`): goalposts apply 1.45× contact grip within the rolling-contact bound and keep 100% of spin on a bounce. Inside spin therefore bites into the goal mouth, while outside spin kicks wide.
+
+**Rim-arounds** (`RIM`): a skater skims one of the four curved corner arcs at normal impact speed ≤ 190 px/s and tangential speed ≥ 150 px/s, spinning with its travel ($\omega \cdot v_t < 0$). It keeps its armed spin strike, its normal rebound softens to 0.35×, and it keeps 92% of its spin, so it hugs the corner glass and exits ready to strike. Spinning against the corner ($\omega \cdot v_t > 0$) spends the spin strike, checks tangential slip with 1.25× grip, and halves spin. Flat boards and the ball always spend spin strikes and halve spin.
+
+### Drafting
+
+**Tailgating** (`TAILGATE`): a non-carded skater moving at ≥ 110 px/s in the wake cone behind another non-carded skater moving at ≥ 240 px/s, of either team, gets its ice friction cut by up to 40%. The wake cone requires an edge-to-edge gap below $95 \times \max(1, r_\text{lead}/25)$ px, and position and heading alignment ≥ 0.80. Behind a teammate, `Pack Draft` scales the draft by $(\text{Synergy}_\text{lead} \times \text{Chemistry}_\text{trail})^{0.5}$, up to a 65% cut. The ball neither gives nor gets a draft.
+
+### Point-blank strike and Spin strike
+
+Every launching ubu arms a strike for the turn. If the ball is the first thing it touches, the strike applies:
+
+- **Spin transfer.** The ubu's remaining angular velocity transfers to the ball, multiplied by a gain. The ball spins against the ubu, the way contact friction spins meshing gears, and the result is capped at ±24 rad/s of ball spin. This adds no translational speed. Because spin decays, a long approach transfers less. The gain is 1× from range and rises to 2× at point blank. At launch, take the gap between the ubu's ball-contact hitbox (including Reach) and the ball's hitbox; the gain adds `p²(3−2p)` where `p = clamp(1 − gap / (4 × ball radius), 0, 1)`, so it starts rising within 2 ball diameters.
+- **Point-blank strike.** An ubu within 2 ball diameters at launch that strikes the ball first while moving into it at ≥ 180 px/s also drives the ball harder, regardless of spin. It adds `0.5 × (gain − 1) × the ubu's speed at contact` along the ball's new heading, so a strike from touching range adds half the ubu's speed. This is an energy source.
+- **Spin strike.** A point-blank strike where the ubu also has $|\omega| \ge 10$ rad/s at contact is a Spin strike.
+
+A strike is spent by a wall bounce (except a co-rotating corner Rim-Around) or by touching another ubu first, teammate or opponent, even a stationary one. Any other ubu touching the ball first cancels it. Simultaneous contacts grant no bonus. Only the opening approach can strike, never a rebound. Held, guarding and stunned ubus get no strike. A Sticky contact consumes the opening strike without a bonus while attached, but its settled position can supply a point-blank strike next turn.
+
+Base maximum spin is 20 rad/s. Every body loses 5 rad/s of spin each second while moving, and 30 rad/s once its linear motion settles (unless a Magnet is active). Preview, CPU search and gameplay share this implementation.
+
+## Ball control
+
+Seven skill-based mechanics (`DRIBBLE`, `mechanics.dribble.*`) let an ubu carry, orbit, shield, bank and snap-release a loose ball with no new inputs. They apply only to a non-burning, uncontested ball, and they do not replace `Sticky` or passing. "Uncontested" means no opponent within poke range + 18 px.
+
+- **Soft Touch.** A non-guarding ubu (not using Cannonball or Sticky) meets a slow ball at a closing speed below $360 \times \text{Grip}^{0.3}$ px/s. The ball's normal rebound blends from 0.88 down toward 0.10, Power blends toward 1.0, and the point-blank strike boost yields, so the skater can walk the ball into space. Full cushion is at or below $280 \times \text{Grip}^{0.3}$ px/s, roughly 40% launch power. Passes and shots at ≥ 50% power are unaffected.
+- **Rim Orbit and Spin Hip-Tuck.** A non-guarding ubu launches softly (< 50% power, no Cannonball) with the ball already in close possession, within 24 px of its ball-contact reach at launch. Close possession is detected geometrically, so settled Standard turns behave like Pulse. Center-of-mass coupling then rolls the ball around the outside of the skater for up to 1 s (240 ticks), toward `heading + spin × 78°`, without adding kinetic energy. Small drags pivot the ball 360° around the body, including pull-back toe-drags behind the skater. Launch spin tucks the ball onto the left or right hip and suppresses opposite gear-spin on head-on pocket touches. Any opponent check, poke contest or separation cancels the orbit.
+- **Wrist Snap.** An ubu launches hard (≥ 50% power, or with Cannonball) from close possession (≤ 24 px) with the aim arrow within ±55° of the direction to the ball. That window is widened by up to 1.18× by Grip and Reach and fades out over a further 20°. A brief blade gather before contact redirects the release cleanly along the aim arrow, with no setup turn needed. Aiming beyond about 75° leaves the ball behind, for drop passes or retreats.
+- **Cradle Cut.** A skater brushes the flank of a loose ball ($|v_t|/|v_n| \ge 0.20$, $|v_n| \le 420$ px/s, or during a soft or pocket carry) while spinning toward that side ($\omega \cdot v_t > 0$, $|\omega| \ge 4$ rad/s). The normal rebound softens to 0.25×, opposite gear-spin is suppressed, and the skater keeps 92% of its spin. The ball takes same-sign curve spin, $0.78\,\omega \min(1.35, \sqrt{\text{Grip}\cdot\text{Curve}})$, plus 0.62× flank carry, clamped within the pair's kinetic energy, so both bodies curve together along one arc. Spinning the other way on a glancing approach gives the normal crisp gear-kick.
+- **Nose Slipstream.** While the ball rolls at ≤ 380 px/s within 54 px (1.5 ball widths) ahead of its own striker, a purely dissipative toe-drag matches the ball's braking to its carrier's Traction and Grip, so the ball does not out-coast a braking ubu.
+- **Self-Trap Stop-Up.** A guarding ubu meets its own last-touched ball (ball or closing speed ≥ 40 px/s, outside the Iron cooldown). It cushions itself and the ball to 10% speed and spin, with a "Trap!" callout. This gives no Iron Guard, blast, hit-stop or save meter.
+- **Wall Give-and-Go** (`mechanics.dribble.wallSnap`, on by default). Banking your own pass off the boards or a post arms `ball.wallBanked` until the next skater touch or the end of the turn. Driving into that live rebound triggers a solo Snap (below). It scores as "ONE-TIMER!" within 1.2 s, but awards no teammate pass meter and no self-assist.
+
+### Snap one-timers
+
+**Snap** (`SNAP`): a non-guarding ubu drives at ≥ 140 px/s into a loose, non-burning ball carrying a live pass (≥ 180 px/s), with no other ubu overlapping the ball. The pass must come from a different teammate, or from its own Wall Give-and-Go bank. The one-timer redirects $0.35 \times \text{pass speed} \times \text{Power}$ along the ball's post-impact heading. For teammate passes, that is scaled by `Tape-to-Tape` Synergy × Chemistry. The result is clamped within the pair's pre-impact translational and rotational kinetic energy, and the ball gets 30 ticks of pre-heat toward fire. Unbanked self-touches, opponent shots, Sticky grabs and burning balls (which use Hot shot instead) do not Snap.
+
+## Fire
+
+### Heat and pace
+
+Fire follows the ball's **pace**: its speed, ignoring any slowing by its striking team's own ubus.
+
+- Friction and air drag slow the pace as they would a free-rolling ball, even while a teammate has stopped the ball.
+- Boards, posts, the net and an opponent's Magnet take their share off it.
+- An opponent's touch takes the ball over, resetting the pace to its real speed.
+- The pace never falls below the ball's real speed.
+
+With no teammate touches, the pace equals the ball's speed.
+
+The ball glows by its pace: orange from 540 px/s, red (with sparks) from 720, red hot from 800. Heat builds while the pace is above 840 px/s, pauses between 504 and 840, and is lost below 504. After 60 ticks (0.25 s) of heat, the ball catches fire once it is really moving above 840 px/s. Cannonball lights it at once. It burns until its pace drops to 504 px/s. These thresholds are shares of the 720 px/s base launch speed (`mechanics.fire.*`).
+
+A lone hit must send the ball off at about 890 px/s to ignite it. A neutral ubu's full-power shot (about 1000 px/s) does that from about 89% power, and a weak hitter may not manage it at all.
+
+A teammate who stops or slows a fireball keeps it lit at its pace. A 1000 px/s fireball stays lit for about 3 s even at rest. A teammate's Sticky hold also keeps it lit; an opponent's Sticky smothers it.
+
+A Standard turn ends the fire when the field settles. In Pulse the fire carries into the next turn, so, for example, a Cannonball into a teammate's Guard can be fired on by another teammate next turn.
+
+### Hot shots and Meteor Bank
+
+**Hot shot:** a teammate of the striker driving into a burning ball ramps the ball's post-impact speed smoothly toward its pace, reaching full pace at a drive of 140 px/s or more, starting from 60 px/s (`mechanics.fire.driveMin`/`driveMax`). Like Cannonball, this is an energy source, but it only returns speed the ball already had, less friction. A ball slowed this way cannot overpower anyone, because overpower uses its real speed, and any opponent's touch takes it over.
+
+**Meteor Bank:** a burning ball off rink boards or posts rebounds elastically and frictionlessly, without losing speed. Nets do not.
+
+### Fireball against an ubu
+
+When a burning ball strikes an ubu, it tries to overpower it. Striker energy is
+
+$$E = \frac{v}{\text{BASE\_LAUNCH\_SPEED}} \times \sqrt{\text{Power}} \times 2.8$$
+
+where `Power` is the striker's Power multiplier. Defender resistance is
+
+$$R = \frac{\text{Mass}}{3} \times \text{Stability} \times (1 + \delta^2) \times G \times C$$
+
+- $\delta$ measures how squarely the ball meets the ubu at first contact: 1 is head-on, measured from the ball's heading against the line to the ubu's centre. Guard's longer reach does not hide it.
+- $G$ is the fireball resistance: 2 while guarding, 4 as an Iron Guard, otherwise 1. Guard counts the ubu's base Stability, not its boosted one.
+- $C$ is live mass / base mass for a growing Colossus, reaching 1.5× max mass / base mass once fully grown; otherwise 1.
+
+A squared-up neutral Guard therefore stops a neutral-power fireball, while a glancing hit or a stronger shooter can still beat it.
+
+If $E > R$, the ball's effective mass ramps smoothly from its base mass up to the ubu's mass × $E/R$ over $1 < E/R \le 4/3$. This is continuous at $E = R$, with tangential friction capped by the real-mass normal impulse. The ball deflects and dazes the defender and never passes through it. The ordinary rebound and energy bound still apply. A glancing hit keeps the ball near its line and its fire. A dead-centre hit shoves the ubu ahead and leaves the ball following slowly, below fire speed. The overpowered ubu gets no ball touch or contact meter and does not become the ball's striker.
+
+An active Stalwart stops any flaming shot.
+
+### Iron Save and friendly trap
+
+The physics and the scoring are separate steps.
+
+**Iron contact (physics).** A guarding ubu makes an Iron contact when the ball, moving faster than 50 px/s (`mechanics.fire.minImpactSpeed`), hits it outside its cooldown and while it is not using Cannonball, and either:
+
+- the ball is burning and the ubu resists it ($R \ge E$), whichever team shot it; or
+- the ball is a teammate's non-burning pass, not its own, at speed or pace ≥ 175 px/s (`mechanics.iron.friendlySpeed`, with passing on).
+
+On contact, the ball and the Guard each keep only 10% of their speed off the hit, so the ball dies at the Guard's feet. An 85 px blast repels nearby skaters (teammates at 0.4× force), and the ubu becomes an Iron Guard for the rest of the turn. A ball shot by the other team has its fire quenched. A teammate's fireball stays lit at its pace.
+
+**Iron Save (scoring).** An Iron contact against a ball the other team shot counts as an Iron Save only if it also passes the [save check](#saves). It then earns the defensive save stats, save meter, a "Big save!" callout and 150 ms hit-stop. An Iron contact that fails the check still has its physical effect, but none of these.
+
+**Friendly trap (scoring).** An Iron contact against a teammate's ball is a friendly trap: a "Trap!" callout and 150 ms hit-stop, with no save stats or meter.
+
+After any Iron contact, a 48-tick (about 200 ms) cooldown stops the ubu from Iron Saving again, though it stays in Guard.
+
+## Supers and meter
+
+### Unlocking and equipping
+
+Each ubu's DNA has four 4-bit super slots. Each slot unlocks one of the 8 supers by `slot_value % 8`. Before a match, each ubu equips one super from its unlocked slots. Duplicate slots grant [mastery](#mastery).
+
+### Arming and duration
+
+When an ubu's meter reaches the activation threshold (100% by default, `supers.meter.threshold`), it can arm its super while planning. Arming only marks the super for this turn. When the turn starts, the meter is checked again, the cost is deducted (`supers.meter.spent`, by default the whole meter), and the super becomes active. A stunned or carded ubu cannot arm.
+
+Each super lasts 3 s of play (720 ticks, `supers.<key>.ticks`, plus any mastery bonus) or until it is spent.
+
+- **Standard:** a super also ends when its turn settles, so any unused time is lost.
+- **Pulse:** a still-active super carries across the 1-second turn boundary until its time runs out. A goal ends it.
+
+A super also ends if its ubu is knocked out or yellow-carded.
+
+### The 8 supers
+
+| ID | Super | Role | What it does |
+| :--- | :--- | :--- | :--- |
+| `0` | **Stalwart** | Anchor | Slides to an immovable anchor: launches at 0.5× speed with 3× braking friction. Immune to dazes, checks, blasts and goal camping, and stops any flaming shot. It does not use infinite collision mass. Instead, other bodies take 100% of the overlap push, and the anchored Stalwart receives no impulse or spin, so no kinetic energy is added. |
+| `1` | **Knockout** | Enforcer | The first opposing skater it touches is stunned for the following turn: frozen and unable to guard or arm a super. |
+| `2` | **Sticky** | Carrier | On ball contact, the ball welds to the skater and travels with it. The carrier's team takes over as striker, which enables teammate Snap one-timers and friendly Guard traps after release. It lets go after 2 s (480 ticks plus any mastery bonus), or when an opponent hits the carrier or the held ball. The carrier skates with 1.5× friction meanwhile. |
+| `3` | **Cannonball** | Striker | Adds 2× base impulse to the ball on contact (an energy source), ignites it at once, and always counts as a big shot. |
+| `4` | **Magnet** | Interceptor | Pulls the ball within 190 px, up to 1000 px/s² close in, fading to nothing at the edge. |
+| `5` | **Colossus** | Space control | Grows smoothly over 40 ticks (0.17 s) to a 56.25 px radius and mass 5.5. That is 1.5× the largest Size and Mass stats allow, and an ubu already bigger keeps its own. Launches at 0.75× speed. |
+| `6` | **Shockwave** | Scrum breaker | Affects opponents only, never the ball or teammates. The first time an opposing skater comes within 170 px, a radial burst repels every opposing skater in range. A continuous 550 px/s² repulsion aura follows for the rest of its duration. |
+| `7` | **Ghost** | Infiltrator | Phases through opposing skaters without collision, while still playing the ball and bouncing off the boards. |
+
+### Mastery
+
+Equipping a super that fills more than one of the ubu's four slots grants Super Mastery:
+
+| Matching slots | Level | Name | Extra duration | Mastery refund |
 | :--- | :--- | :--- | :--- | :--- |
-| `0` | **Stalwart** | Anchor / Defense | Crease blocking, impenetrable screening | Slides to an unmovable anchor (launches at 0.5× speed with 3× braking friction), immune to dazes, checks, blasts and goal camping. Momentum resistant without infinite collision mass (100% overlap push to non-Stalwart bodies, 0% impulse or spin applied to anchored Stalwart, never adding kinetic energy). Lasts 3 s of play. |
-| `1` | **Knockout** | Enforcer / CC | Neutralizing key opposing threats | First opposing skater touched is stunned for the subsequent turn: frozen, and unable to guard. Armed for 3 s of play. |
-| `2` | **Sticky** | Carrier / Possession | Puck recovery and controlled breakouts | On ball contact, the ball welds to the skater's body, takes over striker ownership for the carrier's team (enabling teammate Snap one-timers and friendly Guard traps after release), and travels with them. It lets go after 2 s of play, or when an opponent hits the carrier or the held ball; the carrier skates with 1.5× friction meanwhile. Armed for 3 s. |
-| `3` | **Cannonball** | Striker / Finisher | Long-range laser shots and blistering rebounds | Imparts $2\times$ base impulse to the ball on contact, instantly ignites it on fire, and always counts as a big shot for hit-stop. Armed for 3 s of play. |
-| `4` | **Magnet** | Playmaker / Interceptor | Puck retrieval and pass interception | Pulls the ball within 190 px for 3 s of play, up to 1000 px/s² close in, fading to nothing at the edge. |
-| `5` | **Colossus** | Titan / Space Control | Wide zone coverage, heavy checking | Swells smoothly over 40 ticks (0.17 s) to a uniform $1.5\times$ maximum radius and mass ($56.25\text{ px}$ radius, $1.5\times$ max mass) for 3 s of play (or until the turn settles); launch speed scaled by 0.75× (25% reduction). |
-| `6` | **Shockwave** | Disrupter / Scrum Breaker | Clearing the crease and board pile-ups | Opponent-only repulsion field (never affects the ball or teammates): triggers a radial burst repelling opposing skaters within 170 px on first proximity, followed by a continuous repulsion aura (550 px/s²) for the remainder of its 3 s duration. |
-| `7` | **Ghost** | Infiltrator / Skater | Bypassing screens and heavy checks | Phases straight through opposing skaters without collision for 3 s of play, while still interacting with the ball and rink boards. |
+| 1 | 1 | `Cannonball` | none (3.0 s) | 0% |
+| 2 | II | `Cannonball II` | +0.5 s (3.5 s, 840 ticks) | 5% |
+| 3 | III | `Cannonball III` | +1.0 s (4.0 s, 960 ticks) | 10% |
+| 4 | Master | `Cannonball Master` | +2.0 s (5.0 s, 1200 ticks) | 20% |
 
-Super timing (tuning in `SUPER`): every super lasts 3 s of play (720 ticks) or until spent, and ends when a turn settles; in Pulse it carries across the 1-second turns until its time runs out. Each super has a short, soft sound: Stalwart clanks like steel, Knockout lands a hard hit, Sticky squishes, Cannonball explodes, Magnet hums like a wobbling tractor beam while it pulls, Colossus crashes like thunder, Shockwave zaps, Ghost wobbles high and fast.
+For Sticky, the extra duration also extends the ball-hold limit (480 + bonus ticks).
 
-Super Mastery (physics v4): duplicate super slots in an ubu's DNA (bits 494–509) grant Super Mastery when equipping that super:
-- **Base (1 slot):** Level 1 (e.g. `Cannonball`), `+0.0 s` duration (3.0 s base), `+0%` meter refund bonus.
-- **Level 2 (2 matching slots):** Suffix `II` (e.g. `Cannonball II`), `+0.5 s` duration (3.5 s / 840 ticks), `+5%` meter refund bonus.
-- **Level 3 (3 matching slots):** Suffix `III` (e.g. `Cannonball III`), `+1.0 s` duration (4.0 s / 960 ticks), `+10%` meter refund bonus.
-- **Master (4 matching slots):** Suffix ` Master` (e.g. `Cannonball Master`), `+2.0 s` duration (5.0 s / 1200 ticks), `+20%` meter refund bonus.
-For `Sticky`, the duration bonus also extends its ball-hold limit (`480 + bonusTicks`). When a super ends, the mastery refund is awarded (unless yellow-carded), stacking on top of the 25% whiff refund if the super whiffed.
+### Refunds
 
-Whiff refund (physics v3): if a super ends without connecting (`superHit = false`), a 25% meter refund (`SUPER.whiffRefund = 25`) is awarded in `endSuper()`. Connecting requirements by category:
-- **Ball Contact:** `Cannonball`, `Sticky`, `Magnet`, `Ghost` (contact with the ball the fireball did not overpower, or Magnet tractor pull).
-- **Opponent Interaction:** `Knockout` (touching an opponent) and `Shockwave` (triggering proximity burst on an opposing skater).
-- **Either (Ball or Opponent):** `Stalwart` and `Colossus` (contact with either the ball or an opposing skater).
+When a super ends, the ubu gets its mastery refund. If the super *whiffed*, meaning it never connected (`superHit` false), it also gets a 25% whiff refund (`supers.<key>.refund`). Both are paid in `endSuper()`. A yellow card empties the meter, so a carded ubu effectively gets no refund. What counts as connecting:
 
-### Ball Responsibility & Goal Calls
-- **Responsibility** (`credit` in `shared/ububall-match.js`): each ubu holds a share of responsibility for the ball's current velocity. After a tick in which ubus touch the ball, the part of the new velocity carried over from the old one (its projection, as a fraction; zeroed across meaningful goal-axis reversals) stays with whoever gave it, and the rest is split among that tick's touchers. A glancing deflection leaves a shot with its shooter; stopping, reversing, Sticky-grabbing, or redirecting the ball takes it over (Sticky takes full credit even on soft carries while keeping any teammate pass assist). When an incoming shot on goal deflects off a passive defender without that defender actively driving the ball toward their own net, responsibility remains with the shooter; if an ubu cleanly checks another skater straight into the ball (away from the checker's own net), responsibility attributes to the checker. Live attacking shots toward the opponent's goal also survive defender deflections for 0.5 seconds (120 ticks) so close-range deflected shots credit the attacker rather than calling an own goal. Directing the ball with Shockwave or Magnet also assigns credit. Boards do not change it. The responsible team is the one with the larger share. It resets at kickoff and carries across Pulse turns.
-- **Goal calls**, shown in place of "GOAL" (first match wins): "OWN GOAL" when the conceding team actively played the ball into their own net; "HAT TRICK!" for a scorer's third goal of the match (own goals do not count toward it); "FIREBALL!" when scored while the ball is on fire; "ONE-TIMER!" when scored on the first touch within 1.2 seconds (288 ticks) of a teammate's pass ($\ge 180$ px/s) or a Wall Give-and-Go self-Snap; "BANK SHOT!" when the ball came off the boards after its last attacking touch; "SNIPE!" when the scorer's last touch was in their own half; "REBOUND!" within 1 second (240 ticks) of a save by the conceding team; "ACE!" on the first turn of a round.
-- **Assists:** the teammate who passed to the scorer, with no significant opponent interception between that pass and the scoring shot (light poke-check grazes with impulse $< 35$ do not break the pass; the scorer may touch it several times). It carries across turns, shows an "Assist" callout and earns $+4\% \times \text{Efficiency multiplier}$. Own goals have no assist.
-- **Callouts:** "Save!" or "Save..." over a saver (see Meter Accumulation), "Big save!" with hit-stop and a steam ring on an Iron Save, "Trap!" on a friendly Guard trap, and "Spin strike!" when a point-blank strike connects with $|\omega| \ge 10$ rad/s.
-- **Hit-stop** (tuning in `HIT_STOP` and `BIG_SHOT`), with a slight rink shake: 40 ms for a hard ball-post ring ($\ge 300$ px/s); 60 ms for a real save (not "Save..."), a point-blank strike, a Snap one-timer or a big shot; 100 ms for a save of a big shot, a point-blank strike or Snap that is also a big shot, or a big shot that will travel at least a rink height (480 px) untouched (boards allowed); 150 ms for an Iron Save or a big shot whose own path, ignoring ubus and stopping at the boards, goes into a goal; 200 ms for a scored goal. A big shot is a lone touch by an ubu driving into the ball at 80% or more of its own full-launch speed; the ball's speed does not count, so a fast ball off a still ubu is not one.
-- **Goal replays and full time:** goal replays loop until a player taps the rink to continue. A prompt appears after one cycle or three seconds, whichever comes first. Online, either player can request to continue, and both advance once the first cycle is complete. Continuing after the winning goal opens the full-time screen with the score, winner, MVP, and actions to play again or rematch, leave, or open the box score and game log. MVP scoring is 3 per goal, 2 per assist or save, 1 per big/iron save, and 0.5 per check, with fastest shot breaking ties.
+- **Ball contact:** Cannonball, Sticky, Magnet (including its tractor pull) and Ghost. A touch that a fireball overpowered does not count.
+- **Opponent contact:** Knockout (touching an opponent) and Shockwave (its burst triggering on an opposing skater).
+- **Either:** Stalwart and Colossus.
 
-### Super Meter & Activation
-- **Starting Meter:** Initialized at kickoff from `Ubuquity` (Bits 1014–1023: $\min\left(100, \frac{\text{Ubuquity}}{1020} \times 100\%\right)$).
-- **Meter Capacity:** 100% per ubu. Activating a super costs 100% meter for that turn.
-- **Meter Accumulation:**
-  - Values in `METER` (`shared/ububall-match.js`). Every gain is scaled by `rate` (0.85), and the super stats use their multiplier squared (0.44–2.25×) so good ones matter and poor ones hold an ubu back. There is no passive per-turn gain.
-  - Ball strikes: $+8\% \times \text{Efficiency multiplier}$.
-  - Checks against an opponent: $+4\% \times \text{Efficiency multiplier}$ each. Teammate bumps earn nothing.
-  - Conceding team rally bonus: $+6\% \times \text{Efficiency multiplier}$ upon being scored against.
-  - Ace: a goal on the first turn of a round (the turns from one kickoff to the next goal) earns the scorer (the scoring team's last toucher) $+10\% \times \text{Efficiency multiplier}$, unless it is an own goal.
-  - Save: $+6\% \times \text{Efficiency multiplier}$, with a "Save!" callout over the saver, when an ubu touches the ball while it is heading into its own goal and, from the field as it stood just before that contact and with the saver removed, the ball would have gone in touching nothing but the goal posts and net (no boards, no other ubu). Opposing Iron Saves use the same pre-save on-target check (`SAVE`) before awarding defensive save stats, shots against, or save meter, while friendly Guard traps remain `"Trap!"` without defensive stats. Only a lone touch counts (two ubus meeting the ball in the same tick is a scramble), the ball must be within 300 px of the goal mouth's centre, and without the saver it must have been due in within 1 second (240 ticks); these limits are tuning in `SAVE`. The touch must also keep the ball out: from the field just after it, the ball must not go on into that goal (even off the boards) before another ubu touches it, so a deflection that still goes in is no save. A save from a ball the saver's own team was most responsible for (see Ball Responsibility) still shows, as "Save...", but earns nothing.
-  - Anti-farming: contact only counts at impact speed 60 or more, and each ubu earns contact meter at most once per 1.5 seconds of simulated play (ball and checks share the cooldown, which carries across Pulse turns).
-  - Teammate Synergy/Chemistry (`Tape-to-Tape`): Whenever an ubu gains meter, teammates receive an inbound bonus $\Delta M \times (\text{Synergy}^2 \times \text{Chemistry}^2 \times 0.28)$. Completing a live teammate pass ($\ge 140$ px/s to a non-guarding receiver) also awards $+4\% \times \text{rate} \times \text{Synergy}_{\text{passer}}^2 \times \text{Chemistry}_{\text{receiver}}^2$ to the receiver and half that bonus to the passer.
+### Super meter
 
----
+- **Capacity:** 0–100% per ubu.
+- **Starting meter:** at the first kickoff of a new game, each ubu's meter is set from its DNA Ubuquity: $\min(100, \text{Ubuquity} / 1020 \times 100)\%$. The `supers.meter.starting` setting replaces that with a fixed value. Kickoffs after a goal do not reset it; each ubu keeps the meter it had. Classic, or any ruleset with supers off, keeps every meter at 0.
+- **No gain while super-ing:** an ubu that used a super this turn gains no meter that turn, not even teammate shares.
+- **No passive gain:** there is no per-turn meter.
 
-## 4. AI Tactical Brain / Personality (Bits 510–533: 24 Bits)
+Gains (`METER` in `shared/ububall-match.js`). Every gain is multiplied by `rate` (0.85) and by the earner's Efficiency, squared multiplier, 0.44–2.25×:
 
-Four 6-bit axes (`0–63`, neutral `31.5`) determining autonomous CPU behavior:
+| Event | Base gain |
+| :--- | :--- |
+| Ball strike | +8% |
+| Check against an opponent (teammate bumps earn nothing) | +4% |
+| Conceding a goal (each ubu on the conceding team) | +6% |
+| Ace: scoring on the first turn of a round (the scoring team's last toucher; not own goals) | +10% |
+| Save (see [Saves](#saves)) | +6% |
+| Assist (see [Assists](#assists)) | +4% |
 
-1. **`Aggression` (Bits 510–515, 6 bits):** Rink positioning (0 = Crease Anchor/Goalie, 63 = Hyper-Aggressive Forechecker).
-2. **`Creativity` (Bits 516–521, 6 bits):** Shot selection (0 = Direct linear strikes, 63 = Bank shots off boards & heavy curve tricksters).
-3. **`Teamwork` (Bits 522–527, 6 bits):** Playmaking (0 = Solo shooter, 63 = Dedicated passer).
-4. **`Clutch` (Bits 528–533, 6 bits):** Composure surge when trailing or tied at match point (0 = Conservative/cautious retreat, 63 = High-urgency hero surge).
+- **Anti-farming:** ball and check contacts count only at impact speed ≥ 60 px/s. Each ubu earns contact meter at most once per 1.5 s of play (360 ticks). Ball strikes and checks share that cooldown, and it carries across turns.
+- **Teammate share** (`Tape-to-Tape`): whenever an ubu gains meter, each teammate receives that gain × $\text{Synergy}_\text{earner}^2 \times \text{Chemistry}_\text{teammate}^2 \times 0.28$ (squared multipliers).
+- **Pass bonus:** completing a live teammate pass (≥ 140 px/s to a non-guarding receiver) gives the receiver $+4\% \times 0.85 \times \text{Synergy}_\text{passer}^2 \times \text{Chemistry}_\text{receiver}^2$, and the passer half of that.
 
-### Two-Part Archetype Descriptors (`shared/ubu-archetype.js`)
+## Fouls
 
-Every decoded ubu receives a deterministic `<Adjective> <Noun>` archetype subtitle (7,290 combinations) alongside its `ubunym` identity name, with no runtime randomness:
+`callFouls` in `shared/ububall-match.js` calls fouls at the end of every turn without a goal. The crease, corner and penalty settings are under `mechanics.crease.*` and `mechanics.corner.*`.
 
-- **Personality Adjective (81 words):** Each 6-bit AI trait (`aggression`, `creativity`, `teamwork`, `clutch`) maps to `Low` (`0–20`), `Medium` (`21–42`), or `High` (`43–63`), indexing into 9 families (`Aggression × Teamwork`) of 9 slots (`Creativity × Clutch`).
-- **Gameplay Noun (90 words):** Ten 9-slot families (4 core families across `Movement`, `Physical`, `Engagement`, and `Super`, plus all 6 two-family hybrids) are scored directly against the 15 raw 8-bit gameplay stats (`0–255`) using salience-weighted squared error (`1 + 1.5 × |target − 127.5| / 127.5` normalized over the profile's specified stats), a worst-stat guard (`0.45 × max squared error`), and soft off-axis neutrality (`0.15 × mean squared distance from 127.5` across unspecified stats), minus fixed optimal-transport dual biases calibrated for near-equal `1/90` rarity (ties broken by lowest slot).
+### Goal camping
 
----
+Each goal has a **crease**, a half-circle of radius 80 px around the centre of the goal mouth that includes the net. Each end also has an **attack zone**, from the end boards to a line across the rink at the rear kickoff spot. On the standard rink that line is at x 180 and x 820, just inside where the corners curve. An ubu is in an area when its centre is.
 
-## 5. Voice & Procedural Anthem Suite (Bits 534–661: 128 Bits)
+A team is **camping** when it has more ubus in its own crease than the larger of 1 and the number of opponents in that attack zone (crease included). Each attacker that deep allows one more defender. An active Stalwart never counts as camping.
 
-Enables full Web Audio synthesis of each ubu's procedural voice, 8-note Bar A hook, and 64-bit two-bar stadium goal anthem.
+- When a turn ends with a team camping, that team is warned.
+- If the next turn also ends with it camping, every one of its ubus in the crease gets a yellow card.
 
-### Voice Synthesizer Profile (16 Bits: 534–549)
-- **`Instrument` (Bits 534–537, 4 bits: 0–15):** 16 synthesis sound profiles (Soft Bell, Woodblock, Resonant Pluck, Crystal Chime, Square Chip, Pulse Pluck, Warm Pad, Sub Pluck, Kalimba, Marimba, Vibraphone, Brass Ping, Electric Piano, Synth Bass, Robot Vowel, Space Zap).
-- **`Root Pitch` (Bits 538–543, 6 bits: 0–63):** 64 base chromatic pitches spanning 5+ octaves (C2 to D#7).
-- **`Decay` (Bits 544–547, 4 bits: 0–15):** 16 envelope sustain lengths (120ms staccato to 1.02s resonant ringing).
-- **`Timbre Mod` (Bits 548–549, 2 bits: 0–3):** Chorus detune and resonant filter bite flags.
+### Corner stalling
 
-### Bar A Goal Fanfare Hook (48 Bits: 550–597)
-- **`Scale / Mode` (Bits 550–552, 3 bits: 0–7):** 8 guaranteed-harmonious scales (Major, Minor, Major Pentatonic, Minor Blues, Dorian, Insen, Synthwave, Retro Arcade).
-- **`Tempo` (Bits 553–555, 3 bits: 0–7):** 8 speed settings (84 to 168 BPM).
-- **`Bar A Notes` (Bits 556–595, 40 bits — 8 notes @ 5 bits each):** 3-bit Scale Degree + 2-bit Duration (16th, 8th, Quarter, 8th Rest). Engraved on the Trading Card five-line musical staff.
-- **`Swing / Groove` (Bits 596–597, 2 bits: 0–3):** Straight, Light Swing, Shuffle, Staccato.
+Each corner has a zone anchored to its corner wall, 100 px on the standard rink. That keeps a consistent pocket depth across smaller and larger corner radii while staying clear of the goal mouth.
 
-### 64-Bit Anthem Block (64 Bits: 598–661)
-- **`Phrase Form` (Bits 598–600, 3 bits: 0–7):** 8 two-bar call-and-response song structures (`Call & Response`, `Resolved Answer`, `Rhythmic Rhyme`, `Hook & Turnaround`, `Rising Sequence`, `Octave Chorus`, `Mirror Answer`, `Double Finale`).
-- **`Bar B Answer Notes` (Bits 601–640, 40 bits — 8 notes @ 5 bits each):** Second 8-note bar using the same 3-bit degree + 2-bit duration layout.
-- **`Backing Texture` (Bits 641–643, 3 bits: 0–7):** 8 accompaniment band voices (`Warm Strings`, `Rink Organ`, `Chip Arp`, `Brass Section`, `Power Fifths`, `Glassy Choir`, `Electric Comp`, `FM Pluck Grid`).
-- **`Drum & Bass Groove` (Bits 644–647, 4 bits: 0–15):** 16 deterministic bassline and percussion patterns (`Beat Pulse`, `Arena Stomp-Clap`, `Four-on-Floor`, `Breakbeat`, `8-Bit Chiptune`, `Marching Snare`, `Halftime Boom`, `Synthwave Drive`, `Walking Rink`, `Funk Slap`, `Polka Bounce`, `Double-Time Punk`, `Tribal Toms`, `Electro Arp Bass`, `Anthem Tympani`, `Drumless Anthem`).
-- **`Harmony Progression` (Bits 648–650, 3 bits: 0–7):** 8 harmonic flavors (`Heroic`, `Anthemic`, `Dark Drive`, `Rink Pedal`, `Quartal Synth`, `Blues Turn`, `Modal Float`, `Stepwise Lift`).
-- **`Lead Expression` (Bits 651–653, 3 bits: 0–7):** 8 lead articulations (`Clean`, `Portamento Glide`, `Twin-Lead 3rds`, `Octave Stack`, `Brass Scoop`, `Dotted Echo`, `Held Trill`, `Vibrato Swell`).
-- **`Acoustic Stage` (Bits 654–656, 3 bits: 0–7):** 8 deterministic stereo room/arena reverbs (`Studio Room`, `Ice Rink PA`, `Arcade Cab`, `Stadium Hall`, `Gated 80s`, `Jumbotron`, `Shimmer Hall`, `Wide Ping-Pong`).
-- **`Signature Drop Gate` (Bits 657–661, 5 bits: 0–31):** Active on `31` (`1/32` odds), unlocking a pre-fanfare arena drop (`Goal Horn`, `Air Siren`, `Crowd Chant`, or `Synth Riser`) and a collectible card badge.
+- When the ball's centre ends 2 turns in a row in the same corner zone, without leaving it by more than the 45 px hysteresis margin in between, that corner is warned.
+- If the next turn also ends with the ball there, the team with more ubus overlapping that corner has those ubus yellow-carded. An even count cards nobody. The ball is then reset to rest at centre ice (or the nearest clear spot on the centre line) for a fresh play: responsibility, assists and last touches are cleared, and a Sticky carrier's super ends.
 
----
+### Warnings lapse
+
+A warning lapses as soon as it stops applying during play: a camping team drops to its allowance, or the ball leaves the corner past its 45 px margin (which also resets the corner count). It stays clear until the turn's end calls fouls again. A team that clears a warning therefore cannot be carded that turn, only warned again. A goal clears every warning.
+
+### Yellow cards
+
+A carded ubu loses any active super, its meter empties, its daze clears, and it returns to its kickoff spot. It sits out the next turn (or `penaltyTurns` turns in custom rules): frozen, unable to guard or arm a super, and touching nothing. Ubus, the ball and blasts pass through it.
+
+## Goals and credit
+
+### Ball responsibility
+
+Responsibility (`credit` in `shared/ububall-match.js`) decides who scored, and whether a goal is an own goal. Each ubu holds a share of responsibility for the ball's current velocity. After a tick in which ubus touch the ball, the part of the new velocity carried over from the old one stays with whoever gave it. That part is the projection, as a fraction, zeroed across meaningful reversals along the goal axis. The rest is split among that tick's touchers. The responsible team is the one with the larger share.
+
+- A glancing deflection leaves a shot with its shooter. Stopping, reversing, Sticky-grabbing or redirecting the ball takes it over. Sticky takes full credit even on soft carries, while keeping any teammate pass assist.
+- A shot on goal that deflects off a passive defender, one not actively driving the ball toward its own net, stays with the shooter.
+- An ubu that cleanly checks another skater straight into the ball (away from the checker's own net) takes the credit.
+- A live attacking shot toward the opponent's goal also survives defender deflections for 0.5 s (120 ticks), so close-range deflected shots credit the attacker instead of becoming own goals.
+- Directing the ball with Magnet assigns credit. Shockwave never moves the ball, so it assigns none. Boards do not change credit.
+
+Responsibility carries across turns in both modes, and resets on a goal or a corner faceoff.
+
+### Goal calls
+
+A goal is announced with the first matching call in place of "GOAL":
+
+1. "OWN GOAL": the conceding team actively played the ball into its own net.
+2. "HAT TRICK!": the scorer's third goal of the match (own goals do not count).
+3. "FIREBALL!": scored while the ball is on fire.
+4. "ONE-TIMER!": scored on the first touch within 1.2 s (288 ticks) of a teammate's pass (≥ 180 px/s), or of a Wall Give-and-Go self-Snap.
+5. "BANK SHOT!": the ball came off the boards after its last attacking touch.
+6. "SNIPE!": the scorer's last touch was in its own half.
+7. "REBOUND!": within 1 s (240 ticks) of a save by the conceding team.
+8. "ACE!": scored on the first turn of a round.
+
+### Assists
+
+The assist goes to the teammate who passed to the scorer, provided no significant opponent interception came between that pass and the scoring shot. Light poke-check grazes (impulse < 35) do not break the pass, and the scorer may touch the ball several times. The assist carries across turns. Own goals have no assist.
+
+### Saves
+
+An ubu makes a **save** when it touches the ball while the ball is heading into its own goal, and all of the following hold (`SAVE`):
+
+- **On target:** from the field as it stood just before that contact, with the saver removed, the ball would have gone in touching nothing but the posts and net (no boards, no other ubu), within 1 s (240 ticks).
+- **Close:** the ball is within 300 px of the centre of the goal mouth.
+- **Alone:** it is a lone touch. Two ubus meeting the ball in the same tick is a scramble.
+- **Kept out:** from the field just after the touch, the ball must not go on into that goal (even off the boards) before another ubu touches it. A deflection that still goes in is no save.
+
+A save earns meter and a "Save!" callout. A save of a ball that the saver's own team was most responsible for still shows, as "Save...", but earns nothing. Opposing Iron Saves use the same on-target check before awarding defensive save stats, shots against, or save meter. Friendly Guard traps stay "Trap!" with no defensive stats.
+
+### Big shots
+
+A **big shot** is a lone touch by an ubu driving into the ball at 80% or more of its own full-launch speed (`BIG_SHOT`). The ball's speed does not count, so a fast ball off a still ubu is not one. Big shots set the hit-stop length below.
+
+### MVP
+
+MVP scoring: 3 per goal, 2 per assist or save, 1 per big or Iron save, and 0.5 per check. Fastest shot breaks ties.
+
+## Presentation
+
+These are the feedback rules tied to match events. Screen layout and navigation are in [rink-stage.md](rink-stage.md).
+
+**Callouts:** "Save!" or "Save..." over a saver, "Assist", "Big save!" on an Iron Save (with a metallic steam hiss and steam ring), "Trap!" on a friendly or self trap, and "Spin strike!" on a Spin strike. A Spin strike also gets a twirling sound, swirl-blade shockwaves and a twirl vortex over the striker, on top of the point-blank strike's impact ring and bullwhip sound.
+
+**Hit-stop** (`HIT_STOP`, `BIG_SHOT`), with a slight rink shake. The longest that applies is used:
+
+| Length | Triggers |
+| :--- | :--- |
+| 35 ms | a burning ball touches an ubu |
+| 40 ms | a hard ball–post ring (≥ 300 px/s) |
+| 60 ms | a real save (not "Save..."), a point-blank strike, a Snap one-timer, or a big shot |
+| 100 ms | a save of a big shot; a point-blank strike or Snap that is also a big shot; or a big shot that will travel at least a rink height (480 px) untouched (boards allowed) |
+| 150 ms | an Iron Save or friendly trap, or a big shot whose own path (ignoring ubus, stopping at the boards) goes into a goal |
+| 200 ms | a scored goal |
+
+**Guard preview:** while planning, a Guard badge turns iron when the predicted turn's burning ball would hit that ubu and not beat it. That covers both an opponent's fireball (an Iron contact) and a teammate's, such as a Cannonball sent into a guarded teammate.
+
+**Daze:** an ubu dazed past 15% shows a turning swirl above it and a "Dazed" note on its card with the launch cut.
+
+**Super sounds:** each super has a short, soft sound. Stalwart clanks like steel, Knockout lands a hard hit, Sticky squishes, Cannonball explodes, Magnet hums like a wobbling tractor beam while it pulls, Colossus crashes like thunder, Shockwave zaps, and Ghost wobbles high and fast.
+
+**Fouls:**
+
+- The crease and attack-zone lines are drawn dashed, like the centre line.
+- A warning shows an `alert-triangle` just outside the boards by that goal or corner, labelled "Goal Camping" or "Corner Stalling", and flashes at the top right of each ubu it would card.
+- While planning, a warning the planned turn is predicted to clear (with opponents held still) shows a green check instead of its alert. So does each offending ubu predicted to get its centre out of the crease, or every corner offender when the ball is predicted out of the corner.
+- Tapping a warning, in a match or the demo, opens a short explanation over the far half of the rink. It names the sides as the scoreboard does (You, CPU, the opponent's or a demo team's name), and gives the count against the allowance, what must happen this turn to clear it, and what happens if it doesn't, closed with Got it. Meanwhile the rink lights the crease and attack zone, or the corner, and rings the ubus that count. The explanation updates as the field changes and closes once the warning lapses. While it is open, local play and the demo hold still.
+- A new warning sounds a soft two-note alert, and a card a light whistle.
+- A carded ubu is drawn faded, without its reach ring, with a yellow card at its top right.
+- The scorebug's event tab calls each card, new warning and corner reset. It also calls a power play for the side with more ubus on the ice while the other sits out cards.
+- The match summary counts each ubu's yellow cards as Fouls. A goal replay shows an ubu carded during it faded with its card.
+
+**Goal replays and full time:** goal replays loop until a player taps the rink to continue. A prompt appears after one cycle or three seconds, whichever comes first. Online, either player can request to continue, and both advance once the first cycle is complete. Continuing after the winning goal opens the full-time screen with the score, winner, MVP, and actions to play again or rematch, leave, or open the box score and game log.
+
+## Other DNA fields
+
+These DNA fields do not affect match physics. Their encoding is in [dna.md](dna.md).
+
+**Personality** (four 6-bit axes, 0–63, neutral 31.5) gives each CPU-controlled team a style. It acts only as a bounded tie-break among near-optimal plans, never on evaluation weights or risk (see [cpu-simulation.md](cpu-simulation.md)).
+
+| Axis | Low (0) | High (63) |
+| :--- | :--- | :--- |
+| `Aggression` | holds back as a crease anchor | forechecks aggressively |
+| `Creativity` | direct, straight-line strikes | bank shots and heavy-curve tricks |
+| `Teamwork` | solo shooter | dedicated passer |
+| `Clutch` | cautious when trailing or tied at match point | surges for the win when trailing or tied at match point |
+
+**Archetype descriptors** (`shared/ubu-archetype.js`): every decoded ubu gets a deterministic `<Adjective> <Noun>` subtitle alongside its ubunym, from 7,290 combinations, with no runtime randomness.
+
+- **Adjective (81 words):** each personality axis maps to Low (0–20), Medium (21–42) or High (43–63). Aggression × Teamwork picks one of 9 families; Creativity × Clutch picks one of its 9 slots.
+- **Noun (90 words):** ten 9-slot families, 4 core families (Movement, Physical, Engagement, Super) and all 6 two-family hybrids, are scored against the 15 raw gameplay stats. Scoring uses salience-weighted squared error, `1 + 1.5 × |target − 127.5| / 127.5`, normalized over the profile's specified stats. It adds a worst-stat guard (`0.45 × max squared error`) and soft off-axis neutrality (`0.15 × mean squared distance from 127.5` across unspecified stats), then subtracts fixed optimal-transport dual biases calibrated for near-equal `1/90` rarity. Ties go to the lowest slot.
+
+**Voice and goal anthem** (bits 534–661) drive each ubu's Web Audio voice, goal fanfare and two-bar anthem. [dna.md](dna.md#voice-and-goal-anthem) specifies every field and value list.

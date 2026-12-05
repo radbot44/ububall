@@ -37,7 +37,8 @@ function build(world) {
   // re-steer more and strike spin harder; big ubus lose more speed off the boards.
   const SIZE = group('balance.size', { launch: -.16, agility: -.45, strike: -.5, boards: -.4 });
   // Stat-balance mechanics (v28): Ice Bite, Carve Drive, True Glide, Tempered Shot, Sweet Spot,
-  // Wide Stance, Board Spring, Tape-to-Tape, and Pack Draft.
+  // Wingspan (Size-proportional Guard reach ceiling), Wide Stance (Stability against hip-clip
+  // spin), Board Spring, Tape-to-Tape, and Pack Draft.
   const ICE_BITE = group('balance.iceBite', { impulseExp: .55, gripLaunchExp: .18, gripCutExp: .35 });
   const CARVE_DRIVE = group('balance.carveDrive', { boost: .20, threshold: 1 });
   const TRUE_GLIDE = group('balance.trueGlide', { involuntaryCurve: .55 });
