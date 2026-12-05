@@ -7,9 +7,12 @@
   let loginConfigured = false;
   let sessionSeq = 0;
   let loggingOut = false;
+  let deletingAccount = false;
   let authPopup = null;
   let authTimer = null;
   let authPendingUntil = 0;
+  const legalCache = new Map();
+  let legalSeq = 0;
   const authChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ubu:auth') : null;
 
   async function completeAuthPopup(fromBroadcast = false) {
@@ -138,9 +141,11 @@
       const data = await res.json();
       if (seq !== sessionSeq) return currentSession;
       if (data?.site) window.ubuPlatform?.setSiteOrigin?.(data.site);
+      if (data?.token) window.ubuPlatform?.setMobileToken?.(data.token);
+      const { token: _unusedToken, ...sessionPayload } = data || {};
       const prevOwner = currentSession?.owner || null;
       const prevName = currentSession?.name || null;
-      currentSession = (data?.owner || data?.guest) ? data : null;
+      currentSession = (sessionPayload?.owner || sessionPayload?.guest) ? sessionPayload : null;
       const nextOwner = currentSession?.owner || null;
       const nextName = currentSession?.name || null;
       if (nextOwner) authPendingUntil = 0;
@@ -191,8 +196,17 @@
     }
   }
 
+  function clearLocalMintCache() {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('ubumint:')) localStorage.removeItem(key);
+      }
+    } catch {}
+  }
+
   async function logout() {
-    if (!currentSession || loggingOut) return;
+    if (!currentSession || loggingOut || deletingAccount) return;
     loggingOut = true;
     try {
       await apiFetch('/api/logout', {
@@ -213,6 +227,103 @@
       await checkSession(true);
     } finally {
       loggingOut = false;
+    }
+  }
+
+  async function deleteAccount() {
+    if (!currentSession?.owner || currentSession.guest || deletingAccount || loggingOut) return;
+    if (!window.gameUi?.confirm) return;
+    const confirmed = await window.gameUi.confirm({
+      title: 'Delete account?',
+      message: 'Permanently delete your Ububall collection, saved teams, and server account data? Issued serial numbers are permanently unlinked from your Discord account. This cannot be undone.',
+      confirmLabel: 'Delete account',
+      danger: true
+    });
+    if (!confirmed || !currentSession?.owner) return;
+    deletingAccount = true;
+    const deleteBtn = $('account-delete');
+    const originalText = deleteBtn ? deleteBtn.textContent : 'Delete account';
+    if (deleteBtn) {
+      deleteBtn.disabled = true;
+      deleteBtn.textContent = 'Deleting…';
+    }
+    try {
+      const res = await apiFetch('/api/account/delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Ubu-CSRF': currentSession.csrf || ''
+        },
+        body: JSON.stringify({})
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        await window.gameUi.confirm({
+          title: 'Could not delete account',
+          message: err?.error || 'Account deletion is temporarily unavailable. Please try again.',
+          confirmLabel: 'OK',
+          cancelLabel: null
+        });
+        return;
+      }
+      clearLocalMintCache();
+      window.ubuPlatform?.clearMobileToken?.();
+      const accountDialog = $('account-dialog');
+      if (accountDialog && accountDialog.open) accountDialog.close();
+      await checkSession(true);
+      authChannel?.postMessage({ type: 'session-changed' });
+    } catch {
+      await window.gameUi.confirm({
+        title: 'Could not delete account',
+        message: 'Check your connection and try again.',
+        confirmLabel: 'OK',
+        cancelLabel: null
+      });
+    } finally {
+      deletingAccount = false;
+      if (deleteBtn) {
+        deleteBtn.disabled = false;
+        deleteBtn.textContent = originalText;
+      }
+    }
+  }
+
+  async function openLegalDoc(kind) {
+    if (kind !== 'terms' && kind !== 'privacy') return;
+    const dialog = $('legal-dialog');
+    const bodyEl = $('legal-dialog-body');
+    const titleEl = $('legal-dialog-title');
+    if (!dialog || !bodyEl || !titleEl) return;
+    const moreMenu = $('more-menu');
+    if (moreMenu?.matches?.(':popover-open')) {
+      try { moreMenu.hidePopover(); } catch {}
+    }
+    titleEl.textContent = kind === 'terms' ? 'Terms of Service' : 'Privacy Policy';
+    for (const tab of dialog.querySelectorAll('[data-legal-tab]')) {
+      tab.setAttribute('aria-selected', String(tab.dataset.legalTab === kind));
+    }
+    if (!dialog.open) dialog.showModal();
+    const seq = ++legalSeq;
+    let html = legalCache.get(kind);
+    if (!html) {
+      bodyEl.textContent = 'Loading…';
+      try {
+        let res = await fetch(`/${kind}.html`);
+        if (!res.ok) res = await fetch(`/${kind}`);
+        if (res.ok) {
+          const raw = await res.text();
+          const parsed = new DOMParser().parseFromString(raw, 'text/html');
+          html = parsed.getElementById('legal-content')?.innerHTML || '';
+          if (html) legalCache.set(kind, html);
+        }
+      } catch {}
+    }
+    if (seq !== legalSeq) return;
+    if (html) {
+      bodyEl.innerHTML = html;
+      bodyEl.scrollTop = 0;
+    } else {
+      bodyEl.textContent = 'Could not load this document right now.';
     }
   }
 
@@ -266,7 +377,10 @@
     const accountDialog = $('account-dialog');
     const accountClose = $('account-close');
     const logoutBtn = $('logout');
+    const deleteBtn = $('account-delete');
     const refreshBtn = $('account-refresh');
+    const legalDialog = $('legal-dialog');
+    const legalClose = $('legal-close');
 
     if (refreshBtn) {
       refreshBtn.addEventListener('click', async () => {
@@ -325,6 +439,10 @@
       logoutBtn.addEventListener('click', logout);
     }
 
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', deleteAccount);
+    }
+
     if (accountDialog) {
       accountDialog.addEventListener('click', event => {
         if (event.target === accountDialog) {
@@ -332,6 +450,23 @@
         }
       });
     }
+
+    if (legalDialog) {
+      legalClose?.addEventListener('click', () => legalDialog.close());
+      legalDialog.addEventListener('click', event => {
+        if (event.target === legalDialog) legalDialog.close();
+      });
+      for (const tab of legalDialog.querySelectorAll('[data-legal-tab]')) {
+        tab.addEventListener('click', () => { void openLegalDoc(tab.dataset.legalTab); });
+      }
+    }
+
+    document.addEventListener('click', event => {
+      const trigger = event.target.closest?.('a[data-legal]');
+      if (!trigger || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      void openLegalDoc(trigger.dataset.legal);
+    });
 
     void checkSession();
 
