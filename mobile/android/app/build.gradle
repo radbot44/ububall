@@ -22,6 +22,8 @@ def otaPublicKey = otaPublicKeyFile.isFile()
     ? otaPublicKeyFile.text.replaceAll(/-----(BEGIN|END) PUBLIC KEY-----/, '').replaceAll(/\s/, '')
     : ''
 if (!(otaPublicKey ==~ /^[A-Za-z0-9+\/=]*$/)) throw new GradleException('mobile/ota-public-key.pem is not a PEM public key')
+// Google Play builds (-PplayStore=true) disable self-hosted JS bundle OTA updates per Play policy.
+def playStoreBuild = project.hasProperty('playStore') && Boolean.parseBoolean(project.property('playStore').toString())
 
 android {
     namespace = "one.tch.ububall"
@@ -33,6 +35,7 @@ android {
         versionCode nativeVersionCode
         versionName "1.0"
         buildConfigField 'String', 'OTA_PUBLIC_KEY', "\"${otaPublicKey}\""
+        buildConfigField 'boolean', 'ENABLE_OTA', playStoreBuild ? 'false' : 'true'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

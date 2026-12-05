@@ -30,6 +30,29 @@ function issuanceRequest(owner, request, lifetimeLimit) {
   if (lifetimeLimit !== undefined && (!Number.isSafeInteger(lifetimeLimit) || lifetimeLimit < 0)) throw new Error('Invalid lifetime limit.');
 }
 
+// Removes saved account records and permanently dissociates issued rows from a Discord snowflake
+// while preserving non-identifying serial sequence integrity (works on active and retired schemas).
+function purgeOwnerStorage(storage, owner) {
+  if (!discordOwner(owner)) throw new Error('Invalid account owner.');
+  const exec = (sql, ...bindings) => Array.from(storage.exec(sql, ...bindings));
+  return storage.transactionSync(() => {
+    const tables = new Set(exec("SELECT name FROM sqlite_master WHERE type='table'").map(row => row.name));
+    for (const table of ['saved_teams', 'pack_choices', 'pack_offers', 'pack_selections', 'mint_account_counts']) {
+      if (tables.has(table)) exec(`DELETE FROM ${table} WHERE owner=?`, owner);
+    }
+    let dissociated = 0;
+    if (tables.has('issued')) {
+      const cols = new Set(exec('PRAGMA table_info(issued)').map(col => col.name));
+      const resetFav = cols.has('favorite') ? ', favorite=0' : '';
+      dissociated = exec(
+        `UPDATE issued SET owner='deleted:' || id, request='deleted:' || id${resetFav} WHERE owner=? RETURNING id`,
+        owner
+      ).length;
+    }
+    return { deleted: true, dissociated };
+  });
+}
+
 // Starter packs are recorded as issuance under reserved request IDs. The colon keeps them apart
 // from caller request IDs, and the day number makes each daily pack exactly-once per UTC day.
 const utcDay = () => Math.floor(Date.now() / 86400000);
@@ -431,6 +454,10 @@ class Mint {
       return document;
     });
   }
+
+  deleteAccount(owner) {
+    return purgeOwnerStorage(this.storage, owner);
+  }
 }
 
-module.exports = { Mint, DEFAULT_BATCH_SIZE, PACK_SIZE, TEAM_LIMIT };
+module.exports = { Mint, purgeOwnerStorage, DEFAULT_BATCH_SIZE, PACK_SIZE, TEAM_LIMIT };

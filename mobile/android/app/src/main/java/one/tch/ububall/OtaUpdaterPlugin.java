@@ -35,7 +35,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 /**
- * Silent delta OTA updates for the bundled web app.
+ * Silent delta OTA updates for the bundled web app (sideloaded APK builds only; disabled when
+ * {@code BuildConfig.ENABLE_OTA} is false for Google Play distribution).
  *
  * Trust: release builds only fetch from {@link #DEFAULT_ORIGIN} and only accept a manifest whose
  * ECDSA P-256 signature verifies against the public key compiled into the APK
@@ -43,8 +44,8 @@ import org.json.JSONObject;
  * against the manifest's SHA-256 and size. Manifests older than the newest one accepted (or the
  * APK's own) are rejected as replays.
  *
- * Scheduling: release builds check natively after start-up and on resume, so a bundle whose web
- * code stops asking for updates can never strand the app. The web app may also nudge a check.
+ * Scheduling: sideload release builds check natively after start-up and on resume, so a bundle
+ * whose web code stops asking for updates can never strand the app. The web app may also nudge a check.
  *
  * Boot health and rollback live in {@link OtaBootState}; all disk work runs on one executor.
  */
@@ -74,6 +75,17 @@ public class OtaUpdaterPlugin extends Plugin {
      */
     public static boolean prepareOnLaunch(Context context) {
         SharedPreferences prefs = prefs(context);
+        if (!BuildConfig.ENABLE_OTA) {
+            if (otaRoot(context).exists() || !prefs.getAll().isEmpty()) {
+                deleteRecursively(otaRoot(context));
+                prefs.edit().clear().commit();
+            }
+            context.getSharedPreferences(com.getcapacitor.plugin.WebView.WEBVIEW_PREFS_NAME, Activity.MODE_PRIVATE)
+                .edit()
+                .putString(com.getcapacitor.plugin.WebView.CAP_SERVER_PATH, "")
+                .commit();
+            return false;
+        }
         OtaBootState.Decision decision = OtaBootState.onLaunch(snapshot(prefs), binaryStamp(context), OtaUpdaterPlugin::isValidBundleDir);
         if (decision.clearAll) {
             Logger.info(TAG, "New binary detected; clearing cached OTA bundles.");
@@ -121,17 +133,18 @@ public class OtaUpdaterPlugin extends Plugin {
 
     @Override
     public void load() {
-        if (BuildConfig.DEBUG) return; // Debug builds update only when the web app asks (local origins).
+        if (!BuildConfig.ENABLE_OTA || BuildConfig.DEBUG) return;
         nextAutoCheckAt = SystemClock.elapsedRealtime() + AUTO_CHECK_FIRST_DELAY_MS;
         MAIN_HANDLER.postDelayed(this::autoCheck, AUTO_CHECK_FIRST_DELAY_MS);
     }
 
     @Override
     protected void handleOnResume() {
-        if (!BuildConfig.DEBUG) autoCheck();
+        if (BuildConfig.ENABLE_OTA && !BuildConfig.DEBUG) autoCheck();
     }
 
     private void autoCheck() {
+        if (!BuildConfig.ENABLE_OTA) return;
         long now = SystemClock.elapsedRealtime();
         if (now < nextAutoCheckAt || !SYNCING.compareAndSet(false, true)) return;
         nextAutoCheckAt = now + AUTO_CHECK_INTERVAL_MS;
@@ -152,6 +165,10 @@ public class OtaUpdaterPlugin extends Plugin {
     public void notifyBootOk(PluginCall call) {
         cancelWatchdog();
         final Context ctx = getContext().getApplicationContext();
+        if (!BuildConfig.ENABLE_OTA) {
+            call.resolve(buildStatus(ctx, prefs(ctx)));
+            return;
+        }
         // Runs on the OTA executor so cleanup can never delete a bundle a sync is staging.
         EXECUTOR.execute(() -> {
             SharedPreferences prefs = prefs(ctx);
@@ -173,6 +190,12 @@ public class OtaUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void checkForUpdate(PluginCall call) {
+        if (!BuildConfig.ENABLE_OTA) {
+            JSObject disabled = new JSObject();
+            disabled.put("status", "disabled");
+            call.resolve(disabled);
+            return;
+        }
         String origin = sanitizeOrigin(call.getString("origin", DEFAULT_ORIGIN));
         if (origin == null) {
             call.reject("Disallowed OTA origin");
@@ -434,9 +457,10 @@ public class OtaUpdaterPlugin extends Plugin {
         out.put("builtInVersion", builtInVersion);
         out.put("pendingVersion", prefs.getString(OtaBootState.KEY_PENDING_VERSION, ""));
         out.put("blockedVersion", prefs.getString(OtaBootState.KEY_BLOCKED_VERSION, ""));
-        out.put("isOta", !activeVersion.isEmpty());
+        out.put("isOta", BuildConfig.ENABLE_OTA && !activeVersion.isEmpty());
+        out.put("otaEnabled", BuildConfig.ENABLE_OTA);
         out.put("nativeVersionCode", BuildConfig.VERSION_CODE);
-        out.put("nativeAutoCheck", !BuildConfig.DEBUG);
+        out.put("nativeAutoCheck", BuildConfig.ENABLE_OTA && !BuildConfig.DEBUG);
         return out;
     }
 

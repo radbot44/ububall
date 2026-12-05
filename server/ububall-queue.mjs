@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 const waitingMs = 20000;
 const assignmentMs = 120000;
 const matchMs = 86400000;
+const MAX_RATE_BUCKETS = 10000;
 const CLIENT_LOBBY_ERRORS = new Set([
   'This Activity connection has ended.', 'You have left this Activity.',
   'Could not finish leaving the match.', 'Could not set up the match. Try again.',
@@ -17,6 +18,7 @@ export class UbuballQueue extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.rateLimits = new Map();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS queue (
       owner TEXT PRIMARY KEY, scope TEXT NOT NULL, guest INTEGER NOT NULL, entered INTEGER NOT NULL,
       expires INTEGER NOT NULL, match TEXT, challenge INTEGER NOT NULL DEFAULT 0
@@ -44,24 +46,24 @@ export class UbuballQueue extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY, scope TEXT NOT NULL, sender TEXT NOT NULL, target TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS rate_limits (
-      key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL
-    )`);
+    // Rate-limit counters stay strictly ephemeral in memory; drop any retired SQLite table.
+    this.sql.exec('DROP TABLE IF EXISTS rate_limits');
   }
 
   allow(key, limit, windowMs) {
-    return this.ctx.blockConcurrencyWhile(() => {
-      const now = Date.now();
-      this.sql.exec('DELETE FROM rate_limits WHERE expires <= ?', now);
-      const row = this.sql.exec('SELECT count, expires FROM rate_limits WHERE key = ?', key).toArray()[0];
-      if (!row) {
-        this.sql.exec('INSERT INTO rate_limits (key, count, expires) VALUES (?, 1, ?)', key, now + windowMs);
-        return true;
-      }
-      if (row.count >= limit) return false;
-      this.sql.exec('UPDATE rate_limits SET count = count + 1 WHERE key = ?', key);
+    const now = Date.now();
+    for (const [entryKey, entry] of this.rateLimits) {
+      if (entry.expires <= now) this.rateLimits.delete(entryKey);
+    }
+    const existing = this.rateLimits.get(key);
+    if (!existing) {
+      if (this.rateLimits.size >= MAX_RATE_BUCKETS) this.rateLimits.delete(this.rateLimits.keys().next().value);
+      this.rateLimits.set(key, { count: 1, expires: now + windowMs });
       return true;
-    });
+    }
+    if (existing.count >= limit) return false;
+    existing.count++;
+    return true;
   }
 
   match(id) { return this.env.UBUBALL.get(this.env.UBUBALL.idFromName(id)); }
@@ -79,7 +81,6 @@ export class UbuballQueue extends DurableObject {
     this.sql.exec('DELETE FROM activity_matches WHERE expires <= ?', now);
     this.sql.exec('DELETE FROM lobby_members WHERE expires <= ?', now);
     this.sql.exec('DELETE FROM lobby_connections WHERE expires <= ?', now);
-    this.sql.exec('DELETE FROM rate_limits WHERE expires <= ?', now);
     this.sql.exec(`DELETE FROM challenges WHERE expires <= ? OR NOT EXISTS
       (SELECT 1 FROM lobby_members WHERE owner = sender AND lobby_members.scope = challenges.scope) OR NOT EXISTS
       (SELECT 1 FROM lobby_members WHERE owner = target AND lobby_members.scope = challenges.scope)`, now);
@@ -115,6 +116,19 @@ export class UbuballQueue extends DurableObject {
       }
     }
     this.sql.exec('DELETE FROM lobby_members WHERE owner = ?', owner);
+  }
+
+  async deleteOwner(owner) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const lease = this.sql.exec('SELECT connection FROM lobby_connections WHERE owner = ?', owner).toArray()[0];
+      try { await this.depart(owner, lease?.connection ?? null); } catch {}
+      this.sql.exec('DELETE FROM lobby_connections WHERE owner = ?', owner);
+      this.sql.exec('DELETE FROM lobby_members WHERE owner = ?', owner);
+      this.sql.exec('DELETE FROM queue WHERE owner = ?', owner);
+      this.clearChallenges(owner);
+      this.rateLimits.delete('match:' + owner);
+      return { deleted: true };
+    });
   }
 
   async update(owner, guest, scope, action, id, activity) {
