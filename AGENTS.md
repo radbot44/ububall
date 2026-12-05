@@ -42,6 +42,7 @@ Only approved specifications and implemented behavior are binding. Keep proposed
   - No cosmetic, copy, or balance-tuning locks (hex colors, stroke widths, particle counts, audio cutoffs, callout strings, stat/rarity formula mirrors, or brittle CPU tactical puzzles—`ububall-replay.test.js` already locks physics determinism).
   - No "Phase N" / roadmap / task-diary tests, no dead one-off migration tests, and no offline Python/ML/calibration/Monte Carlo scripts in `npm test`.
   - If a test needs heavy mock scaffolding just to run, do not write it. Run relevant tests and report what actually ran, failed or skipped. For mint/Worker/auth work run `npm test` and `npm run test:worker` when the environment supports them. `scripts/prepare-assets.cjs` explicitly controls published assets; never serve the repository root.
+- After adding or changing a match rules setting in `shared/ububall-rules.js` (`FIELDS`, labels, help, ranges or standard values), run `npm run docs:rules` to regenerate the settings tables in `docs/rules-file.md`. CI fails while they are out of date.
 - Work and run commands inside this repository. `shared/ubu-render.js` is used by the designer and the site; preserve accepted geometry, finishes and lighting.
 
 ## Operations are separate from code changes
