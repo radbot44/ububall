@@ -121,10 +121,10 @@ test('reservations exclude other owners, survive slot swaps, expire, and cannot 
   assert.throws(() => mint.offer({ owner: '345678901234567890', request: request(1) }), /unavailable/);
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_offers')[0].n, 2);
   await mint.issue({ owner, request: first.request, choice: first.choices[0].choice });
-  assert.deepEqual(mint.offer({ owner: other, request: request(2) }), second);
+  assert.deepEqual(mint.offer({ owner, request: request(2) }), second);
   mint.exec('UPDATE pack_offers SET expires=0 WHERE owner=?', other);
-  await assert.rejects(mint.issue({ owner: other, request: second.request, choice: second.choices[0].choice }), /expired/);
-  const renewed = mint.offer({ owner: other, request: request(2) });
+  await assert.rejects(mint.issue({ owner, request: second.request, choice: second.choices[0].choice }), /expired/);
+  const renewed = mint.offer({ owner, request: request(2) });
   assert.notEqual(renewed.choices[0].choice, second.choices[0].choice);
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM issued')[0].n, 5);
 });
@@ -412,4 +412,45 @@ test('approach B refills without replacing leftovers, dispenses oldest batch fir
   mint.expireOffers();
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_choices WHERE owner=?', otherOwner)[0].n, 0);
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_offers WHERE owner=?', otherOwner)[0].n, 0);
+});
+
+test('deleteAccount wipes saved teams, offers, and counters while permanently dissociating issued serials without reuse', async t => {
+  const f = await fixture(t), storage = f.open(), mint = new Mint(storage, f.options);
+  mint.prepare({ batchSize: 15 });
+  await mint.claimStarter({ owner, kind: 'signup' });
+  const offer = mint.offer({ owner, request: request(1) }, { lifetimeLimit: 2 });
+  await mint.issue({ owner, request: offer.request, choice: offer.choices[0].choice }, { lifetimeLimit: 2 });
+  const pendingOffer = mint.offer({ owner, request: request(2) }, { lifetimeLimit: 2 });
+  assert.equal(pendingOffer.choices.length, 3);
+  const serialsBefore = mint.exec('SELECT serial FROM issued WHERE owner=? ORDER BY serial', owner).map(r => r.serial);
+  assert.equal(serialsBefore.length, 8);
+  mint.exec('UPDATE issued SET favorite=1 WHERE owner=? AND serial=?', owner, serialsBefore[0]);
+  assert.ok(!mint.saveTeams(owner, { teams: [{ name: 'ToDelete', slots: serialsBefore.slice(0, 3).map(serial => ({ serial, super: null })) }], last: null }).error);
+
+  const deleted = mint.deleteAccount(owner);
+  assert.deepEqual(deleted, { deleted: true, dissociated: 8 });
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM issued WHERE owner=?', owner)[0].n, 0);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM saved_teams WHERE owner=?', owner)[0].n, 0);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_offers WHERE owner=?', owner)[0].n, 0);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_choices WHERE owner=?', owner)[0].n, 0);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM pack_selections WHERE owner=?', owner)[0].n, 0);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM mint_account_counts WHERE owner=?', owner)[0].n, 0);
+
+  // Tombstoned rows retain unique serials without Discord owner or favorite links.
+  const tombstoned = mint.exec('SELECT id, serial, owner, request, favorite FROM issued ORDER BY serial');
+  assert.equal(tombstoned.length, 8);
+  assert.deepEqual(tombstoned.map(r => r.serial), serialsBefore);
+  for (const row of tombstoned) {
+    assert.equal(row.owner, 'deleted:' + row.id);
+    assert.equal(row.request, 'deleted:' + row.id);
+    assert.equal(row.favorite, 0);
+  }
+
+  // Subsequent signup by the same Discord ID starts empty and allocates strictly higher serials.
+  assert.deepEqual(mint.teams(owner), { teams: [], last: null });
+  assert.equal(mint.starterStatus(owner).signup, true);
+  await mint.claimStarter({ owner, kind: 'signup' });
+  const freshSerials = mint.exec('SELECT serial FROM issued WHERE owner=? ORDER BY serial', owner).map(r => r.serial);
+  assert.equal(freshSerials.length, 3);
+  for (const s of freshSerials) assert.ok(!serialsBefore.includes(s));
 });

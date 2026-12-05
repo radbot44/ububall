@@ -731,4 +731,56 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     }
     assert.equal(lastStatus, 429);
   });
+
+  await t.test('hosted /terms and /privacy routes render legal pages and POST /api/account/delete scrubs account state', async () => {
+    const termsRedirect = await fetch('/terms.html', { redirect: 'manual' });
+    assert.equal(termsRedirect.status, 301);
+    assert.equal(new URL(termsRedirect.headers.get('Location')).pathname, '/terms');
+    const termsRes = await fetch('/terms');
+    assert.equal(termsRes.status, 200);
+    assert.match(await termsRes.text(), /Terms of Service/);
+    const privacyRes = await fetch('/privacy');
+    assert.equal(privacyRes.status, 200);
+    assert.match(await privacyRes.text(), /Privacy Policy/);
+
+    // Guest sessions and CSRF-less calls cannot invoke account deletion.
+    const guestStart = await fetch('/api/guest', { method: 'POST', headers: { Origin: env.ORIGIN } });
+    const guestCookie = guestStart.headers.get('Set-Cookie').split(';')[0];
+    const guestBody = await guestStart.json();
+    assert.equal((await fetch('/api/account/delete', {
+      method: 'POST',
+      headers: { Cookie: guestCookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': guestBody.csrf, 'Content-Type': 'application/json' },
+      body: '{}'
+    })).status, 403);
+
+    const doomedId = '777777777777777777';
+    const doomed = await signedIn(doomedId);
+    const doomedHeaders = { Cookie: doomed.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': doomed.csrf, 'Content-Type': 'application/json' };
+    assert.equal((await starter('signup', doomedHeaders)).status, 200);
+    const beforeCol = await (await fetch('/api/ubus', { headers: doomedHeaders })).json();
+    assert.equal(beforeCol.ubus.length, 3);
+    assert.equal((await fetch('/api/teams', {
+      method: 'POST',
+      headers: doomedHeaders,
+      body: JSON.stringify({ teams: [{ name: 'Doomed', slots: beforeCol.ubus.map(u => ({ serial: u.serial, super: null })) }], last: null })
+    })).status, 200);
+
+    // Missing CSRF is rejected.
+    assert.equal((await fetch('/api/account/delete', {
+      method: 'POST',
+      headers: { Cookie: doomed.cookie, Origin: env.ORIGIN, 'Content-Type': 'application/json' },
+      body: '{}'
+    })).status, 403);
+
+    const delRes = await fetch('/api/account/delete', { method: 'POST', headers: doomedHeaders, body: '{}' });
+    assert.equal(delRes.status, 200);
+    assert.match(delRes.headers.get('Set-Cookie') || '', /__Host-ubu-session=;.*Max-Age=0/);
+
+    // Re-signing in as the same Discord user finds an empty collection and empty saved teams while prior serials stay retired.
+    const returned = await signedIn(doomedId);
+    const returnedHeaders = { Cookie: returned.cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': returned.csrf };
+    assert.equal((await (await fetch('/api/ubus', { headers: returnedHeaders })).json()).ubus.length, 0);
+    assert.deepEqual(await (await fetch('/api/teams', { headers: returnedHeaders })).json(), { teams: [], last: null });
+    assert.equal((await (await fetch('/api/starter', { headers: returnedHeaders })).json()).signup, true);
+  });
 });
