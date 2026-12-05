@@ -3,7 +3,7 @@
  * Shared helpers for the offline UBNN scripts (nn-generate, nn-eval and the studies):
  *   - world-safe CPU access through `C.forRules(state.rules)` (the shared/cpu modules are world factories),
  *   - match states for any resolved ruleset with 1..8 ubus a side (`M.kickoff` / `M.resetToKickoff`),
- *   - the stratified eight-family Custom curriculum (docs/cpu-simulation.md, "Custom Ballistic"),
+ *   - the stratified eight-family Custom curriculum (docs/cpu-experiments.md, "Train Custom Ballistic"),
  *   - Cloud Batch / Cloud Run Jobs task-array sharding (`--task-index`, `--task-count`).
  */
 const fs = require('node:fs');

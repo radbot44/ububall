@@ -11,6 +11,7 @@ Read the **relevant** specification before changing its system, rather than load
 | DNA fields, decoding, visual traits, palette | [docs/dna.md](docs/dna.md) |
 | Naming algorithm | [docs/uburithm.md](docs/uburithm.md) |
 | Match rules, stats, supers and CPU behavior | [docs/ububall.md](docs/ububall.md), [docs/cpu-simulation.md](docs/cpu-simulation.md) |
+| CPU match experiments, benchmarks and model training | [docs/cpu-experiments.md](docs/cpu-experiments.md) |
 | File formats and signatures | [docs/ubu-file.md](docs/ubu-file.md), [docs/ububall-file.md](docs/ububall-file.md), [docs/rules-file.md](docs/rules-file.md) |
 | Mint batches, starter packs, ownership, online access | [docs/mint.md](docs/mint.md), [docs/worker.md](docs/worker.md), [docs/ububall-online.md](docs/ububall-online.md) |
 | Persistent rink, navigation and established UI decisions | [docs/rink-stage.md](docs/rink-stage.md) |
