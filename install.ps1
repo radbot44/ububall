@@ -86,7 +86,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not protect the settings directory.' }
 # Credentials, dependencies and runtime state are never copied from the source.
 $files = @(& git -C $source ls-files | Where-Object { $_ -notlike 'mobile/*' -or $_ -in @('mobile/native-compat.json', 'mobile/ota-public-key.pem') })
 if ($LASTEXITCODE -ne 0) { throw 'Could not list source files.' }
-$files = @($files + @('install.ps1', 'deploy.ps1', 'update.ps1', 'scripts/deploy-config.cjs', 'scripts/ota-manifest.cjs', 'test/deploy-config.test.cjs', 'mobile/native-compat.json', 'mobile/ota-public-key.pem') | Sort-Object -Unique)
+$files = @($files + @('install.ps1', 'deploy.ps1', 'update.ps1', 'TERMS_OF_SERVICE.md', 'PRIVACY_POLICY.md', 'scripts/deploy-config.cjs', 'scripts/ota-manifest.cjs', 'scripts/render-legal.cjs', 'test/deploy-config.test.cjs', 'mobile/native-compat.json', 'mobile/ota-public-key.pem') | Sort-Object -Unique)
 $oldHashes = @{}
 if (Test-Path -LiteralPath $manifestPath) {
     $previous = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json

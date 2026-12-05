@@ -92,7 +92,7 @@
       <a href="/collection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="12" height="15" rx="2"/><path d="M8 3h10a2 2 0 0 1 2 2v12"/></svg><span>Collection</span></a>
       <button type="button" class="nav-more" popovertarget="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>More</span></button>
     </nav>
-    <div id="more-menu" class="more-menu" popover><a href="/demo.html">Designer</a><a href="/voice.html">Voice Demo</a></div>
+    <div id="more-menu" class="more-menu" popover><a href="/demo.html">Designer</a><a href="/voice.html">Voice Demo</a><a href="/terms" data-legal="terms">Terms</a><a href="/privacy" data-legal="privacy">Privacy</a></div>
     <div class="site-header-actions">
       <button id="login" class="button primary" type="button" hidden>Sign in with Discord</button>
       <button id="identity" class="button quiet" type="button" aria-haspopup="dialog" aria-controls="account-dialog" aria-label="Account settings" title="Account settings" hidden>
@@ -578,7 +578,7 @@ SOFTWARE.
       <p id="roster-status" class="roster-status" role="status"></p>
       <div id="roster-scroll" class="roster-scroll">
         <div id="roster-yours">
-          <div id="roster-signin" class="roster-signin" hidden><p>Sign in to play with the ubus in your collection.</p><button id="roster-signin-btn" type="button" class="primary">Sign in with Discord</button></div>
+          <div id="roster-signin" class="roster-signin" hidden><p>Sign in to play with the ubus in your collection.</p><button id="roster-signin-btn" type="button" class="primary">Sign in with Discord</button><small class="legal-consent">By signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</small></div>
           <div id="roster-toolbar" class="roster-toolbar"></div>
           <p id="roster-collection-status" class="roster-status" role="status"></p>
           <div id="roster-options" class="ubu-grid roster-grid"></div>
@@ -610,6 +610,7 @@ SOFTWARE.
     </div>
     <div id="online-ended" hidden><button id="online-leave">Leave online match</button></div>
     <p id="online-status" role="status"></p><div class="online-account"><span id="online-account-status" role="status">Checking session…</span><a id="online-login" class="button" href="/auth/discord" hidden>Sign in with Discord</a><button id="online-guest" hidden>Play as guest</button></div>
+    <p class="legal-consent">By playing online or signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</p>
   </dialog>
   </div>
   <section id="signed-out-panel" aria-labelledby="signed-out-title" hidden>
@@ -620,6 +621,7 @@ SOFTWARE.
       <label id="signed-out-import-wrap" class="button quiet file-btn" hidden>Open .ubu<input id="signed-out-import" type="file" accept=".ubu,application/json"></label>
       <a class="button" href="/">Play as a guest</a>
     </div>
+    <p class="legal-consent">By signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</p>
   </section>
   <dialog id="viewer" class="viewer" aria-labelledby="ubunym">
     <div class="viewer-toolbar">
@@ -687,10 +689,23 @@ SOFTWARE.
         </div>
       </div>
     </div>
+    <div class="account-legal-links"><a href="/terms" data-legal="terms">Terms of Service</a><span aria-hidden="true">·</span><a href="/privacy" data-legal="privacy">Privacy Policy</a></div>
     <div class="account-dialog-actions">
+      <button id="account-delete" class="game-dialog-danger" type="button">Delete account</button>
       <button id="account-refresh" class="button quiet" type="button">Refresh</button>
       <button id="logout" class="button quiet" type="button">Sign out</button>
     </div>
+  </dialog>
+  <dialog id="legal-dialog" class="legal-dialog" aria-labelledby="legal-dialog-title">
+    <div class="legal-dialog-header">
+      <div class="legal-dialog-tabs" role="tablist" aria-label="Legal documents">
+        <button type="button" role="tab" data-legal-tab="terms" aria-selected="true">Terms</button>
+        <button type="button" role="tab" data-legal-tab="privacy" aria-selected="false">Privacy</button>
+      </div>
+      <h2 id="legal-dialog-title" class="sr-only">Terms of Service</h2>
+      <button id="legal-close" class="icon-button" type="button" aria-label="Close legal document"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+    </div>
+    <div id="legal-dialog-body" class="legal-dialog-body legal-doc" tabindex="0"></div>
   </dialog>
   <div id="aim-loupe" class="aim-loupe" hidden aria-hidden="true"><div class="aim-loupe-pointer"></div><div class="aim-loupe-lens"><canvas></canvas></div></div>
 </body></html>

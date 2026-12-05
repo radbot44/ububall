@@ -60,7 +60,10 @@ test('missing settings, non-canonical secrets, invalid BATCH_SIZE, or mismatched
     s => { s.vars.BATCH_SIZE = '1000005'; },
     s => { s.vars.MINT_ID = 'A'.repeat(21) + 'B'; },
     s => { s.secrets.SESSION_SECRET = 'A'.repeat(42) + 'B'; },
-    s => { s.vars.DISCORD_CLIENT_ID = '0123'; }
+    s => { s.vars.DISCORD_CLIENT_ID = '0123'; },
+    s => { s.vars.RETIRED_MINT_IDS = ''; },
+    s => { s.vars.RETIRED_MINT_IDS = 'bad-id'; },
+    s => { s.vars.RETIRED_MINT_IDS = s.vars.MINT_ID; }
   ];
   for (const mutate of invalidCases) {
     const broken = structuredClone(base);
@@ -89,8 +92,9 @@ test('explicit reset backs up settings, changes only identity/keys/secret, and s
   const after = f.read('settings.json');
   for (const field of ['MINT_ID', 'MINT_PUBLIC_KEYS']) assert.notEqual(after.vars[field], before.vars[field]);
   for (const field of ['SESSION_SECRET', 'MINT_PRIVATE_KEYS']) assert.notEqual(after.secrets[field], before.secrets[field]);
+  assert.equal(after.vars.RETIRED_MINT_IDS, before.vars.MINT_ID);
   const expected = structuredClone(before);
-  for (const field of ['MINT_ID', 'MINT_KEY_ID', 'MINT_PUBLIC_KEYS']) expected.vars[field] = after.vars[field];
+  for (const field of ['MINT_ID', 'MINT_KEY_ID', 'MINT_PUBLIC_KEYS', 'RETIRED_MINT_IDS']) expected.vars[field] = after.vars[field];
   for (const field of ['SESSION_SECRET', 'MINT_PRIVATE_KEYS']) expected.secrets[field] = after.secrets[field];
   assert.deepEqual(after, expected);
   const backups = fs.readdirSync(path.join(f.home, 'backups'));

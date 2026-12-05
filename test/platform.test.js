@@ -203,6 +203,8 @@ test('prepare-assets generates mobile-manifest.json with accurate SHA-256 hashes
   assert.match(manifest.version, /^[0-9a-f]{16}$/);
   assert.ok(manifest.files['index.html']);
   assert.ok(manifest.files['platform.js']);
+  assert.ok(manifest.files['terms.html']);
+  assert.ok(manifest.files['privacy.html']);
   assert.ok(manifest.files['assets/ububall-logo.svg']);
   assert.equal(manifest.files['mobile-manifest.json'], undefined);
   assert.equal(manifest.files['mobile-manifest.sig'], undefined);

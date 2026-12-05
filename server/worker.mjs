@@ -3,7 +3,7 @@ import mintModule from './mint.js';
 import * as auth from './auth.mjs';
 export { UbuballQueue } from './ububall-queue.mjs';
 export { UbuballMatch } from './ububall-object.mjs';
-const { Mint } = mintModule;
+const { Mint, purgeOwnerStorage } = mintModule;
 const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const uuid = new RegExp('^' + UUID + '$');
@@ -32,6 +32,14 @@ function configuration(env) {
       batchSize < 5 || batchSize > 1000000 || batchSize % 5 !== 0) throw new Error('Invalid mint limits.');
   return { mint: env.MINT_ID, key: env.MINT_KEY_ID, keys, limit, batchSize };
 }
+function retiredMintIds(env, activeMint = '') {
+  return [...new Set(String(env?.RETIRED_MINT_IDS || '').split(',').map(s => s.trim()).filter(id => ID.test(id) && id !== activeMint))].slice(0, 32);
+}
+async function isDiscordSessionRevoked(session, env) {
+  if (!session || session.guest) return false;
+  const revKey = await auth.revocationKey(session.owner, env);
+  return env.QUEUE.get(env.QUEUE.idFromName('ububall')).sessionRevoked(revKey, session.issued ?? 0);
+}
 async function body(request, maxBytes = 512) {
   if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new Error('Expected JSON.');
   const reader = request.body?.getReader();
@@ -56,11 +64,25 @@ export class MintRegistry extends DurableObject {
     this.config = configuration(env);
     this.signingKeys = new Map();
     this.signingOwners = new Map();
-    this.mint = new Mint({ exec: (sql, ...bindings) => ctx.storage.sql.exec(sql, ...bindings),
-      transactionSync: callback => ctx.storage.transactionSync(callback) }, {
+    this.storageAdapter = {
+      exec: (sql, ...bindings) => ctx.storage.sql.exec(sql, ...bindings),
+      transactionSync: callback => ctx.storage.transactionSync(callback)
+    };
+    this.mint = null;
+  }
+  existingMintId() {
+    if (!Array.from(this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mint_state'")).length) return null;
+    return Array.from(this.ctx.storage.sql.exec('SELECT mint FROM mint_state WHERE singleton=1'))[0]?.mint || null;
+  }
+  activeMint() {
+    if (this.mint) return this.mint;
+    const existing = this.existingMintId();
+    if (existing && existing !== this.config.mint) throw new Error('Database belongs to another mint.');
+    this.mint = new Mint(this.storageAdapter, {
       mint: this.config.mint, key: this.config.key, resolveSigningKey: id => this.signingKey(id),
-      logSqlReads: env.LOG_SQL_READS === '1'
+      logSqlReads: this.env.LOG_SQL_READS === '1'
     });
+    return this.mint;
   }
   async trackSigning(owner, work) {
     const previous = this.signingOwners.get(owner);
@@ -86,7 +108,9 @@ export class MintRegistry extends DurableObject {
     return this.signingKeys.get(id);
   }
   needsPreparation() {
-    const state = this.mint.state();
+    const existing = this.existingMintId();
+    if (existing && existing !== this.config.mint) return false;
+    const state = this.activeMint().state();
     const batchPacks = Math.floor(this.config.batchSize / 5);
     const targetBuffer = Math.max(batchPacks, 3);
     return (!state.size || state.prepared < state.size || state.remaining <= targetBuffer) &&
@@ -102,7 +126,7 @@ export class MintRegistry extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + 1000);
     const batchPacks = Math.floor(this.config.batchSize / 5);
     try {
-      this.mint.prepare({ batchSize: this.config.batchSize, minimumPacks: Math.max(batchPacks, 3) + 1 });
+      this.activeMint().prepare({ batchSize: this.config.batchSize, minimumPacks: Math.max(batchPacks, 3) + 1 });
     } catch (error) {
       if (/^Invalid |multiple of 5|exhausted/.test(error.message)) await this.ctx.storage.deleteAlarm();
       throw error;
@@ -110,9 +134,10 @@ export class MintRegistry extends DurableObject {
     if (!this.needsPreparation()) await this.ctx.storage.deleteAlarm();
   }
   async offer(owner, request) {
+    const mint = this.activeMint();
     try {
-      if (this.mint.starterStatus(owner).daily) return { error: 'Open your daily pack first.', status: 409 };
-      return this.mint.offer({ owner, request }, { lifetimeLimit: this.config.limit });
+      if (mint.starterStatus(owner).daily) return { error: 'Open your daily pack first.', status: 409 };
+      return mint.offer({ owner, request }, { lifetimeLimit: this.config.limit });
     } catch (error) {
       if (error.message === 'Lifetime mint limit reached.') return { error: error.message, status: 403 };
       if (error.message === 'Invalid issuance request.') return { error: error.message, status: 400 };
@@ -122,13 +147,14 @@ export class MintRegistry extends DurableObject {
     } finally { await this.ensureBatch(); }
   }
   async issue(owner, request, choice) {
+    const mint = this.activeMint();
     try {
       return await this.trackSigning(owner, async () => {
         // Request-only calls can recover old allocations, never bypass selection.
-        if (choice === undefined && !this.mint.exec('SELECT 1 FROM issued WHERE owner=? AND request=? LIMIT 1', owner, request).length) {
+        if (choice === undefined && !mint.exec('SELECT 1 FROM issued WHERE owner=? AND request=? LIMIT 1', owner, request).length) {
           return { error: 'Choose a pack first.', status: 409 };
         }
-        return await this.mint.issue({ owner, request, choice }, { lifetimeLimit: this.config.limit });
+        return await mint.issue({ owner, request, choice }, { lifetimeLimit: this.config.limit });
       });
     } catch (error) {
       if (error.message === 'Lifetime mint limit reached.') return { error: error.message, status: 403 };
@@ -139,9 +165,10 @@ export class MintRegistry extends DurableObject {
       throw error;
     } finally { await this.ensureBatch(); }
   }
-  starterStatus(owner) { return this.mint.starterStatus(owner); }
+  starterStatus(owner) { return this.activeMint().starterStatus(owner); }
   async claimStarter(owner, kind) {
-    try { return await this.trackSigning(owner, () => this.mint.claimStarter({ owner, kind })); }
+    const mint = this.activeMint();
+    try { return await this.trackSigning(owner, () => mint.claimStarter({ owner, kind })); }
     catch (error) {
       if (error.message === 'Invalid issuance request.') return { error: 'Choose a starter pack.', status: 400 };
       throw error;
@@ -149,35 +176,37 @@ export class MintRegistry extends DurableObject {
   }
   // Anyone entering a match has a team: an unopened or interrupted starter pack finishes in the background.
   async matchTeam(owner) {
-    if (this.mint.starterStatus(owner).signup ||
-        this.mint.exec("SELECT 1 FROM issued WHERE owner=? AND request LIKE 'starter:%' AND certificate IS NULL LIMIT 1", owner).length) {
+    const mint = this.activeMint();
+    if (mint.starterStatus(owner).signup ||
+        mint.exec("SELECT 1 FROM issued WHERE owner=? AND request LIKE 'starter:%' AND certificate IS NULL LIMIT 1", owner).length) {
       const claimed = await this.claimStarter(owner, 'signup');
       if (claimed.error) throw new Error(claimed.error);
     }
-    return this.mint.matchTeam(owner);
+    return mint.matchTeam(owner);
   }
   // Newest first, pending certificates last. Seek into issued_recent_sort rather than
   // rescanning earlier pages through an OR-combined cursor predicate.
   async collection(owner, cursor = '') {
+    const mint = this.activeMint();
     const inflight = this.signingOwners.get(owner);
     if (inflight) await inflight;
     if (cursor && !/^[0-9]{12}$/.test(cursor)) return { error: 'Invalid collection cursor.', status: 400 };
     const limit = COLLECTION_PAGE + 1;
     let rows;
     if (!cursor) {
-      rows = this.mint.exec(`SELECT serial, certificate, favorite FROM issued WHERE owner=?
+      rows = mint.exec(`SELECT serial, certificate, favorite FROM issued WHERE owner=?
         ORDER BY (certificate IS NULL) ASC, issued_at DESC, serial DESC LIMIT ${limit}`, owner);
     } else {
-      const anchor = this.mint.exec('SELECT serial, issued_at, certificate FROM issued WHERE owner=? AND serial=?', owner, cursor)[0];
+      const anchor = mint.exec('SELECT serial, issued_at, certificate FROM issued WHERE owner=? AND serial=?', owner, cursor)[0];
       if (!anchor) return { error: 'Invalid collection cursor.', status: 400 };
       const pending = Number(anchor.certificate === null);
-      rows = this.mint.exec(`SELECT serial, certificate, favorite FROM issued
+      rows = mint.exec(`SELECT serial, certificate, favorite FROM issued
         WHERE owner=? AND (certificate IS NULL)=? AND (issued_at, serial) < (?, ?)
         ORDER BY issued_at DESC, serial DESC LIMIT ${limit}`,
         owner, pending, anchor.issued_at, anchor.serial);
       // Signed pages may run into pending rows; append those without scanning issued history.
       if (!pending && rows.length < limit) {
-        rows.push(...this.mint.exec(`SELECT serial, certificate, favorite FROM issued
+        rows.push(...mint.exec(`SELECT serial, certificate, favorite FROM issued
           WHERE owner=? AND (certificate IS NULL)=1
           ORDER BY issued_at DESC, serial DESC LIMIT ${limit - rows.length}`, owner));
       }
@@ -190,6 +219,7 @@ export class MintRegistry extends DurableObject {
     };
   }
   async lineup(owner, serials) {
+    const mint = this.activeMint();
     const inflight = this.signingOwners.get(owner);
     if (inflight) await inflight;
     if (!Array.isArray(serials) || serials.length !== 3 || new Set(serials).size !== 3 ||
@@ -199,7 +229,7 @@ export class MintRegistry extends DurableObject {
     const ubus = [];
     for (const serial of serials) {
       // Point lookup on the unique serial index stays O(1) per slot instead of scanning issued_owner.
-      const row = this.mint.exec(
+      const row = mint.exec(
         'SELECT serial, certificate FROM issued WHERE serial=? AND owner=? AND certificate IS NOT NULL',
         serial, owner
       )[0];
@@ -208,29 +238,42 @@ export class MintRegistry extends DurableObject {
     return { ubus, complete: ubus.length === serials.length };
   }
   favorite(owner, data) {
+    const mint = this.activeMint();
     if (data && typeof data === 'object' && !Array.isArray(data) &&
         Object.keys(data).length === 2 && typeof data.serial === 'string' && /^[0-9]{12}$/.test(data.serial) &&
         typeof data.favorite === 'boolean') {
-      const updated = this.mint.exec('UPDATE issued SET favorite=? WHERE owner=? AND serial=? RETURNING serial',
+      const updated = mint.exec('UPDATE issued SET favorite=? WHERE owner=? AND serial=? RETURNING serial',
         Number(data.favorite), owner, data.serial);
       return updated.length ? { serial: data.serial, favorite: data.favorite } : { error: 'Ubu not found in your collection.', status: 404 };
     }
     if (data && typeof data === 'object' && !Array.isArray(data) &&
         Object.keys(data).length === 1 && Array.isArray(data.serials) &&
         data.serials.length <= 50 && data.serials.every(serial => typeof serial === 'string' && /^[0-9]{12}$/.test(serial))) {
-      if (data.serials.length) this.mint.exec('UPDATE issued SET favorite=1 WHERE owner=? AND serial IN (' +
+      if (data.serials.length) mint.exec('UPDATE issued SET favorite=1 WHERE owner=? AND serial IN (' +
         data.serials.map(() => '?').join(',') + ')', owner, ...data.serials);
       return { ok: true };
     }
     return { error: 'Invalid favorite request.', status: 400 };
   }
-  teams(owner) { return this.mint.teams(owner); }
-  saveTeams(owner, data) { return this.mint.saveTeams(owner, data); }
+  teams(owner) { return this.activeMint().teams(owner); }
+  saveTeams(owner, data) { return this.activeMint().saveTeams(owner, data); }
   ububallTeam(owner, serials) {
+    const mint = this.activeMint();
     if (!Array.isArray(serials) || serials.length !== 3 || new Set(serials).size !== 3 ||
         serials.some(s => typeof s !== 'string' || !/^[0-9]{12}$/.test(s))) return { error: 'Choose three different owned ubus.' };
-    const entries = serials.map(serial => this.mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
+    const entries = serials.map(serial => mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
     return entries.every(Boolean) ? { entries } : { error: 'Ubu not found in your collection.' };
+  }
+  async deleteAccount(owner) {
+    const mint = this.activeMint();
+    return await this.trackSigning(owner, () => mint.deleteAccount(owner));
+  }
+  purgeRetiredOwner(owner) {
+    const existing = this.existingMintId();
+    if (!existing || existing === this.config.mint || !retiredMintIds(this.env, this.config.mint).includes(existing)) {
+      return { deleted: false, dissociated: 0 };
+    }
+    return purgeOwnerStorage(this.storageAdapter, owner);
   }
 }
 
@@ -240,10 +283,12 @@ export default {
     // Ubu Mint and Collection are screens of the single-page app at /.
     if (path === '/mint.html') return Response.redirect(new URL('/mint' + url.search, url), 301);
     if (path === '/mint' || path === '/collection') return env.ASSETS.fetch(new Request(new URL('/', url), request));
-    if (path === '/effects.html') return Response.redirect(new URL('/effects' + url.search, url), 301);
-    if (path === '/effects') {
+    if (path === '/effects.html' || path === '/terms.html' || path === '/privacy.html') {
+      return Response.redirect(new URL(path.slice(0, -5) + url.search, url), 301);
+    }
+    if (path === '/effects' || path === '/terms' || path === '/privacy') {
       const asset = await env.ASSETS.fetch(request);
-      return asset.status === 404 ? env.ASSETS.fetch(new Request(new URL('/effects.html', url), request)) : asset;
+      return asset.status === 404 ? env.ASSETS.fetch(new Request(new URL(path + '.html', url), request)) : asset;
     }
     if (path === '/.well-known/assetlinks.json' && request.method === 'GET') {
       const fingerprints = String(env.ANDROID_SHA256_FINGERPRINTS || '').split(',')
@@ -287,7 +332,17 @@ export default {
       if (path === '/api/auth/mobile' && request.method === 'POST') {
         let data;
         try { data = await body(request, 1536); } catch { return reply({ error: 'Invalid mobile sign-in request.' }, 400); }
-        return auth.mobileExchange(request, env, data);
+        const res = await auth.mobileExchange(request, env, data);
+        if (res.status === 200) {
+          const payload = await res.clone().json();
+          const verified = await auth.session(new Request(request.url, {
+            headers: { Origin: auth.MOBILE_ORIGIN, Authorization: `Bearer ${payload.token}` }
+          }), env);
+          if (verified && await isDiscordSessionRevoked(verified, env)) {
+            return reply({ error: 'Mobile sign-in expired. Please try again.' }, 401);
+          }
+        }
+        return res;
       }
       if (web && request.method === 'GET') {
         if (path === '/auth/discord') return auth.login(request, env);
@@ -302,6 +357,10 @@ export default {
         }
         if (!uuid.test(key || '')) return reply({ error: 'Invalid watch link.' }, 400);
         const viewer = await auth.session(request, env);
+        if (viewer && await isDiscordSessionRevoked(viewer, env)) {
+          const cleared = auth.logoutCookie(env, viewer);
+          return reply({ error: 'Sign in with Discord or play as a guest first.' }, 401, cleared ? { 'Set-Cookie': cleared } : {});
+        }
         let activityHeaders = {};
         if ((embedded && (source === embedded || url.origin === embedded)) || viewer?.instance) {
           const connection = request.headers.get('X-Ubu-Connection') || url.searchParams.get('connection');
@@ -320,6 +379,10 @@ export default {
       let session = await auth.session(request, env);
       if (!session && match && match[2] === 'socket' && request.method === 'GET') {
         session = await auth.verifySocketTicket(url.searchParams.get('ticket') || '', match[1], env);
+      }
+      if (session && await isDiscordSessionRevoked(session, env)) {
+        const cleared = auth.logoutCookie(env, session);
+        return reply({ error: 'Sign in with Discord or play as a guest first.' }, 401, cleared ? { 'Set-Cookie': cleared } : {});
       }
       if (path === '/api/session' && request.method === 'GET') {
         const refresh = session && !session.guest && !session.instance && !session.mobile ? auth.refreshCookie(request) : null;
@@ -353,6 +416,28 @@ export default {
         if (session.guest) return reply({ error: 'Sign in with Discord first.' }, 403);
         const { session: updated, cookie: refreshedCookie } = await auth.refreshProfile(session, env);
         return reply(updated, 200, refreshedCookie ? { 'Set-Cookie': refreshedCookie } : {});
+      }
+      if (path === '/api/account/delete' && request.method === 'POST') {
+        if (session.guest) return reply({ error: 'Sign in with Discord first.' }, 403);
+        let data;
+        try { data = await body(request, 64); } catch { return reply({ error: 'Invalid account deletion request.' }, 400); }
+        if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).length > 0) {
+          return reply({ error: 'Invalid account deletion request.' }, 400);
+        }
+        const config = configuration(env);
+        const registry = env.MINT.get(env.MINT.idFromName(config.mint));
+        await registry.deleteAccount(session.owner);
+        for (const oldMint of retiredMintIds(env, config.mint)) {
+          await env.MINT.get(env.MINT.idFromName(oldMint)).purgeRetiredOwner(session.owner);
+        }
+        const revKey = await auth.revocationKey(session.owner, env);
+        const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
+        const { deletedAt } = await queue.deleteOwner(session.owner, revKey, Number.isSafeInteger(session.issued) ? session.issued : 0);
+        while (Date.now() <= deletedAt) {
+          await new Promise(resolve => setTimeout(resolve, 2));
+        }
+        const cleared = auth.logoutCookie(env, session);
+        return reply({ ok: true }, 200, cleared ? { 'Set-Cookie': cleared } : {});
       }
       if (path === '/api/ububall/lobby' && request.method === 'POST') {
         let data;

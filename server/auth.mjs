@@ -67,6 +67,10 @@ const activityId = /^[A-Za-z0-9_-]{1,200}$/;
 export const validInstance = value => typeof value === 'string' && activityId.test(value);
 const activityCookie = (env, value, seconds) =>
   `${activityName}=${value}; Domain=${new URL(activityOrigin(env)).hostname}; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=${seconds}`;
+export async function revocationKey(owner, env) {
+  if (!discordId.test(owner || '')) throw new Error('Invalid Discord account.');
+  return encode(new Uint8Array(await crypto.subtle.sign('HMAC', await signingKey(env.SESSION_SECRET), encoder.encode('revoked:' + owner))));
+}
 export function configured(env) {
   if (!env?.ORIGIN || !discordId.test(env.DISCORD_CLIENT_ID || '') ||
       typeof env.DISCORD_CLIENT_SECRET !== 'string' || !env.DISCORD_CLIENT_SECRET || env.DISCORD_CLIENT_SECRET.includes('<') ||
@@ -101,6 +105,7 @@ export function corsHeaders(request) {
 const GUEST = /^g_[A-Za-z0-9_-]{43}$/;
 function validDiscordOrGuest(value) {
   if (!value || !pkceHash.test(value.csrf || '')) return false;
+  if (value.issued !== undefined && !Number.isSafeInteger(value.issued)) return false;
   const discord = value.guest === undefined && discordId.test(value.owner) && (value.alias === undefined || GUEST.test(value.alias));
   const guest = value.guest === true && GUEST.test(value.owner) && value.alias === undefined;
   return discord || guest;
@@ -119,7 +124,7 @@ export async function session(request, env) {
     (new URL(request.url).origin === embedded || cookie(request, activityName))));
   const value = await unseal(cookie(request, activity ? activityName : sessionName), env.SESSION_SECRET, activity ? 'activity' : 'session');
   if (!value || !pkceHash.test(value.csrf)) return null;
-  if (activity) return discordId.test(value.owner) && validInstance(value.instance) ? value : null;
+  if (activity) return discordId.test(value.owner) && validInstance(value.instance) && (value.issued === undefined || Number.isSafeInteger(value.issued)) ? value : null;
   return validDiscordOrGuest(value) ? value : null;
 }
 export async function guest(env, options = {}) {
@@ -142,6 +147,7 @@ export async function issueSocketTicket(sessionValue, matchId, env) {
     purpose: 'socket',
     match: matchId,
     owner: sessionValue.owner,
+    ...(Number.isSafeInteger(sessionValue.issued) ? { issued: sessionValue.issued } : {}),
     ...(sessionValue.guest ? { guest: true } : {}),
     ...(sessionValue.alias ? { alias: sessionValue.alias } : {}),
     ...(sessionValue.name ? { name: sessionValue.name } : {}),
@@ -218,10 +224,11 @@ export async function refreshProfile(sessionValue, env, fetchDiscord = fetch) {
     purpose,
     owner: sessionValue.owner,
     ...(name ? { name } : {}),
+    ...(Number.isSafeInteger(sessionValue.issued) ? { issued: sessionValue.issued } : {}),
     csrf: sessionValue.csrf,
     ...(sessionValue.alias ? { alias: sessionValue.alias } : {}),
     ...(refreshed !== undefined ? { refreshed } : {}),
-    ...(sessionValue.instance ? { instance: sessionValue.instance, avatar, launch: sessionValue.launch, issued: sessionValue.issued, expires: sessionValue.expires } : {})
+    ...(sessionValue.instance ? { instance: sessionValue.instance, avatar, launch: sessionValue.launch, expires: sessionValue.expires } : {})
   }, env.SESSION_SECRET);
   if (sessionValue.mobile) {
     return { session: { owner: sessionValue.owner, name: name ?? null, csrf: sessionValue.csrf, token: sessionToken }, cookie: null };
@@ -303,7 +310,7 @@ export async function callback(request, env, fetchDiscord = fetch) {
     if (state.mobile) {
       if (!pkceHash.test(state.challenge || '')) return failed();
       const handoff = await seal({
-        purpose: 'mobile-handoff', owner, ...(name ? { name } : {}), challenge: state.challenge, returnTo,
+        purpose: 'mobile-handoff', owner, ...(name ? { name } : {}), issued: Date.now(), challenge: state.challenge, returnTo,
         expires: Math.floor(Date.now() / 1000) + 60
       }, env.SESSION_SECRET);
       const headers = new Headers({
@@ -316,7 +323,7 @@ export async function callback(request, env, fetchDiscord = fetch) {
     // A guest signing in keeps their match seats: the Discord session names the guest ID it replaced.
     const previous = await session(request, env);
     // The display name is shown in the header; the ID never is.
-    const sessionToken = await seal({ purpose: 'session', owner, ...(name ? { name } : {}), csrf: random(),
+    const sessionToken = await seal({ purpose: 'session', owner, ...(name ? { name } : {}), issued: Date.now(), csrf: random(),
       ...(previous?.guest ? { alias: previous.owner } : {}) }, env.SESSION_SECRET);
     const headers = new Headers({ Location: site + returnTo, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
     headers.append('Set-Cookie', setCookie(stateName, '', 0));
@@ -332,7 +339,8 @@ export async function mobileExchange(request, env, data) {
     return Response.json({ error: 'Invalid mobile sign-in request.' }, { status: 400, headers });
   }
   const handoff = await unseal(ticket, env.SESSION_SECRET, 'mobile-handoff');
-  if (!handoff || !discordId.test(handoff.owner) || !pkceHash.test(handoff.challenge)) {
+  if (!handoff || !discordId.test(handoff.owner) || !pkceHash.test(handoff.challenge) ||
+      (handoff.issued !== undefined && !Number.isSafeInteger(handoff.issued))) {
     return Response.json({ error: 'Mobile sign-in expired. Please try again.' }, { status: 401, headers });
   }
   const computed = await sha256Base64Url(verifier);
@@ -345,6 +353,7 @@ export async function mobileExchange(request, env, data) {
     purpose: 'mobile',
     owner: handoff.owner,
     ...(handoff.name ? { name: handoff.name } : {}),
+    issued: Number.isSafeInteger(handoff.issued) ? handoff.issued : Date.now(),
     csrf,
     ...(previous?.guest ? { alias: previous.owner } : {})
   }, env.SESSION_SECRET);

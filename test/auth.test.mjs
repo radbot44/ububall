@@ -319,3 +319,51 @@ test('match-scoped WebSocket tickets bind strictly to match ID and expire cleanl
   }, env.SESSION_SECRET);
   assert.equal(await auth.verifySocketTicket(expired, matchA, env), null);
 });
+
+test('session issued timestamps and HMAC revocation keys support multi-session account deletion watermarks', async () => {
+  const before = Date.now();
+  const { result } = await authorize();
+  const after = Date.now();
+  const cookie = getSetCookies(result.headers).find(value => value.startsWith('__Host-ubu-session=')).split(';')[0];
+  const webSession = await auth.session(new Request(env.ORIGIN + '/api/session', { headers: { Cookie: cookie } }), env);
+  assert.equal(Number.isSafeInteger(webSession.issued), true);
+  assert.ok(webSession.issued >= before && webSession.issued <= after);
+
+  // Refreshing a session or issuing a socket ticket preserves the original issued watermark.
+  const refreshed = await auth.refreshProfile(webSession, { ...env, DISCORD_ACTIVITY_BOT_TOKEN: 'bot' },
+    async () => Response.json({ id: '123456789012345678', global_name: 'Updated' }));
+  const refreshedSession = await auth.session(new Request(env.ORIGIN + '/api/session', {
+    headers: { Cookie: refreshed.cookie.split(';')[0] }
+  }), env);
+  assert.equal(refreshedSession.issued, webSession.issued);
+
+  const matchId = '12345678-1234-4000-8000-123456789abc';
+  const socketTicket = await auth.issueSocketTicket(webSession, matchId, env);
+  const verifiedTicket = await auth.verifySocketTicket(socketTicket, matchId, env);
+  assert.equal(verifiedTicket.issued, webSession.issued);
+
+  // Malformed issued timestamps are rejected, while legacy tokens without issued still parse.
+  const malformed = await auth.seal({
+    purpose: 'session', owner: '123456789012345678', issued: 'not-an-int', csrf: 'A'.repeat(43)
+  }, env.SESSION_SECRET);
+  assert.equal(await auth.session(new Request(env.ORIGIN, { headers: { Cookie: `__Host-ubu-session=${malformed}` } }), env), null);
+
+  const legacy = await auth.seal({
+    purpose: 'session', owner: '123456789012345678', csrf: 'A'.repeat(43)
+  }, env.SESSION_SECRET);
+  const legacySession = await auth.session(new Request(env.ORIGIN, { headers: { Cookie: `__Host-ubu-session=${legacy}` } }), env);
+  assert.equal(legacySession.owner, '123456789012345678');
+  assert.equal(legacySession.issued, undefined);
+
+  // revocationKey is deterministic, secret-bound, and never embeds the raw Discord ID.
+  const keyA = await auth.revocationKey('123456789012345678', env);
+  const keyB = await auth.revocationKey('123456789012345678', env);
+  const keyOtherUser = await auth.revocationKey('987654321098765432', env);
+  const keyOtherSecret = await auth.revocationKey('123456789012345678', { ...env, SESSION_SECRET: Buffer.alloc(32, 9).toString('base64url') });
+  assert.equal(keyA, keyB);
+  assert.match(keyA, /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(!keyA.includes('123456789012345678'));
+  assert.notEqual(keyA, keyOtherUser);
+  assert.notEqual(keyA, keyOtherSecret);
+  await assert.rejects(() => auth.revocationKey('not-a-discord-id', env), /Invalid Discord account/);
+});
