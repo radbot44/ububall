@@ -160,13 +160,13 @@
         ['statCap', 'Guard strength and stability cap', '×', 1.5, 1, 4, "Caps how much Guard can improve hitting power and resistance to hits."], ['bounceFloor', 'Guard minimum bounce', '×', 2 / 3, 0, 1, "Sets the least an ubu can bounce when guarding."],
         ['bounce', 'Guard bounce scale', '×', .75, 0, 1, "Changes how much an ubu bounces while guarding."], ['fireResistance', 'Guard fire resistance', '×', 2, 0, 10, "How well a guarding ubu stands up to a fireball."]
       ]],
-      ['iron', "Lets a guarding ubu stop a fireball or a fast friendly pass with an Iron Save.", 'Guard and Iron saves', [
+      ['iron', "Lets a guarding ubu stop an opponent’s fireball with an Iron Save, and trap a teammate’s fireball or fast pass.", 'Guard and Iron saves', [
         ['boost', 'Iron Guard stat multiplier', '×', 1.5, 1, 3, "How much stronger an ubu’s Guard gets after an Iron Save."], ['cooldown', 'Iron save cooldown', 'ticks', 48, 0, 2400, "How long an ubu waits before it can make another Iron Save."],
         ['frictionCap', 'Iron Guard friction cap', 'px/s²', 270, 1, 900, "Limits how quickly an ubu in Iron Guard can slow down."], ['statCap', 'Iron strength and stability cap', '×', 2, 1, 5, "Caps hitting power and resistance to hits after an Iron Save."],
         ['bounceFloor', 'Iron minimum bounce', '×', .4, 0, 1, "Sets the least an ubu can bounce while in Iron Guard."], ['bounce', 'Iron bounce scale', '×', .5, 0, 1, "Changes how much an ubu bounces while in Iron Guard."],
         ['ballKeep', 'Motion retained after an Iron Save', '×', .1, 0, 1, "How much movement and spin the ball and the saver keep after the stop."], ['fireResistance', 'Iron Guard fire resistance', '×', 4, 0, 10, "How well an ubu in Iron Guard stands up to another fireball."],
         ['blastRadius', 'Iron blast radius', 'px', 85, 0, 300, "How far the burst from an Iron Save reaches."], ['blastForce', 'Iron blast impulse', 'mass·px/s', 400, 0, 2000, "How hard an Iron Save pushes nearby ubus away."],
-        ['blastTeammate', 'Teammate share of Iron blast', '×', .4, 0, 1, "How much of the Iron Save’s push teammates feel."], ['friendlySpeed', 'Iron save friendly pass speed', 'px/s', 175, 0, 1500, "How fast a teammate’s pass has to be to trigger an Iron Save."]
+        ['blastTeammate', 'Teammate share of Iron blast', '×', .4, 0, 1, "How much of the Iron Save’s push teammates feel."], ['friendlySpeed', 'Friendly trap pass speed', 'px/s', 175, 0, 1500, "How fast a teammate’s pass has to be for a guarding ubu to trap it."]
       ]],
       ['fire', "Lets fast shots catch fire and hit harder.", 'Fire and heat', [
         ['orange', 'Orange heat speed', '× launch', .75, 0, 3, "How fast the ball has to move before it glows orange."], ['red', 'Red heat speed', '× launch', 1, 0, 3, "How fast the ball has to move before it glows red."],
