@@ -492,85 +492,106 @@
     return stamp;
   }
 
+  const POCKET_CRADLE_HALF_ARC = 0.68;
+  const POCKET_CRADLE_OFFSET = 4.5;
+
   function pocketAimState(P, bodies, index, plan) {
     if (!P || !Array.isArray(bodies) || index < 0 || index >= bodies.length) return null;
     if (P.option?.('mechanics.dribble.enabled', true) === false) return null;
     const owner = bodies[index];
-    if (!owner || owner.team !== 0 || owner.carded || owner.stunned || owner.holding || owner.guarding || plan?.guard) return null;
-    const activeSuper = owner.superActive || ((owner.superArm && (owner.meter ?? 0) >= 100) ? owner.equippedSuper?.key : null);
-    if (activeSuper === 'stalwart' || activeSuper === 'sticky') return null;
+    if (!owner || owner.team < 0 || owner.carded || owner.stunned || owner.holding || owner.guarding || plan?.guard) return null;
+    const isHome = owner.team === 0;
+    const activeSuper = owner.superActive || (isHome && owner.superArm && (owner.meter ?? 0) >= 100 ? owner.equippedSuper?.key : null);
+    if (activeSuper === 'stalwart' || activeSuper === 'sticky' || activeSuper === 'cannonball') return null;
     const count = bodies.length;
     const tailBall = count >= 2 && bodies[count - 1]?.team === -1;
     const skaterEnd = tailBall ? count - 1 : count;
     const ball = tailBall ? bodies[skaterEnd] : bodies.find(b => b?.team === -1);
     if (!ball || P.ballOnFire?.(ball) || P.holder?.(bodies)) return null;
 
-    const hitRadiusOf = b => {
-      if (b === owner && activeSuper === 'colossus' && b.superActive !== 'colossus') {
-        const cr = Math.max(b.baseRadius ?? b.radius, P.SUPER?.colossusRadius || 56.25);
-        return Math.max(cr, b.reach || cr);
+    if (!((owner.pocketTicks || 0) > 0)) {
+      const hitRadiusOf = b => {
+        if (b === owner && activeSuper === 'colossus' && b.superActive !== 'colossus') {
+          const cr = Math.max(b.baseRadius ?? b.radius, P.SUPER?.colossusRadius || 56.25);
+          return Math.max(cr, b.reach || cr);
+        }
+        return P.ballHitRadius ? P.ballHitRadius(b) : Math.max(b.radius, b.reach || b.radius);
+      };
+
+      const pocketMaxGap = P.DRIBBLE?.pocketMaxGap ?? P.option?.('mechanics.dribble.pocketMaxGap', 24) ?? 24;
+      const contestOppGap = Math.max(pocketMaxGap, 18);
+      const ownerHitR = hitRadiusOf(owner);
+      const ownerGap = Math.hypot(ball.x - owner.x, ball.y - owner.y) - ownerHitR - ball.radius;
+      if (ownerGap > pocketMaxGap) return null;
+
+      for (let i = 0; i < skaterEnd; i++) {
+        if (i === index) continue;
+        const other = bodies[i];
+        if (!other || other.team < 0 || other.carded) continue;
+        const oGap = Math.hypot(ball.x - other.x, ball.y - other.y) - hitRadiusOf(other) - ball.radius;
+        const lim = other.team !== owner.team ? contestOppGap : pocketMaxGap;
+        if (oGap <= lim && (other.team !== owner.team || !other.stunned)) return null;
       }
-      return P.ballHitRadius ? P.ballHitRadius(b) : Math.max(b.radius, b.reach || b.radius);
-    };
 
-    const pocketMaxGap = P.DRIBBLE?.pocketMaxGap ?? P.option?.('mechanics.dribble.pocketMaxGap', 24) ?? 24;
-    const contestOppGap = Math.max(pocketMaxGap, 18);
-    const ownerHitR = hitRadiusOf(owner);
-    const ownerGap = Math.hypot(ball.x - owner.x, ball.y - owner.y) - ownerHitR - ball.radius;
-    if (ownerGap > pocketMaxGap) return null;
-
-    for (let i = 0; i < skaterEnd; i++) {
-      if (i === index) continue;
-      const other = bodies[i];
-      if (!other || other.team < 0 || other.carded) continue;
-      const oGap = Math.hypot(ball.x - other.x, ball.y - other.y) - hitRadiusOf(other) - ball.radius;
-      const lim = other.team !== owner.team ? contestOppGap : pocketMaxGap;
-      if (oGap <= lim && (other.team !== owner.team || !other.stunned)) return null;
+      const baseGrip = P.option?.('ubu.grip', 0.3) || 0.3;
+      const gripScale = ((owner.grip || baseGrip) / baseGrip) ** 0.3;
+      const softMaxClosing = P.DRIBBLE?.softMaxClosing ?? P.option?.('mechanics.dribble.softMaxClosing', 360) ?? 360;
+      const wakeMaxSpeed = P.DRIBBLE?.wakeMaxSpeed ?? P.option?.('mechanics.dribble.wakeMaxSpeed', 380) ?? 380;
+      const softCeiling = softMaxClosing * gripScale;
+      const ballSpeed = Math.hypot(ball.vx || 0, ball.vy || 0);
+      const preRelSpeed = Math.hypot((ball.vx || 0) - (owner.vx || 0), (ball.vy || 0) - (owner.vy || 0));
+      if (Math.min(ballSpeed, preRelSpeed) > softCeiling || ballSpeed > wakeMaxSpeed * 1.25) return null;
     }
-
-    const baseGrip = P.option?.('ubu.grip', 0.3) || 0.3;
-    const gripScale = ((owner.grip || baseGrip) / baseGrip) ** 0.3;
-    const softMaxClosing = P.DRIBBLE?.softMaxClosing ?? P.option?.('mechanics.dribble.softMaxClosing', 360) ?? 360;
-    const wakeMaxSpeed = P.DRIBBLE?.wakeMaxSpeed ?? P.option?.('mechanics.dribble.wakeMaxSpeed', 380) ?? 380;
-    const softCeiling = softMaxClosing * gripScale;
-    const ballSpeed = Math.hypot(ball.vx || 0, ball.vy || 0);
-    const preRelSpeed = Math.hypot((ball.vx || 0) - (owner.vx || 0), (ball.vy || 0) - (owner.vy || 0));
-    if (Math.min(ballSpeed, preRelSpeed) > softCeiling || ballSpeed > wakeMaxSpeed * 1.25) return null;
 
     const wristMin = P.DRIBBLE?.wristPowerMin ?? P.option?.('mechanics.dribble.wristPowerMin', 0.50) ?? 0.50;
     const orbitHipDeg = P.DRIBBLE?.orbitHipDeg ?? P.option?.('mechanics.dribble.orbitHipDeg', 78) ?? 78;
-    const wristMaxDeg = P.DRIBBLE?.wristMaxDeg ?? P.option?.('mechanics.dribble.wristMaxDeg', 55) ?? 55;
     const power = Math.max(0, Math.min(1, Number(plan?.power) || 0));
     const spin = Math.max(-1, Math.min(1, Number(plan?.spin) || 0));
     const angle = Number(plan?.angle) || 0;
-    const isCannon = activeSuper === 'cannonball';
 
-    let mode = 'idle', targetOrbitAng = angle, wristWeight = 0;
     if (power > 0) {
-      if (!isCannon && power < wristMin) {
-        mode = 'orbit';
-        targetOrbitAng = angle + spin * (orbitHipDeg * Math.PI / 180);
-      } else {
-        const dx = ball.x - owner.x, dy = ball.y - owner.y;
-        const bearAngle = (dx !== 0 || dy !== 0) ? Math.atan2(dy, dx) : angle;
-        const dAng = angle - bearAngle;
-        const absDiff = Math.abs(Math.atan2(Math.sin(dAng), Math.cos(dAng)));
-        const effRadius = activeSuper === 'colossus' && owner.superActive !== 'colossus'
-          ? Math.max(owner.baseRadius ?? owner.radius, P.SUPER?.colossusRadius || 56.25)
-          : owner.radius;
-        const reachMult = ownerHitR / Math.max(1, effRadius);
-        const wristFullRad = (wristMaxDeg * Math.PI / 180) * Math.min(1.18, (gripScale * reachMult) ** 0.25);
-        const wristCutoffRad = Math.min(Math.PI * 0.46, wristFullRad + (20 * Math.PI / 180));
-        if (absDiff < wristCutoffRad) {
-          const tW = absDiff <= wristFullRad ? 1 : (wristCutoffRad - absDiff) / Math.max(1e-6, wristCutoffRad - wristFullRad);
-          wristWeight = tW * tW * (3 - 2 * tW);
-          mode = 'wrist';
-        } else {
-          mode = 'leave';
+      if (power >= wristMin) return null;
+      return {
+        ball,
+        mode: 'orbit',
+        targetOrbitAng: angle + spin * (orbitHipDeg * Math.PI / 180)
+      };
+    }
+    return { ball, mode: 'ready', targetOrbitAng: angle };
+  }
+
+  function activePocketCradle(P, bodies, phase, fieldPlans) {
+    if (!P || !Array.isArray(bodies) || !bodies.length) return null;
+    if (P.option?.('mechanics.dribble.enabled', true) === false) return null;
+    const count = bodies.length;
+    const tailBall = count >= 2 && bodies[count - 1]?.team === -1;
+    const skaterEnd = tailBall ? count - 1 : count;
+    const ball = tailBall ? bodies[skaterEnd] : bodies.find(b => b?.team === -1);
+    if (!ball || P.ballOnFire?.(ball) || P.holder?.(bodies)) return null;
+
+    if (phase === 'plan') {
+      for (let i = 0; i < skaterEnd; i++) {
+        const b = bodies[i];
+        if (!b || b.team < 0) continue;
+        const plan = b.team === 0 ? fieldPlans?.[i] : null;
+        const state = pocketAimState(P, bodies, i, plan);
+        if (state) {
+          const alpha = state.mode === 'orbit' || (b.pocketTicks || 0) > 0 ? 0.64 : 0.54;
+          return { body: b, ball, alpha };
         }
       }
+      return null;
     }
-    return { ball, wristMin, isCannon, mode, targetOrbitAng, wristWeight };
+
+    for (let i = 0; i < skaterEnd; i++) {
+      const b = bodies[i];
+      if (!b || b.team < 0 || b.carded || b.stunned || b.holding || b.guarding) continue;
+      if ((b.pocketTicks || 0) > 0) {
+        const fade = Math.min(1, b.pocketTicks / 24);
+        return { body: b, ball, alpha: 0.68 * fade };
+      }
+    }
+    return null;
   }
 
   function impulseGeometry(P, body, plan) {
@@ -3816,37 +3837,44 @@
       c.restore();
     }
 
+    function drawPocketCradle(body, ball, color, alpha) {
+      if (!body || !ball || alpha <= 0.01) return;
+      const ctx = getView().ctx;
+      const inward = Math.atan2(body.y - ball.y, body.x - ball.x);
+      const r = ball.radius + POCKET_CRADLE_OFFSET;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, r, inward - POCKET_CRADLE_HALF_ARC, inward + POCKET_CRADLE_HALF_ARC);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, r, inward + Math.PI - POCKET_CRADLE_HALF_ARC, inward + Math.PI + POCKET_CRADLE_HALF_ARC);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function drawImpulse(body, plan, color, pocket = null) {
       if (!plan) return;
       const arrow = impulseGeometry(P, body, plan);
       const ctx = getView().ctx;
-      if (pocket && !plan.guard && !body.stunned) {
-        const pb = pocket.ball;
-        const inward = Math.atan2(body.y - pb.y, body.x - pb.x);
-        const cupAlpha = pocket.mode === 'leave' ? 0.18 : 0.54;
-        const cupCol = pocket.mode === 'wrist' ? '#ffffff' : color;
+      if (pocket && pocket.mode === 'orbit' && arrow.visible && !plan.guard && !body.stunned) {
+        const oa = pocket.targetOrbitAng, orR = arrow.ringR + 5;
         ctx.save();
         ctx.lineCap = 'round';
-        ctx.globalAlpha = cupAlpha;
-        ctx.strokeStyle = cupCol;
-        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = 0.58;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(pb.x, pb.y, pb.radius + 4.5, inward - 0.68, inward + 0.68);
+        ctx.arc(body.x, body.y, orR, oa - 0.36, oa + 0.36);
         ctx.stroke();
-        if (pocket.mode === 'orbit' && arrow.visible) {
-          const oa = pocket.targetOrbitAng, orR = arrow.ringR + 5;
-          ctx.globalAlpha = 0.58;
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.arc(body.x, body.y, orR, oa - 0.36, oa + 0.36);
-          ctx.stroke();
-          ctx.globalAlpha = 0.82;
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(body.x + Math.cos(oa) * orR, body.y + Math.sin(oa) * orR, 2.3, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.globalAlpha = 0.82;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(body.x + Math.cos(oa) * orR, body.y + Math.sin(oa) * orR, 2.3, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
       if (!arrow.visible) return;
@@ -3865,39 +3893,14 @@
       ctx.lineCap = 'round';
       ctx.stroke();
 
-      if (pocket && !plan.guard && !pocket.isCannon) {
-        const threshDist = arrow.ringR + arrow.scale * pocket.wristMin;
-        const tx = body.x + ux * threshDist, ty = body.y + uy * threshDist;
-        const px = -uy * 6.5, py = ux * 6.5;
-        if (pocket.mode === 'orbit') {
-          ctx.save();
-          ctx.globalAlpha = 0.48;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(startX, startY);
-          ctx.lineTo(endX, endY);
-          ctx.stroke();
-          ctx.restore();
-        } else if (pocket.mode === 'wrist' && arrow.distance > threshDist + 1) {
-          ctx.save();
-          ctx.globalAlpha = 0.56 * pocket.wristWeight;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(endX, endY);
-          ctx.stroke();
-          ctx.restore();
-        }
+      if (pocket && pocket.mode === 'orbit' && !plan.guard) {
         ctx.save();
-        ctx.globalAlpha = pocket.mode === 'wrist' ? 0.90 : 0.58;
-        ctx.strokeStyle = pocket.mode === 'wrist' ? '#ffffff' : color;
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.48;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(tx - px, ty - py);
-        ctx.lineTo(tx + px, ty + py);
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
         ctx.stroke();
         ctx.restore();
       }
@@ -5760,20 +5763,20 @@
           gpu.fillCircle(path[0], path[1], isSkater ? 4 : 3, col, 0.9);
         });
       }
+      const drawPocketCradleWebGL = (body, ball, col, alpha) => {
+        if (!body || !ball || alpha <= 0.01) return;
+        const inward = Math.atan2(body.y - ball.y, body.x - ball.x);
+        const r = ball.radius + POCKET_CRADLE_OFFSET;
+        gpu.strokeArc(ball.x, ball.y, r, inward - POCKET_CRADLE_HALF_ARC, inward + POCKET_CRADLE_HALF_ARC, col, 2.4, alpha, true);
+        gpu.strokeArc(ball.x, ball.y, r, inward + Math.PI - POCKET_CRADLE_HALF_ARC, inward + Math.PI + POCKET_CRADLE_HALF_ARC, col, 2.4, alpha, true);
+      };
       const drawImpulseWebGL = (body, plan, col, pocket = null) => {
         if (!plan) return;
         const arrow = impulseGeometry(P, body, plan);
-        if (pocket && !plan.guard && !body.stunned) {
-          const pb = pocket.ball;
-          const inward = Math.atan2(body.y - pb.y, body.x - pb.x);
-          const cupAlpha = pocket.mode === 'leave' ? 0.18 : 0.54;
-          const cupCol = pocket.mode === 'wrist' ? '#ffffff' : col;
-          gpu.strokeArc(pb.x, pb.y, pb.radius + 4.5, inward - 0.68, inward + 0.68, cupCol, 2.4, cupAlpha, true);
-          if (pocket.mode === 'orbit' && arrow.visible) {
-            const oa = pocket.targetOrbitAng, orR = arrow.ringR + 5;
-            gpu.strokeArc(body.x, body.y, orR, oa - 0.36, oa + 0.36, col, 2.2, 0.58, true);
-            gpu.fillCircle(body.x + Math.cos(oa) * orR, body.y + Math.sin(oa) * orR, 2.3, '#ffffff', 0.82);
-          }
+        if (pocket && pocket.mode === 'orbit' && arrow.visible && !plan.guard && !body.stunned) {
+          const oa = pocket.targetOrbitAng, orR = arrow.ringR + 5;
+          gpu.strokeArc(body.x, body.y, orR, oa - 0.36, oa + 0.36, col, 2.2, 0.58, true);
+          gpu.fillCircle(body.x + Math.cos(oa) * orR, body.y + Math.sin(oa) * orR, 2.3, '#ffffff', 0.82);
         }
         if (!arrow.visible) return;
         const ux = Math.cos(plan.angle), uy = Math.sin(plan.angle);
@@ -5782,16 +5785,8 @@
         const endX = arrow.x, endY = arrow.y;
         const a = plan.guard ? 0.25 : 1;
         gpu.strokeLine(startX, startY, endX, endY, col, 4, a, true);
-        if (pocket && !plan.guard && !pocket.isCannon) {
-          const threshDist = arrow.ringR + arrow.scale * pocket.wristMin;
-          const tx = body.x + ux * threshDist, ty = body.y + uy * threshDist;
-          const px = -uy * 6.5, py = ux * 6.5;
-          if (pocket.mode === 'orbit') {
-            gpu.strokeLine(startX, startY, endX, endY, '#ffffff', 1.6, 0.48, true);
-          } else if (pocket.mode === 'wrist' && arrow.distance > threshDist + 1) {
-            gpu.strokeLine(tx, ty, endX, endY, '#ffffff', 1.8, 0.56 * pocket.wristWeight, true);
-          }
-          gpu.strokeLine(tx - px, ty - py, tx + px, ty + py, pocket.mode === 'wrist' ? '#ffffff' : col, 2.4, pocket.mode === 'wrist' ? 0.90 : 0.58, true);
+        if (pocket && pocket.mode === 'orbit' && !plan.guard) {
+          gpu.strokeLine(startX, startY, endX, endY, '#ffffff', 1.6, 0.48, true);
         }
         for (const offset of [-0.55, 0.55]) {
           gpu.strokeLine(endX, endY, endX - Math.cos(plan.angle + offset) * 14, endY - Math.sin(plan.angle + offset) * 14, col, 4, a, true);
@@ -6332,6 +6327,8 @@
 
         skatersOf(view.bodies).forEach(b => { if (!b.carded) drawSpinWebGL(b, b.team ? away : home); });
         drawSpinWebGL(ball, text);
+        const cradle = activePocketCradle(P, view.bodies, phase, fieldPlans);
+        if (cradle) drawPocketCradleWebGL(cradle.body, cradle.ball, cradle.body.team === 0 ? home : away, cradle.alpha);
       }
 
       // 11. Particles helper (overlay = false in Pass 1 so flames & sparks refract; overlay = true in Pass 3)
@@ -6671,6 +6668,8 @@
           gpu.strokeCircle(ball.x, ball.y, ball.radius, text, 2, 1);
           const hot = ballOnFire() || (ball.team === -1 && P.ballOnFire?.(ball));
           drawBallGlyph(ball.x, ball.y, ball.radius, ball.rotation + (view.portrait ? Math.PI / 2 : 0), hot, ball.strikerTeam);
+          const cradle = activePocketCradle(P, view.bodies, phase, fieldPlans);
+          if (cradle) drawPocketCradleWebGL(cradle.body, cradle.ball, cradle.body.team === 0 ? home : away, cradle.alpha);
         }
       }
 
@@ -7669,6 +7668,8 @@
         view.ctx.restore();
         skatersOf(view.bodies).forEach(b => { if (!b.carded) drawSpin(b, b.team ? away : home); });
         drawSpin(ball, text);
+        const cradle = activePocketCradle(P, view.bodies, phase, fieldPlans);
+        if (cradle) drawPocketCradle(cradle.body, cradle.ball, cradle.body.team === 0 ? home : away, cradle.alpha);
         if (!isReducedMotion()) {
           if (fx.guardFlexes?.length) {
             for (const fl of fx.guardFlexes) {
@@ -7898,6 +7899,8 @@
         if (ball) {
           circle(ball.x, ball.y, ball.radius, text, 2);
           drawBallFace2D();
+          const cradle = activePocketCradle(P, view.bodies, phase, fieldPlans);
+          if (cradle) drawPocketCradle(cradle.body, cradle.ball, cradle.body.team === 0 ? home : away, cradle.alpha);
         }
       }
 

@@ -20,7 +20,7 @@ Bump `DEFAULTS` when a setting is added or a standard value changes. Each field 
 | 2 | No settings were added or changed. Legacy format 6 replays, which predate embedded rules, resolve their mode against defaults 2. |
 | 3 | The full tuning schema: the other victory settings, stat strength, the super meter and each super, ball, ubu, contact, surfaces, Guard and Iron, fire, drafting, daze and checks, passing, rim moves, fouls, saves and stat balance. `victory.goals` can be Off from defaults 3. |
 | 4 | Ball control: Soft Touch, Cradle Cut, Nose Slipstream and Self-Trap (`mechanics.dribble.*`) |
-| 5 | Rim Orbit and Wrist Snap (`mechanics.dribble.pocketMaxGap`, `orbit*`, `wrist*`) |
+| 5 | Pocket Orbit and Wrist Snap (`mechanics.dribble.pocketMaxGap`, `orbit*`, `wrist*`) |
 | 6 | Wall Give-and-Go (`mechanics.dribble.wallSnap`) |
 
 No setting has changed its standard value since it was added.
@@ -481,7 +481,7 @@ Apart from the switches themselves and where noted, these settings apply only wh
 
 | Setting | What it does | Units | Standard | Range |
 | --- | --- | --- | --- | --- |
-| `mechanics.dribble.enabled` | **Enable ball control.** Lets ubus carry, orbit, shield, and snap-release the ball with Soft Touch, Rim Orbit, Cradle Cut, Wrist Snap, Nose Slipstream, and Guard Self-Traps. Defaults 4+. |  | On | On, Off |
+| `mechanics.dribble.enabled` | **Enable ball control.** Lets ubus carry, orbit, shield, and snap-release the ball with Soft Touch, Pocket Orbit, Cradle Cut, Wrist Snap, Nose Slipstream, and Guard Self-Traps. Defaults 4+. |  | On | On, Off |
 | `mechanics.dribble.softMaxClosing` | **Soft Touch max closing speed.** Highest closing speed that still blends into a Soft Touch cushion. Defaults 4+. | px/s | 360 | 0–1500 |
 | `mechanics.dribble.softFullClosing` | **Soft Touch full-cushion speed.** Closing speed at or below which Soft Touch reaches its softest bounce. Defaults 4+. | px/s | 280 | 0–1500 |
 | `mechanics.dribble.softBounce` | **Soft Touch minimum bounce.** Ball rebound coefficient on a full Soft Touch. Defaults 4+. | × | 0.1 | 0–1 |
@@ -497,11 +497,11 @@ Apart from the switches themselves and where noted, these settings apply only wh
 | `mechanics.dribble.wakeDrag` | **Nose Slipstream drag multiplier.** How strongly Nose Slipstream matches the ball’s braking to its carrier. Defaults 4+. | × | 1.5 | 0–5 |
 | `mechanics.dribble.selfTrapMinSpeed` | **Self-Trap minimum speed.** Minimum ball or closing speed for Guard to dead-stop your own rolling ball. Defaults 4+. | px/s | 40 | 0–1500 |
 | `mechanics.dribble.selfTrapKeep` | **Self-Trap retained motion.** Share of speed and spin kept after a Guard Self-Trap. Defaults 4+. | × | 0.1 | 0–1 |
-| `mechanics.dribble.pocketMaxGap` | **Pocket possession max gap.** How close an uncontested slow ball must be at launch for Rim Orbit or Wrist Snap. Defaults 5+. | px | 24 | 0–96 |
-| `mechanics.dribble.orbitTicks` | **Rim Orbit duration.** How long a soft launch rolls and tethers a pocketed ball around the skater’s rim. Defaults 5+. | ticks | 240 (1 s) | 0–480 |
-| `mechanics.dribble.orbitRate` | **Rim Orbit roll rate.** How quickly a pocketed ball rolls around the skater’s circumference toward the target angle. Defaults 5+. | × | 8.5 | 0–30 |
+| `mechanics.dribble.pocketMaxGap` | **Pocket possession max gap.** How close an uncontested slow ball must be at launch for Pocket Orbit or Wrist Snap. Defaults 5+. | px | 24 | 0–96 |
+| `mechanics.dribble.orbitTicks` | **Pocket Orbit duration.** How long a soft launch rolls and tethers a pocketed ball around the skater. Defaults 5+. | ticks | 240 (1 s) | 0–480 |
+| `mechanics.dribble.orbitRate` | **Pocket Orbit roll rate.** How quickly a pocketed ball rolls around the skater’s circumference toward the target angle. Defaults 5+. | × | 8.5 | 0–30 |
 | `mechanics.dribble.orbitHipDeg` | **Spin hip-tuck angle.** How far full launch spin offsets a carried ball onto the skater’s left or right hip. Defaults 5+. | ° | 78 | 0–135 |
-| `mechanics.dribble.wristPowerMin` | **Wrist Snap minimum power.** Launch power threshold separating Soft Touch / Rim Orbit from a crisp Wrist Snap release. Defaults 5+. | × | 0.5 | 0.1–1 |
+| `mechanics.dribble.wristPowerMin` | **Wrist Snap minimum power.** Launch power threshold separating Soft Touch / Pocket Orbit from a crisp Wrist Snap release. Defaults 5+. | × | 0.5 | 0.1–1 |
 | `mechanics.dribble.wristMaxDeg` | **Wrist Snap max steer angle.** Base angle cone within which a hard launch from close possession steers the shot along the aim arrow. Defaults 5+. | ° | 55 | 0–80 |
 | `mechanics.dribble.wallSnap` | **Wall Give-and-Go self-Snap.** Lets an ubu Snap-redirect its own fast pass after a clean bounce off the boards or goalposts. Defaults 6+. |  | On | On, Off |
 

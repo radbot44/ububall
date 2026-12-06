@@ -402,7 +402,7 @@ test('Ball control: Soft Touch, Cradle Cut mixup, Nose Slipstream, and Guard Sel
   assert.equal(trap.sawIron, false);
   assert.equal(trap.ubu.ironGuard, false);
 
-  // Turn-2 Rim Orbit after settled Standard stop() (strikerSlot cleared): KE conservation and exact Y-symmetry
+  // Turn-2 Pocket Orbit after settled Standard stop() (strikerSlot cleared): KE conservation and exact Y-symmetry
   const runTurn2FromSoftPocket = (plan2, oppPos = { x: 850, y: 500 }) => {
     const b = P.kickoff({ counts: [1, 1] });
     b.slice(0, 2).forEach(u => P.applyStats(u, normal));

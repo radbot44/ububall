@@ -867,13 +867,13 @@
         },
         {
           id: 'ball-control-dribble',
-          title: 'Ball Control: Soft Touch, Rim Orbit, Cradle Cut, Wrist Snap & Wall Give-and-Go',
-          when: 'Carrying or positioning an uncontested non-burning ball (`< 50%` Soft Touch / Rim Orbit hip-tuck, spinning Cradle Cut, `>= 50%` `±55°` Wrist Snap, Guard Self-Trap, or banked Wall Give-and-Go self-Snap).',
-          visual: 'Planning aim shows an inner pocket cradle arc on the ball, hip-orbit target dot below 50%, and crisp 50% Wrist-Snap threshold notch; live play pairs cushioned felt brushes, cupping blade swishes, `"Trap!"` dead-stops, whip-flex Wrist Snaps, and `"ONE-TIMER!"` Wall Give-and-Go redirects.',
+          title: 'Ball Control: Soft Touch, Pocket Orbit, Cradle Cut, Wrist Snap & Wall Give-and-Go',
+          when: 'Carrying or positioning an uncontested non-burning ball (`< 50%` Soft Touch / Pocket Orbit hip-tuck, spinning Cradle Cut, `>= 50%` `±55°` Wrist Snap, Guard Self-Trap, or banked Wall Give-and-Go self-Snap).',
+          visual: 'Pocket possession and active Pocket Orbits show double-sided `(  )` cradle arcs around the ball in the carrier’s team color during both planning and live play (for home and opposing skaters), plus a hip-orbit target dot below 50% while aiming; live play pairs cushioned felt brushes, cupping blade swishes, `"Trap!"` dead-stops, whip-flex Wrist Snaps, and `"ONE-TIMER!"` Wall Give-and-Go redirects.',
           soundLabel: 'Play touch / snap',
           variants: [
             { id: 'wrist-plan', label: 'Pocket Aim UI -> 42° Wrist Snap Snipe' },
-            { id: 'soft', label: 'Soft Touch + Rim Orbit Hip-Tuck' },
+            { id: 'soft', label: 'Soft Touch + Pocket Orbit Hip-Tuck' },
             { id: 'cradle', label: 'Spinning Cradle Cut (Co-Curve Carry)' },
             { id: 'wall-snap', label: '1v1 Wall Give-and-Go Self-Snap' },
             { id: 'self-trap', label: 'Guard Self-Trap ("Trap!" Dead-Stop)' }

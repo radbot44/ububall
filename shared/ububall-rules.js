@@ -203,7 +203,7 @@
         ['bounceScale', 'Rim bounce scale', '×', .35, 0, 1, "How much an ubu bounces away from the boards during a rim move."], ['spinKeep', 'Rim spin retention', '×', .92, 0, 1, "How much an ubu keeps spinning as it rides a corner."],
         ['checkGrip', 'Counter-rim grip multiplier', '×', 1.25, 0, 3, "How much the boards grab an ubu spinning against the direction of its slide."]
       ]],
-      ['dribble', "Lets ubus carry, orbit, shield, and snap-release the ball with Soft Touch, Rim Orbit, Cradle Cut, Wrist Snap, Nose Slipstream, and Guard Self-Traps.", 'Ball control', [
+      ['dribble', "Lets ubus carry, orbit, shield, and snap-release the ball with Soft Touch, Pocket Orbit, Cradle Cut, Wrist Snap, Nose Slipstream, and Guard Self-Traps.", 'Ball control', [
         ['softMaxClosing', 'Soft Touch max closing speed', 'px/s', 360, 0, 1500, "Highest closing speed that still blends into a Soft Touch cushion."],
         ['softFullClosing', 'Soft Touch full-cushion speed', 'px/s', 280, 0, 1500, "Closing speed at or below which Soft Touch reaches its softest bounce."],
         ['softBounce', 'Soft Touch minimum bounce', '×', .10, 0, 1, "Ball rebound coefficient on a full Soft Touch."],
@@ -219,11 +219,11 @@
         ['wakeDrag', 'Nose Slipstream drag multiplier', '×', 1.5, 0, 5, "How strongly Nose Slipstream matches the ball’s braking to its carrier."],
         ['selfTrapMinSpeed', 'Self-Trap minimum speed', 'px/s', 40, 0, 1500, "Minimum ball or closing speed for Guard to dead-stop your own rolling ball."],
         ['selfTrapKeep', 'Self-Trap retained motion', '×', .10, 0, 1, "Share of speed and spin kept after a Guard Self-Trap."],
-        ['pocketMaxGap', 'Pocket possession max gap', 'px', 24, 0, 96, "How close an uncontested slow ball must be at launch for Rim Orbit or Wrist Snap.", 5, {}],
-        ['orbitTicks', 'Rim Orbit duration', 'ticks', 240, 0, 480, "How long a soft launch rolls and tethers a pocketed ball around the skater’s rim.", 5, { kind: 'int', show: tickDisplay }],
-        ['orbitRate', 'Rim Orbit roll rate', '×', 8.5, 0, 30, "How quickly a pocketed ball rolls around the skater’s circumference toward the target angle.", 5, {}],
+        ['pocketMaxGap', 'Pocket possession max gap', 'px', 24, 0, 96, "How close an uncontested slow ball must be at launch for Pocket Orbit or Wrist Snap.", 5, {}],
+        ['orbitTicks', 'Pocket Orbit duration', 'ticks', 240, 0, 480, "How long a soft launch rolls and tethers a pocketed ball around the skater.", 5, { kind: 'int', show: tickDisplay }],
+        ['orbitRate', 'Pocket Orbit roll rate', '×', 8.5, 0, 30, "How quickly a pocketed ball rolls around the skater’s circumference toward the target angle.", 5, {}],
         ['orbitHipDeg', 'Spin hip-tuck angle', '°', 78, 0, 135, "How far full launch spin offsets a carried ball onto the skater’s left or right hip.", 5, {}],
-        ['wristPowerMin', 'Wrist Snap minimum power', '×', .50, .10, 1, "Launch power threshold separating Soft Touch / Rim Orbit from a crisp Wrist Snap release.", 5, {}],
+        ['wristPowerMin', 'Wrist Snap minimum power', '×', .50, .10, 1, "Launch power threshold separating Soft Touch / Pocket Orbit from a crisp Wrist Snap release.", 5, {}],
         ['wristMaxDeg', 'Wrist Snap max steer angle', '°', 55, 0, 80, "Base angle cone within which a hard launch from close possession steers the shot along the aim arrow.", 5, {}],
         ['wallSnap', 'Wall Give-and-Go self-Snap', '', true, null, null, "Lets an ubu Snap-redirect its own fast pass after a clean bounce off the boards or goalposts.", 6, {}]
       ], 4],

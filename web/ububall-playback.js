@@ -413,6 +413,9 @@
         vb.daze = cb.daze || 0;
         vb.spinStrike = cb.spinStrike || 0;
         vb.launchSpin = cb.launchSpin || 0;
+        vb.pocketTicks = cb.pocketTicks || 0;
+        vb.pocketAngle = (cb.pocketAngle || 0) + (seat ? Math.PI : 0);
+        vb.pocketHip = cb.pocketHip || 0;
         vb.ironCooldownTicks = cb.ironCooldownTicks || 0;
         vb.superTicks = cb.superTicks || 0;
         vb.superHoldTicks = cb.superHoldTicks || 0;
@@ -515,6 +518,9 @@
           vb.daze = cb.daze || 0;
           vb.spinStrike = cb.spinStrike || 0;
           vb.launchSpin = cb.launchSpin || 0;
+          vb.pocketTicks = cb.pocketTicks || 0;
+          vb.pocketAngle = (cb.pocketAngle || 0) + (seat ? Math.PI : 0);
+          vb.pocketHip = cb.pocketHip || 0;
           vb.ironCooldownTicks = cb.ironCooldownTicks || 0;
           vb.superTicks = cb.superTicks || 0;
           vb.superActive = cb.superActive || null;
