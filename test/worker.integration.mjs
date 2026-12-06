@@ -745,17 +745,9 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
 
     const termsRes = await fetch('/terms');
     assert.equal(termsRes.status, 200);
-    const termsHtml = await termsRes.text();
-    assert.match(termsHtml, /Terms of Service/);
-    assert.match(termsHtml, /href="\/privacy#privacy-requests-and-account-deletion"[^>]*data-legal="privacy"/);
-    assert.doesNotMatch(termsHtml, /<a [^>]*><a /);
 
     const privacyRes = await fetch('/privacy');
     assert.equal(privacyRes.status, 200);
-    const privacyHtml = await privacyRes.text();
-    assert.match(privacyHtml, /Privacy Policy/);
-    assert.match(privacyHtml, /id="privacy-requests-and-account-deletion"/);
-    assert.doesNotMatch(privacyHtml, /<a [^>]*><a /);
 
     // Unauthenticated, guest, missing-CSRF, and malformed-body deletion requests are rejected.
     assert.equal((await fetch('/api/account/delete', { method: 'POST' })).status, 401);

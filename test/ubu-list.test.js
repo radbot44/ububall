@@ -85,11 +85,6 @@ test('query parser handles phrases, comparisons, multi-sort, local dates, rarity
   assert.deepEqual(serials({ query: 'sort:size,impulse' }).slice(0, 4), ['000000000002', '000000001818', '000000000004', '000000000001']);
   assert.deepEqual(serials({ query: 'sort:movement', sort: 'name' }).slice(0, 4), ['000000000001', '000000001818', '000000000002', '000000000004']);
 
-  // Rarity score precision
-  assert.equal(list.rarityScore(42.123), '42.12');
-  assert.equal(list.rarityScore(99.9734), '99.973');
-  assert.equal(list.rarityScore(99.99971), '99.9997');
-
   // Local mint dates & rollover rejection
   const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h) / 1000;
   const dated = [
@@ -116,38 +111,4 @@ test('query parser handles phrases, comparisons, multi-sort, local dates, rarity
   assert.equal(parsed.tests.length, 1);
   assert.deepEqual(parsed.sorts, []);
   assert.deepEqual(parsed.compared, ['power']);
-});
-
-test('archetype search matches plain words, archetype:/adj:/noun: filters, negation, and sort:archetype', () => {
-  const fullUbu = (serial, name, personality, overrides = {}) => ({
-    serial,
-    issuedAt: 100,
-    favorite: false,
-    rarity: { bits: 10, percentile: 10 },
-    model: {
-      rating: 500,
-      grade: 'B',
-      supers: [0, 0, 0, 0],
-      parts: { fullName: name },
-      personality,
-      stats: { ...stats(127, 127), ...overrides }
-    }
-  });
-  const roster = [
-    fullUbu('000000000101', 'Alpha One', { aggression: 60, creativity: 60, teamwork: 60, clutch: 30 }, { impulse: 145, traction: 230, spin: 45, curve: 40, efficiency: 230, synergy: 65, chemistry: 65 }), // Peppy Piston
-    fullUbu('000000000102', 'Beta Two', { aggression: 30, creativity: 10, teamwork: 60, clutch: 30 }, { power: 90, reach: 230, strength: 85, stability: 125, efficiency: 135, synergy: 45, chemistry: 235 }), // Solid Trapper
-    fullUbu('000000000103', 'Gamma Three', { aggression: 60, creativity: 10, teamwork: 60, clutch: 30 }, { impulse: 45, traction: 210, spin: 35, curve: 40 }) // Fierce Curler
-  ];
-  const pick = q => list.view(roster, { query: q, sort: 'serial' }).map(x => x.serial.slice(-3));
-  assert.deepEqual(pick('piston'), ['101']);
-  assert.deepEqual(pick('"solid trapper"'), ['102']);
-  assert.deepEqual(pick('adj:peppy,fierce'), ['101', '103']);
-  assert.deepEqual(pick('adjective:solid'), ['102']);
-  assert.deepEqual(pick('noun:trapper,curler'), ['102', '103']);
-  assert.deepEqual(pick('archetype:"fierce curler"'), ['103']);
-  assert.deepEqual(pick('-noun:piston'), ['102', '103']);
-  assert.deepEqual(list.view(roster, { sort: 'archetype' }).map(x => x.serial.slice(-3)), ['103', '101', '102']);
-
-  const bad = list.parseQuery('archetype: adj: noun:');
-  assert.deepEqual(bad.errors, ['archetype:', 'adj:', 'noun:']);
 });

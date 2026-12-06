@@ -1,7 +1,6 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
 const { createHash, generateKeyPairSync } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -190,58 +189,49 @@ test('silent OTA lifecycle confirms boot once via markAppReady, throttles update
   assert.equal(bootConfirmed, 0, 'must not confirm OTA boot after a startup script error');
 });
 
-test('prepare-assets generates mobile-manifest.json with accurate SHA-256 hashes, issuedAt, and native compatibility floor', () => {
+test('ota-manifest builds accurate SHA-256 manifests, signs/verifies ECDSA P-256, checks native compat, and resolves signing keys', () => {
   const ota = require('../scripts/ota-manifest.cjs');
   const root = path.resolve(__dirname, '..');
-  execFileSync(process.execPath, [path.join(root, 'scripts/prepare-assets.cjs')], { cwd: root });
-  const manifestPath = path.join(root, 'dist/public/mobile-manifest.json');
-  const manifestBytes = fs.readFileSync(manifestPath);
-  const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  assert.equal(manifest.schema, 1);
-  assert.equal(manifest.minNativeVersion, 1);
-  assert.ok(Number.isSafeInteger(manifest.issuedAt) && manifest.issuedAt > 1700000000000);
-  assert.match(manifest.version, /^[0-9a-f]{16}$/);
-  assert.ok(manifest.files['index.html']);
-  assert.ok(manifest.files['platform.js']);
-  assert.ok(manifest.files['terms.html']);
-  assert.ok(manifest.files['privacy.html']);
-  assert.ok(manifest.files['assets/ububall-logo.svg']);
-  assert.equal(manifest.files['mobile-manifest.json'], undefined);
-  assert.equal(manifest.files['mobile-manifest.sig'], undefined);
-  for (const [rel, meta] of Object.entries(manifest.files)) {
-    const bytes = fs.readFileSync(path.join(root, 'dist/public', rel));
-    assert.equal(bytes.length, meta.size, `size mismatch for ${rel}`);
-    const digest = createHash('sha256').update(bytes).digest('hex');
-    assert.equal(digest, meta.sha256, `sha256 mismatch for ${rel}`);
-  }
-
-  // Test ECDSA P-256 signing & verification and plugin floor resolution via scripts/ota-manifest.cjs
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-  const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
-  const sig = ota.signManifest(manifestBytes, privPem);
-  assert.equal(ota.verifyManifest(manifestBytes, sig, pubPem), true);
-  const tampered = Buffer.from(manifestBytes);
-  tampered[10] ^= 1;
-  assert.equal(ota.verifyManifest(tampered, sig, pubPem), false);
-
-  const compat = JSON.parse(fs.readFileSync(path.join(root, 'mobile/native-compat.json'), 'utf8'));
-  assert.equal(ota.minNativeVersion(new Set(['App', 'Haptics', 'OtaUpdater']), compat), 1);
-  assert.throws(() => ota.minNativeVersion(new Set(['App', 'FutureCameraPlugin']), compat), /FutureCameraPlugin/);
-
-  // Test --require-ota-signature fails closed when no OTA signing key is present
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ububall-ota-'));
   try {
-    assert.throws(() => {
-      execFileSync(process.execPath, [path.join(root, 'scripts/prepare-assets.cjs'), '--require-ota-signature'], {
-        cwd: root,
-        stdio: 'pipe',
-        env: { ...process.env, UBUBALL_OTA_SIGNING_KEY: '', LOCALAPPDATA: tmpDir, HOME: tmpDir, USERPROFILE: tmpDir }
-      });
-    }, /No OTA signing key found/);
+    fs.mkdirSync(path.join(tmpDir, 'assets'));
+    fs.writeFileSync(path.join(tmpDir, 'index.html'), '<!doctype html><title>ububall</title>');
+    fs.writeFileSync(path.join(tmpDir, 'assets', 'logo.svg'), '<svg/>');
+    fs.writeFileSync(path.join(tmpDir, 'mobile-manifest.json'), 'ignored');
+    fs.writeFileSync(path.join(tmpDir, 'mobile-manifest.sig'), 'ignored');
+
+    const { manifest, bytes } = ota.buildManifest(tmpDir, { minNativeVersion: 1, issuedAt: 1750000000000 });
+    assert.equal(manifest.schema, 1);
+    assert.equal(manifest.minNativeVersion, 1);
+    assert.equal(manifest.issuedAt, 1750000000000);
+    assert.match(manifest.version, /^[0-9a-f]{16}$/);
+    assert.equal(manifest.files['mobile-manifest.json'], undefined);
+    assert.equal(manifest.files['mobile-manifest.sig'], undefined);
+    for (const rel of ['index.html', 'assets/logo.svg']) {
+      const content = fs.readFileSync(path.join(tmpDir, rel));
+      assert.equal(manifest.files[rel].size, content.length);
+      assert.equal(manifest.files[rel].sha256, createHash('sha256').update(content).digest('hex'));
+    }
+
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
+    const sig = ota.signManifest(bytes, privPem);
+    assert.equal(ota.verifyManifest(bytes, sig, pubPem), true);
+    const tampered = Buffer.from(bytes);
+    tampered[10] ^= 1;
+    assert.equal(ota.verifyManifest(tampered, sig, pubPem), false);
+
+    const compat = JSON.parse(fs.readFileSync(path.join(root, 'mobile/native-compat.json'), 'utf8'));
+    assert.equal(ota.minNativeVersion(new Set(['App', 'Haptics', 'OtaUpdater']), compat), 1);
+    assert.throws(() => ota.minNativeVersion(new Set(['App', 'FutureCameraPlugin']), compat), /FutureCameraPlugin/);
+
+    assert.equal(ota.signingKeyPath({ UBUBALL_OTA_SIGNING_KEY: '', LOCALAPPDATA: tmpDir }, tmpDir), '');
+    assert.throws(
+      () => ota.signingKeyPath({ UBUBALL_OTA_SIGNING_KEY: path.join(tmpDir, 'missing.pem') }, tmpDir),
+      /UBUBALL_OTA_SIGNING_KEY does not exist/
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
-    // Restore signed dist/public after negative test
-    execFileSync(process.execPath, [path.join(root, 'scripts/prepare-assets.cjs')], { cwd: root });
   }
 });

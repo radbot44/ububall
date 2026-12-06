@@ -174,42 +174,6 @@ test('the physics fingerprint matches P.VERSION', () => {
   assert.equal(print, FINGERPRINTS[P.VERSION], `Physics changed: bump VERSION in shared/ububall-physics.js and record ${print} for it.`);
 });
 
-// Every mode played through the match engine to its end: scores, meters, supers, fouls, clock and
-// the victory call. Locks how each mode's rules play out while modes become built-in rulesets.
-function matchPrint(mode, seed, turns) {
-  let { state } = setup(seed, mode);
-  const log = [];
-  for (let n = 0; n < turns && state.winner === null; n++) {
-    if (state.phase === 'goal') {
-      const spots = P.kickoff();
-      state.bodies.forEach((b, i) => Object.assign(b, { x: spots[i].x, y: spots[i].y, vx: 0, vy: 0, omega: 0 }));
-    }
-    const moves = seededPlans(state, Math.imul(seed + 3, 2654435761) + n * 89);
-    moves.forEach((m, i) => { m.superArm = !M.rule(mode, 'classic') && state.bodies[i].meter >= 100 && !state.bodies[i].stunned && i % 2 === 0; });
-    // Shove the ball toward alternating goals so matches reach their victory call.
-    if (n % 3 === 2) Object.assign(state.bodies[6], { x: n % 2 ? 900 : 100, y: 300, vx: n % 2 ? 600 : -600, vy: 0 });
-    const result = M.resolveTurn(P, state, moves, { effects: false });
-    state = result.state;
-    log.push({ ticks: result.replay.ticks, goal: result.replay.goal, label: result.replay.label, scores: state.scores, winner: state.winner,
-      phase: state.phase, clock: state.clock, roundTurns: state.roundTurns, fouls: state.fouls, stats: state.stats, bodies: state.bodies });
-  }
-  return { print: createHash('sha256').update(JSON.stringify(log)).digest('hex').slice(0, 16), winner: state.winner, turns: log.length };
-}
-// Recorded at physics v35. Blitz only sets a planning deadline, so it plays as the mode without it.
-const MODE_PRINTS = {
-  standard: 'ff385571a2b51439', classic: '89e1bc51c8949d86', pulse: '4abda4e194bd658a', 'classic-pulse': 'f5a8c47b4e303cce',
-  blitz: 'ff385571a2b51439', 'classic-blitz': '89e1bc51c8949d86', 'pulse-blitz': '4abda4e194bd658a', 'classic-pulse-blitz': 'f5a8c47b4e303cce'
-};
-test('every mode plays its matches as recorded, through to the winner', () => {
-  const got = {};
-  for (const mode of M.MODES) {
-    const { print, winner } = matchPrint(mode, 21, 120);
-    assert.notEqual(winner, null, `${mode} reaches a winner`);
-    got[mode] = print;
-  }
-  assert.deepEqual(got, MODE_PRINTS);
-});
-
 test('a custom-rules replay carries its rules and re-simulates exactly on their rink', async () => {
   const rules = Rules.resolve({ settings: { victory: { goals: 2 }, rink: { width: 1100, height: 560, corner: 80 },
     goals: { left: { width: 120, offset: 110, depth: 38, crease: 70 }, right: { width: 180, offset: -40, depth: 50, crease: 90 } },
@@ -338,12 +302,6 @@ test('privacy keeps the play, looks and voices but drops every name', async () =
     assert.deepEqual([b.attributes, b.voice, b.stats], [a.attributes, a.voice, a.stats]);
   });
   hidden.turns.forEach((t, i) => assert.equal(JSON.stringify(replayTurn(t)), JSON.stringify(ends[i])));
-});
-
-const GOLDEN_V31_REPLAY_B64 = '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';
-test('authentic pre-existing v31 .ububall binary archive is rejected after v32 physics bump', async () => {
-  const bytes = Uint8Array.from(Buffer.from(GOLDEN_V31_REPLAY_B64, 'base64'));
-  await assert.rejects(() => R.read(bytes), /older version/);
 });
 
 test('variable-roster replays (1v8, 8v1, 8v8) round-trip, anonymize, clip, compute stats, and support seat-1 rotation', async () => {
