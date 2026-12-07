@@ -70,7 +70,7 @@ A rules file is JSON of at most 16,384 characters. This example is a defaults 2 
 - On import, a missing setting takes the standard value of the file's `defaults` version. The file is refused for any of these: a `type` other than `ububall-rules`, a `format` other than 1, a `defaults` newer than this build, an unknown top-level field or setting key, a value of the wrong type or out of range, or any [problem](#combined-checks).
 - `name` is optional display text: at most 60 characters after Unicode normalization (NFC) and whitespace collapsing. It is not an identifier.
 - `changes(rules)` lists the settings that differ, by effective value, from the standard game of the rules' own defaults version. A setting edited and then reset counts as unchanged. `same(a, b)` compares two rulesets by effective value.
-- `encodeCode(rules, name)` / `decodeCode(code)` pack only the sparse `changes(rules)` diff and `defaults` version into an `r1.` base64url string (at most 4,096 characters) for `/?rules=r1....` share links, which open directly in the Custom rules editor.
+- `encodeCode(rules, name)` / `decodeCode(code)` pack only the sparse `changes(rules)` diff and `defaults` version into a schema-indexed binary `r2.` base64url string (at most 4,096 characters; `r1.` JSON codes remain accepted) for `/?r=r2....` (or `/?rules=...`) share links, which open directly in the Custom rules editor. `FIELDS` order is append-only so `r2.` field indices stay permanent.
 
 ## Validation
 

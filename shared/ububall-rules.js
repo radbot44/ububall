@@ -727,45 +727,114 @@
     return { name: cleanName(data.name), rules: resolve({ defaults: data.defaults, settings: data.settings }) };
   }
 
-  const CODE_PREFIX = 'r1.';
+  const CODE_PREFIX_V1 = 'r1.';
+  const CODE_PREFIX = 'r2.';
   const MAX_CODE_LENGTH = 4096;
-  function toBase64Url(str) {
-    const bytes = new TextEncoder().encode(str);
+  function bytesToBase64Url(bytes) {
     if (typeof Buffer === 'function') return Buffer.from(bytes).toString('base64url');
     let bin = '';
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
     return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
-  function fromBase64Url(b64) {
+  function base64UrlToBytes(b64) {
     if (!/^[A-Za-z0-9_-]*$/.test(b64)) fail('This is not a valid rules code.');
-    let bytes;
-    if (typeof Buffer === 'function') {
-      bytes = Buffer.from(b64, 'base64url');
-    } else {
-      const padded = b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4);
-      const bin = atob(padded);
-      bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    }
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (typeof Buffer === 'function') return new Uint8Array(Buffer.from(b64, 'base64url'));
+    const padded = b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
   }
-  // Compact URL-safe rules code: sparse diff against defaults version, UTF-8 JSON in base64url.
+  const FIELD_INDEX = Object.fromEntries(FIELDS.map((f, i) => [f.key, i]));
+  function writeVarint(out, n) {
+    let v = n;
+    while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); }
+    out.push(v & 0x7f);
+  }
+  function readVarint(bytes, state) {
+    let result = 0, mult = 1;
+    for (let i = 0; i < 6; i++) {
+      if (state.at >= bytes.length) fail('This is not a valid rules code.');
+      const b = bytes[state.at++];
+      result += (b & 0x7f) * mult;
+      if (!(b & 0x80)) return result;
+      mult *= 128;
+    }
+    fail('This is not a valid rules code.');
+  }
+  const zigzagEncode = n => n >= 0 ? n * 2 : (-n) * 2 - 1;
+  const zigzagDecode = u => (u % 2 === 0) ? u / 2 : -((u + 1) / 2);
+  const f64Buf = new ArrayBuffer(8), f64View = new DataView(f64Buf), f64Bytes = new Uint8Array(f64Buf);
+  function writeFloat64(out, n) {
+    f64View.setFloat64(0, n, false);
+    for (let i = 0; i < 8; i++) out.push(f64Bytes[i]);
+  }
+  function readFloat64(bytes, state) {
+    if (state.at + 8 > bytes.length) fail('This is not a valid rules code.');
+    for (let i = 0; i < 8; i++) f64Bytes[i] = bytes[state.at++];
+    return f64View.getFloat64(0, false);
+  }
+  function setDotted(settings, key, value) {
+    const parts = key.split('.');
+    let cur = settings;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!isRecord(cur[parts[i]])) cur[parts[i]] = {};
+      cur = cur[parts[i]];
+    }
+    cur[parts[parts.length - 1]] = value;
+  }
+  // Compact URL-safe binary rules code (r2.): sparse schema-indexed diff in base64url.
   function encodeCode(rules, name = null) {
     const r = resolve(rules);
-    const diff = {};
-    for (const c of changes(r)) diff[c.key] = c.actual;
-    const payload = { d: r.defaults };
+    const diff = changes(r);
     const clean = cleanName(name);
-    if (clean) payload.n = clean;
-    if (Object.keys(diff).length) payload.s = diff;
-    return CODE_PREFIX + toBase64Url(JSON.stringify(payload));
-  }
-  function decodeCode(code) {
-    if (typeof code !== 'string' || !code.startsWith(CODE_PREFIX) || code.length > MAX_CODE_LENGTH) {
-      fail('This is not a valid rules code.');
+    const nameBytes = clean ? new TextEncoder().encode(clean) : new Uint8Array(0);
+    const out = [];
+    writeVarint(out, r.defaults);
+    writeVarint(out, nameBytes.length);
+    for (let i = 0; i < nameBytes.length; i++) out.push(nameBytes[i]);
+    writeVarint(out, diff.length);
+    for (const c of diff) {
+      const f = FIELD[c.key], v = c.actual;
+      writeVarint(out, FIELD_INDEX[c.key]);
+      if (f.kind === 'bool') {
+        out.push(v === null ? 2 : v ? 1 : 0);
+      } else if (f.kind === 'choice') {
+        out.push(v === null ? 0 : f.choices.indexOf(v) + 1);
+      } else if (f.kind === 'int') {
+        if (f.nullable) writeVarint(out, v === null ? 0 : zigzagEncode(v) + 1);
+        else writeVarint(out, zigzagEncode(v));
+      } else if (f.kind === 'number') {
+        if (v === null) {
+          out.push(0);
+        } else if (Number.isSafeInteger(v) && Math.abs(v) <= 0x1fffffff) {
+          out.push(1); writeVarint(out, zigzagEncode(v));
+        } else {
+          const scaled = Math.round(v * 100);
+          if (Math.abs(scaled) <= 0x1fffffff && scaled / 100 === v) {
+            out.push(2); writeVarint(out, zigzagEncode(scaled));
+          } else {
+            out.push(3); writeFloat64(out, v);
+          }
+        }
+      } else if (f.kind === 'formation') {
+        if (v === null) {
+          out.push(0);
+        } else {
+          const intSpots = v.every(p => Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.x <= 65535 && p.y >= 0 && p.y <= 65535);
+          out.push(v.length, intSpots ? 1 : 0);
+          for (const p of v) {
+            if (intSpots) { out.push(p.x >> 8, p.x & 255, p.y >> 8, p.y & 255); }
+            else { writeFloat64(out, p.x); writeFloat64(out, p.y); }
+          }
+        }
+      }
     }
+    return CODE_PREFIX + bytesToBase64Url(new Uint8Array(out));
+  }
+  function decodeCodeV1(b64) {
     let data;
-    try { data = JSON.parse(fromBase64Url(code.slice(CODE_PREFIX.length))); }
+    try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(base64UrlToBytes(b64))); }
     catch { fail('This is not a valid rules code.'); }
     if (!isRecord(data)) fail('This is not a valid rules code.');
     for (const k of Object.keys(data)) if (!['d', 'n', 's'].includes(k)) fail('This is not a valid rules code.');
@@ -776,18 +845,89 @@
       if (!isRecord(data.s)) fail('This is not a valid rules code.');
       for (const [key, value] of Object.entries(data.s)) {
         if (!Object.hasOwn(FIELD, key)) fail('This is not a valid rules code.');
-        const parts = key.split('.');
-        let cur = settings;
-        for (let i = 0; i < parts.length - 1; i++) {
-          if (!isRecord(cur[parts[i]])) cur[parts[i]] = {};
-          cur = cur[parts[i]];
-        }
-        cur[parts[parts.length - 1]] = value;
+        setDotted(settings, key, value);
       }
     }
     const rules = resolve({ defaults: data.d, settings });
     if (problems(rules.settings).length) fail('These rules have invalid settings.');
     return { name: cleanName(data.n), rules };
+  }
+  function decodeCode(code) {
+    if (typeof code !== 'string' || code.length > MAX_CODE_LENGTH) fail('This is not a valid rules code.');
+    if (code.startsWith(CODE_PREFIX_V1)) return decodeCodeV1(code.slice(CODE_PREFIX_V1.length));
+    if (!code.startsWith(CODE_PREFIX)) fail('This is not a valid rules code.');
+    const bytes = base64UrlToBytes(code.slice(CODE_PREFIX.length));
+    const state = { at: 0 };
+    const d = readVarint(bytes, state);
+    if (!Number.isInteger(d) || d < 1) fail('This is not a valid rules code.');
+    if (d > DEFAULTS) fail('These rules are from a newer version of ububall.');
+    const nameLen = readVarint(bytes, state);
+    if (nameLen > 240 || state.at + nameLen > bytes.length) fail('This is not a valid rules code.');
+    let name = null;
+    if (nameLen > 0) {
+      try { name = cleanName(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(state.at, state.at + nameLen))); }
+      catch { fail('This is not a valid rules code.'); }
+      state.at += nameLen;
+    }
+    const count = readVarint(bytes, state);
+    if (count > FIELDS.length) fail('This is not a valid rules code.');
+    const seen = new Set(), settings = {};
+    for (let i = 0; i < count; i++) {
+      const idx = readVarint(bytes, state);
+      if (idx < 0 || idx >= FIELDS.length || seen.has(idx)) fail('This is not a valid rules code.');
+      seen.add(idx);
+      const f = FIELDS[idx];
+      let val;
+      if (f.kind === 'bool') {
+        if (state.at >= bytes.length) fail('This is not a valid rules code.');
+        const b = bytes[state.at++];
+        if (b > 2) fail('This is not a valid rules code.');
+        val = b === 2 ? null : b === 1;
+      } else if (f.kind === 'choice') {
+        if (state.at >= bytes.length) fail('This is not a valid rules code.');
+        const b = bytes[state.at++];
+        if (b === 0) val = null;
+        else if (b <= f.choices.length) val = f.choices[b - 1];
+        else fail('This is not a valid rules code.');
+      } else if (f.kind === 'int') {
+        const u = readVarint(bytes, state);
+        val = f.nullable ? (u === 0 ? null : zigzagDecode(u - 1)) : zigzagDecode(u);
+      } else if (f.kind === 'number') {
+        if (state.at >= bytes.length) fail('This is not a valid rules code.');
+        const tag = bytes[state.at++];
+        if (tag === 0) val = null;
+        else if (tag === 1) val = zigzagDecode(readVarint(bytes, state));
+        else if (tag === 2) val = zigzagDecode(readVarint(bytes, state)) / 100;
+        else if (tag === 3) val = readFloat64(bytes, state);
+        else fail('This is not a valid rules code.');
+      } else if (f.kind === 'formation') {
+        if (state.at >= bytes.length) fail('This is not a valid rules code.');
+        const len = bytes[state.at++];
+        if (len === 0) {
+          val = null;
+        } else {
+          if (len > MAX_TEAM_SIZE || state.at >= bytes.length) fail('This is not a valid rules code.');
+          const intSpots = bytes[state.at++];
+          if (intSpots !== 0 && intSpots !== 1) fail('This is not a valid rules code.');
+          val = [];
+          for (let j = 0; j < len; j++) {
+            if (intSpots) {
+              if (state.at + 4 > bytes.length) fail('This is not a valid rules code.');
+              const x = (bytes[state.at++] << 8) | bytes[state.at++];
+              const y = (bytes[state.at++] << 8) | bytes[state.at++];
+              val.push({ x, y });
+            } else {
+              val.push({ x: readFloat64(bytes, state), y: readFloat64(bytes, state) });
+            }
+          }
+        }
+      }
+      setDotted(settings, f.key, val);
+    }
+    if (state.at !== bytes.length) fail('This is not a valid rules code.');
+    const rules = resolve({ defaults: d, settings });
+    if (problems(rules.settings).length) fail('These rules have invalid settings.');
+    return { name, rules };
   }
 
   const api = Object.freeze({ FORMAT, DEFAULTS, MAX_FILE_LENGTH, MAX_CODE_LENGTH, MAX_NAME, MIN_TEAM_SIZE, MAX_TEAM_SIZE, BALL_RADIUS, UBU_RADIUS, FIELDS, FIELD, GROUPS, BUILT_INS, LAYOUT_3V3, layoutFromCounts, rosterLayout, layoutFromBodies, teamOf, slotOf, rinkGeometry, clampFormationSpot, validateFormation, autoFormation, formationSpots, defaults, resolve, problems, world, builtIn, get, changes, same, sameValue, toFile, fromFile, encodeCode, decodeCode });

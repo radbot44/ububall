@@ -557,7 +557,7 @@
       if (!rules) { status.textContent = 'Fix the rules before copying a share link.'; return; }
       const code = Rules.encodeCode(rules, name);
       const origin = window.ubuPlatform?.publicOrigin?.() || location.origin;
-      const url = `${origin}/?rules=${encodeURIComponent(code)}`;
+      const url = `${origin}/?r=${encodeURIComponent(code)}`;
       try {
         await navigator.clipboard.writeText(url);
         status.textContent = 'Share link copied.';

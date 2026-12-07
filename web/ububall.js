@@ -3019,11 +3019,13 @@
     history.replaceState(null, '', url);
     $('new-match').click();
   }
-  // Shared custom rules arrive as /?rules=r1.... and open directly in the Custom rules editor.
+  // Shared custom rules arrive as /?r=r2.... (or /?rules=...) and open directly in the Custom rules editor.
   function openRulesFromLink() {
     const url = new URL(location.href);
-    if (url.pathname !== '/' || !url.searchParams.has('rules')) return;
-    const code = url.searchParams.get('rules');
+    const param = url.searchParams.has('r') ? 'r' : url.searchParams.has('rules') ? 'rules' : null;
+    if (url.pathname !== '/' || !param) return;
+    const code = url.searchParams.get(param);
+    url.searchParams.delete('r');
     url.searchParams.delete('rules');
     history.replaceState(null, '', url);
     try {
