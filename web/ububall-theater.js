@@ -515,20 +515,26 @@
         th.paused = true; th.steps = 0;
         return false;
       }
+      if (th.outgoingForWipe) {
+        if (th.outgoingContinuation) {
+          const nextTurn = th.outgoingContinuation;
+          th.outgoingContinuation = null;
+          // Append the real next turn of the match onto a shallow copy so the right side stays in live motion.
+          const nextIdx = th.replay.turns.length;
+          th.replay = { ...th.replay, turns: [...th.replay.turns, nextTurn] };
+          const before = trailPositions();
+          loadReplayTurn(nextIdx, true, th); syncReplay(th);
+          clearDiscontinuousTrails(before);
+          return true;
+        }
+        th.paused = true; th.steps = 0;
+        return false;
+      }
       if (t.goal) { stopFanfare(); clearEffects(); }
       const nextIndex = th.index + 1;
       const cut = th.exporting && th.highlightCuts?.get(nextIndex);
-      if (cut && !th.wipe?.active) {
-        th.wipe = {
-          active: true,
-          cut,
-          nextIndex,
-          t: 0,
-          duration: 0.72,
-          swapped: false,
-          layer: th.wipe?.layer || null,
-          rev: th.wipe?.rev || 0
-        };
+      if (cut) {
+        th.pendingCut = { cut, nextIndex };
         th.steps = 0;
         return false;
       }
@@ -539,22 +545,10 @@
       return true;
     }
 
-    function paintBroadcastWipe(session) {
-      const w = session.wipe;
-      if (!w?.active) {
-        if (session.videoFrame) session.videoFrame.wipeLayer = null;
-        return;
-      }
-      const width = session.videoSpec?.width || VIDEO.width, height = session.videoSpec?.height || VIDEO.height;
+    function composeWipeFrame(g, prevSession, nextSession, p, directGpuVideo, prev2d, next2d) {
+      const width = prevSession.videoSpec?.width || VIDEO.width;
+      const height = prevSession.videoSpec?.height || VIDEO.height;
       const k = width / 1920;
-      const layer = w.layer || Object.assign(document.createElement('canvas'), { width, height });
-      if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
-      w.layer = layer;
-      const g = layer.getContext('2d');
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, width, height);
-      const p = Math.max(0, Math.min(1, w.t / w.duration));
-      // Compact diagonal ribbon: fast ramp-in (0..0.28), slow centered drift with both stripes visible (0.28..0.72), fast ramp-out (0.72..1.0).
       const { home, away, surface } = getThemeColors();
       const skew = 220 * k;
       const accent = 48 * k;
@@ -577,6 +571,35 @@
         const easeIn = t * t * t;
         x = (centerX + drift * 0.5) + (endX - (centerX + drift * 0.5)) * easeIn;
       }
+      const seamX = x + accent + core * 0.5;
+
+      // 1. Right side (base): outgoing play still live in motion / celebration.
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      if (directGpuVideo) {
+        g.drawImage(prevSession.canvas, 0, 0, width, height);
+      } else {
+        composeFrame(prev2d.ctx, prevSession);
+        g.drawImage(prev2d.canvas, 0, 0, width, height);
+      }
+
+      // 2. Left side (clipped to left of the diagonal seam inside the ribbon): incoming play live in motion.
+      g.save();
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(seamX + skew, 0);
+      g.lineTo(seamX, height);
+      g.lineTo(0, height);
+      g.closePath();
+      g.clip();
+      if (directGpuVideo) {
+        g.drawImage(nextSession.canvas, 0, 0, width, height);
+      } else {
+        composeFrame(next2d.ctx, nextSession);
+        g.drawImage(next2d.canvas, 0, 0, width, height);
+      }
+      g.restore();
+
+      // 3. Diagonal broadcast ribbon with flanking amethyst/saffron stripes and centered Ububall logo.
       const drawStripe = (sx, sw, fill) => {
         g.beginPath();
         g.moveTo(sx + skew, 0);
@@ -590,7 +613,6 @@
       drawStripe(x, accent, away);
       drawStripe(x + accent, core, surface);
       drawStripe(x + accent + core, accent, home);
-      // Centered Ububall logo revealed and wiped away in place, clipped to the dark-slate panel.
       const logo = videoLogoImage?.naturalWidth ? videoLogoImage : rinkLogo;
       if (logo?.naturalWidth && logo?.naturalHeight) {
         g.save();
@@ -606,56 +628,11 @@
         g.drawImage(logo, (width - logoW) * 0.5, (height - logoH) * 0.5, logoW, logoH);
         g.restore();
       }
-      w.rev = (w.rev || 0) + 1;
-      if (session.videoFrame) {
-        session.videoFrame.wipeLayer = layer;
-        session.videoFrame.wipeRev = w.rev;
-      }
     }
 
     function advanceReplay(delta, th = currentReplay()) {
       delta = Math.min(1 / 15, Math.max(0, delta));
       return withPlaybackContext(th, () => {
-        if (th.wipe?.active) {
-          const w = th.wipe;
-          w.t += delta;
-          const p = w.t / w.duration;
-          if (!w.swapped && p >= 0.5) {
-            w.swapped = true;
-            clearEffects();
-            loadReplayTurn(w.nextIndex, true, th);
-            const targetTick = Math.min(w.cut?.startTick || 0, th.replay.turns[w.nextIndex]?.ticks || 0);
-            if (targetTick > 0) {
-              const prevAudio = getVideoAudio(), prevClock = getVideoClock();
-              setVideoAudio(silentAudio);
-              try {
-                const trailSpan = Math.min(targetTick, 24);
-                while (th.tick < targetTick - trailSpan) stepReplay(false, th);
-                while (th.tick < targetTick) { stepReplay(true, th); syncReplay(th); recordTrails(); }
-              } finally { setVideoAudio(prevAudio); setVideoClock(prevClock); }
-            }
-            syncReplay(th);
-            if (th.videoFrame) ensureScorebug(th);
-          }
-          // Once the wipe begins ramping back up (p >= 0.72), let live play resume underneath so the rink is already in motion.
-          if (w.swapped && p >= 0.72 && !th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
-            runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
-              if (th.tick >= th.replay.turns[th.index].ticks) return endReplayTurn(th) ? 'continue' : 'stop';
-              stepReplay(true, th); syncReplay(th); recordTrails();
-            });
-            updateReplayFouls(th);
-            emitSkaterEffects(delta * th.speed);
-            if (th.videoFrame) ensureScorebug(th);
-          }
-          if (w.t >= w.duration) {
-            w.active = false;
-            if (th.videoFrame) th.videoFrame.wipeLayer = null;
-          } else {
-            paintBroadcastWipe(th);
-          }
-          draw();
-          return;
-        }
         if (!th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
           runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
             if (th.tick >= th.replay.turns[th.index].ticks) return endReplayTurn(th) ? 'continue' : 'stop';
@@ -808,7 +785,6 @@
       v.fillStyle = themeColors.background; v.fillRect(0, 0, width, height);
       paintField(v, f.x, f.y, f.width, f.height, session);
       v.drawImage(scorebug.layer, 0, 0);
-      if (session.wipe?.active && session.wipe.layer) v.drawImage(session.wipe.layer, 0, 0);
     }
 
     // `until` wraps each wait so a cancelled export stops waiting; `onProgress` gets 0..1.
@@ -867,6 +843,15 @@
       const dialog = $('export-dialog'), status = $('export-status'), progress = $('export-progress'), close = $('export-close');
       videoCancelled = false; exportingVideo = true; progress.value = 0; progress.hidden = false; status.textContent = 'Preparing…';
       let session = null, out = null, encoder = null, blob = null, stopAudio = null;
+      let wipe = null, wipeOut = null, wipeCtx = null, prev2d = null, next2d = null;
+      const disposeExportSession = s => {
+        if (!s) return;
+        if (s.fx?.sizzle) { s.fx.sizzle.stop?.(); s.fx.sizzle = null; }
+        releaseViewGpu?.(s);
+        if (s.canvas) { s.canvas.width = 0; s.canvas.height = 0; }
+        if (s.badgeCanvas) { s.badgeCanvas.width = 0; s.badgeCanvas.height = 0; }
+        if (s.scorebug?.layer) { s.scorebug.layer.width = 0; s.scorebug.layer.height = 0; }
+      };
       // Cancel ends every wait below, including the sound render and encode, which cannot be aborted.
       let abort = null;
       const aborted = new Promise(resolve => { abort = resolve; });
@@ -942,16 +927,20 @@
           });
           encoder.addEventListener('dequeue', wake);
           encoder.configure(config);
-          session.audio = offlineAudio(window.ubuAudio, offline, () => session.clock / 1000, session.rink);
+          let exportClockMs = 0;
+          const exportAudio = offlineAudio(window.ubuAudio, offline, () => exportClockMs / 1000, session.rink);
+          session.audio = exportAudio;
           let waiting = null, videoDone = false;
           const pump = () => {
-            if (waiting !== null && (videoDone || session.clock / 1000 >= waiting + 1)) {
+            if (waiting !== null && (videoDone || exportClockMs / 1000 >= waiting + 1)) {
               waiting = null;
               try { offline.resume()?.catch?.(() => {}); } catch {}
             }
           };
           stopAudio = () => {
             if (session) session.audio = null;
+            if (wipe?.prev) wipe.prev.audio = null;
+            if (wipe?.next) wipe.next.audio = null;
             videoDone = true;
             pump();
           };
@@ -967,7 +956,7 @@
           // Configure direct WebGL2 composition (background + cropped field + scorebug quad)
           const frame = session.rink.frame, field = session.videoField;
           const fScale = field.width / frame.w;
-          session.videoFrame = {
+          const makeVideoFrame = () => ({
             width: vid.width,
             height: vid.height,
             logW: vid.width / fScale,
@@ -975,10 +964,9 @@
             offX: frame.x - field.x / fScale,
             offY: frame.y - field.y / fScale,
             scorebugLayer: null,
-            scorebugRev: 0,
-            wipeLayer: null,
-            wipeRev: 0
-          };
+            scorebugRev: 0
+          });
+          session.videoFrame = makeVideoFrame();
           seekReplay(0, session);
           ensureScorebug(session);
           withPlaybackContext(session, () => draw());
@@ -990,22 +978,112 @@
             out = document.createElement('canvas'); out.width = vid.width; out.height = vid.height;
             v = out.getContext('2d');
           }
+          const spawnIncomingSession = (cut, nextIndex, baseSession) => {
+            const next = createReplaySession(baseSession.replay, {
+              file: baseSession.file,
+              speed: 1,
+              paused: false,
+              anonymous: baseSession.anonymous,
+              exporting: true,
+              clock: exportClockMs
+            });
+            next.entries = baseSession.entries;
+            next.videoSpec = vid;
+            next.videoField = baseSession.videoField;
+            next.field = baseSession.field;
+            next.highlightCuts = baseSession.highlightCuts;
+            next.videoFrame = directGpuVideo ? makeVideoFrame() : null;
+            next.audio = null;
+            withPlaybackContext(next, () => {
+              loadReplayTurn(nextIndex, true, next);
+              const targetTick = Math.min(cut?.startTick || 0, next.replay.turns[nextIndex]?.ticks || 0);
+              if (targetTick > 0) {
+                const prevAudio = getVideoAudio(), prevClock = getVideoClock();
+                setVideoAudio(silentAudio);
+                try {
+                  const trailSpan = Math.min(targetTick, 24);
+                  while (next.tick < targetTick - trailSpan) stepReplay(false, next);
+                  while (next.tick < targetTick) { stepReplay(true, next); syncReplay(next); recordTrails(); }
+                } finally { setVideoAudio(prevAudio); setVideoClock(prevClock); }
+              }
+              syncReplay(next);
+              ensureScorebug(next);
+              draw();
+            });
+            return next;
+          };
           const perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : 0);
           let lastYield = perfNow(), lastYieldFrame = 0;
           let frames = 0, endFrame = Infinity;
+          const dt = 1 / vid.fps;
           for (; frames < endFrame && !videoCancelled && !failure; frames++) {
             const f = frames;
-            if (f) {
-              session.clock = f * 1000 / vid.fps;
-              updatePopups(1 / vid.fps, session.fx.popups);
-              withPlaybackContext(session, () => {
-                updateEffects(1 / vid.fps, session.fx);
-                advanceReplay(1 / vid.fps, session);
-              });
+            exportClockMs = f * 1000 / vid.fps;
+            let frameSource;
+            if (!wipe) {
+              if (f) {
+                session.clock = exportClockMs;
+                updatePopups(dt, session.fx.popups);
+                withPlaybackContext(session, () => {
+                  updateEffects(dt, session.fx);
+                  advanceReplay(dt, session);
+                });
+              }
+              if (session.pendingCut) {
+                const { cut, nextIndex } = session.pendingCut;
+                session.pendingCut = null;
+                if (!wipeOut) {
+                  wipeOut = document.createElement('canvas'); wipeOut.width = vid.width; wipeOut.height = vid.height;
+                  wipeCtx = wipeOut.getContext('2d');
+                  if (!directGpuVideo) {
+                    const c1 = document.createElement('canvas'); c1.width = vid.width; c1.height = vid.height;
+                    const c2 = document.createElement('canvas'); c2.width = vid.width; c2.height = vid.height;
+                    prev2d = { canvas: c1, ctx: c1.getContext('2d') };
+                    next2d = { canvas: c2, ctx: c2.getContext('2d') };
+                  }
+                }
+                const nextSession = spawnIncomingSession(cut, nextIndex, session);
+                session.outgoingForWipe = true;
+                if (!session.replay.turns[session.index]?.goal && cut.outNextTurn) {
+                  session.outgoingContinuation = cut.outNextTurn;
+                }
+                wipe = { prev: session, next: nextSession, t: 0, duration: 0.72 };
+              }
             }
-            if (!directGpuVideo) composeFrame(v, session);
-            if (session.paused && endFrame === Infinity) endFrame = f + holdFrames;
-            const frame = new VideoFrame(directGpuVideo ? session.canvas : out, { timestamp: Math.round(f * 1e6 / vid.fps), duration: Math.round(1e6 / vid.fps) });
+            if (wipe) {
+              wipe.t += dt;
+              const p = Math.min(1, wipe.t / wipe.duration);
+              if (p >= 0.45 && wipe.prev.audio) {
+                wipe.prev.audio = null;
+                wipe.next.audio = exportAudio;
+              }
+              // Advance BOTH games live for this frame: outgoing on the right, incoming on the left.
+              wipe.prev.clock = exportClockMs;
+              updatePopups(dt, wipe.prev.fx.popups);
+              withPlaybackContext(wipe.prev, () => {
+                updateEffects(dt, wipe.prev.fx);
+                advanceReplay(dt, wipe.prev);
+              });
+              wipe.next.clock = exportClockMs;
+              updatePopups(dt, wipe.next.fx.popups);
+              withPlaybackContext(wipe.next, () => {
+                updateEffects(dt, wipe.next.fx);
+                advanceReplay(dt, wipe.next);
+              });
+              composeWipeFrame(wipeCtx, wipe.prev, wipe.next, p, directGpuVideo, prev2d, next2d);
+              frameSource = wipeOut;
+              if (wipe.t >= wipe.duration) {
+                wipe.next.audio = exportAudio;
+                disposeExportSession(wipe.prev);
+                session = wipe.next;
+                wipe = null;
+              }
+            } else {
+              if (!directGpuVideo) composeFrame(v, session);
+              frameSource = directGpuVideo ? session.canvas : out;
+            }
+            if (!wipe && session.paused && endFrame === Infinity) endFrame = f + holdFrames;
+            const frame = new VideoFrame(frameSource, { timestamp: Math.round(f * 1e6 / vid.fps), duration: Math.round(1e6 / vid.fps) });
             encoder.encode(frame, { keyFrame: f % (VIDEO.keySeconds * vid.fps) === 0 }); frame.close();
             pump();
             while (encoder.encodeQueueSize > 10 && !videoCancelled && !failure) {
@@ -1045,13 +1123,13 @@
         stopFanfare();
         stopAudio?.();
         if (encoder && encoder.state !== 'closed') encoder.close();
-        if (session?.fx?.sizzle) { session.fx.sizzle.stop?.(); session.fx.sizzle = null; }
         if (out) { out.width = 0; out.height = 0; }
-        if (session) releaseViewGpu?.(session);
-        if (session?.canvas) { session.canvas.width = 0; session.canvas.height = 0; }
-        if (session?.badgeCanvas) { session.badgeCanvas.width = 0; session.badgeCanvas.height = 0; }
-        if (session?.scorebug?.layer) { session.scorebug.layer.width = 0; session.scorebug.layer.height = 0; }
-        if (session?.wipe?.layer) { session.wipe.layer.width = 0; session.wipe.layer.height = 0; }
+        if (wipeOut) { wipeOut.width = 0; wipeOut.height = 0; }
+        if (prev2d?.canvas) { prev2d.canvas.width = 0; prev2d.canvas.height = 0; }
+        if (next2d?.canvas) { next2d.canvas.width = 0; next2d.canvas.height = 0; }
+        if (wipe?.prev && wipe.prev !== session) disposeExportSession(wipe.prev);
+        if (wipe?.next && wipe.next !== session) disposeExportSession(wipe.next);
+        disposeExportSession(session);
         exportingVideo = false;
       }
       close.textContent = 'Close';

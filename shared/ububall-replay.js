@@ -195,8 +195,9 @@
           startTick = Math.max(0, turns[from].ticks - PREROLL_TICKS);
         }
         const nextTurn = turns[m.from].turn;
-        cuts.push({ at: indices.length, fromTurn: prevTurn, toTurn: nextTurn, label: m.label, startTick });
-        seconds += 0.52; // Net wipe duration before live playback resumes under the receding wipe
+        const outNextTurn = (!turns[prevIdx].goal && prevIdx + 1 < turns.length) ? turns[prevIdx + 1] : null;
+        cuts.push({ at: indices.length, fromTurn: prevTurn, toTurn: nextTurn, label: m.label, startTick, outNextTurn });
+        seconds += 0.72; // Full dual-session wipe duration (both clips advance live during the wipe)
       }
       for (let k = from; k <= m.to; k++) {
         indices.push(k);

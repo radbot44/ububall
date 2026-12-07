@@ -7080,12 +7080,6 @@
         const bugLogH = (vf.scorebugLayer.height / vf.height) * vf.logH;
         gpu.drawTexture('video:scorebug', vf.scorebugLayer, vf.offX, vf.offY, vf.logW, bugLogH, 1, 0, vf.scorebugRev || 0);
       }
-      if (vf?.wipeLayer) {
-        gpu.resetTransform();
-        gpu.setClip(0);
-        gpu.setBlend('normal');
-        gpu.drawTexture('video:wipe', vf.wipeLayer, vf.offX, vf.offY, vf.logW, vf.logH, 1, 0, vf.wipeRev || 0);
-      }
 
       gpu.endFrame();
       return { width: frameW, height: frameH, colors };
