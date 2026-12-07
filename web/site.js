@@ -596,8 +596,7 @@
     const top = document.createElement('div'); top.className = 'card-top';
     const brand = document.createElement('img'); brand.src = 'assets/uburoom-wordmark-brand.svg'; brand.alt = 'uburoom';
     const serialNum = item.result.certificate?.serial || '';
-    const serial = document.createElement('span'); serial.textContent = serialNum ? ubuList.serialLabel(serialNum) : '';
-    top.append(brand, serial);
+    top.append(brand);
     // A two-sided coin: the face, and the stamped back that shows when a dance turns it round.
     // Stacked discs between them form a ridged edge, so it turns as a solid disc, not a flat circle.
     const art = document.createElement('div'), ubuArt = document.createElement('div');
@@ -716,9 +715,15 @@
     rarityCaption.textContent = 'Rarity'; rarityValue.textContent = ubuList.rarityScore(item.rarity.percentile);
     rarityEl.append(rarityCaption, rarityValue);
     if (materialUbu && firstOpen) rarityEl.append(makeMaterialSparkles('ledge-material-fx', 2));
+    let serialEl = null;
+    if (serialNum) {
+      serialEl = document.createElement('div'); serialEl.className = 'card-serial';
+      const serialCaption = document.createElement('span'), serialValue = document.createElement('strong');
+      serialCaption.textContent = 'Serial No.'; serialValue.textContent = ubuList.serialLabel(serialNum);
+      serialEl.append(serialCaption, serialValue);
+    }
     const supers = document.createElement('section'); supers.className = 'card-supers'; supers.setAttribute('aria-label', 'Supers');
-    const supersCaption = document.createElement('span'), supersIcons = document.createElement('div');
-    supersCaption.textContent = 'Supers';
+    const supersIcons = document.createElement('div');
     for (const id of new Set(item.model.supers.map(slot => slot % 8))) {
       const mastery = ububallPhysics.superMastery(item.model.supers, id);
       const power = ububallPhysics.SUPERS[id], icon = document.createElement('img');
@@ -727,7 +732,7 @@
       icon.title = `${mastery.displayName}: ${power.desc}${masteryDesc}`;
       supersIcons.append(icon);
     }
-    supers.append(supersCaption, supersIcons);
+    supers.append(supersIcons);
     const side = document.createElement('div'); side.className = 'card-side'; side.append(statFlip);
     if (item.model.voice && window.ubuAudio) {
       const parsed = ubuAudio.parseVoiceInfo(item.model.voice);
@@ -785,7 +790,7 @@
         if (event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) return action();
       }
     });
-    card.append(top, badge, art, nameStack, side, ...(abilityEl ? [abilityEl] : []), rarityEl, supers);
+    card.append(top, ...(serialEl ? [serialEl] : []), badge, art, nameStack, side, ...(abilityEl ? [abilityEl] : []), rarityEl, supers);
     return card;
   }
   function capturePackEmergence(scene, packCanvas, count) {
