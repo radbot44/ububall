@@ -937,9 +937,15 @@
     }
 
     function exportSlice(range, hidden) {
-      const th = getTheater(), r = th.replay, [from, to] = exportRange(range), whole = from === 0 && to === r.turns.length - 1;
+      const th = getTheater(), r = th.replay;
       hidden &&= !r.anonymous;
       const names = hidden ? ububallReplay.ANONYMOUS : th.seat ? [...r.names].reverse() : r.names;
+      if (range === 'highlights') {
+        const title = `Highlights · ${names[0]} vs ${names[1]}`.slice(0, ububallReplay.MAX_TITLE).trim();
+        const replay = ububallReplay.highlightClip(r, { title }) || r;
+        return { replay: hidden ? ububallReplay.anonymize(replay, title) : replay, file: null, hidden };
+      }
+      const [from, to] = exportRange(range), whole = from === 0 && to === r.turns.length - 1;
       const title = whole ? (hidden ? null : r.title) : `${rangeLabel(r, range, from, to)} · ${names[0]} vs ${names[1]}`.slice(0, ububallReplay.MAX_TITLE).trim();
       const replay = whole ? r : ububallReplay.clip(r, from, to, title);
       return { replay: hidden ? ububallReplay.anonymize(replay, title) : replay, file: whole && !hidden ? th.file : null, hidden };
@@ -952,7 +958,19 @@
       exportKind = kind;
       $('export-title').textContent = kind === 'video' ? 'Export video' : 'Export replay';
       $('export-note').textContent = kind === 'video' ? 'Saves an MP4 video with sound.' : 'Saves a .ububall file to watch in ububall.';
+      const highlights = kind === 'video' && ububallReplay.highlightTurns ? ububallReplay.highlightTurns(th.replay) : null;
       for (const button of $('export-options').querySelectorAll('button')) {
+        if (button.dataset.range === 'highlights') {
+          const show = Boolean(highlights && highlights.indices.length >= 2 && highlights.indices.length < th.replay.turns.length);
+          button.hidden = !show;
+          if (show) {
+            const countLabel = highlights.goals === highlights.indices.length
+              ? `${highlights.goals} goals`
+              : `${highlights.indices.length} clips`;
+            button.querySelector('small').textContent = `${countLabel} · ${formatClock(Math.round(highlights.seconds / P.DT))}`;
+          }
+          continue;
+        }
         const [from, to] = exportRange(button.dataset.range);
         button.querySelector('small').textContent = `${rangeLabel(th.replay, button.dataset.range, from, to)} · ${formatClock(th.replay.turns.slice(from, to + 1).reduce((n, t) => n + t.ticks, 0))}`;
       }

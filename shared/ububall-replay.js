@@ -77,6 +77,72 @@
     while (to + 1 < turns.length && !turns[to].goal) to++;
     return [from, to];
   }
+  function turnVideoSeconds(t) {
+    return t.ticks * P.DT + (t.stops?.reduce((s, st) => s + st.ms / 1000, 0) || 0) + (t.goal ? 2.5 : 0);
+  }
+  // Picks the most exciting turns for a short Highlight Reel MP4: goals-only when a match has >= 2 goals,
+  // supplementing with top Iron Save / save turns on 0-1 goal matches, then sorted chronologically.
+  function highlightTurns(replay, { maxClips = 6, maxSeconds = 25 } = {}) {
+    const turns = replay?.turns || [];
+    if (!turns.length) return { indices: [], goals: 0, seconds: 0 };
+    const scored = [];
+    for (let i = 0; i < turns.length; i++) {
+      const t = turns[i];
+      if (!t.goal) continue;
+      const g = t.goal;
+      const beforeDiff = t.scores[g.team] - t.scores[1 - g.team];
+      const isWinner = i === turns.length - 1 && replay.final?.winner === g.team;
+      const isOvertime = Boolean(t.progress?.overtime);
+      const isEqualizer = beforeDiff === -1;
+      const isLeadChange = beforeDiff === 0;
+      const hasAssist = g.assist !== null && g.assist !== undefined;
+      const ironSaves = (t.saves || []).filter(s => s.iron).length;
+      const score = (isWinner ? 100 : 0) + (isOvertime ? 80 : 0) + (isLeadChange ? 30 : 0) +
+        (isEqualizer ? 25 : 0) + (hasAssist ? 10 : 0) + ironSaves * 15 + (i / Math.max(1, turns.length)) * 5;
+      scored.push({ index: i, score, seconds: turnVideoSeconds(t), goal: true });
+    }
+    let candidates = scored;
+    if (candidates.length < 2) {
+      const extras = [];
+      for (let i = 0; i < turns.length; i++) {
+        const t = turns[i];
+        if (t.goal) continue;
+        const ironSaves = (t.saves || []).filter(s => s.iron).length;
+        const totalSaves = (t.saves || []).length;
+        if (!ironSaves && !totalSaves) continue;
+        extras.push({ index: i, score: ironSaves * 40 + totalSaves * 12 + (i / Math.max(1, turns.length)) * 5, seconds: turnVideoSeconds(t), goal: false });
+      }
+      candidates = [...scored, ...extras];
+    }
+    if (!candidates.length) return { indices: [], goals: 0, seconds: 0 };
+    candidates.sort((a, b) => b.score - a.score || b.index - a.index);
+    const chosen = [];
+    let seconds = 0;
+    for (const c of candidates) {
+      if (chosen.length >= maxClips) break;
+      if (chosen.length > 0 && seconds + c.seconds > maxSeconds) continue;
+      chosen.push(c);
+      seconds += c.seconds;
+    }
+    chosen.sort((a, b) => a.index - b.index);
+    return {
+      indices: chosen.map(c => c.index),
+      goals: chosen.filter(c => c.goal).length,
+      seconds
+    };
+  }
+  function highlightClip(replay, { maxClips = 6, maxSeconds = 25, title = null } = {}) {
+    const pick = highlightTurns(replay, { maxClips, maxSeconds });
+    if (!pick.indices.length) return null;
+    const lastIdx = pick.indices[pick.indices.length - 1];
+    return {
+      ...replay,
+      title,
+      clip: true,
+      final: lastIdx === replay.turns.length - 1 ? replay.final : null,
+      turns: pick.indices.map(i => replay.turns[i])
+    };
+  }
   // A copy without its players' names: the teams become Saffron (shown on the left) and Amethyst, and
   // each ubu's 64-bit name seed is zeroed, so its name is gone while its looks, voice and stats stay.
   // Play is unchanged: turns carry their own fields.
@@ -444,6 +510,6 @@
     out.events.sort((a, b) => a.tick - b.tick);
     return out;
   }
-  const api = { FORMAT, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
+  const api = { FORMAT, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, highlightTurns, highlightClip, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
   if (node) module.exports = api; else root.ububallReplay = api;
 })(globalThis);

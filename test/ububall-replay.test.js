@@ -521,3 +521,42 @@ test('custom super durations and independent foul penalties use their own world'
   assert.deepEqual(otherFouls.crease, [true, false]);
   assert.equal(otherFouls.corner, null);
 });
+
+test('highlightTurns selects goals-only when >= 2 goals, prioritizes winner/OT chronologically, and falls back to saves on 0-1 goal matches', () => {
+  const mkTurn = (i, { goal = null, scores = [0, 0], ticks = 240, saves = [], overtime = null } = {}) => ({
+    turn: i + 1, scores, ticks, stops: [], saves, goal, ...(overtime ? { progress: { clock: 0, overtime } } : {})
+  });
+  const multiGoal = {
+    final: { scores: [3, 2], winner: 0 },
+    turns: [
+      mkTurn(0, { saves: [{ tick: 10, index: 0, iron: true }] }),
+      mkTurn(1, { scores: [0, 0], goal: { team: 0, scorer: 0, assist: null, label: 'GOAL' } }),
+      mkTurn(2, { scores: [1, 0], saves: [{ tick: 10, index: 3, iron: true }] }),
+      mkTurn(3, { scores: [1, 0], goal: { team: 1, scorer: 3, assist: 4, label: 'GOAL' } }),
+      mkTurn(4, { scores: [2, 2], goal: { team: 0, scorer: 1, assist: 2, label: 'GOAL' }, overtime: 'sudden-death' })
+    ]
+  };
+  const pick = R.highlightTurns(multiGoal, { maxClips: 2, maxSeconds: 25 });
+  assert.equal(pick.goals, 2);
+  // Picks the OT winner (4) + lead-change/equalizer goal (1 or 3), sorted chronologically, excluding non-goal saves
+  assert.ok(pick.indices.includes(4), 'includes OT winner');
+  assert.ok(pick.indices[0] < pick.indices[1], 'chronological order');
+  assert.ok(pick.indices.every(i => multiGoal.turns[i].goal !== null), 'goals-only when >= 2 goals');
+
+  const clip = R.highlightClip(multiGoal, { maxClips: 2, maxSeconds: 25, title: 'Highlights' });
+  assert.equal(clip.clip, true);
+  assert.equal(clip.turns.length, 2);
+  assert.deepEqual(clip.final, multiGoal.final);
+
+  const zeroGoal = {
+    final: null,
+    turns: [
+      mkTurn(0),
+      mkTurn(1, { saves: [{ tick: 20, index: 0, iron: true }] }),
+      mkTurn(2, { saves: [{ tick: 30, index: 3, iron: false }] })
+    ]
+  };
+  const fallback = R.highlightTurns(zeroGoal);
+  assert.equal(fallback.goals, 0);
+  assert.deepEqual(fallback.indices, [1, 2]);
+});
