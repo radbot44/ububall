@@ -522,41 +522,50 @@ test('custom super durations and independent foul penalties use their own world'
   assert.equal(otherFouls.corner, null);
 });
 
-test('highlightTurns selects goals-only when >= 2 goals, prioritizes winner/OT chronologically, and falls back to saves on 0-1 goal matches', () => {
-  const mkTurn = (i, { goal = null, scores = [0, 0], ticks = 240, saves = [], overtime = null } = {}) => ({
-    turn: i + 1, scores, ticks, stops: [], saves, goal, ...(overtime ? { progress: { clock: 0, overtime } } : {})
+test('highlightTurns uses time-based lead-in, includes standout non-goal plays, merges adjacent windows, and records broadcast cuts', () => {
+  const mkTurn = (i, { goal = null, scores = [0, 0], ticks = 240, saves = [], stops = [], plans = [], overtime = null } = {}) => ({
+    turn: i + 1, scores, ticks, stops, saves, plans, goal, ...(overtime ? { progress: { clock: 0, overtime } } : {})
   });
-  const multiGoal = {
-    final: { scores: [3, 2], winner: 0 },
-    turns: [
-      mkTurn(0, { saves: [{ tick: 10, index: 0, iron: true }] }),
-      mkTurn(1, { scores: [0, 0], goal: { team: 0, scorer: 0, assist: null, label: 'GOAL' } }),
-      mkTurn(2, { scores: [1, 0], saves: [{ tick: 10, index: 3, iron: true }] }),
-      mkTurn(3, { scores: [1, 0], goal: { team: 1, scorer: 3, assist: 4, label: 'GOAL' } }),
-      mkTurn(4, { scores: [2, 2], goal: { team: 0, scorer: 1, assist: 2, label: 'GOAL' }, overtime: 'sudden-death' })
-    ]
+  // Pulse-like 1s turns: goal on turn 7 (idx 6) should pull ~4s lead-in (turns 4..7 = idx 3..6),
+  // Iron Save on turn 10 (idx 9) gets its own clip + cut, and OT winner on turn 15 (idx 14) gets its own lead-in + cut.
+  const pulseReplay = {
+    final: { scores: [2, 1], winner: 0 },
+    turns: Array.from({ length: 15 }, (_, i) => {
+      if (i === 6) return mkTurn(i, { scores: [0, 0], ticks: 90, goal: { team: 0, scorer: 0, assist: 1, label: 'GOAL' } });
+      if (i === 9) return mkTurn(i, { scores: [1, 0], ticks: 240, saves: [{ tick: 120, index: 3, iron: true }] });
+      if (i === 14) return mkTurn(i, { scores: [1, 1], ticks: 120, goal: { team: 0, scorer: 2, assist: null, label: 'GOAL' }, overtime: 'sudden-death' });
+      return mkTurn(i, { scores: i > 6 ? [1, 0] : [0, 0], ticks: 240 });
+    })
   };
-  const pick = R.highlightTurns(multiGoal, { maxClips: 2, maxSeconds: 25 });
+  const pick = R.highlightTurns(pulseReplay, { maxClips: 4, maxSeconds: 30, leadSeconds: 4 });
   assert.equal(pick.goals, 2);
-  // Picks the OT winner (4) + lead-change/equalizer goal (1 or 3), sorted chronologically, excluding non-goal saves
-  assert.ok(pick.indices.includes(4), 'includes OT winner');
-  assert.ok(pick.indices[0] < pick.indices[1], 'chronological order');
-  assert.ok(pick.indices.every(i => multiGoal.turns[i].goal !== null), 'goals-only when >= 2 goals');
+  // Goal at idx 6 (0.375s) pulls back 4 turns (idx 2..6 = 4.375s) within its round
+  assert.ok(pick.indices.includes(3) && pick.indices.includes(6), 'Pulse goal includes multi-turn buildup');
+  assert.ok(pick.indices.includes(9), 'includes standalone Iron Save');
+  assert.ok(pick.indices.includes(14), 'includes OT winner');
+  assert.ok(pick.cuts.length >= 1, 'records non-adjacent broadcast wipe cuts');
+  assert.ok(pick.cuts.every(c => c.at > 0 && c.toTurn > c.fromTurn && typeof c.label === 'string'));
 
-  const clip = R.highlightClip(multiGoal, { maxClips: 2, maxSeconds: 25, title: 'Highlights' });
+  const clip = R.highlightClip(pulseReplay, { maxClips: 4, maxSeconds: 30, title: 'Highlights' });
   assert.equal(clip.clip, true);
-  assert.equal(clip.turns.length, 2);
-  assert.deepEqual(clip.final, multiGoal.final);
+  assert.deepEqual(clip.final, pulseReplay.final);
+  assert.equal(clip.highlights.cuts.length, pick.cuts.length);
 
-  const zeroGoal = {
-    final: null,
+  // Standard-like 4s turns: a single 4s goal turn needs no extra lead-in turns.
+  const stdReplay = {
+    final: { scores: [2, 0], winner: 0 },
     turns: [
-      mkTurn(0),
-      mkTurn(1, { saves: [{ tick: 20, index: 0, iron: true }] }),
-      mkTurn(2, { saves: [{ tick: 30, index: 3, iron: false }] })
+      mkTurn(0, { ticks: 960 }),
+      mkTurn(1, { ticks: 960, goal: { team: 0, scorer: 0, assist: null, label: 'GOAL' } }),
+      mkTurn(2, { ticks: 960, scores: [1, 0] }),
+      mkTurn(3, { ticks: 960, scores: [1, 0] }),
+      mkTurn(4, { ticks: 960, scores: [1, 0], goal: { team: 0, scorer: 1, assist: null, label: 'GOAL' } })
     ]
   };
-  const fallback = R.highlightTurns(zeroGoal);
-  assert.equal(fallback.goals, 0);
-  assert.deepEqual(fallback.indices, [1, 2]);
+  const stdPick = R.highlightTurns(stdReplay, { leadSeconds: 4 });
+  assert.deepEqual(stdPick.indices, [1, 4]);
+  assert.equal(stdPick.cuts.length, 1);
+  assert.equal(stdPick.cuts[0].fromTurn, 2);
+  assert.equal(stdPick.cuts[0].toTurn, 5);
+  assert.equal(stdPick.cuts[0].label, 'GAME WINNER');
 });

@@ -516,16 +516,148 @@
         return false;
       }
       if (t.goal) { stopFanfare(); clearEffects(); }
+      const nextIndex = th.index + 1;
+      const cut = th.exporting && th.highlightCuts?.get(nextIndex);
+      if (cut && !th.wipe?.active) {
+        th.wipe = {
+          active: true,
+          cut,
+          nextIndex,
+          t: 0,
+          duration: 0.30,
+          swapped: false,
+          layer: th.wipe?.layer || null,
+          rev: th.wipe?.rev || 0
+        };
+        th.steps = 0;
+        th.onWipeStart?.(cut);
+        return false;
+      }
       const before = trailPositions();
-      loadReplayTurn(th.index + 1, true, th); syncReplay(th);
+      loadReplayTurn(nextIndex, true, th); syncReplay(th);
       clearDiscontinuousTrails(before);
       if (!th.exporting) sync();
       return true;
     }
 
+    function paintBroadcastWipe(session) {
+      const w = session.wipe;
+      if (!w?.active) {
+        if (session.videoFrame) session.videoFrame.wipeLayer = null;
+        return;
+      }
+      const width = session.videoSpec?.width || VIDEO.width, height = session.videoSpec?.height || VIDEO.height;
+      const k = width / 1920;
+      const layer = w.layer || Object.assign(document.createElement('canvas'), { width, height });
+      if (layer.width !== width || layer.height !== height) { layer.width = width; layer.height = height; }
+      w.layer = layer;
+      const g = layer.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, width, height);
+      const p = Math.max(0, Math.min(1, w.t / w.duration));
+      // Smooth S-curve sweep across the full 16:9 frame.
+      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      const { home, away, surface, text } = getThemeColors();
+      const skew = 240 * k;
+      const accent = 52 * k;
+      const core = width + skew + 120 * k;
+      const totalBand = core + accent * 2;
+      const startX = -totalBand - skew;
+      const endX = width + skew;
+      const x = startX + (endX - startX) * ease;
+      const drawStripe = (sx, sw, fill) => {
+        g.beginPath();
+        g.moveTo(sx + skew, 0);
+        g.lineTo(sx + sw + skew, 0);
+        g.lineTo(sx + sw, height);
+        g.lineTo(sx, height);
+        g.closePath();
+        g.fillStyle = fill;
+        g.fill();
+      };
+      drawStripe(x, accent, away);
+      drawStripe(x + accent, core, surface);
+      drawStripe(x + accent + core, accent, home);
+      // Centered callout badge riding the dark-slate panel.
+      const midX = x + accent + core * 0.5 + skew * 0.5;
+      const labelAlpha = Math.sin(p * Math.PI);
+      if (labelAlpha > 0.05) {
+        const bodyFont = getComputedStyle(document.body)?.fontFamily || 'sans-serif';
+        const font = session.scorebug?.font || `'Uburoom Sans', ${bodyFont}`;
+        g.save();
+        g.globalAlpha = Math.min(1, labelAlpha * 1.4);
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = home;
+        g.font = `700 ${Math.round(30 * k)}px ${font}`;
+        g.fillText(`T${w.cut.fromTurn}  →  T${w.cut.toTurn}`, midX, height * 0.5 - 42 * k);
+        g.fillStyle = text || '#f8f6f2';
+        g.font = `800 ${Math.round(76 * k)}px ${font}`;
+        g.fillText(String(w.cut.label || 'HIGHLIGHT').toUpperCase(), midX, height * 0.5 + 22 * k);
+        g.restore();
+      }
+      w.rev = (w.rev || 0) + 1;
+      if (session.videoFrame) {
+        session.videoFrame.wipeLayer = layer;
+        session.videoFrame.wipeRev = w.rev;
+      }
+    }
+
+    function playWipeWhoosh(offline, when) {
+      if (!offline || !Number.isFinite(when)) return;
+      try {
+        const dur = 0.24;
+        const len = Math.max(1, Math.round(offline.sampleRate * dur));
+        const buf = offline.createBuffer(1, len, offline.sampleRate);
+        const data = buf.getChannelData(0);
+        // Deterministic lightweight LCG noise so exports stay reproducible.
+        let seed = 0x5f3759df;
+        for (let i = 0; i < len; i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          data[i] = (seed / 0xffffffff) * 2 - 1;
+        }
+        const src = offline.createBufferSource();
+        src.buffer = buf;
+        const filter = offline.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = 1.6;
+        filter.frequency.setValueAtTime(340, when);
+        filter.frequency.exponentialRampToValueAtTime(1650, when + dur * 0.48);
+        filter.frequency.exponentialRampToValueAtTime(420, when + dur);
+        const gain = offline.createGain();
+        gain.gain.setValueAtTime(0.0001, when);
+        gain.gain.linearRampToValueAtTime(0.16, when + dur * 0.35);
+        gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(offline.destination);
+        src.start(when);
+        src.stop(when + dur + 0.01);
+      } catch {}
+    }
+
     function advanceReplay(delta, th = currentReplay()) {
       delta = Math.min(1 / 15, Math.max(0, delta));
       return withPlaybackContext(th, () => {
+        if (th.wipe?.active) {
+          const w = th.wipe;
+          w.t += delta;
+          if (!w.swapped && w.t >= w.duration * 0.5) {
+            w.swapped = true;
+            clearEffects();
+            loadReplayTurn(w.nextIndex, true, th);
+            syncReplay(th);
+            if (th.videoFrame) ensureScorebug(th);
+          }
+          if (w.t >= w.duration) {
+            w.active = false;
+            if (th.videoFrame) th.videoFrame.wipeLayer = null;
+          } else {
+            paintBroadcastWipe(th);
+          }
+          draw();
+          return;
+        }
         if (!th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
           runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
             if (th.tick >= th.replay.turns[th.index].ticks) return endReplayTurn(th) ? 'continue' : 'stop';
@@ -678,6 +810,7 @@
       v.fillStyle = themeColors.background; v.fillRect(0, 0, width, height);
       paintField(v, f.x, f.y, f.width, f.height, session);
       v.drawImage(scorebug.layer, 0, 0);
+      if (session.wipe?.active && session.wipe.layer) v.drawImage(session.wipe.layer, 0, 0);
     }
 
     // `until` wraps each wait so a cancelled export stops waiting; `onProgress` gets 0..1.
@@ -778,8 +911,11 @@
           session.videoField = videoField(session.rink, vid);
           session.field = { width: Math.round(session.videoField.width), height: Math.round(session.videoField.height) };
           if (ensureEntrySprites) await until(ensureEntrySprites(session.entries));
+          const cutList = session.replay.highlights?.cuts || [];
+          if (cutList.length) session.highlightCuts = new Map(cutList.map(c => [c.at, c]));
           const holdFrames = Math.ceil(VIDEO.hold * vid.fps), rate = 48000;
-          const frameBudget = 1 + holdFrames + session.replay.turns.reduce((frames, t) => frames +
+          const wipeFrames = cutList.length * (Math.ceil(0.30 * vid.fps) + 1);
+          const frameBudget = 1 + holdFrames + wipeFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
             (t.goal ? Math.ceil(2.5 * vid.fps) + 1 : 0) +
@@ -809,6 +945,7 @@
           encoder.addEventListener('dequeue', wake);
           encoder.configure(config);
           session.audio = offlineAudio(window.ubuAudio, offline, () => session.clock / 1000, session.rink);
+          session.onWipeStart = () => playWipeWhoosh(offline, session.clock / 1000);
           let waiting = null, videoDone = false;
           const pump = () => {
             if (waiting !== null && (videoDone || session.clock / 1000 >= waiting + 1)) {
@@ -841,7 +978,9 @@
             offX: frame.x - field.x / fScale,
             offY: frame.y - field.y / fScale,
             scorebugLayer: null,
-            scorebugRev: 0
+            scorebugRev: 0,
+            wipeLayer: null,
+            wipeRev: 0
           };
           seekReplay(0, session);
           ensureScorebug(session);
@@ -915,6 +1054,7 @@
         if (session?.canvas) { session.canvas.width = 0; session.canvas.height = 0; }
         if (session?.badgeCanvas) { session.badgeCanvas.width = 0; session.badgeCanvas.height = 0; }
         if (session?.scorebug?.layer) { session.scorebug.layer.width = 0; session.scorebug.layer.height = 0; }
+        if (session?.wipe?.layer) { session.wipe.layer.width = 0; session.wipe.layer.height = 0; }
         exportingVideo = false;
       }
       close.textContent = 'Close';
@@ -961,12 +1101,12 @@
       const highlights = kind === 'video' && ububallReplay.highlightTurns ? ububallReplay.highlightTurns(th.replay) : null;
       for (const button of $('export-options').querySelectorAll('button')) {
         if (button.dataset.range === 'highlights') {
-          const show = Boolean(highlights && highlights.indices.length >= 2 && highlights.indices.length < th.replay.turns.length);
+          const show = Boolean(highlights && highlights.indices.length >= 1 && highlights.indices.length < th.replay.turns.length);
           button.hidden = !show;
           if (show) {
-            const countLabel = highlights.goals === highlights.indices.length
-              ? `${highlights.goals} goals`
-              : `${highlights.indices.length} clips`;
+            const countLabel = highlights.clips === 1
+              ? (highlights.goals === 1 ? '1 goal' : '1 clip')
+              : (highlights.goals === highlights.clips ? `${highlights.goals} goals` : `${highlights.clips} clips`);
             button.querySelector('small').textContent = `${countLabel} · ${formatClock(Math.round(highlights.seconds / P.DT))}`;
           }
           continue;

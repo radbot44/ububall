@@ -77,62 +77,114 @@
     while (to + 1 < turns.length && !turns[to].goal) to++;
     return [from, to];
   }
-  function turnVideoSeconds(t) {
-    return t.ticks * P.DT + (t.stops?.reduce((s, st) => s + st.ms / 1000, 0) || 0) + (t.goal ? 2.5 : 0);
+  function turnLiveSeconds(t) {
+    return t.ticks * P.DT + (t.stops?.reduce((s, st) => s + st.ms / 1000, 0) || 0);
   }
-  // Picks the most exciting turns for a short Highlight Reel MP4: goals-only when a match has >= 2 goals,
-  // supplementing with top Iron Save / save turns on 0-1 goal matches, then sorted chronologically.
-  function highlightTurns(replay, { maxClips = 6, maxSeconds = 25 } = {}) {
+  function turnVideoSeconds(t) {
+    return turnLiveSeconds(t) + (t.goal ? 2.5 : 0);
+  }
+  // Picks the most exciting sequences for a Highlight Reel MP4:
+  // - Uses a time-based lead-in window within the same round (~4s for goals, ~2s for big plays) so Pulse gets
+  //   4-5 turns of buildup while Standard gets 1-2 turns.
+  // - Detects goals plus standout non-goal plays (Iron Saves, big Super/hit-stop scrambles, multi-saves).
+  // - Merges overlapping or adjacent windows chronologically and records where non-adjacent time jumps occur.
+  function highlightTurns(replay, { maxClips = 6, maxSeconds = 30, leadSeconds = 4 } = {}) {
     const turns = replay?.turns || [];
-    if (!turns.length) return { indices: [], goals: 0, seconds: 0 };
-    const scored = [];
+    if (!turns.length) return { indices: [], goals: 0, clips: 0, seconds: 0, cuts: [] };
+    const candidates = [];
+    let goalCount = 0;
     for (let i = 0; i < turns.length; i++) {
       const t = turns[i];
-      if (!t.goal) continue;
-      const g = t.goal;
-      const beforeDiff = t.scores[g.team] - t.scores[1 - g.team];
-      const isWinner = i === turns.length - 1 && replay.final?.winner === g.team;
-      const isOvertime = Boolean(t.progress?.overtime);
-      const isEqualizer = beforeDiff === -1;
-      const isLeadChange = beforeDiff === 0;
-      const hasAssist = g.assist !== null && g.assist !== undefined;
       const ironSaves = (t.saves || []).filter(s => s.iron).length;
-      const score = (isWinner ? 100 : 0) + (isOvertime ? 80 : 0) + (isLeadChange ? 30 : 0) +
-        (isEqualizer ? 25 : 0) + (hasAssist ? 10 : 0) + ironSaves * 15 + (i / Math.max(1, turns.length)) * 5;
-      scored.push({ index: i, score, seconds: turnVideoSeconds(t), goal: true });
-    }
-    let candidates = scored;
-    if (candidates.length < 2) {
-      const extras = [];
-      for (let i = 0; i < turns.length; i++) {
-        const t = turns[i];
-        if (t.goal) continue;
-        const ironSaves = (t.saves || []).filter(s => s.iron).length;
-        const totalSaves = (t.saves || []).length;
-        if (!ironSaves && !totalSaves) continue;
-        extras.push({ index: i, score: ironSaves * 40 + totalSaves * 12 + (i / Math.max(1, turns.length)) * 5, seconds: turnVideoSeconds(t), goal: false });
+      const totalSaves = (t.saves || []).length;
+      const bigStop = (t.stops || []).some(st => st.ms >= 60);
+      const superUsed = (t.plans || []).some(p => p.superArm);
+      if (t.goal) {
+        goalCount++;
+        const g = t.goal;
+        const beforeDiff = t.scores[g.team] - t.scores[1 - g.team];
+        const isWinner = i === turns.length - 1 && replay.final?.winner === g.team;
+        const isOvertime = Boolean(t.progress?.overtime);
+        const isEqualizer = beforeDiff === -1;
+        const isLeadChange = beforeDiff === 0;
+        const hasAssist = g.assist !== null && g.assist !== undefined;
+        const score = 100 + (isWinner ? 120 : 0) + (isOvertime ? 90 : 0) + (isLeadChange ? 30 : 0) +
+          (isEqualizer ? 25 : 0) + (hasAssist ? 12 : 0) + (superUsed ? 10 : 0) + ironSaves * 15 + (i / Math.max(1, turns.length)) * 5;
+        const label = isOvertime ? 'OVERTIME' : isWinner ? 'GAME WINNER' : (g.label || 'GOAL');
+        candidates.push({ peak: i, score, goal: true, label, lead: leadSeconds });
+      } else if (ironSaves > 0) {
+        candidates.push({ peak: i, score: 65 + (ironSaves - 1) * 15 + (superUsed ? 8 : 0) + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'IRON SAVE', lead: Math.min(2, leadSeconds * 0.5) });
+      } else if ((bigStop && (superUsed || totalSaves >= 1)) || totalSaves >= 2) {
+        candidates.push({ peak: i, score: 45 + totalSaves * 10 + (bigStop ? 8 : 0) + (i / Math.max(1, turns.length)) * 5, goal: false, label: totalSaves >= 2 ? 'BIG SAVE' : 'BIG PLAY', lead: Math.min(2, leadSeconds * 0.5) });
+      } else if (totalSaves > 0) {
+        candidates.push({ peak: i, score: 20 + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'SAVE', lead: Math.min(1.5, leadSeconds * 0.4), fallbackOnly: true });
       }
-      candidates = [...scored, ...extras];
     }
-    if (!candidates.length) return { indices: [], goals: 0, seconds: 0 };
-    candidates.sort((a, b) => b.score - a.score || b.index - a.index);
+    const pool = goalCount >= 2 ? candidates.filter(c => !c.fallbackOnly) : candidates;
+    if (!pool.length) return { indices: [], goals: 0, clips: 0, seconds: 0, cuts: [] };
+
+    // Expand each candidate backward within its own round up to its lead-in time target.
+    const windows = pool.map(c => {
+      const [roundStart] = roundRange(replay, c.peak);
+      let from = c.peak;
+      let live = turnLiveSeconds(turns[c.peak]);
+      while (from > roundStart && live < c.lead && (c.peak - from) < 5) {
+        from--;
+        live += turnLiveSeconds(turns[from]);
+      }
+      let seconds = 0;
+      for (let k = from; k <= c.peak; k++) seconds += turnVideoSeconds(turns[k]);
+      return { from, to: c.peak, peak: c.peak, score: c.score, goal: c.goal, label: c.label, seconds };
+    });
+
+    windows.sort((a, b) => b.score - a.score || b.peak - a.peak);
     const chosen = [];
-    let seconds = 0;
-    for (const c of candidates) {
+    let totalSeconds = 0;
+    const overlap = (a, b) => a.from <= b.to && b.from <= a.to;
+    for (const w of windows) {
       if (chosen.length >= maxClips) break;
-      if (chosen.length > 0 && seconds + c.seconds > maxSeconds) continue;
-      chosen.push(c);
-      seconds += c.seconds;
+      // Skip non-goal plays already captured inside a higher-ranked window (e.g. a save right before a goal).
+      if (chosen.some(c => overlap(c, w))) continue;
+      if (chosen.length > 0 && totalSeconds + w.seconds > maxSeconds) continue;
+      chosen.push(w);
+      totalSeconds += w.seconds;
     }
-    chosen.sort((a, b) => a.index - b.index);
-    return {
-      indices: chosen.map(c => c.index),
-      goals: chosen.filter(c => c.goal).length,
-      seconds
-    };
+
+    // Order chronologically and merge adjacent/overlapping windows into continuous clips.
+    chosen.sort((a, b) => a.from - b.from);
+    const merged = [];
+    for (const w of chosen) {
+      const prev = merged.at(-1);
+      if (prev && w.from <= prev.to + 1) {
+        prev.to = Math.max(prev.to, w.to);
+        if (w.score > prev.score) { prev.score = w.score; prev.label = w.label; }
+        prev.goal = prev.goal || w.goal;
+      } else {
+        merged.push({ ...w });
+      }
+    }
+
+    const indices = [];
+    const cuts = [];
+    let seconds = 0, goals = 0;
+    for (let ci = 0; ci < merged.length; ci++) {
+      const m = merged[ci];
+      if (ci > 0) {
+        const prevTurn = turns[indices[indices.length - 1]].turn;
+        const nextTurn = turns[m.from].turn;
+        cuts.push({ at: indices.length, fromTurn: prevTurn, toTurn: nextTurn, label: m.label });
+        seconds += 0.30; // Broadcast wipe duration
+      }
+      for (let k = m.from; k <= m.to; k++) {
+        indices.push(k);
+        seconds += turnVideoSeconds(turns[k]);
+        if (turns[k].goal) goals++;
+      }
+    }
+    return { indices, goals, clips: merged.length, seconds, cuts };
   }
-  function highlightClip(replay, { maxClips = 6, maxSeconds = 25, title = null } = {}) {
-    const pick = highlightTurns(replay, { maxClips, maxSeconds });
+  function highlightClip(replay, { maxClips = 6, maxSeconds = 30, leadSeconds = 4, title = null } = {}) {
+    const pick = highlightTurns(replay, { maxClips, maxSeconds, leadSeconds });
     if (!pick.indices.length) return null;
     const lastIdx = pick.indices[pick.indices.length - 1];
     return {
@@ -140,7 +192,8 @@
       title,
       clip: true,
       final: lastIdx === replay.turns.length - 1 ? replay.final : null,
-      turns: pick.indices.map(i => replay.turns[i])
+      turns: pick.indices.map(i => replay.turns[i]),
+      highlights: { clips: pick.clips, cuts: pick.cuts }
     };
   }
   // A copy without its players' names: the teams become Saffron (shown on the left) and Amethyst, and
