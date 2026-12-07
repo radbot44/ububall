@@ -83,24 +83,23 @@
   function turnVideoSeconds(t) {
     return turnLiveSeconds(t) + (t.goal ? 2.5 : 0);
   }
-  // Picks the most exciting sequences for a Highlight Reel MP4:
-  // - Uses a time-based lead-in window within the same round (~4s for goals, ~2s for big plays) so Pulse gets
-  //   4-5 turns of buildup while Standard gets 1-2 turns.
-  // - Detects goals plus standout non-goal plays (Iron Saves, big Super/hit-stop scrambles, multi-saves).
-  // - Merges overlapping or adjacent windows chronologically and records where non-adjacent time jumps occur.
-  function highlightTurns(replay, { maxClips = 6, maxSeconds = 30, leadSeconds = 4 } = {}) {
+  // Picks highlight sequences for a Highlight Reel MP4:
+  // - Includes every goal first (scaling lead-in time slightly on high-scoring matches so all goals fit),
+  //   using a time-based lead-in window within the same round (~3.5-4s in Pulse -> 4-5 turns, 1-2 turns in Standard).
+  // - Adds standout non-goal plays (Iron Saves, multi-save scrambles) only in remaining budget and never
+  //   merges a clip across a goal boundary.
+  function highlightTurns(replay, { maxClips = 10, maxSeconds = 45, leadSeconds = null } = {}) {
     const turns = replay?.turns || [];
     if (!turns.length) return { indices: [], goals: 0, clips: 0, seconds: 0, cuts: [] };
-    const candidates = [];
-    let goalCount = 0;
+    const goalCandidates = [];
+    const playCandidates = [];
+    const fallbackCandidates = [];
     for (let i = 0; i < turns.length; i++) {
       const t = turns[i];
       const ironSaves = (t.saves || []).filter(s => s.iron).length;
       const totalSaves = (t.saves || []).length;
-      const bigStop = (t.stops || []).some(st => st.ms >= 60);
       const superUsed = (t.plans || []).some(p => p.superArm);
       if (t.goal) {
-        goalCount++;
         const g = t.goal;
         const beforeDiff = t.scores[g.team] - t.scores[1 - g.team];
         const isWinner = i === turns.length - 1 && replay.final?.winner === g.team;
@@ -111,51 +110,64 @@
         const score = 100 + (isWinner ? 120 : 0) + (isOvertime ? 90 : 0) + (isLeadChange ? 30 : 0) +
           (isEqualizer ? 25 : 0) + (hasAssist ? 12 : 0) + (superUsed ? 10 : 0) + ironSaves * 15 + (i / Math.max(1, turns.length)) * 5;
         const label = isOvertime ? 'OVERTIME' : isWinner ? 'GAME WINNER' : (g.label || 'GOAL');
-        candidates.push({ peak: i, score, goal: true, label, lead: leadSeconds });
+        goalCandidates.push({ peak: i, score, goal: true, label });
       } else if (ironSaves > 0) {
-        candidates.push({ peak: i, score: 65 + (ironSaves - 1) * 15 + (superUsed ? 8 : 0) + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'IRON SAVE', lead: Math.min(2, leadSeconds * 0.5) });
-      } else if ((bigStop && (superUsed || totalSaves >= 1)) || totalSaves >= 2) {
-        candidates.push({ peak: i, score: 45 + totalSaves * 10 + (bigStop ? 8 : 0) + (i / Math.max(1, turns.length)) * 5, goal: false, label: totalSaves >= 2 ? 'BIG SAVE' : 'BIG PLAY', lead: Math.min(2, leadSeconds * 0.5) });
+        playCandidates.push({ peak: i, score: 65 + (ironSaves - 1) * 15 + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'IRON SAVE' });
+      } else if (totalSaves >= 2) {
+        playCandidates.push({ peak: i, score: 45 + totalSaves * 10 + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'BIG SAVE' });
       } else if (totalSaves > 0) {
-        candidates.push({ peak: i, score: 20 + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'SAVE', lead: Math.min(1.5, leadSeconds * 0.4), fallbackOnly: true });
+        fallbackCandidates.push({ peak: i, score: 20 + (i / Math.max(1, turns.length)) * 5, goal: false, label: 'SAVE' });
       }
     }
-    const pool = goalCount >= 2 ? candidates.filter(c => !c.fallbackOnly) : candidates;
-    if (!pool.length) return { indices: [], goals: 0, clips: 0, seconds: 0, cuts: [] };
-
-    // Expand each candidate backward within its own round up to its lead-in time target.
-    const windows = pool.map(c => {
+    const goalLead = leadSeconds ?? (goalCandidates.length >= 6 ? 2.8 : goalCandidates.length >= 4 ? 3.5 : 4.0);
+    const playLead = Math.min(2, goalLead * 0.5);
+    const buildWindow = (c, lead) => {
       const [roundStart] = roundRange(replay, c.peak);
       let from = c.peak;
       let live = turnLiveSeconds(turns[c.peak]);
-      while (from > roundStart && live < c.lead && (c.peak - from) < 5) {
+      while (from > roundStart && live < lead && (c.peak - from) < 5) {
         from--;
         live += turnLiveSeconds(turns[from]);
       }
       let seconds = 0;
       for (let k = from; k <= c.peak; k++) seconds += turnVideoSeconds(turns[k]);
       return { from, to: c.peak, peak: c.peak, score: c.score, goal: c.goal, label: c.label, seconds };
-    });
+    };
 
-    windows.sort((a, b) => b.score - a.score || b.peak - a.peak);
+    const goalWindows = goalCandidates.map(c => buildWindow(c, goalLead));
+    const extraPool = goalCandidates.length >= 2 ? playCandidates : [...playCandidates, ...fallbackCandidates];
+    const extraWindows = extraPool.map(c => buildWindow(c, playLead));
+    if (!goalWindows.length && !extraWindows.length) return { indices: [], goals: 0, clips: 0, seconds: 0, cuts: [] };
+
+    goalWindows.sort((a, b) => b.score - a.score || b.peak - a.peak);
+    extraWindows.sort((a, b) => b.score - a.score || b.peak - a.peak);
+
     const chosen = [];
     let totalSeconds = 0;
     const overlap = (a, b) => a.from <= b.to && b.from <= a.to;
-    for (const w of windows) {
+    // Pick goals first so a normal match never drops a goal for a non-goal clip.
+    for (const w of goalWindows) {
       if (chosen.length >= maxClips) break;
-      // Skip non-goal plays already captured inside a higher-ranked window (e.g. a save right before a goal).
+      if (chosen.some(c => overlap(c, w))) continue;
+      if (chosen.length > 0 && totalSeconds + w.seconds > maxSeconds) continue;
+      chosen.push(w);
+      totalSeconds += w.seconds;
+    }
+    // Fill remaining budget with standout Iron Saves / multi-saves not already inside a chosen goal window.
+    for (const w of extraWindows) {
+      if (chosen.length >= maxClips) break;
       if (chosen.some(c => overlap(c, w))) continue;
       if (chosen.length > 0 && totalSeconds + w.seconds > maxSeconds) continue;
       chosen.push(w);
       totalSeconds += w.seconds;
     }
 
-    // Order chronologically and merge adjacent/overlapping windows into continuous clips.
+    // Order chronologically and merge adjacent windows ONLY within the same round (never across a goal).
     chosen.sort((a, b) => a.from - b.from);
     const merged = [];
     for (const w of chosen) {
       const prev = merged.at(-1);
-      if (prev && w.from <= prev.to + 1) {
+      if (prev && w.from <= prev.to + 1 && !turns[prev.to].goal) {
         prev.to = Math.max(prev.to, w.to);
         if (w.score > prev.score) { prev.score = w.score; prev.label = w.label; }
         prev.goal = prev.goal || w.goal;
@@ -183,7 +195,7 @@
     }
     return { indices, goals, clips: merged.length, seconds, cuts };
   }
-  function highlightClip(replay, { maxClips = 6, maxSeconds = 30, leadSeconds = 4, title = null } = {}) {
+  function highlightClip(replay, { maxClips = 10, maxSeconds = 45, leadSeconds = null, title = null } = {}) {
     const pick = highlightTurns(replay, { maxClips, maxSeconds, leadSeconds });
     if (!pick.indices.length) return null;
     const lastIdx = pick.indices[pick.indices.length - 1];
