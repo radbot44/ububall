@@ -108,6 +108,7 @@ export class MintRegistry extends DurableObject {
     return this.signingKeys.get(id);
   }
   needsPreparation() {
+    if (this.config.limit === 0) return false;
     const existing = this.existingMintId();
     if (existing && existing !== this.config.mint) return false;
     const state = this.activeMint().state();

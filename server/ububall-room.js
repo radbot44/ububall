@@ -253,6 +253,14 @@ class MatchRoom {
     if (s.rematch.every(Boolean)) {
       s.gameNumber = (s.gameNumber || 0) + 1;
       s.rematch = [false, false]; s.ready = s.quickStart ? [true, true] : [false, false]; s.winner = null; s.turn = 1; s.phase = 'lobby';
+      if (!s.quickStart) {
+        for (let seat = 0; seat < 2; seat++) {
+          if (s.guestTeams[seat] && s.players[seat] && !s.players[seat].startsWith('guest:')) {
+            s.guestTeams[seat] = null;
+            s.rosters[seat] = null;
+          }
+        }
+      }
       s.drafts = [hold(), hold()]; s.locked = [false, false]; s.deadline = null; s.remaining = null; s.playTicks = 0; s.playStops = 0;
       s.game = null; s.replay = null; s.playUntil = null; s.expires = now + 86400000;
     }

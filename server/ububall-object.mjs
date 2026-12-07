@@ -132,14 +132,22 @@ export class UbuballMatch extends DurableObject {
     if (!s || now >= s.expires || (activity ? !sameActivity || !s.game || s.phase === 'over' : !key || request.headers.get('X-Match-Watch') !== key)) {
       return json({ error: 'This match is unavailable to watch.' }, 404);
     }
-    if (this.ctx.getWebSockets().filter(ws => {
+    const viewerOwner = request.headers.get('X-Match-Owner');
+    const viewerConnection = request.headers.get('X-Match-Connection');
+    const isSameViewer = a => Boolean((viewerConnection && a.connection === viewerConnection) || (viewerOwner && a.owner === viewerOwner));
+    const otherViewers = this.ctx.getWebSockets().filter(ws => {
       const a = ws.deserializeAttachment();
-      return a.watch && a.live;
-    }).length >= 12) {
+      return a.watch && a.live && !isSameViewer(a);
+    });
+    if (otherViewers.length >= 12) {
       return json({ error: 'This match has reached its viewer limit.' }, 429);
     }
     if (path === '/watch-state') return json(this.watchSnapshot(now));
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json({ error: 'WebSocket required.' }, 426);
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (a.watch && a.live && isSameViewer(a)) this.retire(ws, now, 4001);
+    }
     const pair = new WebSocketPair(), client = pair[0], server = pair[1];
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ watch: sameActivity ? 'activity' : key, activity: sameActivity ? activity : null,
@@ -232,6 +240,9 @@ export class UbuballMatch extends DurableObject {
       }
       const owner = request.headers.get('X-Match-Owner'), guest = request.headers.get('X-Match-Guest') === '1';
       if (!owner) return json({ error: 'Sign in first.' }, 401);
+      if (path === '/socket' && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return json({ error: 'WebSocket required.' }, 426);
+      }
       try {
         let changed = path !== '/state';
         if (path === '/create') {
