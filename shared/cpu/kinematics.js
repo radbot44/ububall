@@ -211,13 +211,24 @@ module.exports = function build(K) {
     return r - Math.PI;
   }
 
-  function wristSnapWeight(body, ball, hitR, effR, angle, power, superKey) {
+  function wristSnapWeight(body, ball, hitR, effR, angle, power, superKey, bodies = null) {
     if (!DRIBBLE_ON || !body || !ball || ball.stickOffset || P.ballOnFire?.(ball)) return 0;
     const sa = superKey || body.superActive;
     if (sa === 'stalwart' || sa === 'sticky' || body.guarding) return 0;
     const ballR = ball.radius || 18;
     const gap = Math.hypot(ball.x - body.x, ball.y - body.y) - hitR - ballR;
     if (gap > POCKET_MAX_GAP) return 0;
+    if (bodies) {
+      const contestOppGap = Math.max(POCKET_MAX_GAP, 18);
+      for (let i = 0; i < bodies.length; i++) {
+        const other = bodies[i];
+        if (!other || other === body || other.team < 0 || other.carded) continue;
+        const oHitR = P.ballHitRadius ? P.ballHitRadius(other) : (other.reach || other.radius || 25);
+        const oGap = Math.hypot(ball.x - other.x, ball.y - other.y) - oHitR - ballR;
+        const lim = other.team !== body.team ? contestOppGap : POCKET_MAX_GAP;
+        if (oGap <= lim) return 0;
+      }
+    }
     const gripScale = ((body.grip || BASE_GRIP) / BASE_GRIP) ** 0.3;
     const softCeiling = SOFT_MAX_CLOSING * gripScale;
     const ballSpeed = Math.hypot(ball.vx || 0, ball.vy || 0);
@@ -235,7 +246,7 @@ module.exports = function build(K) {
     return tW * tW * (3 - 2 * tW);
   }
 
-  function strike(body, ball, x, y, superKey = null, spin = 0, drive = null) {
+  function strike(body, ball, x, y, superKey = null, spin = 0, drive = null, bodies = null) {
     const effRadius = superKey === 'colossus' && body.superActive !== 'colossus'
       ? Math.max(body.baseRadius ?? body.radius, P.SUPER.colossusRadius)
       : body.radius;
@@ -309,7 +320,7 @@ module.exports = function build(K) {
         const bArc = integrateSpinArc(postSpeed, ballFric, d / bPass1.chordRatio, wBall, bCurveF);
         candAng = wrapSignedAngle(candAng - bArc.chordAngle);
       }
-      if (wristSnapWeight(body, ball, hitR, effRadius, candAng, candPwr, superKey) >= 0.55) {
+      if (wristSnapWeight(body, ball, hitR, effRadius, candAng, candPwr, superKey, bodies) >= 0.55) {
         return aim(body, body.x + Math.cos(candAng) * stepDist, body.y + Math.sin(candAng) * stepDist, strikeDrive, superKey, clampedSpin);
       }
     }

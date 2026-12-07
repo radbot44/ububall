@@ -922,7 +922,12 @@ module.exports = function build(K) {
   function modelSupportsRules(model, rules) {
     if (!model || !rules?.settings) return false;
     if (model.format === NN_FORMAT) {
-      return M.physics(P, rules) === STANDARD_P && M.rosterLayout(rules).standard && !M.victoryActive(rules);
+      const s = rules.settings;
+      const standardGoals = (s.victory?.goals ?? 5) === 5;
+      const standardFormations = !s.roster?.left?.formation && !s.roster?.right?.formation;
+      const standardTurn = (s.turn?.ticks ?? 240) === 240;
+      return M.physics(P, rules) === STANDARD_P && M.rosterLayout(rules).standard && !M.victoryActive(rules) &&
+        standardGoals && standardFormations && standardTurn;
     }
     if (model.format !== NN_FORMAT_V3 || model.physVersion !== P.VERSION) return false;
     if (!Number.isInteger(rules.defaults) || rules.defaults > model.rulesDefaults) return false;

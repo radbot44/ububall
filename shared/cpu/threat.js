@@ -6,15 +6,25 @@ module.exports = function build(K) {
   } = K;
   const { aim, ballTraceKey, traceMovingBall, skaterTravelTime } = K;
 
-  // Shot lines into a goal, from its middle.
-  const GOAL_APERTURE_DYS = [0, -28, 28, -50, 50];
-  // Safe shot heights for each goal: the middle, either side, and 21 px inside each post.
-  const SAFE_SHOT_YS = GOALS.map(g => [g.mid, g.mid - 28, g.mid + 28, g.top + 21, g.bottom - 21]);
+  // Shot lines into a goal, scaled to each goal's actual mouth width (exact 0, ±28, ±50 on Standard 140px goals).
+  const GOAL_APERTURE_DYS = (() => {
+    const half = Math.min(...GOALS.map(g => (g.bottom - g.top) * 0.5));
+    const inner = Math.round(half * 0.4);
+    const outer = Math.round(half * (50 / 70));
+    return [0, -inner, inner, -outer, outer];
+  })();
+  // Safe shot heights for each goal: the middle, either side, and inside each post.
+  const SAFE_SHOT_YS = GOALS.map(g => {
+    const half = (g.bottom - g.top) * 0.5;
+    const inner = Math.round(half * 0.4);
+    const inset = Math.min(21, Math.max(4, Math.round(half * 0.65)));
+    return [g.mid, g.mid - inner, g.mid + inner, g.top + inset, g.bottom - inset];
+  });
 
   function shotConePoint(ballX, ballY, team, dist = 88) {
     const ownGoalX = team ? RINK_RIGHT : RINK_LEFT;
     const dir = team ? -1 : 1;
-    const coverX = ownGoalX + dir * dist, gy = GOALS[team].mid;
+    const coverX = ownGoalX + dir * dist, own = GOALS[team], gy = own.mid;
     const spanX = Math.abs(ballX - ownGoalX);
     let rawY;
     if (spanX > dist) {
@@ -23,7 +33,8 @@ module.exports = function build(K) {
     } else {
       rawY = gy + (ballY - gy) * 0.45;
     }
-    const y = Math.max(gy - 42, Math.min(gy + 42, rawY));
+    const maxOff = Math.min(42, (own.bottom - own.top) * 0.3);
+    const y = Math.max(gy - maxOff, Math.min(gy + maxOff, rawY));
     return { x: coverX, y };
   }
 
@@ -60,11 +71,12 @@ module.exports = function build(K) {
     const ownGoalX = team ? RINK_RIGHT : RINK_LEFT;
     const dir = team ? -1 : 1;
     const dist = 44;
-    const coverX = ownGoalX + dir * dist, gy = GOALS[team].mid;
+    const coverX = ownGoalX + dir * dist, own = GOALS[team], gy = own.mid;
     const spanX = Math.max(dist, Math.abs(ballX - ownGoalX));
     const t = dist / spanX;
     const rawY = gy + (ballY - gy) * Math.min(0.65, t * 1.15);
-    const y = Math.max(gy - 36, Math.min(gy + 36, rawY));
+    const maxOff = Math.min(36, (own.bottom - own.top) * 0.26);
+    const y = Math.max(gy - maxOff, Math.min(gy + maxOff, rawY));
     return { x: coverX, y };
   }
 
@@ -196,8 +208,9 @@ module.exports = function build(K) {
   }
 
   function guardReachRadius(body) {
-    const baseR = body.baseRadius ?? body.radius ?? 25;
-    const baseReach = body.baseReach ?? body.reach ?? baseR;
+    const liveR = body.radius ?? body.baseRadius ?? 25;
+    const baseR = Math.max(liveR, body.baseRadius ?? liveR);
+    const baseReach = Math.max(liveR, body.baseReach ?? body.reach ?? baseR);
     const guardCap = Math.max(37.5, baseR * 1.25);
     return Math.max(baseR, Math.min(guardCap, baseReach * 1.25), 18);
   }

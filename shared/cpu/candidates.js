@@ -58,6 +58,7 @@ module.exports = function build(K) {
     const isBehind = behindBall(body, ball, team);
     const pointBlank = isPointBlank(body, ball);
     const dBall = Math.hypot(body.x - ball.x, body.y - ball.y);
+    const strike = (b, bl, x, y, sk = null, sp = 0, dr = null) => K.strike(b, bl, x, y, sk, sp, dr, state.bodies);
     const launchGap = dBall - contactRadius(body) - (ball.radius || 18);
     const hasSuper = M.supersOn(state.rules) && M.superAvailable(P, body) && Boolean(body.equippedSuper);
     const sKey = body.equippedSuper?.key?.toLowerCase() || null;
@@ -88,7 +89,8 @@ module.exports = function build(K) {
       const specialSupers = [];
       const defMoves = [];
       if (creaseWarned) {
-        const exitX = ownGoal + (team ? -102 : 102);
+        const creaseExitDist = Math.max(102, (OG.crease ?? 80) + (body.radius || 25) + 8);
+        const exitX = ownGoal + (team ? -creaseExitDist : creaseExitDist);
         if (threatInfo.shotDanger) {
           moves.push(tag({ ...GUARD, superArm: arm && superArmKey === 'stalwart' }, 'guard'));
         }
@@ -146,7 +148,8 @@ module.exports = function build(K) {
             defMoves.push(tag({ ...farDive, superArm: arm }, 'cover'));
           }
           if (creaseWarned) {
-            const exitX = ownGoal + (team ? -98 : 98);
+            const creaseExitDist = Math.max(98, (OG.crease ?? 80) + (body.radius || 25) + 8);
+            const exitX = ownGoal + (team ? -creaseExitDist : creaseExitDist);
             const slideY = Math.max(OG.top + 16, Math.min(OG.bottom - 16, OG.mid + (ball.y - OG.mid) * 0.25));
             defMoves.push(tag({ ...aim(body, exitX, slideY, 90, superArmKey, 0), superArm: arm }, 'cover'));
           }

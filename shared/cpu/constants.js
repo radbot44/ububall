@@ -152,6 +152,7 @@ module.exports = function build(K) {
     let best = null, bestT = 2;
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
+      if (ob.carded) continue;
       const t = Math.max(0, Math.min(1, ((ob.x - ax) * dx + (ob.y - ay) * dy) / len2));
       if (t <= 0.05 || t >= 0.98) continue;
       const px = ax + t * dx, py = ay + t * dy;
