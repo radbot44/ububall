@@ -563,9 +563,10 @@ test('highlightTurns uses time-based lead-in, includes standout non-goal plays, 
     ]
   };
   const stdPick = R.highlightTurns(stdReplay, { leadSeconds: 4 });
-  assert.deepEqual(stdPick.indices, [1, 4]);
+  assert.deepEqual(stdPick.indices, [1, 3, 4]);
   assert.equal(stdPick.cuts.length, 1);
   assert.equal(stdPick.cuts[0].fromTurn, 2);
   assert.equal(stdPick.cuts[0].toTurn, 5);
+  assert.equal(stdPick.cuts[0].startTick, 960 - 96);
   assert.equal(stdPick.cuts[0].label, 'GAME WINNER');
 });

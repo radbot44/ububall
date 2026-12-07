@@ -179,17 +179,31 @@
     const indices = [];
     const cuts = [];
     let seconds = 0, goals = 0;
+    const PREROLL_TICKS = 96; // 0.40s of the previous turn already in motion before non-kickoff cuts
     for (let ci = 0; ci < merged.length; ci++) {
       const m = merged[ci];
+      let from = m.from;
+      let startTick = 0;
       if (ci > 0) {
-        const prevTurn = turns[indices[indices.length - 1]].turn;
+        const prevIdx = indices[indices.length - 1];
+        const prevTurn = turns[prevIdx].turn;
+        const [roundStart] = roundRange(replay, from);
+        // If this clip does not start on a kickoff and the previous turn isn't already in the reel,
+        // include the moving tail of the previous turn so the rink is already in motion as the wipe clears.
+        if (from > roundStart && from - 1 > prevIdx) {
+          from = from - 1;
+          startTick = Math.max(0, turns[from].ticks - PREROLL_TICKS);
+        }
         const nextTurn = turns[m.from].turn;
-        cuts.push({ at: indices.length, fromTurn: prevTurn, toTurn: nextTurn, label: m.label });
-        seconds += 0.45; // Broadcast wipe duration
+        cuts.push({ at: indices.length, fromTurn: prevTurn, toTurn: nextTurn, label: m.label, startTick });
+        seconds += 0.68; // Net wipe duration before live playback resumes under the receding wipe
       }
-      for (let k = m.from; k <= m.to; k++) {
+      for (let k = from; k <= m.to; k++) {
         indices.push(k);
-        seconds += turnVideoSeconds(turns[k]);
+        const turnSec = k === from && startTick > 0
+          ? Math.max(0, (turns[k].ticks - startTick) * P.DT)
+          : turnVideoSeconds(turns[k]);
+        seconds += turnSec;
         if (turns[k].goal) goals++;
       }
     }
