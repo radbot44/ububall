@@ -173,7 +173,7 @@
         const prevTurn = turns[indices[indices.length - 1]].turn;
         const nextTurn = turns[m.from].turn;
         cuts.push({ at: indices.length, fromTurn: prevTurn, toTurn: nextTurn, label: m.label });
-        seconds += 0.30; // Broadcast wipe duration
+        seconds += 0.45; // Broadcast wipe duration
       }
       for (let k = m.from; k <= m.to; k++) {
         indices.push(k);

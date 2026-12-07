@@ -524,7 +524,7 @@
           cut,
           nextIndex,
           t: 0,
-          duration: 0.30,
+          duration: 0.45,
           swapped: false,
           layer: th.wipe?.layer || null,
           rev: th.wipe?.rev || 0
@@ -578,22 +578,20 @@
       drawStripe(x, accent, away);
       drawStripe(x + accent, core, surface);
       drawStripe(x + accent + core, accent, home);
-      // Centered callout badge riding the dark-slate panel.
-      const midX = x + accent + core * 0.5 + skew * 0.5;
-      const labelAlpha = Math.sin(p * Math.PI);
-      if (labelAlpha > 0.05) {
-        const bodyFont = getComputedStyle(document.body)?.fontFamily || 'sans-serif';
-        const font = session.scorebug?.font || `'Uburoom Sans', ${bodyFont}`;
+      // Centered Ububall logo revealed and wiped away in place, clipped to the dark-slate panel.
+      const logo = videoLogoImage?.naturalWidth ? videoLogoImage : rinkLogo;
+      if (logo?.naturalWidth && logo?.naturalHeight) {
         g.save();
-        g.globalAlpha = Math.min(1, labelAlpha * 1.4);
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillStyle = home;
-        g.font = `700 ${Math.round(30 * k)}px ${font}`;
-        g.fillText(`T${w.cut.fromTurn}  →  T${w.cut.toTurn}`, midX, height * 0.5 - 42 * k);
-        g.fillStyle = text || '#f8f6f2';
-        g.font = `800 ${Math.round(76 * k)}px ${font}`;
-        g.fillText(String(w.cut.label || 'HIGHLIGHT').toUpperCase(), midX, height * 0.5 + 22 * k);
+        g.beginPath();
+        g.moveTo(x + accent + skew, 0);
+        g.lineTo(x + accent + core + skew, 0);
+        g.lineTo(x + accent + core, height);
+        g.lineTo(x + accent, height);
+        g.closePath();
+        g.clip();
+        const logoW = 640 * k;
+        const logoH = logoW * logo.naturalHeight / logo.naturalWidth;
+        g.drawImage(logo, (width - logoW) * 0.5, (height - logoH) * 0.5, logoW, logoH);
         g.restore();
       }
       w.rev = (w.rev || 0) + 1;
@@ -606,7 +604,7 @@
     function playWipeWhoosh(offline, when) {
       if (!offline || !Number.isFinite(when)) return;
       try {
-        const dur = 0.24;
+        const dur = 0.36;
         const len = Math.max(1, Math.round(offline.sampleRate * dur));
         const buf = offline.createBuffer(1, len, offline.sampleRate);
         const data = buf.getChannelData(0);
@@ -914,7 +912,7 @@
           const cutList = session.replay.highlights?.cuts || [];
           if (cutList.length) session.highlightCuts = new Map(cutList.map(c => [c.at, c]));
           const holdFrames = Math.ceil(VIDEO.hold * vid.fps), rate = 48000;
-          const wipeFrames = cutList.length * (Math.ceil(0.30 * vid.fps) + 1);
+          const wipeFrames = cutList.length * (Math.ceil(0.45 * vid.fps) + 1);
           const frameBudget = 1 + holdFrames + wipeFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
