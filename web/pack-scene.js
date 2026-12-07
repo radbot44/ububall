@@ -1755,7 +1755,7 @@
         if (reduced.matches) return;
         started = performance.now(); progress = 0;
         // The opening sounds share this start, so each lands on its step of the animation.
-        if (navigator.userActivation?.hasBeenActive) globalThis.ubuAudio?.playUnwrap?.(currentType?.sound || currentType?.id, duration() / 1000, { charge: packCharge });
+        if (navigator.userActivation?.hasBeenActive) globalThis.ubuAudio?.playUnwrap?.(currentType?.sound || currentType?.id, duration() / 1000);
         return new Promise(resolve => { finish = resolve; requestPaint(); });
       },
       // True while a tap-to-open wrapper is waiting for the player.
@@ -1763,7 +1763,7 @@
       tap() {
         if (!awaitTap) return false;
         eggTaps++; knockAt = performance.now();
-        if (navigator.userActivation?.hasBeenActive) globalThis.ubuAudio?.playPack?.('crack', { stage: eggTaps, charge: packCharge });
+        if (navigator.userActivation?.hasBeenActive) globalThis.ubuAudio?.playPack?.('crack', { stage: eggTaps });
         if (eggTaps >= currentType.taps) { const resolve = awaitTap; awaitTap = null; resolve(); }
         requestPaint();
         return true;

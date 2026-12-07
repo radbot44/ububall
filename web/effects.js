@@ -1856,12 +1856,14 @@
           id: 'stage-mint-scamper',
           title: 'Ubu Mint Spotlights, Charged & Special Packs, Reveal & Scamper (`mintLights`, `playPack`)',
           when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1–5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
-          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) flash angular Volt bolts along the seams. Each piece carries its glow as it moves and fades. High-voltage seam arcs stutter between razor-edged static buzzes and ragged crackle bridges before snapping off into dry static ticks (`BZzZZzzZZTtT`). Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off.',
+          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) flash angular Volt bolts along the seams. Each piece carries its glow as it moves and fades. Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off. On reveal, Charged ubus play a bright C-major chime jingle that harmonizes cleanly alongside the high Material sparkle jingle.',
           soundLabel: 'Play pack sound',
           variants: [
             { id: 'scamper-5', label: '5-Ubu Reveal + Scamper' },
             { id: 'scamper-3', label: '3-Ubu Starter Scamper' },
             { id: 'special-reveal', label: 'Charged + Material Silhouettes & Reveal' },
+            { id: 'charged-reveal', label: 'Charged Reveal Jingle' },
+            { id: 'material-reveal', label: 'Material Reveal Jingle' },
             ...[1, 2, 3, 4, 5].map(stage => ({ id: 'charge-' + stage, label: 'Charged Pack (Stage ' + stage + ')' })),
             { id: 'deal', label: 'Deal 3 Packs' },
             { id: 'pick', label: 'Pick Pack to Centre' },
@@ -1874,7 +1876,9 @@
             if (variant === 'deal') a.playPack('deal');
             else if (variant === 'pick') a.playPack('pick');
             else if (variant === 'crack') a.playPack('crack', { stage: 3 });
-            else if (variant?.startsWith('charge-')) a.playPack('charge', { stage: Number(variant.slice(7)) || 3 });
+            else if (variant?.startsWith('charge-')) a.playPack('charge');
+            else if (variant === 'charged-reveal') a.playPack('reveal', { charged: true });
+            else if (variant === 'material-reveal') a.playPack('reveal', { material: true });
             else if (variant === 'special-reveal') a.playPack('reveal', { charged: true, material: true });
             else a.playPack('scamper', { count: variant === 'scamper-3' ? 3 : 5 });
           },
@@ -2491,7 +2495,7 @@
         });
         setFxMintSpots(xs.map((x, i) => ({ id: 'p-' + i, x, y: 50, r: single ? 22 : 14, alpha: 1, color: volt })));
         paintFxMintLights();
-        if (!egg) activeAudio()?.playPack?.('deal', { charges: types.map(() => charge) });
+        if (!egg) activeAudio()?.playPack?.('deal');
         if (variant === 'deal') return;
         const selected = packPreviews[single ? 0 : 2];
         if (!egg) timedCallbacks.push({ at: .5, fn: () => {
@@ -2499,31 +2503,30 @@
           selected.box.style.left = '50%';
           selected.box.classList.add('solo');
           setFxMintSpots([{ id: 'p-1', x: 50, y: 50, r: 22, alpha: 1, color: volt }]);
-          activeAudio()?.playPack?.('pick', { charge });
+          activeAudio()?.playPack?.('pick');
         } });
-        if (charged) timedCallbacks.push({ at: .85, fn: () => activeAudio()?.playPack?.('charge', { stage: charge }) });
         const opensAt = egg ? 1.45 : 2.5;
         if (selected.scene.getType() === 'egg') {
           for (let tap = 1; tap <= 3; tap++) timedCallbacks.push({
             at: opensAt - (3 - tap) * .52 - .08,
-            fn: () => { selected.taps = tap; activeAudio()?.playPack?.('crack', { stage: tap, charge }); }
+            fn: () => { selected.taps = tap; activeAudio()?.playPack?.('crack', { stage: tap }); }
           });
         }
         selected.opensAt = opensAt;
         timedCallbacks.push({ at: opensAt, fn: () => {
           setFxMintSpots([{ id: 'opened', x: 50, y: 50, r: 18, alpha: .45, color: '#ffecd2' }]);
-          activeAudio()?.playUnwrap?.(selected.scene.getType(), selected.scene.durationMs / 1000, { charge });
+          activeAudio()?.playUnwrap?.(selected.scene.getType(), selected.scene.durationMs / 1000);
         } });
         return;
       }
 
       const count = variant === 'scamper-3' ? 3 : 5;
       const xs = count === 3 ? [31, 50, 69] : [24, 37, 50, 63, 76];
-      const isSpecialDemo = variant === 'special-reveal';
+      const isSpecialDemo = variant === 'special-reveal' || variant === 'charged-reveal' || variant === 'material-reveal';
       const ubuEls = Array.from({ length: count }, (_, i) => {
         const entry = view.entries[i % view.entries.length];
-        const charged = isSpecialDemo ? (i === 1 || i === 3 || i === 4) : false;
-        const material = isSpecialDemo ? (i === 2 || i === 4) : false;
+        const charged = variant === 'special-reveal' ? (i === 1 || i === 3 || i === 4) : variant === 'charged-reveal' ? (i === 2) : false;
+        const material = variant === 'special-reveal' ? (i === 2 || i === 4) : variant === 'material-reveal' ? (i === 2) : false;
         const btn = doc.createElement('div');
         btn.className = 'mint-ubu is-silhouetted' + (charged ? ' is-charged' : '') + (material ? ' is-material' : '');
         btn.style.setProperty('--ubu-x', xs[i] + '%');

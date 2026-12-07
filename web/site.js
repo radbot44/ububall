@@ -1921,7 +1921,7 @@
         ], { duration: fadeIn ? 420 : 500, delay: i * 95, easing: fadeIn ? 'ease-out' : 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' });
       }
     });
-    sound('playPack', 'deal', { charges: data.choices.map(packChargeOf) });
+    sound('playPack', 'deal');
   }
   async function acceptPack(data) {
     pack = await readPack(data.certificates);
@@ -1995,7 +1995,7 @@
     mintLights.setSpots([{ id: 'pack-' + index, x: 50, y: 50, r: packSpotRadius(option, 19), alpha: 1, color: packSpotColor(option) }]);
     $('pack-title').textContent = 'Opening pack…';
     $('pack-subtitle').textContent = '';
-    sound('playPack', 'pick', { charge });
+    sound('playPack', 'pick');
     let opened = false;
     try {
       localStorage.setItem(pendingKey + ':choice', JSON.stringify(selection));

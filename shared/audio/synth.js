@@ -533,8 +533,8 @@ function blip(ctx, dest, start, length, from, to, level, pan = 0) {
 }
 
 // Pack shop sounds: 'deal' flicks three packs onto the ice, 'pick' pops the chosen pack to
-// centre, 'charge' previews a Charged Pack stage (1-5), 'crack' taps an egg (options.stage 1-3),
-// 'reveal' chimes on spotlight reveal (with electric/sparkle accents for charged/material ubus),
+// centre, 'charge' previews the Charged reveal jingle, 'crack' taps an egg (options.stage 1-3),
+// 'reveal' chimes on spotlight reveal (with complementary jingles for charged/material ubus),
 // and 'scamper' skitters the opened ubus away.
 
 function smoothNoise(ctx, dest, start, length, { freq, mid = freq, to = freq, q = 1.4, level, type = 'bandpass', pan = 0 }) {
