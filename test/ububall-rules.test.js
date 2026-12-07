@@ -115,3 +115,28 @@ test('roster counts 1 through 8 produce legal automatic formations, validate man
   assert.equal(rotated.settings.goals.left.offset, 20);
   assert.equal(rotated.settings.goals.right.offset, -50);
 });
+
+test('compact rules URL codes round-trip sparse diffs and reject invalid or oversized codes', () => {
+  const std = Rules.builtIn('standard');
+  const stdCode = Rules.encodeCode(std);
+  assert.ok(stdCode.startsWith('r1.') && stdCode.length < 32);
+  assert.ok(Rules.same(Rules.decodeCode(stdCode).rules, std));
+
+  const custom = Rules.resolve({ settings: {
+    turn: { end: 'time', ticks: 240 },
+    victory: { goals: 3 },
+    roster: { left: { count: 1, formation: [{ x: 240, y: 210 }] }, right: { count: 1, formation: null } }
+  } });
+  const code = Rules.encodeCode(custom, '1v1 Pulse');
+  assert.ok(code.startsWith('r1.') && /^[A-Za-z0-9._-]+$/.test(code));
+  const decoded = Rules.decodeCode(code);
+  assert.equal(decoded.name, '1v1 Pulse');
+  assert.ok(Rules.same(decoded.rules, custom));
+  assert.deepEqual(decoded.rules.settings.roster.left.formation, [{ x: 240, y: 210 }]);
+
+  assert.throws(() => Rules.decodeCode('bad'), /valid rules code/);
+  assert.throws(() => Rules.decodeCode('r1.' + 'a'.repeat(5000)), /valid rules code/);
+  assert.throws(() => Rules.decodeCode('r1.' + Buffer.from(JSON.stringify({ d: Rules.DEFAULTS + 1 })).toString('base64url')), /newer version/);
+  assert.throws(() => Rules.decodeCode('r1.' + Buffer.from(JSON.stringify({ d: Rules.DEFAULTS, s: { '__proto__.polluted': true } })).toString('base64url')), /valid rules code/);
+  assert.throws(() => Rules.decodeCode('r1.' + Buffer.from(JSON.stringify({ d: Rules.DEFAULTS, s: { 'victory.goals': null } })).toString('base64url')), /invalid settings|valid rules|at least one/i);
+});

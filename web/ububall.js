@@ -3019,7 +3019,23 @@
     history.replaceState(null, '', url);
     $('new-match').click();
   }
+  // Shared custom rules arrive as /?rules=r1.... and open directly in the Custom rules editor.
+  function openRulesFromLink() {
+    const url = new URL(location.href);
+    if (url.pathname !== '/' || !url.searchParams.has('rules')) return;
+    const code = url.searchParams.get('rules');
+    url.searchParams.delete('rules');
+    history.replaceState(null, '', url);
+    try {
+      const { rules, name } = ububallRules.decodeCode(code);
+      openSetup('mode', 'cpu', 'standard', state.cpuLevel, state.roster, rules);
+      if (name) rulesEditor.load(rules, name);
+    } catch (error) {
+      setQuickPlayStatus(error?.message || 'Could not load shared rules link.', true);
+    }
+  }
   window.addEventListener('ubu:screen', openRosterFromLink);
+  window.addEventListener('ubu:screen', openRulesFromLink);
   // Default to the phone’s top edge in landscape until the player chooses a side.
   let sidebarSide;
   try { sidebarSide = localStorage.getItem('ububall.controls-side'); } catch {}
@@ -3111,6 +3127,7 @@
   if (!inDiscord && location.pathname === '/' && (restoredMatch || history.state?.match) && matchInProgress()) enterMatch();
   else if (location.pathname === '/') startDemo();
   openRosterFromLink();
+  openRulesFromLink();
   if (bench) {
     let collectionSeeded = false;
     bench.control = {

@@ -146,6 +146,7 @@
       el('p', { className: 'rules-menu-label', textContent: 'Saved presets' }), presetList,
       el('div', { className: 'rules-menu-actions' },
         menuAction('Save preset', savePreset),
+        menuAction('Copy share link', copyShareLink),
         menuAction('Import rules', () => fileInput.click()),
         menuAction('Export rules', exportFile),
         resetAll));
@@ -550,6 +551,19 @@
         if (v !== undefined && Rules.sameValue(v, Rules.get(previous.settings, f.key))) set(f.key, structuredClone(baseValue(f.key)));
       }
       refresh();
+    }
+    async function copyShareLink() {
+      const rules = current();
+      if (!rules) { status.textContent = 'Fix the rules before copying a share link.'; return; }
+      const code = Rules.encodeCode(rules, name);
+      const origin = window.ubuPlatform?.publicOrigin?.() || location.origin;
+      const url = `${origin}/?rules=${encodeURIComponent(code)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        status.textContent = 'Share link copied.';
+      } catch {
+        status.textContent = 'Could not copy link on this device.';
+      }
     }
     function exportFile() {
       const rules = current();

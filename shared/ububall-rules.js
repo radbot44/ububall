@@ -727,6 +727,69 @@
     return { name: cleanName(data.name), rules: resolve({ defaults: data.defaults, settings: data.settings }) };
   }
 
-  const api = Object.freeze({ FORMAT, DEFAULTS, MAX_FILE_LENGTH, MAX_NAME, MIN_TEAM_SIZE, MAX_TEAM_SIZE, BALL_RADIUS, UBU_RADIUS, FIELDS, FIELD, GROUPS, BUILT_INS, LAYOUT_3V3, layoutFromCounts, rosterLayout, layoutFromBodies, teamOf, slotOf, rinkGeometry, clampFormationSpot, validateFormation, autoFormation, formationSpots, defaults, resolve, problems, world, builtIn, get, changes, same, sameValue, toFile, fromFile });
+  const CODE_PREFIX = 'r1.';
+  const MAX_CODE_LENGTH = 4096;
+  function toBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    if (typeof Buffer === 'function') return Buffer.from(bytes).toString('base64url');
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function fromBase64Url(b64) {
+    if (!/^[A-Za-z0-9_-]*$/.test(b64)) fail('This is not a valid rules code.');
+    let bytes;
+    if (typeof Buffer === 'function') {
+      bytes = Buffer.from(b64, 'base64url');
+    } else {
+      const padded = b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4);
+      const bin = atob(padded);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+  // Compact URL-safe rules code: sparse diff against defaults version, UTF-8 JSON in base64url.
+  function encodeCode(rules, name = null) {
+    const r = resolve(rules);
+    const diff = {};
+    for (const c of changes(r)) diff[c.key] = c.actual;
+    const payload = { d: r.defaults };
+    const clean = cleanName(name);
+    if (clean) payload.n = clean;
+    if (Object.keys(diff).length) payload.s = diff;
+    return CODE_PREFIX + toBase64Url(JSON.stringify(payload));
+  }
+  function decodeCode(code) {
+    if (typeof code !== 'string' || !code.startsWith(CODE_PREFIX) || code.length > MAX_CODE_LENGTH) {
+      fail('This is not a valid rules code.');
+    }
+    let data;
+    try { data = JSON.parse(fromBase64Url(code.slice(CODE_PREFIX.length))); }
+    catch { fail('This is not a valid rules code.'); }
+    if (!isRecord(data)) fail('This is not a valid rules code.');
+    for (const k of Object.keys(data)) if (!['d', 'n', 's'].includes(k)) fail('This is not a valid rules code.');
+    if (!Number.isInteger(data.d) || data.d < 1) fail('This is not a valid rules code.');
+    if (data.d > DEFAULTS) fail('These rules are from a newer version of ububall.');
+    const settings = {};
+    if (data.s !== undefined) {
+      if (!isRecord(data.s)) fail('This is not a valid rules code.');
+      for (const [key, value] of Object.entries(data.s)) {
+        if (!Object.hasOwn(FIELD, key)) fail('This is not a valid rules code.');
+        const parts = key.split('.');
+        let cur = settings;
+        for (let i = 0; i < parts.length - 1; i++) {
+          if (!isRecord(cur[parts[i]])) cur[parts[i]] = {};
+          cur = cur[parts[i]];
+        }
+        cur[parts[parts.length - 1]] = value;
+      }
+    }
+    const rules = resolve({ defaults: data.d, settings });
+    if (problems(rules.settings).length) fail('These rules have invalid settings.');
+    return { name: cleanName(data.n), rules };
+  }
+
+  const api = Object.freeze({ FORMAT, DEFAULTS, MAX_FILE_LENGTH, MAX_CODE_LENGTH, MAX_NAME, MIN_TEAM_SIZE, MAX_TEAM_SIZE, BALL_RADIUS, UBU_RADIUS, FIELDS, FIELD, GROUPS, BUILT_INS, LAYOUT_3V3, layoutFromCounts, rosterLayout, layoutFromBodies, teamOf, slotOf, rinkGeometry, clampFormationSpot, validateFormation, autoFormation, formationSpots, defaults, resolve, problems, world, builtIn, get, changes, same, sameValue, toFile, fromFile, encodeCode, decodeCode });
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallRules = api;
 })(globalThis);
