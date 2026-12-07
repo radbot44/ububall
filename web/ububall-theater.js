@@ -524,13 +524,12 @@
           cut,
           nextIndex,
           t: 0,
-          duration: 1.0,
+          duration: 0.72,
           swapped: false,
           layer: th.wipe?.layer || null,
           rev: th.wipe?.rev || 0
         };
         th.steps = 0;
-        th.onWipeStart?.(cut);
         return false;
       }
       const before = trailPositions();
@@ -555,26 +554,26 @@
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, width, height);
       const p = Math.max(0, Math.min(1, w.t / w.duration));
-      // Three-phase broadcast stinger: fast ramp-in (0..0.32), slow centered linger (0.32..0.68), fast ramp-out (0.68..1.0).
+      // Compact diagonal ribbon: fast ramp-in (0..0.28), slow centered drift with both stripes visible (0.28..0.72), fast ramp-out (0.72..1.0).
       const { home, away, surface } = getThemeColors();
-      const skew = 240 * k;
-      const accent = 52 * k;
-      const core = width + skew + 120 * k;
+      const skew = 220 * k;
+      const accent = 48 * k;
+      const core = 860 * k;
       const totalBand = core + accent * 2;
       const startX = -totalBand - skew;
       const endX = width + skew;
       const centerX = (width - totalBand - skew) * 0.5;
-      const drift = 48 * k;
+      const drift = 120 * k;
       let x;
-      if (p < 0.32) {
-        const t = p / 0.32;
+      if (p < 0.28) {
+        const t = p / 0.28;
         const easeOut = 1 - Math.pow(1 - t, 3);
         x = startX + ((centerX - drift * 0.5) - startX) * easeOut;
-      } else if (p < 0.68) {
-        const t = (p - 0.32) / 0.36;
+      } else if (p < 0.72) {
+        const t = (p - 0.28) / 0.44;
         x = (centerX - drift * 0.5) + drift * t;
       } else {
-        const t = (p - 0.68) / 0.32;
+        const t = (p - 0.72) / 0.28;
         const easeIn = t * t * t;
         x = (centerX + drift * 0.5) + (endX - (centerX + drift * 0.5)) * easeIn;
       }
@@ -614,58 +613,6 @@
       }
     }
 
-    function playWipeWhoosh(offline, when) {
-      if (!offline || !Number.isFinite(when)) return;
-      try {
-        const dur = 0.85;
-        const len = Math.max(1, Math.round(offline.sampleRate * dur));
-        const buf = offline.createBuffer(1, len, offline.sampleRate);
-        const data = buf.getChannelData(0);
-        // Deterministic lightweight LCG noise so exports stay reproducible.
-        let seed = 0x5f3759df;
-        for (let i = 0; i < len; i++) {
-          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-          data[i] = (seed / 0xffffffff) * 2 - 1;
-        }
-        // Deep filtered air sweep (enter swell -> centered dip -> exit swell).
-        const src = offline.createBufferSource();
-        src.buffer = buf;
-        const filter = offline.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.Q.value = 1.15;
-        filter.frequency.setValueAtTime(140, when);
-        filter.frequency.exponentialRampToValueAtTime(580, when + dur * 0.28);
-        filter.frequency.exponentialRampToValueAtTime(220, when + dur * 0.55);
-        filter.frequency.exponentialRampToValueAtTime(480, when + dur * 0.80);
-        filter.frequency.exponentialRampToValueAtTime(120, when + dur);
-        const gain = offline.createGain();
-        gain.gain.setValueAtTime(0.0001, when);
-        gain.gain.linearRampToValueAtTime(0.20, when + dur * 0.22);
-        gain.gain.linearRampToValueAtTime(0.08, when + dur * 0.52);
-        gain.gain.linearRampToValueAtTime(0.18, when + dur * 0.78);
-        gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-        src.connect(filter);
-        filter.connect(gain);
-        gain.connect(offline.destination);
-        src.start(when);
-        src.stop(when + dur + 0.02);
-
-        // Subtle low-end broadcast sub-thump on entry for weight.
-        const sub = offline.createOscillator();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime(105, when);
-        sub.frequency.exponentialRampToValueAtTime(48, when + 0.32);
-        const subGain = offline.createGain();
-        subGain.gain.setValueAtTime(0.0001, when);
-        subGain.gain.linearRampToValueAtTime(0.14, when + 0.06);
-        subGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.34);
-        sub.connect(subGain);
-        subGain.connect(offline.destination);
-        sub.start(when);
-        sub.stop(when + 0.36);
-      } catch {}
-    }
-
     function advanceReplay(delta, th = currentReplay()) {
       delta = Math.min(1 / 15, Math.max(0, delta));
       return withPlaybackContext(th, () => {
@@ -673,7 +620,7 @@
           const w = th.wipe;
           w.t += delta;
           const p = w.t / w.duration;
-          if (!w.swapped && p >= 0.35) {
+          if (!w.swapped && p >= 0.5) {
             w.swapped = true;
             clearEffects();
             loadReplayTurn(w.nextIndex, true, th);
@@ -690,8 +637,8 @@
             syncReplay(th);
             if (th.videoFrame) ensureScorebug(th);
           }
-          // Once the wipe begins pulling off (p >= 0.68), let live play resume underneath so the rink is already in motion.
-          if (w.swapped && p >= 0.68 && !th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
+          // Once the wipe begins ramping back up (p >= 0.72), let live play resume underneath so the rink is already in motion.
+          if (w.swapped && p >= 0.72 && !th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
             runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
               if (th.tick >= th.replay.turns[th.index].ticks) return endReplayTurn(th) ? 'continue' : 'stop';
               stepReplay(true, th); syncReplay(th); recordTrails();
@@ -965,7 +912,7 @@
           const cutList = session.replay.highlights?.cuts || [];
           if (cutList.length) session.highlightCuts = new Map(cutList.map(c => [c.at, c]));
           const holdFrames = Math.ceil(VIDEO.hold * vid.fps), rate = 48000;
-          const wipeFrames = cutList.length * (Math.ceil(1.0 * vid.fps) + 1);
+          const wipeFrames = cutList.length * (Math.ceil(0.72 * vid.fps) + 1);
           const frameBudget = 1 + holdFrames + wipeFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
@@ -996,7 +943,6 @@
           encoder.addEventListener('dequeue', wake);
           encoder.configure(config);
           session.audio = offlineAudio(window.ubuAudio, offline, () => session.clock / 1000, session.rink);
-          session.onWipeStart = () => playWipeWhoosh(offline, session.clock / 1000);
           let waiting = null, videoDone = false;
           const pump = () => {
             if (waiting !== null && (videoDone || session.clock / 1000 >= waiting + 1)) {
