@@ -479,7 +479,7 @@
         g.badge.textContent = problems.length ? '!' : String(changed.length);
         g.badge.hidden = !problems.length && !changed.length;
         g.badge.classList.toggle('warn', problems.length > 0);
-        g.summary.textContent = changed.length ? changed.map(r => `${label(r.f)} ${format(r.f, get(r.f.key))}`).join(' Â· ') : `Same as ${b.name}`;
+        g.summary.textContent = changed.length ? changed.map(r => `${label(r.f)} ${format(r.f, get(r.f.key))}`).join(' · ') : `Same as ${b.name}`;
         g.reset.hidden = !changed.length;
         g.reset.setAttribute('aria-label', `Reset ${g.name} to ${b.name}`);
         g.reset.title = `Reset group to ${b.name}`;
@@ -487,7 +487,7 @@
         g.more.hidden = g.fine || !extra;
         g.more.textContent = g.all ? 'Hide advanced' : `Advanced (${extra})`;
       }
-      fineButton.textContent = fineChanged ? `Fine tuning Â· ${fineChanged} changed` : 'Fine tuning';
+      fineButton.textContent = fineChanged ? `Fine tuning · ${fineChanged} changed` : 'Fine tuning';
       fineButton.setAttribute('aria-expanded', String(fineTuning));
       fromText.textContent = `from ${b.name}`;
       const n = changedKeys.length;

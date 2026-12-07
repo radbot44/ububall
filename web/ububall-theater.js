@@ -172,7 +172,7 @@
     const syncShownScores = deps.syncShownScores ?? (s?.syncShownScores ? sc => s.syncShownScores(sc) : act.syncShownScores);
     const setFouls = deps.setFouls ?? (s ? next => { s.fouls = next; } : act.setFouls);
     const bumpCpuGeneration = deps.bumpCpuGeneration ?? act.bumpCpuGeneration ?? (s?.bumpCpuGeneration ? () => s.bumpCpuGeneration() : (() => {
-      if (s) { s.cpuGeneration++; s.cpuClient?.cancel?.(); s.cpuClient?.dispose?.(); }
+      if (s) { s.cpuGeneration++; s.cpuClient?.cancel?.(); (s.cpuClient?.releaseIdle || s.cpuClient?.dispose)?.call(s.cpuClient); }
     }));
 
     const onWatchReplayLoaded = deps.onWatchReplayLoaded ?? (s?.loadWatchReplay ? payload => s.loadWatchReplay(payload) : act.onWatchReplayLoaded);
@@ -747,7 +747,7 @@
         search: for (const profile of VIDEO_PROFILES) {
           for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
             for (const codec of profile.codecs) {
-              for (const bitrateMode of ['variable', 'constant']) {
+              for (const bitrateMode of ['constant', 'variable']) {
                 if (videoCancelled) break search;
                 const option = {
                   codec, width: profile.width, height: profile.height, bitrate: profile.bitrate,
@@ -799,7 +799,10 @@
             output: (chunk, meta) => {
               if (meta?.decoderConfig?.description) description = ownBytes(meta.decoderConfig.description);
               const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
-              samples.push({ data, duration: 90000 / vid.fps, key: chunk.type === 'key' });
+              const duration = 90000 / vid.fps;
+              const dts = samples.length * duration;
+              const pts = Number.isFinite(chunk.timestamp) ? Math.round(chunk.timestamp * 0.09) : dts;
+              samples.push({ data, duration, cto: pts - dts, key: chunk.type === 'key' });
             }
           });
           encoder.addEventListener('dequeue', wake);
@@ -818,7 +821,7 @@
             pump();
           };
           const audioSeconds = offline.length / rate;
-          for (let mark = 1; mark < audioSeconds; mark++) offline.suspend(mark).then(() => {
+          for (let mark = 0; mark < audioSeconds; mark++) offline.suspend(mark).then(() => {
             waiting = mark;
             if (videoDone && !videoCancelled) progress.value = .9 + .05 * mark / audioSeconds;
             pump();

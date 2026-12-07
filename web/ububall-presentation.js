@@ -1998,15 +1998,20 @@
       burst(ball.x, ball.y, team, 1, true);
       fx.goalSweep = { team, p: 0 };
       const netSide = team ? 0 : 1;
-      const netRun = runs().netRuns[netSide];
-      if (netRun && fx.ripples.length < 24) {
-        const shotSpeed = Math.hypot(ball.vx || 0, ball.vy || 0) || (ball.pace || 520);
-        fx.ripples.push({
-          run: netRun, lo: 0, hi: netRun.length - 1,
-          net: true, goalPocket: true, side: netSide,
-          amp: Math.min(1.45, Math.max(0.78, shotSpeed / 460)),
-          life: 0.85, duration: 0.85
-        });
+      const allNetRuns = runs().netRuns;
+      const netBase = netSide * 3;
+      const shotSpeed = Math.hypot(ball.vx || 0, ball.vy || 0) || (ball.pace || 520);
+      const amp = Math.min(1.45, Math.max(0.78, shotSpeed / 460));
+      for (let i = 0; i < 3; i++) {
+        const netRun = allNetRuns[netBase + i];
+        if (netRun && fx.ripples.length < 24) {
+          fx.ripples.push({
+            run: netRun, lo: 0, hi: netRun.length - 1,
+            net: true, goalPocket: true, side: netSide,
+            amp,
+            life: 0.85, duration: 0.85
+          });
+        }
       }
       const k = shownRink(), sx = (k.right - k.left) / 880, sy = (k.bottom - k.top) / 480;
       const launchX = team === 0 ? k.cx + 60 * sx : k.left + 40 * sx;

@@ -40,7 +40,7 @@ function renderInline(raw) {
     const rewrittenPath = rewritten.split('#')[0];
     const legalAttr = rewrittenPath === '/terms' ? ' data-legal="terms"' : (rewrittenPath === '/privacy' ? ' data-legal="privacy"' : '');
     const extAttr = rewritten.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '';
-    const idx = linkSpans.push(`<a href="${escapeHtml(rewritten)}"${legalAttr}${extAttr}>${label}</a>`) - 1;
+    const idx = linkSpans.push(`<a href="${rewritten}"${legalAttr}${extAttr}>${label}</a>`) - 1;
     return `\u0000LINK${idx}\u0000`;
   });
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -125,6 +125,7 @@ function renderMarkdown(markdown) {
       while (i < lines.length && lines[i].trim().startsWith('|')) {
         const cells = splitTableCells(lines[i]).map(c => `<td>${renderInline(c)}</td>`).join('');
         rows.push(`<tr>${cells}</tr>`);
+        i++;
       }
       blocks.push(`<div class="legal-table-wrap"><table><thead><tr>${headers}</tr></thead><tbody>${rows.join('\n')}</tbody></table></div>`);
       continue;

@@ -124,7 +124,7 @@
     if (POSITIVE.has(key)) {
       if (v <= 0) return false;
       if ((key === 'radius' || key === 'baseRadius') && v > 75) return false;
-      if ((key === 'mass' || key === 'baseMass') && v > 20) return false;
+      if ((key === 'mass' || key === 'baseMass') && v > 25) return false;
     } else if (NONNEGATIVE.has(key)) {
       if (v < 0) return false;
       if (key === 'meter' && v > 100) return false;

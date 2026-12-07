@@ -128,6 +128,24 @@ test('worker client snapshots public state, cancels stale work, probes neural we
   const badState = { ...state, uncloneable: () => {} };
   assert.deepEqual(await client.plan(badState, {}), { error: true });
 
+  // releaseIdle() terminates the pooled worker without disabling reuse for later matches
+  const pBeforeRelease = client.plan(state, { level: 'easy' });
+  const beforeReleaseWorker = workers[workers.length - 1];
+  beforeReleaseWorker.onmessage({ data: { result: { plans: [{ i: 0, dx: 0, dy: 0 }] } } });
+  await pBeforeRelease;
+  client.releaseIdle();
+  assert.equal(beforeReleaseWorker.terminated, true);
+
+  const pAfter1 = client.plan(state, { level: 'easy' });
+  const reusedWorker = workers[workers.length - 1];
+  assert.notEqual(reusedWorker, beforeReleaseWorker);
+  reusedWorker.onmessage({ data: { result: { plans: [{ i: 0, dx: 0, dy: 0 }] } } });
+  await pAfter1;
+  const pAfter2 = client.plan(state, { level: 'easy' });
+  assert.equal(workers[workers.length - 1], reusedWorker);
+  reusedWorker.onmessage({ data: { result: { plans: [{ i: 0, dx: 0, dy: 0 }] } } });
+  await pAfter2;
+
   // dispose() cancels active work and terminates pooled worker
   const pActive = client.plan(state, { level: 'hard' });
   const lastWorker = workers[workers.length - 1];

@@ -127,6 +127,10 @@
   window.addEventListener('popstate', async () => {
     const next = screenOf(location.pathname) || 'play';
     const current = activeScreen || 'play';
+    if (next === current) {
+      if (next === 'play') playUrl = location.href;
+      return;
+    }
     const savedPlayUrl = playUrl;
     const token = ++navToken;
     if (current === 'play' && next !== 'play' && guard) {

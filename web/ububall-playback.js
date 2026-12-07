@@ -120,7 +120,7 @@
     defineSessionMethod(state, 'bumpCpuGeneration', () => {
       state.cpuGeneration = (state.cpuGeneration || 0) + 1;
       state.cpuClient?.cancel?.();
-      state.cpuClient?.dispose?.();
+      (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
     });
     defineSessionMethod(state, 'syncShownScores', sc => {
       if (Array.isArray(state.shownScores) && Array.isArray(sc)) {
@@ -1151,7 +1151,7 @@
           }
           if ((state.onlineReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks) || state.postGoal) fn('emitSkaterEffects')(simDelta);
           fn('draw')();
-        } else if (active && (state.dragDirty || hadEffects || (state.phase === 'plan' && (deps.presenter ?? state.presenter)?.getPredictionCache?.()?.data?.goal !== null) || (!(deps.reducedMotion ?? state.reducedMotion)?.matches && (fn('foulsShowing')() || (state.fieldView.bodies || []).some(b => b.meter >= 100 || b.superArm || b.superActive || (P.dazeSlow && P.dazeSlow(b) > 0)))))) {
+        } else if ((active || (state.dragDirty && state.foulInfo && state.shot === 'match' && !getDoc()?.hidden)) && (state.dragDirty || hadEffects || (state.phase === 'plan' && (deps.presenter ?? state.presenter)?.getPredictionCache?.()?.data?.goal !== null) || (!(deps.reducedMotion ?? state.reducedMotion)?.matches && (fn('foulsShowing')() || (state.fieldView.bodies || []).some(b => b.meter >= 100 || b.superArm || b.superActive || (P.dazeSlow && P.dazeSlow(b) > 0)))))) {
           if (state.dragDirty) { state.dragDirty = false; state.drawingDragFrame = true; fn('sync')(); }
           try { fn('draw')(); } finally { state.drawingDragFrame = false; }
         }
@@ -1448,7 +1448,11 @@
     function onKeydown(e) {
       if (e.key === 'Escape') {
         if (state.foulInfo) fn('closeFoulInfo')();
-        else if (isMatchShot() && !fn('ownsFullscreen')() && !doc?.querySelector?.('dialog[open]')) fn('openPause')();
+        else if (isMatchShot() && !fn('ownsFullscreen')() && !doc?.querySelector?.('dialog[open]')) {
+          let hasOpenPopover = false;
+          try { hasOpenPopover = Boolean(doc?.querySelector?.(':popover-open')); } catch {}
+          if (!hasOpenPopover) fn('openPause')();
+        }
         return;
       }
       if (!playableShot() || state.theater || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -2556,8 +2560,8 @@
           state.lineupMove?.cancel?.(); state.lineupMove = null; $('roster-slots')?.replaceChildren?.();
         }
         fn('stopDemo')();
-        state.cpuClient?.cancel?.(); state.cpuClient?.dispose?.();
-        state.demoClient?.dispose?.();
+        state.cpuClient?.cancel?.(); (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
+        (state.demoClient?.releaseIdle || state.demoClient?.dispose)?.call(state.demoClient);
         fn('closeFirstTurnGuide')();
         fn('closeFoulInfo')();
         $('pause-menu')?.close?.(); fn('closeSummary')();
@@ -2966,8 +2970,8 @@
         const dy = event.clientY - cy;
         const f = frameOf();
         return {
-          x: f.x + Math.min(1, Math.max(0, .5 - dy / r.height)) * f.w,
-          y: f.y + Math.min(1, Math.max(0, .5 + dx / r.width)) * f.h
+          x: f.x + (.5 - dy / r.height) * f.w,
+          y: f.y + (.5 + dx / r.width) * f.h
         };
       }
       const f = frameOf();
@@ -4236,8 +4240,8 @@
       const drawer = getStatDrawer();
       if (drawer?.matches?.(':popover-open')) drawer.hidePopover();
       fn('endReplay')();
-      if (!matchInProgress()) state.cpuClient?.dispose?.();
-      if (getLoc()?.pathname !== '/') state.demoClient?.dispose?.();
+      if (!matchInProgress()) (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
+      if (getLoc()?.pathname !== '/') (state.demoClient?.releaseIdle || state.demoClient?.dispose)?.call(state.demoClient);
       if (!isHomeShot()) {
         if (state.lineupMove) { state.lineupMove.cancel(); state.lineupMove = null; }
         $('roster-slots')?.replaceChildren?.();
@@ -4275,7 +4279,7 @@
         }
         state.online?.contextChanged?.();
       }
-      pm.showModal();
+      if (!pm.open) pm.showModal();
     }
 
     const pauseMenuEl = $('pause-menu');
@@ -4289,7 +4293,7 @@
       fn('clearActiveMatch')();
       state.cpuGeneration++;
       state.cpuClient?.cancel?.();
-      state.cpuClient?.dispose?.();
+      (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
       state.draft = [...(state.roster || [])];
       state.phase = 'over';
       state.drag = null;
@@ -4343,7 +4347,7 @@
       fn('endReplay')();
       fn('hideFinger')();
       $('field-banner')?.classList?.remove?.('show');
-      if (!matchInProgress()) state.cpuClient?.dispose?.();
+      if (!matchInProgress()) (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
       state.lineupMove?.cancel?.(); state.lineupMove = null;
       $('roster-slots')?.replaceChildren?.();
     }

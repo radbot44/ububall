@@ -15,6 +15,7 @@
     };
     return {
       cancel() { cancel(); },
+      releaseIdle() { cancel(); dropIdle(); },
       dispose() { disposed = true; cancel(); dropIdle(); },
       // Whether a Ballistic model covers `rules` (resolved match rules).
       hasNeuralWeights(rules) {
