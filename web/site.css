@@ -1482,15 +1482,20 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .viewer-card-stage { width: min(42rem, calc(100% - 3rem), calc((100dvh - 10.5rem) * 1.5)); }
 .card-stage { transition: opacity .16s ease, scale .18s ease; }
 .card-stage.panning { opacity: 0; scale: .93; pointer-events: none; }
-.mint-reveal-controls { display: contents; }
+.mint-reveal-controls { display: flex; align-items: center; justify-content: center; gap: .5rem; max-width: 100%; }
 .mint-reveal-bar {
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .625rem .875rem;
   min-height: 2.75rem; padding: .3125rem .875rem; border-radius: 62.4375rem;
   background: color-mix(in srgb, var(--card) 84%, transparent); border: .0625rem solid color-mix(in srgb, var(--border) 80%, transparent);
   backdrop-filter: blur(.375rem); pointer-events: auto;
 }
-#reveal-fav { width: 1.875rem; height: 1.875rem; padding: .25rem; }
-#reveal-fav svg { width: 1.125rem; height: 1.125rem; }
+#reveal-fav {
+  flex: none; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--card) 86%, transparent); border: .0625rem solid var(--border); box-shadow: var(--bevel);
+  backdrop-filter: blur(.375rem);
+}
+#reveal-fav[hidden] { display: none; }
+#reveal-fav svg { width: 1.25rem; height: 1.25rem; }
 @media (min-width: 48rem) and (min-height: 37.5625rem) {
   .mint-reveal {
     position: absolute; inset: 0;
@@ -1520,6 +1525,8 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   }
   .mint-reveal .card-stage { width: var(--reveal-card-w); }
   .mint-reveal-bar { min-height: 2rem; padding: .125rem .625rem; gap: .375rem .5rem; }
+  #reveal-fav { width: 2rem; height: 2rem; }
+  #reveal-fav svg { width: 1.0625rem; height: 1.0625rem; }
   #finish-pack { min-height: 1.75rem; padding: .25rem .625rem .375rem; font-size: .8125rem; }
 }
 .trading-card {
@@ -1808,13 +1815,13 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   #prev-ubu { grid-column: 1; grid-row: 2; z-index: 12; width: 2.625rem; height: 2.625rem; }
   .mint-reveal-controls {
     grid-column: 2; grid-row: 2; justify-self: center; z-index: 12;
-    display: flex; align-items: center; justify-content: center; gap: .375rem;
-    min-width: 0; max-width: 100%;
+    gap: .375rem; min-width: 0;
   }
   .mint-reveal-bar {
     min-height: 2.625rem; padding: .25rem .625rem; gap: .375rem .5rem; max-width: 100%;
   }
   #next-ubu { grid-column: 3; grid-row: 2; z-index: 12; width: 2.625rem; height: 2.625rem; }
+  #reveal-fav,
   .mint-reveal-close {
     position: static; flex: none;
     width: 2.625rem; height: 2.625rem; border-radius: 50%;
