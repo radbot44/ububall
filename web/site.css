@@ -603,6 +603,9 @@ body:has(.viewer:modal) { overflow: hidden; }
   overflow-x: hidden;
   width: 100%;
 }
+.viewer-body:has(> .viewer-display > .viewer-card-stage:not([hidden])) {
+  overflow: visible;
+}
 .viewer-display {
   position: relative;
   display: flex;
@@ -652,7 +655,7 @@ body:has(.viewer:modal) { overflow: hidden; }
 /* Each view owns its renderer and light controller; switching is immediate. */
 .viewer-tabs { display: flex; gap: .1875rem; padding: .1875rem; border: .0625rem solid var(--border); border-radius: .8125rem; }
 .viewer-tabs button { padding: .375rem .75rem; }
-.viewer-token-stage { display: grid; place-items: center; width: 100%; min-height: 18.75rem; padding: 1.125rem; border-radius: 1.125rem; background: radial-gradient(ellipse at 50% 42%, #343944, #171b23 72%); perspective: 50rem; margin: auto; }
+.viewer-token-stage { display: grid; place-items: center; width: 100%; min-height: 18.75rem; padding: 1.125rem; perspective: 50rem; margin: auto; }
 .enamel-token { display: block; width: min(23.75rem, 100%); height: auto; overflow: visible; touch-action: none; }
 /* Two-sided token coin; the tilt carries the light, the coin inside flips. */
 .token-view { display: grid; justify-items: center; gap: .625rem; width: 100%; perspective: 56.25rem; }
@@ -1027,7 +1030,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   padding: 1rem 12% 1.25rem;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   justify-items: center;
   gap: .75rem;
 }
@@ -1076,13 +1079,16 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   inset: auto;
   margin: 0;
   width: 100%;
-  height: auto;
+  height: min(40rem, calc(100dvh - var(--collection-viewer-top, 6.5rem) - 2.25rem));
   max-height: calc(100dvh - var(--collection-viewer-top, 6.5rem) - 2.25rem);
   border-radius: 1.5rem;
   background: color-mix(in srgb, var(--card) 82%, transparent);
   border: .0625rem solid color-mix(in srgb, var(--ubu-accent, var(--border)) 42%, var(--border));
   box-shadow: var(--panel-shadow), 0 0 3.5rem color-mix(in srgb, var(--ubu-accent, transparent) 18%, transparent);
   backdrop-filter: blur(.75rem);
+}
+.viewer.on-ice .viewer-card-stage {
+  width: min(42rem, calc(100% - 3rem), calc((min(40rem, 100dvh - var(--collection-viewer-top, 6.5rem) - 2.25rem) - 9.25rem) * 1.5));
 }
 .viewer-hero {
   display: flex;
@@ -1178,7 +1184,11 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   }
   .viewer.on-ice {
     padding: .75rem .625rem;
+    height: min(40rem, 100%);
     max-height: 100%;
+  }
+  .viewer.on-ice .viewer-card-stage {
+    width: min(42rem, calc(100% - 1.5rem), calc((100dvh - 16.75rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)) * 1.5));
   }
 }
 @media (max-height: 37.5rem) {
@@ -1197,7 +1207,11 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   .collection-viewer-arrow { width: 2.25rem; height: 2.25rem; padding: .3125rem; }
   .viewer.on-ice {
     padding: .625rem .75rem;
+    height: min(40rem, calc(100dvh - 1.25rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)));
     max-height: calc(100dvh - 1.25rem - var(--safe-top, 0px) - var(--safe-bottom, 0px));
+  }
+  .viewer.on-ice .viewer-card-stage {
+    width: min(42rem, calc(100% - 2.5rem), calc((100dvh - 7.5rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)) * 1.5));
   }
   .viewer.on-ice .viewer-toolbar { margin-bottom: .5rem; }
   .viewer.on-ice .viewer-stats-stage .oomark { width: 7rem; height: 7rem; }
@@ -1282,9 +1296,6 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   font-weight: 700;
   text-decoration: none;
 }
-.card-top .card-heart { width: 3.9cqw; height: 3.9cqw; padding: .55cqw; }
-.card-top .card-heart svg { width: 2.5cqw; height: 2.5cqw; }
-
 /* Ubu lists (Collection and the team picker): a single-row search bar with a sort/filter icon dropdown. */
 .ubu-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; margin: .75rem 0; }
 .ubu-toolbar-row { display: flex; flex-wrap: nowrap; align-items: center; gap: .375rem; min-width: 0; }
@@ -1397,6 +1408,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .ubu-grid > p { grid-column: 1 / -1; color: var(--muted); font-size: .75rem; }
 .ubu-grid > p button { margin-left: .375rem; min-height: 1.875rem; padding: .25rem .625rem; font-size: .75rem; }
 .ubu-tile { position: relative; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 150px auto 210px; }
+.ubu-tile:is(:hover, :focus-within) { content-visibility: visible; }
 .ubu-sentinel { grid-column: 1 / -1; height: 1px; pointer-events: none; }
 .ubu-tile.is-pending p { margin: 0; padding: .75rem; color: var(--muted); font-size: .75rem; }
 .ubu-tile-main {
@@ -1467,14 +1479,18 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .mint-reveal-arrow:hover:not(:disabled) { background: var(--hover); scale: 1.06; }
 .reveal-layout { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; align-items: center; gap: .625rem; width: 100%; }
 .card-stage, .viewer-card-stage { width: min(45rem, 100%); margin: auto; perspective: 50rem; container-type: inline-size; }
+.viewer-card-stage { width: min(42rem, calc(100% - 3rem), calc((100dvh - 10.5rem) * 1.5)); }
 .card-stage { transition: opacity .16s ease, scale .18s ease; }
 .card-stage.panning { opacity: 0; scale: .93; pointer-events: none; }
+.mint-reveal-controls { display: contents; }
 .mint-reveal-bar {
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .625rem .875rem;
   min-height: 2.75rem; padding: .3125rem .875rem; border-radius: 62.4375rem;
   background: color-mix(in srgb, var(--card) 84%, transparent); border: .0625rem solid color-mix(in srgb, var(--border) 80%, transparent);
   backdrop-filter: blur(.375rem); pointer-events: auto;
 }
+#reveal-fav { width: 1.875rem; height: 1.875rem; padding: .25rem; }
+#reveal-fav svg { width: 1.125rem; height: 1.125rem; }
 @media (min-width: 48rem) and (min-height: 37.5625rem) {
   .mint-reveal {
     position: absolute; inset: 0;
@@ -1789,13 +1805,17 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
     width: min(24.5rem, calc(100% - 1.25rem)); margin: 0 auto;
   }
   #prev-ubu { grid-column: 1; grid-row: 2; z-index: 12; width: 2.625rem; height: 2.625rem; }
-  .mint-reveal-bar {
+  .mint-reveal-controls {
     grid-column: 2; grid-row: 2; justify-self: center; z-index: 12;
+    display: flex; align-items: center; justify-content: center; gap: .375rem;
+    min-width: 0; max-width: 100%;
+  }
+  .mint-reveal-bar {
     min-height: 2.625rem; padding: .25rem .625rem; gap: .375rem .5rem; max-width: 100%;
   }
   #next-ubu { grid-column: 3; grid-row: 2; z-index: 12; width: 2.625rem; height: 2.625rem; }
   .mint-reveal-close {
-    position: static; grid-column: 4; grid-row: 2; z-index: 12;
+    position: static; flex: none;
     width: 2.625rem; height: 2.625rem; border-radius: 50%;
   }
 }

@@ -364,22 +364,6 @@
   function toggleFavorite(serial) {
     ubuList.setFavorite(serial, !isFavorite(serial)).catch(error => status('Could not update favorite: ' + error.message));
   }
-  function createHeartButton(serial) {
-    const btn = document.createElement('button');
-    btn.className = 'card-heart';
-    btn.type = 'button';
-    btn.title = 'Favorite';
-    btn.setAttribute('aria-label', `Favorite ${ubuList.serialLabel(serial)}`);
-    btn.dataset.serial = serial;
-    btn.classList.toggle('is-favorite', isFavorite(serial));
-    btn.setAttribute('aria-pressed', String(isFavorite(serial)));
-    btn.append(ubuList.heartIcon());
-    btn.addEventListener('click', event => {
-      event.stopPropagation();
-      toggleFavorite(serial);
-    });
-    return btn;
-  }
   // Reveal and viewer hearts follow the shared list; its tiles update themselves.
   function syncFavoriteButtons() {
     for (const btn of document.querySelectorAll('.card-heart[data-serial]')) {
@@ -613,9 +597,7 @@
     const brand = document.createElement('img'); brand.src = 'assets/uburoom-wordmark-brand.svg'; brand.alt = 'uburoom';
     const serialNum = item.result.certificate?.serial || '';
     const serial = document.createElement('span'); serial.textContent = serialNum ? ubuList.serialLabel(serialNum) : '';
-    top.append(brand);
-    if (serialNum && ubuList.get(serialNum)) top.append(createHeartButton(serialNum));
-    top.append(serial);
+    top.append(brand, serial);
     // A two-sided coin: the face, and the stamped back that shows when a dance turns it round.
     // Stacked discs between them form a ridged edge, so it turns as a solid disc, not a flat circle.
     const art = document.createElement('div'), ubuArt = document.createElement('div');
@@ -915,6 +897,14 @@
     const cardStage = $('card-stage');
     cardStage.classList.remove('panning');
     cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed }));
+    const fav = $('reveal-fav');
+    const serialNum = item.result.certificate?.serial || '';
+    if (fav) {
+      fav.dataset.serial = serialNum;
+      fav.hidden = !(serialNum && ubuList.get(serialNum));
+      fav.setAttribute('aria-label', serialNum ? `Favorite ${ubuList.serialLabel(serialNum)}` : 'Favorite');
+      syncFavoriteButtons();
+    }
     $('reveal-dots').replaceChildren(...pack.items.map((_, i) => {
       const dot = document.createElement('span');
       dot.className = i === index ? 'current' : i < pack.seen ? 'seen' : '';
@@ -1630,6 +1620,10 @@
   });
   $('viewer-fav').addEventListener('click', () => {
     if (current?.serial) void toggleFavorite(current.serial);
+  });
+  $('reveal-fav')?.addEventListener('click', () => {
+    const serial = $('reveal-fav').dataset.serial;
+    if (serial) void toggleFavorite(serial);
   });
 
   let viewerNoteChips = [];

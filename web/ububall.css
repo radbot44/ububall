@@ -80,7 +80,8 @@ body[data-shot="home"] .home-actions #quick-play-retry {
 .mint-entry-link:hover { background: var(--hover); }
 /* The team waits for the session, so a signed-in player never sees a guest team first. */
 .home-team:not(.settled) > * { visibility: hidden; }
-.starter-pack .candy-pack { width: min(26rem, 100%); filter: drop-shadow(0 .5rem 1rem #0006); transition: scale .2s; }
+.starter-pack:not(.mint-center-pack) .candy-pack { width: min(26rem, 100%); }
+.starter-pack .candy-pack { filter: drop-shadow(0 .5rem 1rem #0006); transition: scale .2s; }
 .starter-pack .candy-pack:not(:disabled):is(:hover, :focus-visible) { scale: 1.04; }
 .starter-pack .candy-pack:disabled { opacity: 1; }
 /* A pack is waiting: the dot sits over the tab or button that leads to it. */
@@ -167,8 +168,10 @@ body[data-shot="mint"] .rink-stage > :is(.demo-badge, .demo-play, .demo-finger, 
 body[data-shot="mint"] .stadium-stage-area { touch-action: pan-y; }
 @media (min-width: 48rem) and (min-height: 37.5625rem) {
   body[data-shot="mint"] .stadium-stage-area {
-    width: 100%;
-    height: clamp(18.5rem, calc(100dvh - 13rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)), calc(min(114rem, 100vw - 3rem) * 0.54));
+    --mint-stage-w: min(114rem, calc(100vw - 3rem), calc(max(18.5rem, 100dvh - 13rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)) * 5 / 3));
+    width: var(--mint-stage-w);
+    height: calc(var(--mint-stage-w) * 3 / 5);
+    margin: 0 auto;
     border-radius: 1.5rem;
     border: .0625rem solid transparent;
     container-type: size;
@@ -199,8 +202,10 @@ body[data-shot="mint"] #mint-world > #signed-out-panel {
   body[data-shot="mint"] #pack-title { font-size: clamp(1.1875rem, 3.2vw, 1.5rem); }
   body[data-shot="mint"] .pack-subtitle { min-height: 0; font-size: .8125rem; }
   body[data-shot="mint"] .stadium-stage-area {
-    width: 100%;
-    height: clamp(10rem, calc(100dvh - 8.5rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)), 20rem);
+    --mint-stage-w: min(calc(100vw - 1.25rem), calc(clamp(10rem, calc(100dvh - 8.5rem - var(--safe-top, 0px) - var(--safe-bottom, 0px)), 20rem) * 5 / 3));
+    width: var(--mint-stage-w);
+    height: calc(var(--mint-stage-w) * 3 / 5);
+    margin: 0 auto;
     border-radius: 1rem;
     border: .0625rem solid transparent;
     container-type: size;
@@ -220,7 +225,7 @@ body[data-shot="mint"] #mint-world > #signed-out-panel {
   body[data-shot="mint"] .mint-head { min-height: 2.875rem; }
   body[data-shot="mint"] .stadium-stage-area {
     display: grid;
-    grid-template-columns: 2.625rem minmax(0, 1fr) 2.625rem auto;
+    grid-template-columns: 2.625rem minmax(0, 1fr) 2.625rem;
     grid-template-rows: minmax(15.25rem, auto) auto;
     align-items: center;
     gap: .5rem .375rem;
