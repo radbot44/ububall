@@ -8,7 +8,7 @@ function ububallOnline(hooks) {
   const activity = window.ubuActivity;
   const queueStorageKey = activity ? 'ububall-queue:' + activity.instance : 'ububall-queue';
   let id = null, socket = null, session = null, state = null, retry = null, heartbeat = null;
-  let stopped = false, outdated = false, lastPong = 0, offset = 0, lastDraft = '', sentAt = 0;
+  let stopped = false, outdated = false, lastPong = 0, offset = 0, lastDraft = '', sentAt = 0, retryAttempt = 0;
   let watchKey = null, queue = null, queueTimer, queueTask, leaveTask, switching = false;
   let lobby = null, lobbyTimer, lobbyTask, lobbyStarting = false, lobbyBusy = false;
   let disposed = false, connecting = false, lobbyReady, reconcileTimer;
@@ -86,7 +86,11 @@ function ububallOnline(hooks) {
       dispose(); activity.dispose();
     }
     if (response.status === 401 && !activity) await refreshSession();
-    if (!response.ok || !result) throw new Error(result?.error || (response.status >= 500 ? 'Server unavailable. Try again shortly.' : 'Could not reach the match.'));
+    if (!response.ok || !result) {
+      const err = new Error(result?.error || (response.status >= 500 ? 'Server unavailable. Try again shortly.' : 'Could not reach the match.'));
+      err.status = response.status;
+      throw err;
+    }
     return result;
   }
   async function watchState(match, key) {
@@ -96,7 +100,11 @@ function ububallOnline(hooks) {
     const response = await apiFetch('/api/ububall/' + encodedMatch + '/watch-state?key=' + encodeURIComponent(key), {
       signal: requests.signal, headers: activity ? { 'X-Ubu-Connection': connection } : {} });
     const result = await readJson(response);
-    if (!response.ok || !result) throw new Error(result?.error || (response.status >= 500 ? 'Server unavailable. Try again shortly.' : 'Could not reach the match.'));
+    if (!response.ok || !result) {
+      const err = new Error(result?.error || (response.status >= 500 ? 'Server unavailable. Try again shortly.' : 'Could not reach the match.'));
+      err.status = response.status;
+      throw err;
+    }
     return result;
   }
   function updateWatchControls(next) {
@@ -227,7 +235,7 @@ function ububallOnline(hooks) {
       else { status(message, true); hooks.onError(message); }
       return true;
     }
-    current.onopen = () => { lastPong = Date.now(); connecting = false; showLoading(); };
+    current.onopen = () => { lastPong = Date.now(); retryAttempt = 0; connecting = false; showLoading(); };
     current.onmessage = event => {
       if (socket !== current) return;
       let data;
@@ -242,16 +250,31 @@ function ububallOnline(hooks) {
       if (ended(event.code)) return;
       hooks.onDisconnect(true);
       connecting = true; showLoading();
-      retry = setTimeout(async () => {
-        try { if (watchKey) await watchState(id, watchKey); }
-        catch (error) {
-          stopped = true; connecting = false; showLoading();
-          if (watchKey) void leave().then(() => status(error.message, true));
-          else { status(error.message, true); hooks.onError(error.message); }
-          return;
-        }
-        connect();
-      }, 1500);
+      const scheduleRetry = () => {
+        const delay = Math.min(15000, 1500 * Math.pow(2, Math.min(retryAttempt++, 4)));
+        retry = setTimeout(async () => {
+          if (disposed || stopped || !id) return;
+          try {
+            if (watchKey) await watchState(id, watchKey);
+            else {
+              const latest = await api('/api/ububall/' + encodeURIComponent(id) + '/state');
+              if (!disposed && !stopped && id) receive(latest);
+            }
+          } catch (error) {
+            if (disposed || stopped) return;
+            if (!watchKey && !(error.status >= 400 && error.status < 500)) {
+              scheduleRetry();
+              return;
+            }
+            stopped = true; connecting = false; showLoading();
+            if (watchKey) void leave().then(() => status(error.message, true));
+            else { status(error.message, true); hooks.onError(error.message); }
+            return;
+          }
+          if (!disposed && !stopped && id) connect();
+        }, delay);
+      };
+      scheduleRetry();
     };
     }
   }
@@ -259,7 +282,7 @@ function ububallOnline(hooks) {
     if (disposed || outdated) return;
     if (isOutdatedState(initial)) { flagOutdated(initial); return; }
     hooks.prepareOnline();
-    id = matchId; watchKey = key; state = null; stopped = false; lastDraft = '';
+    id = matchId; watchKey = key; state = null; stopped = false; lastDraft = ''; retryAttempt = 0;
     $('online-dialog').close();
     const url = new URL(location.href); url.pathname = '/';
     url.searchParams.delete(key ? 'match' : 'watch');
@@ -612,10 +635,14 @@ function ububallOnline(hooks) {
           ...(reportedMatch ? { match: reportedMatch, ...(watchKey && watchKey !== 'activity' ? { watch: watchKey } : {}) } : {}), ...(cpu ? { cpu: true } : {}) });
         if (disposed) return false;
         renderLobby(result);
-        if (result.assignment && !id && !pendingMatch && !switching) {
+        if (result.assignment && (!id || watchKey || state?.phase === 'over') && !pendingMatch && !switching) {
           clearTimeout(queueTimer);
           await queueTask;
           if (switching) return true;
+          if (id && (watchKey || state?.phase === 'over')) {
+            await leave();
+            if (disposed || switching) return true;
+          }
           setQueue(null);
           const initial = await api('/api/ububall/' + encodeURIComponent(result.assignment) + '/join', {});
           await takeMatch(result.assignment, initial, () => api('/api/ububall/lobby', {
@@ -691,8 +718,14 @@ function ububallOnline(hooks) {
       if (ready && hooks.cpuActive() && !pendingMatch) hooks.resumeCpu();
     }
   };
-  for (const action of ['accept', 'decline', 'cancel']) $('activity-challenge-' + action).onclick = () => {
-    if (lobby?.challenges[0]) void lobbyRequest(action, { id: lobby.challenges[0].id });
+  for (const action of ['accept', 'decline', 'cancel']) $('activity-challenge-' + action).onclick = async () => {
+    const challenge = lobby?.challenges[0];
+    if (!challenge) return;
+    if (action === 'accept' && id && (watchKey || state?.phase === 'over')) {
+      await leave();
+      if (disposed) return;
+    }
+    void lobbyRequest(action, { id: challenge.id });
   };
   $('online-change-rules').onclick = () => { if (state?.canChangeRules) hooks.editRules(state.mode); };
   $('activity-public').onclick = () => switchActivity(queue === 'public' ? 'off' : 'public');

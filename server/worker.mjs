@@ -136,6 +136,9 @@ export class MintRegistry extends DurableObject {
   async offer(owner, request) {
     const mint = this.activeMint();
     try {
+      if (mint.exec('SELECT 1 FROM issued WHERE owner=? AND certificate IS NULL LIMIT 1', owner).length) {
+        await this.trackSigning(owner, () => mint.finishPending(owner));
+      }
       if (mint.starterStatus(owner).daily) return { error: 'Open your daily pack first.', status: 409 };
       return mint.offer({ owner, request }, { lifetimeLimit: this.config.limit });
     } catch (error) {
@@ -191,6 +194,9 @@ export class MintRegistry extends DurableObject {
     const inflight = this.signingOwners.get(owner);
     if (inflight) await inflight;
     if (cursor && !/^[0-9]{12}$/.test(cursor)) return { error: 'Invalid collection cursor.', status: 400 };
+    if (!cursor && mint.exec('SELECT 1 FROM issued WHERE owner=? AND certificate IS NULL LIMIT 1', owner).length) {
+      await this.trackSigning(owner, () => mint.finishPending(owner));
+    }
     const limit = COLLECTION_PAGE + 1;
     let rows;
     if (!cursor) {
@@ -425,14 +431,16 @@ export default {
           return reply({ error: 'Invalid account deletion request.' }, 400);
         }
         const config = configuration(env);
+        // Fence revocation in UbuballQueue before deleting MintRegistry state so concurrent
+        // tabs with an old session cannot re-insert rows while deletion is in flight.
+        const revKey = await auth.revocationKey(session.owner, env);
+        const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
+        const { deletedAt } = await queue.deleteOwner(session.owner, revKey, Number.isSafeInteger(session.issued) ? session.issued : 0);
         const registry = env.MINT.get(env.MINT.idFromName(config.mint));
         await registry.deleteAccount(session.owner);
         for (const oldMint of retiredMintIds(env, config.mint)) {
           await env.MINT.get(env.MINT.idFromName(oldMint)).purgeRetiredOwner(session.owner);
         }
-        const revKey = await auth.revocationKey(session.owner, env);
-        const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
-        const { deletedAt } = await queue.deleteOwner(session.owner, revKey, Number.isSafeInteger(session.issued) ? session.issued : 0);
         while (Date.now() <= deletedAt) {
           await new Promise(resolve => setTimeout(resolve, 2));
         }

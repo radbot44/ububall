@@ -144,13 +144,14 @@ class Mint {
       const columns = this.exec('PRAGMA table_info(issued)').map(column => column.name);
       if (!columns.includes('favorite')) this.exec('ALTER TABLE issued ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1))');
       // Browsers sort collections themselves; drop the retired server sort keys and their indexes.
-      for (const index of ['issued_old_sort', 'issued_rarity_sort', 'issued_serial_sort', 'issued_favorite_sort', 'issued_rarity_backfill']) {
+      // Also drop issued_owner: issued_recent_sort already leads on owner, and keeping issued_owner
+      // causes SQLite to scan the whole collection on serial IN (...) queries instead of seeking serial UNIQUE.
+      for (const index of ['issued_old_sort', 'issued_rarity_sort', 'issued_serial_sort', 'issued_favorite_sort', 'issued_rarity_backfill', 'issued_owner']) {
         this.exec('DROP INDEX IF EXISTS ' + index);
       }
       if (columns.includes('rarity_bits')) this.exec('ALTER TABLE issued DROP COLUMN rarity_bits');
       this.exec('DROP TABLE IF EXISTS rarity_revision');
       this.exec('CREATE INDEX IF NOT EXISTS issued_recent_sort ON issued(owner, (certificate IS NULL), issued_at DESC, serial DESC)');
-      this.exec('CREATE INDEX IF NOT EXISTS issued_owner ON issued(owner)');
       this.exec('CREATE INDEX IF NOT EXISTS issued_request ON issued(owner, request)');
       this.exec('INSERT OR IGNORE INTO mint_state (singleton, mint, next_serial, batch, size, prepared, remaining, start_serial) VALUES (1, ?, 1, 0, 0, 0, 0, 0)', mint);
       if (this.state().mint !== mint) throw new Error('Database belongs to another mint.');
@@ -356,23 +357,31 @@ class Mint {
   }
 
   async certify(records) {
-    const certificates = [];
-    for (const record of records) {
-      if (record.certificate) {
-        certificates.push(record.certificate);
-      } else {
-        const privateKey = await this.resolveSigningKey(record.key);
-        const cert = await sign({
-          mint: this.mint, id: record.id, serial: record.serial,
-          dna: record.dna, issuedAt: record.issued_at, key: record.key
-        }, privateKey);
-        this.transaction(() => {
-          this.exec('UPDATE issued SET certificate=? WHERE id=? AND certificate IS NULL', cert, record.id);
-        });
-        certificates.push(cert);
-      }
+    const unsigned = [];
+    const results = await Promise.all(records.map(async record => {
+      if (record.certificate) return record.certificate;
+      const privateKey = await this.resolveSigningKey(record.key);
+      const cert = await sign({
+        mint: this.mint, id: record.id, serial: record.serial,
+        dna: record.dna, issuedAt: record.issued_at, key: record.key
+      }, privateKey);
+      unsigned.push({ id: record.id, cert });
+      return cert;
+    }));
+    if (unsigned.length) {
+      this.transaction(() => {
+        for (const { id, cert } of unsigned) {
+          this.exec('UPDATE issued SET certificate=? WHERE id=? AND certificate IS NULL', cert, id);
+        }
+      });
     }
-    return certificates;
+    return results;
+  }
+
+  async finishPending(owner) {
+    const pending = this.exec('SELECT * FROM issued WHERE owner=? AND certificate IS NULL ORDER BY issued_at, quintile', owner);
+    if (pending.length) await this.certify(pending);
+    return pending.length;
   }
 
   // What this account may open now, and the seconds until the next UTC day's daily pack.

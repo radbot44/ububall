@@ -26,27 +26,52 @@ export class UbuballMatch extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
     // Tables are created on first write, so stray requests for unknown match IDs store nothing.
     this.tables = ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_state'").toArray().length > 0;
+    this.draftsTable = this.tables && ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_drafts'").toArray().length > 0;
     const row = this.tables ? ctx.storage.sql.exec('SELECT data FROM match_state WHERE id=1').toArray()[0] : null;
-    if (row) { this.room = Object.create(MatchRoom.prototype); this.room.state = JSON.parse(row.data); }
+    if (row) {
+      this.room = Object.create(MatchRoom.prototype);
+      this.room.state = JSON.parse(row.data);
+      if (this.draftsTable && this.room.state.phase === 'plan') {
+        for (const d of ctx.storage.sql.exec('SELECT seat, turn, data FROM match_drafts').toArray()) {
+          if (d.turn === this.room.state.turn && (d.seat === 0 || d.seat === 1)) {
+            this.room.state.drafts[d.seat] = JSON.parse(d.data);
+          }
+        }
+      }
+    }
   }
   ensureTables() {
-    if (this.tables) return;
-    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS match_state (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)');
-    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS retired_connections (connection TEXT PRIMARY KEY)');
-    this.tables = true;
+    if (!this.tables) {
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS match_state (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)');
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS retired_connections (connection TEXT PRIMARY KEY)');
+      this.tables = true;
+    }
+    if (!this.draftsTable) {
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS match_drafts (seat INTEGER PRIMARY KEY CHECK(seat IN (0, 1)), turn INTEGER NOT NULL, data TEXT NOT NULL)');
+      this.draftsTable = true;
+    }
   }
   seen(ws, a) { return Math.max(a.lastSeen, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0); }
   save() {
     this.ensureTables();
     this.room.state.revision = (this.room.state.revision || 0) + 1;
     this.ctx.storage.sql.exec('INSERT OR REPLACE INTO match_state (id, data) VALUES (1, ?)', JSON.stringify(this.room.state));
+    this.ctx.storage.sql.exec('DELETE FROM match_drafts');
+  }
+  saveDraft(seat) {
+    this.ensureTables();
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO match_drafts (seat, turn, data) VALUES (?, ?, ?)',
+      seat, this.room.state.turn, JSON.stringify(this.room.state.drafts[seat]));
   }
   async schedule(now) {
     const s = this.room.state;
     const deadlines = [s.expires, s.deadline, s.playUntil, s.phase === 'plan' ? s.pauseEnds ?? null : null];
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
-      if (a.live) deadlines.push(this.seen(ws, a) + 30000, a.expires);
+      if (a.live) {
+        if (s.phase !== 'over') deadlines.push(this.seen(ws, a) + 30000);
+        deadlines.push(a.expires);
+      }
     }
     await this.ctx.storage.setAlarm(Math.max(now + 1, Math.min(...deadlines.filter(v => v !== null))));
   }
@@ -329,8 +354,8 @@ export class UbuballMatch extends DurableObject {
         this.room.submit(a.owner, data.turn, data.moves, data.lock, now);
         this.room.advance(now);
         if (data.lock === false && this.room.state.phase === 'plan') {
-          // Persist unlocked drafts across DO hibernation; skip snapshot broadcast and alarm reschedule.
-          this.save();
+          // Persist unlocked drafts in match_drafts across DO hibernation without rewriting full match_state.
+          this.saveDraft(this.room.seat(a.owner));
         } else {
           this.save();
           this.broadcast(now);
@@ -365,8 +390,9 @@ export class UbuballMatch extends DurableObject {
         this.room = null; this.tables = false; await this.ctx.storage.deleteAll(); return;
       }
       const before = this.stage();
-      const swept = this.sweep(now);
       this.room.advance(now);
+      const swept = this.sweep(now);
+      if (swept) this.room.advance(now);
       if (swept || this.stage() !== before) {
         this.save(); this.broadcast(now);
       }
