@@ -225,6 +225,24 @@ function renderTokenBack(m, effects = null) {
   return svg;
 }
 const surfaceControllers = new WeakMap();
+const lightingWatchers = new Set();
+let sharedBodyObserver = null;
+function watchLightingBody(cb) {
+  lightingWatchers.add(cb);
+  if (!sharedBodyObserver && env.document.body && typeof env.MutationObserver === 'function') {
+    sharedBodyObserver = new env.MutationObserver(() => {
+      for (const fn of [...lightingWatchers]) fn();
+    });
+    sharedBodyObserver.observe(env.document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] });
+  }
+}
+function unwatchLightingBody(cb) {
+  lightingWatchers.delete(cb);
+  if (lightingWatchers.size === 0 && sharedBodyObserver) {
+    sharedBodyObserver.disconnect();
+    sharedBodyObserver = null;
+  }
+}
 function attachLighting(svg, effects, surface) {
   surfaceControllers.get(surface)?.();
   const reduced = env.matchMedia('(prefers-reduced-motion: reduce)');
@@ -306,15 +324,24 @@ function attachLighting(svg, effects, surface) {
     if (reduced.matches) targetX = targetY = x = y = 0;
     schedule();
   }
-  const visibility = new env.MutationObserver(schedule);
-  if (env.document.body) visibility.observe(env.document.body, { childList:true, subtree:true, attributes:true, attributeFilter:['open','hidden'] });
+  watchLightingBody(schedule);
   const intersection = new env.IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) schedule();
     else { env.cancelAnimationFrame(frame); frame = 0; }
   });
   intersection.observe(surface);
   env.document.addEventListener('visibilitychange', schedule);
-  env.queueMicrotask(schedule);
+  let mountTimer = 0;
+  env.queueMicrotask(() => {
+    if (disposed) return;
+    if (surface.isConnected) { wasConnected = true; schedule(); }
+    else if (typeof env.setTimeout === 'function') {
+      mountTimer = env.setTimeout(() => {
+        mountTimer = 0;
+        if (!disposed && !wasConnected && !surface.isConnected) cleanup();
+      }, 5000);
+    }
+  });
   reduced.addEventListener('change', preferenceChanged);
   env.window.addEventListener('blur', reset);
   env.window.addEventListener('resize', invalidateRect);
@@ -322,9 +349,10 @@ function attachLighting(svg, effects, surface) {
   function cleanup() {
     if (disposed) return;
     disposed = true;
+    if (mountTimer && typeof env.clearTimeout === 'function') { env.clearTimeout(mountTimer); mountTimer = 0; }
     if (surfaceControllers.get(surface) === cleanup) surfaceControllers.delete(surface);
     env.cancelAnimationFrame(frame); frame = 0;
-    visibility.disconnect(); intersection.disconnect();
+    unwatchLightingBody(schedule); intersection.disconnect();
     if (typeof env.document.removeEventListener === 'function') env.document.removeEventListener('visibilitychange', schedule);
     surface.removeEventListener('pointerenter', enter);
     surface.removeEventListener('pointerdown', down);
@@ -414,6 +442,7 @@ function renderCardMaterials(m, effects = null) {
     const patId = `${prefix}-pat-${i}`;
     let layerEffects = null;
     if (effects) {
+      effects.idle ||= [];
       layerEffects = [];
       layerEffects.idle = effects.idle;
     }

@@ -1923,6 +1923,38 @@ void main() {
       if (!points || !points.length || fade <= 0.005 || contextLost) return;
       const bFlag = isBurn ? 1 : 0;
       const hFlag = hardEdge ? 1 : 0;
+      if (points.length >= 2) {
+        const wKey = Math.round(widthAt(points[0]) * 8);
+        let mesh = points._ribbonMesh;
+        if (!mesh || points._ribbonLen !== points.length || points._ribbonBurn !== bFlag || points._ribbonWKey !== wKey) {
+          const verts = [];
+          emitSoftRibbonTriangles(points, widthAt, poly => {
+            if (poly.length < 3) return;
+            const v0 = poly[0];
+            for (let i = 1; i + 1 < poly.length; i++) {
+              const v1 = poly[i], v2 = poly[i + 1];
+              verts.push(
+                v0.x, v0.y, v0.u, v0.v, v0.s, v0.p, v0.sp, v0.h,
+                v1.x, v1.y, v1.u, v1.v, v1.s, v1.p, v1.sp, v1.h,
+                v2.x, v2.y, v2.u, v2.v, v2.s, v2.p, v2.sp, v2.h
+              );
+            }
+          }, paceAt, speedAt, heatAt);
+          mesh = new Float32Array(verts);
+          points._ribbonMesh = mesh;
+          points._ribbonLen = points.length;
+          points._ribbonBurn = bFlag;
+          points._ribbonWKey = wKey;
+        }
+        const vertCount = mesh.length / 8;
+        if (vertCount > 0) {
+          ensureSpace(vertCount);
+          for (let i = 0; i < mesh.length; i += 8) {
+            pushVert(mesh[i], mesh[i + 1], mesh[i + 2], mesh[i + 3], mesh[i + 4], mesh[i + 5], mesh[i + 6], mesh[i + 7], 5, bFlag, fade, hFlag, currentClip, 0);
+          }
+        }
+        return;
+      }
       emitSoftRibbonTriangles(points, widthAt, poly => {
         if (poly.length < 3) return;
         ensureSpace((poly.length - 2) * 3);

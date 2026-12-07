@@ -127,7 +127,7 @@ function bakePatternTile(key, width, height, populate, onReady) {
 function attachBakedPattern(defs, patternId, cacheKey, width, height, populate) {
   const pat = svgNode('pattern', { id: patternId, patternUnits: 'userSpaceOnUse', width, height });
   const url = bakePatternTile(cacheKey, width, height, populate, readyUrl => {
-    if (typeof pat.replaceChildren === 'function' && pat.isConnected) {
+    if (typeof pat.replaceChildren === 'function') {
       pat.replaceChildren(svgNode('image', { width, height, href: readyUrl }));
     }
   });

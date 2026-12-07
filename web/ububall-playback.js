@@ -1038,12 +1038,29 @@
   }
 
   function createFrameLoop(deps = {}) {
-    const { state, fn, $, getPerf, getRaf } = makeLookup(deps);
+    const { state, fn, $, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
     const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const postGoalState = { steps: 0, onTick: null };
+    let rafPending = false;
+    const scheduleFrame = () => {
+      if (rafPending) return;
+      const raf = getRaf();
+      if (!raf) return;
+      rafPending = true;
+      raf(frame);
+    };
+    const wakeFrame = () => {
+      if (!rafPending) scheduleFrame();
+    };
+    const doc = getDoc(), win = getWin();
+    doc?.addEventListener?.('visibilitychange', wakeFrame);
+    win?.addEventListener?.('ubu:screen', wakeFrame);
+    win?.addEventListener?.('pointerdown', wakeFrame, { passive: true });
+    win?.addEventListener?.('keydown', wakeFrame, { passive: true });
 
     function frame(time) {
+      rafPending = false;
       const P = getP(), ububallMatch = getMatch();
       const delta = state.lastTime ? Math.min(1 / 15, Math.max(0, (time - state.lastTime) / 1000)) : 0;
       state.lastTime = time;
@@ -1158,10 +1175,12 @@
       }
       if (state.firstTurnStep !== null) fn('animateFirstTurnGuide')(time, active);
       fn('flushMeters')();
-      getRaf()?.(frame);
+      const canSleep = !active && !state.online?.active && !state.dragDirty && state.firstTurnStep === null &&
+        (Boolean(getDoc()?.hidden) || state.shot === 'mint' || state.shot === 'collection');
+      if (!canSleep) scheduleFrame();
     }
 
-    return { postGoalState, frame };
+    return { postGoalState, frame, wakeFrame };
   }
 
   function createSummaryController(deps = {}) {
