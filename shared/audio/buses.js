@@ -208,7 +208,8 @@ function getAudioContext(force = false) {
     sharedContext = new AudioCtx();
     setupAudioBuses(sharedContext);
   }
-  if (sharedContext.state === 'suspended') {
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  if (!hidden && (sharedContext.state === 'suspended' || sharedContext.state === 'interrupted')) {
     sharedContext.resume().catch(() => {});
   }
   return sharedContext;

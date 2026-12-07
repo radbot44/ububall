@@ -250,8 +250,8 @@
     try {
       const data = await ubuStarter.claim(kind);
       pack = await readPack(data.certificates);
-      savePack();
       persisted = true;
+      try { savePack(); } catch {}
       await view.scene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
       const emergeFrom = capturePackEmergence(view.scene, view.button.querySelector('canvas'), pack.items.length);
       view.host.hidden = true;

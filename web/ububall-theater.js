@@ -144,8 +144,8 @@
     const stripPresentation = deps.stripPresentation ?? pb?.stripPresentation ?? pbGlobal?.stripPresentation;
     const transformSimSeat = deps.transformSimSeat ?? pb?.transformSimSeat ?? pbGlobal?.transformSimSeat;
     const viewFouls = deps.viewFouls ?? act.viewFouls ?? (pb?.viewFouls
-      ? (pb.viewFouls.length >= 3 ? (f, seat) => pb.viewFouls(ububallMatch, f, seat) : pb.viewFouls)
-      : (f, seat) => pbGlobal?.viewFouls(ububallMatch, f, seat));
+      ? (pb.viewFouls.length >= 3 ? (f, seat, layout) => pb.viewFouls(ububallMatch, f, seat, layout) : pb.viewFouls)
+      : (f, seat, layout) => pbGlobal?.viewFouls(ububallMatch, f, seat, layout));
     const runPlaybackTicks = deps.runPlaybackTicks ?? pb?.runPlaybackTicks ?? act.runPlaybackTicks;
     const syncViewBodies = deps.syncViewBodies ?? pb?.syncViewBodies ?? act.syncViewBodies;
 
@@ -553,7 +553,8 @@
       document.body.classList.toggle('classic-match', classicMode());
       showMode(fieldView.rules);
       fieldView.entries = onlineOrder(replay.ubus, seat, layout).map((u, i) => replayEntry(u, i, Boolean(replay.anonymous), viewLeft));
-      const nextStats = fieldView.entries.map(entry => classicMode() ? normalStats() : { ...entry.model.stats });
+      const equalStats = replay.rules?.settings?.stats?.mode === 'equal';
+      const nextStats = fieldView.entries.map(entry => equalStats ? normalStats() : { ...entry.model.stats });
       $('home-label').textContent = names[0];
       $('opponent-label').textContent = names[1];
       $('opponent-heading').textContent = `${names[1]}'s team`;
@@ -1056,6 +1057,7 @@
         delete b.meterTick;
         if (i < layout.skaters) {
           b.personality = entries[i]?.model?.personality;
+          if (th.replay.anonymous && entries[i]?.label) b.name = entries[i].label;
           const rawSuper = entries[i]?.equippedSuper;
           const sObj = classicMode() ? null : (rawSuper
             ? (rawSuper.bonusTicks !== undefined ? rawSuper : { ...rawSuper, ...(P.superMastery ? P.superMastery(entries[i]?.model?.supers, rawSuper.id) : {}) })

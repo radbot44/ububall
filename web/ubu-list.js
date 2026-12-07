@@ -731,12 +731,16 @@
         if (main.getAttribute('aria-label') !== label) main.setAttribute('aria-label', label);
       }
     }
+    let lastViewSig = '';
     function render() {
       if (paused?.()) { stale = true; return; }
       stale = false;
       const all = [...items.values()].filter(item => !hidden?.(item) && !(pick && item.pending));
       allView = view(all, state);
-      limit = sentinelObserver ? BATCH : allView.length;
+      const viewSig = `${state.query || ''}\0${state.sort || ''}\0${state.onlyFavorites ? 1 : 0}\0${state.onlyCharged ? 1 : 0}`;
+      const sameView = viewSig === lastViewSig;
+      lastViewSig = viewSig;
+      limit = sentinelObserver ? (sameView ? Math.max(BATCH, Math.min(limit || BATCH, allView.length)) : BATCH) : allView.length;
       const key = chipKey(state, parseQuery(state.query));
       visible = allView.slice(0, limit).map(tile);
       for (const entry of visible) syncTile(entry, key);

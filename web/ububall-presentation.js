@@ -5252,7 +5252,7 @@
 
     function drawSceneWebGL(gpu, view, fx, phase, playback, fieldPlans, width, height, isCollectionPortrait, colors) {
       const { primary, text, home, away, border, surface, background } = colors;
-      const pxScale = Math.max(0.5, Math.min(4, (view.videoFrame ? view.videoFrame.width / view.videoFrame.logW : (width || 1000) / 1000)));
+      const pxScale = Math.max(0.5, Math.min(4, (view.videoFrame ? view.videoFrame.width / view.videoFrame.logW : (width || 1000) / (shownRink().frame.w || 1000))));
       const noBlur = Boolean(bench?.flags.noGlowBlur);
       const reduced = isReducedMotion();
       const skaters = getSkaters();
@@ -5497,7 +5497,7 @@
         gpu.drawTexture('rinkSurface', fx.rinkCache.layer, rk.frame.x, rk.frame.y, rk.frame.w, rk.frame.h, 1, 0, fx.rinkCache.gen || 1);
       }
 
-      if (view.castHidden) {
+      if (view.castHidden && !view.exporting) {
         gpu.endFrame();
         return { width, height, colors };
       }
@@ -7238,7 +7238,7 @@
       setFrameTransform(view.ctx, width, height, shownRink().frame); clearFrame(view.ctx);
       fx.rinkCache = drawRinkLayer(view.ctx, width, height, shownRink(), colors, rinkLogo, fx.rinkCache, doc);
       // The ice stands empty while the cast is away (the team setup shot).
-      if (view.castHidden) return;
+      if (view.castHidden && !view.exporting) return;
       drawFieldUnder(colors);
       if (!view.field) drawFoulFocus(text);
       if (phase === 'plan') {
