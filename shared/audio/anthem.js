@@ -96,16 +96,26 @@ function createFanfareChain(ctx, stageIndex = 0) {
     return node;
   };
   const lead = part(0.7), pad = part(1), percussion = part(0);
-  let disconnected = false, releaseGuard = null;
+  const offline = isOfflineContext(ctx);
+  let disconnected = false, silenced = false, releaseGuard = null;
   const disconnectAll = () => {
     if (disconnected) return;
     disconnected = true;
-    if (releaseGuard) { try { releaseGuard.disconnect(); } catch {} releaseGuard = null; }
+    if (releaseGuard) {
+      releaseGuard.onended = null;
+      try { releaseGuard.disconnect(); } catch {}
+      releaseGuard = null;
+    }
     for (const n of chainNodes) { try { n.disconnect(); } catch {} }
   };
   const disconnectAfter = seconds => {
     if (disconnected) return;
-    if (releaseGuard) { try { releaseGuard.stop(); releaseGuard.disconnect(); } catch {} releaseGuard = null; }
+    if (releaseGuard) {
+      releaseGuard.onended = null;
+      try { releaseGuard.stop(); releaseGuard.disconnect(); } catch {}
+      releaseGuard = null;
+    }
+    if (offline) return;
     if (typeof ctx.createConstantSource === 'function') {
       const timer = ctx.createConstantSource();
       timer.offset.value = 0;
@@ -114,15 +124,17 @@ function createFanfareChain(ctx, stageIndex = 0) {
       timer.start(ctx.currentTime);
       timer.stop(ctx.currentTime + Math.max(0.01, seconds));
       releaseGuard = timer;
-    } else if (!isOfflineContext(ctx)) {
+    } else {
       setTimeout(disconnectAll, Math.max(10, seconds * 1000));
     }
   };
   // Stopping fades the whole chain out in 30 ms, so the reverb tail ends with the notes.
   input.silence = () => {
+    if (silenced) return;
+    silenced = true;
     const now = ctx.currentTime;
     master.gain.cancelScheduledValues(now);
-    master.gain.setValueAtTime(master.gain.value, now);
+    master.gain.setValueAtTime(offline ? initialGain : master.gain.value, now);
     master.gain.linearRampToValueAtTime(0, now + 0.03);
     disconnectAfter(0.05);
   };
@@ -137,7 +149,12 @@ const FANFARE_LEVELS = [1, 1, 0.9, 0.9, 0.8, 0.9, 0.9, 1, 1, 1, 1, 0.85, 1, 0.8,
 // without changing chord pitch classes. Bounded register prevents drift over long loops.
 
 function playFanfare(voice, customCtx = null, onNoteCallback = null, options = {}) {
-  stopAll();
+  const offline = isOfflineContext(customCtx);
+  if (!offline) stopAll();
+  else {
+    const prev = getActivePlayback();
+    if (prev) { prev.stop(); setActivePlayback(null); }
+  }
   const ctx = customCtx || getAudioContext();
   if (!ctx) return { stop() {} };
 
@@ -347,12 +364,17 @@ function playFanfare(voice, customCtx = null, onNoteCallback = null, options = {
     }
   }
 
+  let stopped = false;
   const handle = {
     stop() {
+      if (stopped) return;
+      stopped = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
-      for (const node of activeNodes) node.stop();
-      activeNodes.length = 0;
+      if (!offline) {
+        for (const node of activeNodes) node.stop();
+        activeNodes.length = 0;
+      }
       master.silence();
       if (!finished && typeof onNoteCallback === 'function') onNoteCallback(-1, null);
       finished = true;

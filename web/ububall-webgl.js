@@ -1925,8 +1925,14 @@ void main() {
       const hFlag = hardEdge ? 1 : 0;
       if (points.length >= 2) {
         const wKey = Math.round(widthAt(points[0]) * 8);
+        let anyHot = false;
+        if (heatAt) {
+          for (let i = 0; i < points.length; i++) {
+            if (heatAt(points[i]) > 0) { anyHot = true; break; }
+          }
+        }
         let mesh = points._ribbonMesh;
-        if (!mesh || points._ribbonLen !== points.length || points._ribbonBurn !== bFlag || points._ribbonWKey !== wKey) {
+        if (!mesh || points._ribbonLen !== points.length || points._ribbonBurn !== bFlag || points._ribbonWKey !== wKey || anyHot || points._ribbonHot) {
           const verts = [];
           emitSoftRibbonTriangles(points, widthAt, poly => {
             if (poly.length < 3) return;
@@ -1945,6 +1951,7 @@ void main() {
           points._ribbonLen = points.length;
           points._ribbonBurn = bFlag;
           points._ribbonWKey = wKey;
+          points._ribbonHot = anyHot;
         }
         const vertCount = mesh.length / 8;
         if (vertCount > 0) {

@@ -2068,9 +2068,9 @@
       const moving = isMoving();
       if (moving) for (const s of fieldFx.skids) s.age += dt;
       for (let i = fieldFx.skids.length - 1; i >= 0; i--) if (fieldFx.skids[i].age >= SKID_LIFE) fieldFx.skids.splice(i, 1);
-      if (moving) {
-        for (const s of fieldFx.burns) {
-          s.age += dt;
+      for (const s of fieldFx.burns) {
+        if (moving) s.age += dt;
+        if (dt > 0) {
           if (s.poof) {
             if (s.heat > 0) s.heat = Math.max(0, s.heat - dt * emberCoolRateForSpeed(s.speed ?? 0));
           } else if (s.points) {
