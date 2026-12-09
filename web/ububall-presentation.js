@@ -1016,6 +1016,7 @@
       getTheater = () => s?.theater ?? null,
       getPhase = () => s ? (s.cast ? 'cast' : (s.phase ?? 'play')) : 'play',
       getPlans = () => s?.plans ?? [],
+      getRevealStart = () => s?.reveal?.start ?? null,
       getSelected = () => s?.selected ?? 0,
       getTurn = () => s?.turn ?? 1,
       getElapsed = () => s?.elapsed ?? 0,
@@ -4051,6 +4052,14 @@
 
     const GUARD_TOGGLE_MS = 160;
 
+    // Launch reveal: each arrow grows out of its ubu over the first moments, all at once.
+    const REVEAL_GROW_MS = 260;
+    function revealPlan(plan, phase) {
+      const start = getRevealStart();
+      if (phase !== 'reveal' || start == null || isReducedMotion()) return plan;
+      const t = Math.min(1, Math.max(0, (clockNow() - start) / REVEAL_GROW_MS));
+      return { ...plan, power: plan.power * (1 - (1 - t) ** 3) };
+    }
     function pruneGuardSetTimes(fx = getEffects(), nowMs = clockNow(), phase = getPhase(), fieldPlans = getPlans()) {
       if (!fx?.guardSetTimes?.size) return false;
       if (phase !== 'plan' || isReducedMotion()) {
@@ -6178,7 +6187,7 @@
           if (draft > 0.22) drawTailgateConeWebGL(b, draft);
         }
 
-        const showGuard = (inAction && b.guarding) || (phase === 'plan' && fieldPlans?.[i]?.guard);
+        const showGuard = (inAction && b.guarding) || ((phase === 'plan' || phase === 'reveal') && fieldPlans?.[i]?.guard);
         const shrinkGuard = !showGuard && phase === 'plan' && !reduced ? fx?.guardSetTimes?.get?.(i) : null;
         if (showGuard || (shrinkGuard && !shrinkGuard.on)) {
           const iron = showGuard
@@ -6232,7 +6241,7 @@
             }
           }
         }
-        if (fieldPlans[i] && phase === 'plan') drawImpulseWebGL(b, fieldPlans[i], b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulseWebGL(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
       });
 
       // Second pass over skater head-top indicators (daze swirl & stun stars) so adjacent skaters never cover them
@@ -7504,7 +7513,7 @@
           const draft = P.tailgateFactor ? P.tailgateFactor(view.bodies, b) : 0;
           if (draft > 0.22) drawTailgateCone(b, draft);
         }
-        const showGuard = (inAction && b.guarding) || (phase === 'plan' && fieldPlans?.[i]?.guard);
+        const showGuard = (inAction && b.guarding) || ((phase === 'plan' || phase === 'reveal') && fieldPlans?.[i]?.guard);
         const shrinkGuard = !showGuard && phase === 'plan' && !reduced2D ? fx?.guardSetTimes?.get?.(i) : null;
         if (showGuard || (shrinkGuard && !shrinkGuard.on)) {
           const iron = showGuard
@@ -7607,7 +7616,7 @@
             view.ctx.restore();
           }
         }
-        if (fieldPlans[i] && phase === 'plan') drawImpulse(b, fieldPlans[i], b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulse(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         if (view.field || !skaters[i] || bench?.flags.noDomSkaters) return;
         const style = skaters[i].style, f = shownRink().frame;
         const wPct = b.radius * 200 / f.w + '%';

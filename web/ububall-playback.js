@@ -185,11 +185,11 @@
       state.guide = guide;
     });
     defineSessionMethod(state, 'takeOverFromReplay', (
-      { roster, cpuTeam, side = 0, hotseat = false, names = null, leftCount, simBodies, scores, turn, fouls, roundTurns, recording, progress },
+      { roster, otherTeam, side = 0, hotseat = false, names = null, leftCount, simBodies, scores, turn, fouls, roundTurns, recording, progress },
       { ububallMatch, syncViewBodies } = {}
     ) => {
       state.roster = roster;
-      if (cpuTeam) state.cpuTeam = cpuTeam;
+      if (otherTeam) state.otherTeam = otherTeam;
       state.hotseat = Boolean(hotseat);
       state.hotseatNames = hotseat ? names : null;
       state.locked = [];
@@ -260,7 +260,7 @@
       visibleRinkHeight: 600,
       roster: [],
       draft: [],
-      cpuTeam: [],
+      otherTeam: [],
       simBodies: [],
       // One plan per skater in shown order; see setPlayers for who plans which.
       plans: [],
@@ -1270,8 +1270,8 @@
       $('summary-honours').textContent = s && s.game.winner == null ? (s.left?.some(Boolean) ? 'Opponent left' : 'Won by forfeit') :
         [h.comeback && 'Comeback from 3 down!', h.shutout && 'Shutout!'].filter(Boolean).join(' ');
       $('summary-mvp').textContent = mvp === null ? 'No MVP awarded' : `MVP · ${state.fieldView.entries[mvp].model.parts.fullName}`;
+      // Local matches offer Rematch (same teams, rules, sides and names) beside New match.
       $('summary-play-again').hidden = Boolean(s);
-      $('summary-rematch').hidden = !s;
       if (s) fn('updateRematch')(s);
       else $('summary-rematch-status').textContent = '';
       summary.showModal();
@@ -1441,6 +1441,13 @@
     const sw = Math.max(0, (x1 - x0) * scaleX);
     const sh = Math.max(0, (y1 - y0) * scaleY);
     return { cssW, cssH, focusX, focusY, x0, y0, x1, y1, sx, sy, sw, sh, radius, zoom };
+  }
+
+  // Turns a screen point or vector by `deg` (exact at quarter turns). Tabletop's turned controls read pointer
+  // movement in the planner's frame: turnPoint(dx, dy, -turn) on the way in, turnPoint(x, y, turn) back out.
+  function turnPoint(x, y, deg) {
+    const r = deg * Math.PI / 180, c = Math.round(Math.cos(r) * 1e9) / 1e9, s = Math.round(Math.sin(r) * 1e9) / 1e9;
+    return { x: x * c - y * s, y: x * s + y * c };
   }
 
   function computeTouchAimLift({ active, dragMode, arrowScreenY, clientY, maxOffsetPx = 52 } = {}) {
@@ -2150,7 +2157,7 @@
         state.roster = saved.roster.map(restoreFn);
         state.draft = [...state.roster];
         state.fieldView.entries = saved.teamEntries.map(restoreFn);
-        state.cpuTeam = side ? state.fieldView.entries.slice(0, L.counts[0]) : state.fieldView.entries.slice(L.counts[0], L.skaters);
+        state.otherTeam = side ? state.fieldView.entries.slice(0, L.counts[0]) : state.fieldView.entries.slice(L.counts[0], L.skaters);
         setPlayers(state, players, L.counts[0], L.skaters, saved.players ? saved.planner ?? null : undefined);
         state.hotseat = players.filter(p => p.kind === 'human').length > 1;
         state.hotseatNames = state.hotseat ? [0, 1].map(team => players.find(p => p.team === team)?.name) : null;
@@ -2242,34 +2249,35 @@
       }
     }
 
-    function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null } = {}) {
+    // A rematch passes the finished match's rules and side; otherwise they come from the match settings.
+    function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null, rules = null, side: keepSide = null } = {}) {
       const ububallReplay = getReplayMod();
       fn('clearReplayViewer')();
       state.authoritativeBodies = null;
       fn('endGoalReplay')();
       state.playSegments = [];
       saveRecording();
-      state.fieldView.mode = state.cpuMode;
+      state.fieldView.mode = rules ? getMatch().builtInId(rules) : state.cpuMode;
       // Custom rules from New match, otherwise the chosen mode's built-in ones.
-      state.fieldView.rules = state.cpuRules ?? getRules().builtIn(state.cpuMode);
+      state.fieldView.rules = rules ?? state.cpuRules ?? getRules().builtIn(state.cpuMode);
       getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
       const L = layoutOf(state.fieldView.rules);
       const doc = getDoc();
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
       fn('showMode')(state.fieldView.rules);
       // The player's team takes their side (Saffron on the left or Amethyst on the right); the CPU the other.
-      // In hot-seat the first team is Saffron's and the other (cpuTeam) Amethyst's.
+      // otherTeam is the team across from the roster: the CPU's, or Amethyst's in hot-seat.
       if (standby) state.hotseat = false;
       const hotseat = !state.demo && state.hotseat;
-      const side = state.demo || hotseat ? 0 : state.playSide ? 1 : 0, cpuCount = L.counts[1 - side];
+      const side = state.demo || hotseat ? 0 : (keepSide ?? state.playSide) ? 1 : 0, cpuCount = L.counts[1 - side];
       const homeTeam = fn('fitRoster')(team, L.counts[side]);
-      const candidates = opponents ?? ((state.cpuRules || hotseat) && state.cpuTeam?.length >= cpuCount ? state.cpuTeam : null);
+      const candidates = opponents ?? ((state.cpuRules || hotseat) && state.otherTeam?.length >= cpuCount ? state.otherTeam : null);
       const makeOpponents = () => fn('starterEntries')('cpu', 'CPU ubu', cpuCount);
-      state.cpuTeam = candidates ? candidates.slice(0, cpuCount) : makeOpponents();
+      state.otherTeam = candidates ? candidates.slice(0, cpuCount) : makeOpponents();
       fn('stopFanfare')();
       fn('gameAudio')()?.stop?.();
       state.roster = [...homeTeam];
-      state.fieldView.entries = side ? [...state.cpuTeam, ...state.roster] : [...state.roster, ...state.cpuTeam];
+      state.fieldView.entries = side ? [...state.otherTeam, ...state.roster] : [...state.roster, ...state.otherTeam];
       const normalStats = fn('normalStats');
       state.stats = state.fieldView.entries.map(entry => getMatch().equalStats(state.fieldView.rules) ? normalStats() : { ...(entry.model.stats || normalStats()) });
       state.fieldView.bodies = kickoff(true);
@@ -2809,6 +2817,8 @@
     const getReducedMotion = () => deps.reducedMotion ?? state.reducedMotion ?? { matches: false };
     const getLoc = () => deps.location ?? getWin()?.location ?? root.location;
     const getHistory = () => deps.history ?? getWin()?.history ?? root.history;
+    // Tabletop: the controls face the planner (turned 90°, 180° or -90°), so up and right on screen turn with them.
+    const uiTurn = () => { const body = getDoc()?.body; return body?.classList?.contains?.('tabletop') ? Number(body.dataset?.tabletopTurn) || 0 : 0; };
     const getMatchMedia = () => deps.matchMedia ?? getWin()?.matchMedia?.bind?.(getWin()) ?? root.matchMedia;
     const getStorage = () => deps.localStorage ?? getWin()?.localStorage ?? root.localStorage;
     const getScrollTo = () => deps.scrollTo ?? getWin()?.scrollTo?.bind?.(getWin()) ?? root.scrollTo;
@@ -3667,12 +3677,17 @@
       const bounds = arenaRect && arenaRect.width > 0 && arenaRect.height > 0
         ? arenaRect
         : { left: 0, top: 0, right: vw, bottom: vh };
-      const layout = computeAimLoupeLayout({
-        pointerX: state.dragClient.x,
-        pointerY: state.dragClient.y,
-        diameter,
-        bounds
-      });
+      // In tabletop the loupe sits above the finger as the planner sees it: lay it out in their frame, then turn back.
+      const turn = uiTurn();
+      let layout;
+      if (turn) {
+        const cx = (bounds.left + bounds.right) / 2, cy = (bounds.top + bounds.bottom) / 2;
+        const half = turnPoint((bounds.right - bounds.left) / 2, (bounds.bottom - bounds.top) / 2, -turn);
+        const hw = Math.abs(half.x), hh = Math.abs(half.y), local = turnPoint(state.dragClient.x - cx, state.dragClient.y - cy, -turn);
+        const lv = computeAimLoupeLayout({ pointerX: local.x, pointerY: local.y, diameter, bounds: { left: -hw, right: hw, top: -hh, bottom: hh } });
+        const centre = turnPoint(lv.cx, lv.cy, turn);
+        layout = { ...lv, cx: centre.x + cx, cy: centre.y + cy, left: centre.x + cx - lv.radius, top: centre.y + cy - lv.radius, angle: lv.angle + turn * Math.PI / 180 };
+      } else layout = computeAimLoupeLayout({ pointerX: state.dragClient.x, pointerY: state.dragClient.y, diameter, bounds });
 
       const xf = `translate3d(${Math.round(layout.left)}px, ${Math.round(layout.top)}px, 0)`;
       if (loupe.style) {
@@ -3804,6 +3819,7 @@
       state.spinDrag = {
         id: event.pointerId,
         startX: event.clientX,
+        startY: event.clientY,
         startSpin: plan.spin || 0,
         target: captureEl || null
       };
@@ -3824,7 +3840,7 @@
       plan.spin = computeSecondFingerSpin({
         startSpin: state.spinDrag.startSpin,
         startX: state.spinDrag.startX,
-        clientX: event.clientX,
+        clientX: state.spinDrag.startX + turnPoint(event.clientX - state.spinDrag.startX, event.clientY - (state.spinDrag.startY ?? event.clientY), -uiTurn()).x,
         spanPx: TOUCH_SPIN_SPAN_PX * scale,
         zeroSnap: 0.03
       });
@@ -3886,18 +3902,20 @@
         state.dragPointerType = event.pointerType || '';
         state.dragMoved = false;
         state.dragMaxTravel = 0;
-        let arrowScreenY;
+        let arrowScreen = null;
         if (state.dragMode === 'arrow') {
           const viewBodies = state.fieldView.bodies || [];
           const arrow = fn('impulseGeometry')(viewBodies[state.selected], state.plans[state.selected]);
           state.arrowGrab = { x: p.x - arrow.x, y: p.y - arrow.y, distance: arrow.distance, power: state.plans[state.selected].power };
-          arrowScreenY = screenPoint(arrow).y;
+          arrowScreen = screenPoint(arrow);
         }
+        // Measured in the planner's frame, so the lift goes up from where they sit.
+        const turn = uiTurn();
         state.dragLiftPx = computeTouchAimLift({
           active: usesTouchAimOffset(state.dragPointerType),
           dragMode: state.dragMode,
-          arrowScreenY,
-          clientY: event.clientY,
+          arrowScreenY: arrowScreen ? turnPoint(arrowScreen.x, arrowScreen.y, -turn).y : undefined,
+          clientY: turnPoint(event.clientX, event.clientY, -turn).y,
           maxOffsetPx: TOUCH_AIM_OFFSET_PX * scale
         });
         canvas.setPointerCapture?.(state.drag);
@@ -3929,13 +3947,15 @@
         state.dragClient = { x: event.clientX, y: event.clientY };
         if (!state.dragPointerType && event.pointerType) state.dragPointerType = event.pointerType;
         state.plans[state.selected].guard = false;
+        const turn = uiTurn(), seen = turnPoint(event.clientX, event.clientY, -turn);
         const offsetPt = applyTouchAimOffset({
-          clientX: event.clientX,
-          clientY: event.clientY,
+          clientX: seen.x,
+          clientY: seen.y,
           liftPx: state.dragLiftPx || 0,
           maxTravel: state.dragMaxTravel,
           rampDistance: 36 * scale
         });
+        Object.assign(offsetPt, ((p2) => ({ clientX: p2.x, clientY: p2.y }))(turnPoint(offsetPt.clientX, offsetPt.clientY, turn)));
         const ap = offsetPt.lift > 0 ? point(offsetPt) : p;
         const impFn = fn('impulseGeometry');
         if (state.dragMode === 'arrow') {
@@ -4306,6 +4326,9 @@
       const qSignIn = $('quick-play-signin');
       if (qSignIn) qSignIn.hidden = Boolean(active || fn('signedIn')());
       const { mode, level, team } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
+      // The home team panel wears the colour of the side last played against the CPU.
+      const homeTeam = $('home-team');
+      if (homeTeam) homeTeam.dataset.side = String(state.lastCpuSetup?.side ? 1 : 0);
       if (qSetup) {
         const levelLabel = level === 'ballistic' && !state.ballisticAvailable ? 'Choose CPU' : level[0].toUpperCase() + level.slice(1);
         qSetup.textContent = [state.lastCpuSetup?.rules ? ububallMatch.rulesName(state.lastCpuSetup.rules) : ububallMatch.modeName(mode), levelLabel,

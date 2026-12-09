@@ -1321,7 +1321,7 @@
       });
       onPlayFromHereState?.({
         roster: nextRoster,
-        cpuTeam: side ? left : right,
+        otherTeam: side ? left : right,
         side,
         hotseat,
         names: hotseat ? hotseatNames : null,

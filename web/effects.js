@@ -82,6 +82,24 @@
           }
         },
         {
+          id: 'launch-reveal',
+          title: 'Launch Reveal',
+          when: 'A local match launches (hot-seat or vs CPU, not Pulse rounds): `revealPlans` holds the `reveal` phase for 1 s before the turn plays.',
+          visual: 'Every planned arrow on both teams grows out of its ubu at once over 260 ms (`revealPlan`), with guards and armed supers shown, like cards turned over together. Reduced motion shows the arrows at full length.',
+          duration: 3.2,
+          run: ctx => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            [[0.1, 0.9], [-0.35, 0.7], [0.4, 0.8], [Math.PI - 0.2, 0.85], [Math.PI + 0.3, 0.6], [Math.PI, 0]].forEach(([angle, power], i) => {
+              ctx.plans[i] = { angle, power, spin: 0, guard: i === 5 };
+            });
+            let step = 0;
+            ctx.setPlanDriver(t => {
+              if (step === 0 && t >= 0.5) { step = 1; ctx.reveal(); }
+              else if (step === 1 && t >= 1.5) { step = 2; ctx.setPlanDriver(null); ctx.launchPlans(ctx.plans); }
+            });
+          }
+        },
+        {
           id: 'plan-aim-coil',
           title: 'Loaded Shot Coil & Guard Plant',
           when: 'Dragging outward to load a shot (`aimCoilPose`) or tapping to plant Guard (`triggerGuardToggle`, `playGuardToggle`). Try dragging or tapping any home ubu directly on the rink!',
@@ -1952,6 +1970,7 @@
     let scores = [0, 0];
     let turn = 1;
     let phase = 'plan';
+    let revealStart = null;
     let elapsed = 0;
     let accumulator = 0;
     let matchTicks = 0;
@@ -2000,7 +2019,8 @@
       getView: () => view,
       getEffects: () => fx,
       getPhase: () => phase,
-      getPlans: () => plans.slice(0, 3), // The catalog plans Saffron; Amethyst's plans stay unseen.
+      getPlans: () => phase === 'reveal' ? plans : plans.slice(0, 3), // The catalog plans Saffron; Amethyst's show only at a reveal.
+      getRevealStart: () => revealStart,
       getSelected: () => selected,
       getTurn: () => turn,
       getElapsed: () => elapsed,
@@ -2170,7 +2190,7 @@
       $('home-score').textContent = String(scores[0]);
       $('away-score').textContent = String(scores[1]);
       $('turn-label').textContent = String(turn);
-      $('phase').textContent = goalReplay ? 'Replay' : phase === 'plan' ? 'Plan' : phase === 'goal' ? 'Goal' : 'In play';
+      $('phase').textContent = goalReplay ? 'Replay' : phase === 'plan' ? 'Plan' : phase === 'reveal' ? 'Reveal' : phase === 'goal' ? 'Goal' : 'In play';
       $('btn-launch-plan').hidden = phase !== 'plan' || Boolean(goalReplay);
     }
 
@@ -2650,6 +2670,7 @@
       view.rules = ububallRules.builtIn(mode);
       showModeTags(mode);
       phase = nextPhase;
+      revealStart = null;
       elapsed = 0;
       accumulator = 0;
       scenarioElapsed = 0;
@@ -2925,6 +2946,7 @@
       runStageMint,
       after: (sec, fn) => timedCallbacks.push({ at: sec, fn }),
       setPlanDriver: fn => { planDriver = typeof fn === 'function' ? fn : null; },
+      reveal: () => { phase = 'reveal'; revealStart = clockMs; syncScorebug(); },
       playTimedSizzle(seconds = 1.5) {
         const a = activeAudio();
         if (!a) return;
@@ -3385,7 +3407,7 @@
         const frozenByHitStop = clockMs < hitStopUntil;
         const simDt = frozenByHitStop ? 0 : scaledDt;
 
-        if (phase === 'plan' && planDriver && !draggingPlan) {
+        if ((phase === 'plan' || phase === 'reveal') && planDriver && !draggingPlan) {
           planDriver(scenarioElapsed, rawDt * speedMultiplier);
         }
         presenter.updatePopups(rawDt * speedMultiplier);

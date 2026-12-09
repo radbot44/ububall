@@ -82,6 +82,7 @@
       <symbol id="icon-wood" viewBox="0 0 24 24"><path d="M6 5.5a6 2.5 0 1 0 12 0a6 2.5 0 1 0 -12 0" /><path d="M18 5.5v4.626a1.415 1.415 0 0 1 1.683 2.18l-.097 .108l-1.586 1.586v4c0 1.61 -2.54 2.925 -5.725 3l-.275 0c-3.314 0 -6 -1.343 -6 -3v-2l-1.586 -1.586a1.414 1.414 0 0 1 1.586 -2.287v-6.627" /><path d="M10 12.5v1.5" /><path d="M14 16v1" /></symbol>
       <symbol id="icon-grip-vertical" viewBox="0 0 24 24"><path d="M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M8 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M14 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M14 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /><path d="M14 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /></symbol>
       <symbol id="icon-tools" viewBox="0 0 24 24"><path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" /><path d="M14.5 5.5l4 4" /><path d="M12 8l-5 -5l-4 4l5 5" /><path d="M7 8l-1.5 1.5" /><path d="M16 12l5 5l-4 4l-5 -5" /><path d="M16 17l-1.5 1.5" /></symbol>
+      <symbol id="icon-picnic-table" viewBox="0 0 24 24"><path d="M16 7l2 9m-10 -9l-2 9m-1 -9h14m2 5h-18" /></symbol>
     </defs>
   </svg>
   <header class="site-header">
@@ -141,7 +142,7 @@
       </div>
       <button id="online-open" type="button"><span id="online-open-label">Play online</span><small id="online-open-note">Play with friends or find a match</small></button>
     </div>
-    <div class="home-team">
+    <div id="home-team" class="home-team">
       <div class="home-team-head"><h1 id="home-title">Your team</h1><button id="new-match" type="button">Change team</button></div>
       <div id="home-lineup" class="home-lineup"></div>
       <div id="home-pack" class="starter-pack" hidden><button class="candy-pack" type="button" aria-label="Open your signup pack"><canvas aria-hidden="true"></canvas></button></div>
@@ -199,10 +200,6 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
           <button id="match-stats" class="stadium-tool-btn" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg></button>
-          <button id="btn-rotate" class="stadium-tool-btn" type="button" aria-pressed="false" aria-label="Switch to portrait orientation" title="Switch to portrait orientation">
-            <span class="rotate-option rotate-portrait" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-portrait"/></svg><b>P</b></span>
-            <span class="rotate-option rotate-landscape" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-landscape"/></svg><b>L</b></span>
-          </button>
         </div>
         <!-- Broadcast-style scorebug: the score sits centred over the rink, the logo and rules to its left, turn and phase to its right. -->
         <div class="bug-left"><div class="bug-brand"><img src="assets/ububall-logo.svg" alt="ububall"></div><div id="mode-tags" class="bug-modes"></div></div>
@@ -212,6 +209,11 @@
         </div>
         <div class="bug-right"><div class="bug-status"><b><i class="turn-long">Turn </i><i class="turn-short">T</i><span id="turn-label">1</span></b><span id="phase">Plan</span><span id="blitz-clock" hidden></span><span id="match-progress" hidden></span><span class="bug-clock" id="clock-strip" aria-hidden="true" hidden><i></i></span></div></div>
         <div class="stadium-toolbar">
+          <button id="btn-rotate" class="stadium-tool-btn" type="button" aria-pressed="false" aria-label="Switch to portrait orientation" title="Switch to portrait orientation">
+            <span class="rotate-option rotate-portrait" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-portrait"/></svg><b>P</b></span>
+            <span class="rotate-option rotate-landscape" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-landscape"/></svg><b>L</b></span>
+          </button>
+          <button id="btn-tabletop" class="stadium-tool-btn" type="button" aria-pressed="false" aria-label="Tabletop: turn the controls to face whoever plans" title="Tabletop" hidden><svg class="icon" aria-hidden="true"><use href="#icon-picnic-table"/></svg></button>
           <button id="btn-sidebars" class="stadium-tool-btn" type="button" aria-label="Hide team sidebars" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-columns-2"/></svg></button>
           <button id="btn-fullscreen" class="stadium-tool-btn" type="button" aria-label="Enter fullscreen" title="Enter fullscreen" aria-pressed="false" hidden>
             <svg id="icon-fs-enter" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -284,9 +286,6 @@ SOFTWARE.
           </div>
           <div id="roster-slots" class="roster-slots" aria-label="Your team in kickoff formation"></div>
           <div id="field-banner" class="field-banner" role="status" aria-live="polite"></div>
-          <div id="handoff" class="handoff" role="group" aria-labelledby="handoff-title" hidden>
-            <div class="handoff-card"><strong id="handoff-title"></strong><p id="handoff-note"></p><button id="handoff-ready" class="primary" type="button"></button></div>
-          </div>
           <div class="demo-badge" aria-hidden="true">DEMO</div>
           <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" hidden><span class="demo-badge"></span></button>
           <button id="demo-play" class="demo-play" type="button" aria-label="Play vs CPU"><span class="demo-hook">3v3 turn-based hockey</span><span class="demo-cta">Click or tap to play</span></button>
@@ -326,12 +325,6 @@ SOFTWARE.
           <button id="online-forfeit" hidden>Claim forfeit</button>
         </div>
         <div class="shot-controls">
-          <div id="selected-ubu-bar" class="selected-ubu-bar" role="group" aria-label="Selected ubu">
-            <button id="selected-prev" class="icon-button selected-ubu-step" type="button" aria-label="Previous ubu"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"/></svg></button>
-            <button id="selected-ubu-pick" class="selected-ubu-pick" type="button" aria-haspopup="menu" aria-label="Choose ubu"><span id="selected-ubu-slot" class="selected-ubu-slot">1/3</span><span id="selected-ubu-name" class="selected-ubu-name"></span><svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
-            <button id="selected-next" class="icon-button selected-ubu-step" type="button" aria-label="Next ubu"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"/></svg></button>
-            <div id="selected-ubu-menu" class="selected-ubu-menu"></div>
-          </div>
           <div class="knob-row" role="group" aria-label="Shot controls"></div>
           <div class="shot-buttons">
             <button id="shot-guard" class="guard-toggle" type="button" aria-pressed="false" data-tip="Guard makes your ubu brake and brace for hits this turn."><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg>Guard</button>
@@ -416,8 +409,11 @@ SOFTWARE.
       <button id="setting-aim" class="setting" type="button" title="Switch how dragging on the rink aims a launch"><span>Aim by</span><span class="setting-pill"><span class="setting-seg" data-value="drag">Drag arrow</span><span class="setting-seg" data-value="pull">Pull back</span></span></button>
       <button id="setting-touch-aim" class="setting" type="button" title="Choose how touch aiming stays clear of your finger on phone screens"><span>Touch aim</span><span class="setting-pill"><span class="setting-seg" data-value="offset">Above</span><span class="setting-seg" data-value="magnifier">Magnifier</span><span class="setting-seg" data-value="off">Off</span></span></button>
       <button id="setting-spin" class="setting" type="button" aria-pressed="false" title="Turn the spin slider beside the selected ubu on or off"><span>Spin slider</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-      <button id="guide-moves" class="setting" type="button" aria-pressed="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-      <button id="guide-trails" class="setting" type="button" aria-pressed="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+      <div class="setting-row" role="group" aria-label="Turn arrows and trails">
+        <button id="setting-reveal" class="setting setting-stacked" type="button" aria-pressed="true" title="Show both teams' arrows for a second before each turn plays"><span>Reveal moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+        <button id="guide-moves" class="setting setting-stacked" type="button" aria-pressed="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+        <button id="guide-trails" class="setting setting-stacked" type="button" aria-pressed="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+      </div>
       <button id="setting-sidebar" class="setting" type="button"><span>Controls side</span><span class="setting-pill"><span class="setting-seg" data-value="left">Left</span><span class="setting-seg" data-value="right">Right</span></span></button>
     </div>
     <nav class="pause-links" aria-label="Leave to"><a href="/mint">Ubu Mint</a><a href="/collection">Collection</a></nav>
@@ -487,6 +483,10 @@ SOFTWARE.
     <label class="export-private"><input id="share-private" type="checkbox"><span><strong>Hide names</strong></span></label>
     <div class="export-actions"><button id="share-save" type="button">Save</button><button id="share-send" class="primary" type="button">Share</button></div>
   </dialog>
+  <!-- Hot-seat hand-over: covers the whole screen between one player's plans and the next's. -->
+  <div id="handoff" class="handoff" role="group" aria-labelledby="handoff-title" hidden>
+    <div class="handoff-card"><strong id="handoff-title"></strong><p id="handoff-note"></p><button id="handoff-ready" class="primary" type="button"></button></div>
+  </div>
   <dialog id="match-summary" class="export-dialog" aria-labelledby="summary-title">
     <h2 id="summary-title">Full time</h2>
     <p id="summary-score" class="summary-score"></p>
@@ -496,8 +496,8 @@ SOFTWARE.
     <p id="summary-mvp"></p>
     <p id="summary-rematch-status" class="summary-rematch-status" role="status"></p>
     <div class="summary-actions">
-      <button id="summary-play-again" class="primary" type="button">Play again</button>
       <button id="summary-rematch" class="primary" type="button">Rematch</button>
+      <button id="summary-play-again" type="button">New match</button>
       <button id="summary-leave" type="button">Leave match</button>
       <button id="summary-stats" type="button">Stats</button>
     </div>
@@ -593,8 +593,8 @@ SOFTWARE.
         <button id="team-save" type="button">Save team</button>
         <button id="team-more" class="team-step-btn" type="button" aria-label="More team actions"><svg class="icon" aria-hidden="true"><use href="#icon-dots"/></svg></button>
         <div id="team-menu" class="team-menu"><button id="team-save-new" type="button">Save as new team</button><button id="team-rename" type="button">Rename</button><button id="team-delete" type="button">Delete</button></div>
+        <button id="team-random" type="button" aria-label="Random team" data-tip="Random team"><svg class="icon" aria-hidden="true"><use href="#icon-arrows-shuffle"/></svg><span>Random team</span></button>
       </div>
-      <button id="team-random" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrows-shuffle"/></svg>Random team</button>
       <p id="roster-hint" class="roster-hint" role="status"></p>
       <p id="roster-status" class="roster-status" role="status"></p>
       <div id="roster-scroll" class="roster-scroll">

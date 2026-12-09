@@ -1106,11 +1106,13 @@
       $('summary-stats').onclick = () => openMatchStats('game');
       $('summary-play-again').onclick = () => {
         closeSummary();
-        newMatch(true);
+        act.openSetup();
       };
       $('summary-rematch').onclick = () => {
         const online = getOnline();
-        if (online?.active) online.rematch();
+        if (online?.active) { online.rematch(); return; }
+        closeSummary();
+        act.rematch();
       };
       $('summary-leave').onclick = async () => {
         const online = getOnline();

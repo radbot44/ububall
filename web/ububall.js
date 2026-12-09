@@ -164,6 +164,8 @@
   function clickedSettingValue(e) {
     return e?.target?.closest?.('.setting-seg')?.dataset.value || null;
   }
+  // Tabletop: the controls face the planner, turned by this many degrees, so screen directions turn with them.
+  const uiTurn = () => document.body.classList.contains('tabletop') ? Number(document.body.dataset.tabletopTurn) || 0 : 0;
   function showSetting(id, on) {
     const el = $(id);
     if (!el) return;
@@ -323,7 +325,7 @@
     hotseatNames: null,
     roster: guestTeam,
     draft: [...guestTeam],
-    cpuTeam: cpuStarters,
+    otherTeam: cpuStarters,
     simBodies: P.kickoff(),
     plans: Array.from({ length: 6 }, idlePlan),
     stats: [...guestTeam, ...cpuStarters].map(p => ({ ...(p.model.stats || normalStats()) })),
@@ -374,7 +376,7 @@
     ububallMatch,
     ububallReplay,
     state,
-    getPlans: () => visiblePlansOf(state),
+    getPlans: () => state.phase === 'reveal' && state.reveal ? state.reveal.plans : visiblePlansOf(state),
     guideShown: (key, g) => guideShown(key, g),
     getPredictionTickLimit: () => {
       const rules = state.fieldView.rules, cap = rules.settings.victory.time;
@@ -549,6 +551,13 @@
       $('launch').click();
     }, 750);
   }
+  // Hot-seat names whoever plans now, in their side's colour, because the order alternates (S, A | A, S).
+  const hotseatPlanner = () => state.hotseat && !state.online?.active && !state.demo && !state.theater ? state.players.find(p => p.id === state.planner) : null;
+  function showPlanBanner() {
+    const p = hotseatPlanner();
+    planBanner = p ? banner(`${p.name} plans…`, 1300, p.team ? 'away' : 'home') : banner('Plan your shot…', 1300, 'plan');
+    if (p) say(`${p.name}, plan your shot.`);
+  }
   function resetPlans(keepGuard = false) {
     cancelAutoIdleTurn();
     dirtyPrediction();
@@ -562,8 +571,10 @@
     }
     keepSelectionOwn();
     const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
-    if (!state.online?.active && !allOut && !(pulseMode() && state.roundTurns > 0)) planBanner = banner('Plan your shot…', 1300, 'plan');
-    state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan());
+    if (!state.online?.active && !allOut && !handTo && !(pulseMode() && state.roundTurns > 0)) showPlanBanner();
+    // An idle plan aims at the other side's goal: right for Saffron, left for Amethyst.
+    state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] }
+      : { ...idlePlan(), angle: state.fieldView.bodies[i]?.team === 1 ? Math.PI : 0 });
     prepareCPU(); // Snapshot before any human planning input.
     sync();
     if (handTo) beginHandoff(handTo);
@@ -588,7 +599,9 @@
     state.planner = id; state.phase = 'handoff'; state.drag = null;
     $('handoff').dataset.team = String(p.team);
     $('handoff-title').textContent = `${p.name}'s turn to plan`;
-    $('handoff-note').textContent = done ? `Pass the device to ${p.name}. ${done.name}'s moves stay hidden.` : `Pass the device to ${p.name}.`;
+    $('handoff-note').textContent = document.body.classList.contains('tabletop')
+      ? (done ? `Your turn, ${p.name}. ${done.name}, look away.` : `Your turn, ${p.name}.`)
+      : done ? `Pass the device to ${p.name}. ${done.name}'s moves stay hidden.` : `Pass the device to ${p.name}.`;
     $('handoff-ready').textContent = `I'm ${p.name}`;
     $('handoff').hidden = false;
     buildTeam(); keepSelectionOwn(); dirtyPrediction(); sync(); draw();
@@ -598,6 +611,7 @@
     if (state.phase !== 'handoff') return;
     state.phase = 'plan'; startPlanClock(); keepSelectionOwn();
     sync(); draw(); saveActiveMatch();
+    if (!ububallMatch.teamUnavailable(state.simBodies, plannerTeam()) && !(pulseMode() && state.roundTurns > 0)) showPlanBanner();
     maybeAutoIdleTurn();
   }
   $('handoff-ready').onclick = endHandoff;
@@ -848,7 +862,9 @@
         grab.value = knobValue(kind, grab.index);
         closeKnobPopover();
       }
-      const distance = (e.clientX - grab.x) - (e.clientY - grab.y);
+      // Right and up as the planner sees them: the screen movement turned back into their frame.
+      const r = -uiTurn() * Math.PI / 180, mx = e.clientX - grab.x, my = e.clientY - grab.y;
+      const distance = (mx * Math.cos(r) - my * Math.sin(r)) - (mx * Math.sin(r) + my * Math.cos(r));
       const sensitivity = (e.shiftKey ? .25 : 1) * (grab.fine ? .5 : 1);
       setKnob(kind, grab.index, grab.value + distance / (KNOB_SWEEP * gameUi.scale()) * (max - min) * sensitivity, typeof requestAnimationFrame === 'function');
       showKnobDragPill(knob, knobValue(kind, grab.index), grab.fine);
@@ -928,9 +944,12 @@
     updateClock();
     const planning = state.phase === 'plan';
     const isGoal = state.phase === 'goal';
-    $('phase').textContent = state.phase === 'replay' ? 'Replay' : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' :
+    $('phase').textContent = state.phase === 'replay' ? 'Replay' : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' :
       state.phase === 'waiting' ? state.onlineDisconnected ? 'Rejoining' : state.online?.state?.connected.includes(false) ? 'Offline' : 'Waiting' : 'In play';
     $('turn-label').textContent = state.turn;
+    const planningPlayer = planning || state.phase === 'handoff' ? hotseatPlanner() : null;
+    if (planningPlayer && planning) $('phase').textContent = `${planningPlayer.name} plans`;
+    if (planningPlayer) $('phase').dataset.team = String(planningPlayer.team); else delete $('phase').dataset.team;
     for (const team of [0, 1]) {
       // A goal pops the score; a side reaching 4 goals is on match point.
       if (state.scores[team] > shownScores[team]) {
@@ -942,9 +961,11 @@
       $(team ? 'away-score' : 'home-score').textContent = state.scores[team];
     }
     const layout = matchLayout();
-    const own = plannerIndices(), ownCount = own.length;
+    const own = plannerIndices();
     const skaterCount = layout.skaters;
     document.body.dataset.planner = String(plannerTeam());
+    if (planning || state.phase === 'handoff') document.body.dataset.facing = String(plannerTeam());
+    applyTabletop();
     keepSelectionOwn();
     if (!state.plans[state.selected]) state.plans[state.selected] = idlePlan();
     const curB = state.fieldView.bodies[state.selected];
@@ -952,30 +973,12 @@
     if (isDisabled) {
       state.plans[state.selected].power = state.plans[state.selected].spin = 0;
     }
-    const selBar = $('selected-ubu-bar');
-    if (selBar) {
-      const multi = ownCount > 1;
-      selBar.hidden = !multi;
-      selBar.dataset.count = String(ownCount);
-      const selSlot = $('selected-ubu-slot'), selName = $('selected-ubu-name');
-      const curName = state.fieldView.entries[state.selected]?.model?.parts?.fullName || `Ubu ${state.selected + 1}`;
-      const selPos = Math.max(0, own.indexOf(state.selected));
-      if (selSlot) selSlot.textContent = `${selPos + 1}/${ownCount}`;
-      if (selName) selName.textContent = curName;
-      const prevBtn = $('selected-prev'), nextBtn = $('selected-next'), pickBtn = $('selected-ubu-pick');
-      if (prevBtn) { prevBtn.hidden = !multi; prevBtn.disabled = !planning || !multi; }
-      if (nextBtn) { nextBtn.hidden = !multi; nextBtn.disabled = !planning || !multi; }
-      if (pickBtn) {
-        pickBtn.disabled = !planning;
-        pickBtn.setAttribute('aria-label', `Selected ubu ${selPos + 1} of ${ownCount}: ${curName}`);
-      }
-    }
     for (const id of ['shot-spin', 'spin-less', 'spin-more']) $(id).disabled = !knobEditable(state.selected);
-    $('launch').disabled = state.phase === 'play' || state.phase === 'cpu-wait' || state.phase === 'handoff';
+    $('launch').disabled = ['play', 'cpu-wait', 'handoff', 'reveal'].includes(state.phase);
     $('handoff').hidden = state.phase !== 'handoff';
     const lockStep = planning && state.hotseat && ububallPlayback.planningOrder(state).some(id => id !== state.planner && !state.locked.includes(id));
     document.querySelector('.stadium')?.classList.toggle('goal-phase', isGoal);
-    $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? 'New match' : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : lockStep ? 'Lock in moves' : 'Launch team';
+    $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? 'New match' : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : state.phase === 'reveal' ? 'Get ready…' : lockStep ? 'Lock in moves' : 'Launch team';
     const selPlan = state.plans[state.selected];
     const hasResettablePlan = Boolean(selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
     const guardEnabled = state.fieldView.rules.settings.mechanics?.guard.enabled !== false;
@@ -1288,35 +1291,6 @@
     const pill = $(`portrait-pill-${state.selected}`);
     pill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     sync(); draw();
-  }
-  const selectedPos = () => Math.max(0, plannerIndices().indexOf(state.selected));
-  if ($('selected-prev')) $('selected-prev').onclick = () => selectUbu(selectedPos() - 1);
-  if ($('selected-next')) $('selected-next').onclick = () => selectUbu(selectedPos() + 1);
-  if ($('selected-ubu-pick') && $('selected-ubu-menu')) {
-    gameUi.dropdown($('selected-ubu-pick'), $('selected-ubu-menu'), {
-      align: 'center',
-      prepare: () => {
-        const menu = $('selected-ubu-menu');
-        menu.replaceChildren(...plannerIndices().map((i, pos) => {
-          const entry = state.fieldView.entries[i], b = state.fieldView.bodies[i], pl = state.plans[i];
-          const item = document.createElement('button');
-          item.type = 'button';
-          item.className = 'selected-ubu-item';
-          item.setAttribute('aria-pressed', String(i === state.selected));
-          const stateText = b?.carded ? 'Carded' : b?.stunned ? 'Stunned' : pl?.guard ? 'Guard'
-            : ((pl?.power || 0) > 0 || pl?.spin || b?.superArm) ? `${Math.round((pl?.power || 0) * 100)}%` : 'Idle';
-          const num = Object.assign(document.createElement('span'), { className: 'selected-ubu-num', textContent: String(pos + 1) });
-          const name = Object.assign(document.createElement('span'), { className: 'selected-ubu-item-name', textContent: entry?.model?.parts?.fullName || `Ubu ${i + 1}` });
-          const meta = Object.assign(document.createElement('small'), { textContent: stateText });
-          item.append(num, name, meta);
-          item.onclick = () => {
-            try { menu.hidePopover(); } catch {}
-            selectUbu(pos);
-          };
-          return item;
-        }));
-      }
-    });
   }
   function buildTeam() {
     if (statDrawer.matches(':popover-open')) statDrawer.hidePopover();
@@ -1791,13 +1765,36 @@
       closeFirstTurnGuide: () => closeFirstTurnGuide(),
       closeSummary: () => closeSummary(),
       newMatch: playJingle => newMatch(playJingle),
+      rematch: () => rematch(),
+      openSetup: () => openSetup('mode'),
       exitMatchMode: () => exitMatchMode()
     }
   });
   statsController.bindEvents();
+  // Rematch: the finished match again, with the same teams, rules, sides, names and CPU level.
+  function rematch() {
+    const human = state.players.find(p => p.kind === 'human');
+    newMatch(true, [...state.roster], { opponents: [...state.otherTeam], rules: state.fieldView.rules, side: state.hotseat ? 0 : human?.team ?? 0 });
+  }
   const {
     replayStats, renderStats, openMatchStats, openStats, downloadReplay, openReplay, openReplays, listReplays
   } = statsController;
+  // Launch reveal: every planned arrow (and armed super) shows at once, like cards turned over together,
+  // before anything moves. Pulse rounds launch without it; reduced motion shows the arrows without growing them.
+  const REVEAL_MS = 1000;
+  const revealsLaunch = turnPlans => revealMoves && !state.demo && !state.theater && state.shot === 'match' && !pulseMode() &&
+    turnPlans.some(p => p && (p.power > 0 || p.guard || p.superArm));
+  function revealPlans(turnPlans) {
+    turnPlans.forEach((p, i) => { const b = state.fieldView.bodies[i]; if (b) b.superArm = Boolean(p.superArm); });
+    state.reveal = { plans: turnPlans, start: performance.now() };
+    state.phase = 'reveal'; sync(); say('Moves revealed.');
+    return new Promise(resolve => {
+      const end = state.reveal.start + REVEAL_MS;
+      if (reducedMotion.matches || typeof requestAnimationFrame !== 'function') { draw(); setTimeout(resolve, REVEAL_MS); return; }
+      const step = now => { draw(); if (state.phase === 'reveal' && now < end) requestAnimationFrame(step); else resolve(); };
+      requestAnimationFrame(step);
+    }).finally(() => { state.reveal = null; });
+  }
   $('launch').onclick = async () => {
     if (state.online?.active) {
       if (state.phase === 'plan' && state.online.send(networkMoves(), true)) { state.phase = 'waiting'; state.drag = null; sync(); draw(); }
@@ -1832,6 +1829,10 @@
     const layout = matchLayout();
     // Every player's plans, in skater order; a human arms a super on its shown body.
     const turnPlans = ububallMatch.validatePlans(state.plans.slice(0, layout.skaters).map((p, i) => ({ ...p, superArm: Boolean((ownsUbu(i) && state.fieldView.bodies[i]?.superArm) || p.superArm) })), layout.skaters);
+    if (revealsLaunch(turnPlans)) {
+      await revealPlans(turnPlans);
+      if (generation !== state.cpuGeneration || state.phase !== 'reveal' || state.online?.active) return;
+    }
     state.fieldView.bodies.slice(0, layout.skaters).forEach(b => { b.superArm = false; });
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
     if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
@@ -2268,22 +2269,25 @@
     if (state.savedTeams && slots && !sameSlots(slots, state.savedTeams.last)) void persistTeams({ ...state.savedTeams, last: slots });
   }
   function updateTeamBar() {
-    const show = Boolean(state.savedTeams) && !fixedTeam() && state.draft.length === 3;
+    // Hot-seat shows the bar for Random team even without saved teams.
+    const saved = Boolean(state.savedTeams) && !fixedTeam() && state.draft.length === 3;
+    const show = saved || hotseatSetup();
     $('team-bar').hidden = !show;
-    if (!show) return;
-    const locked = teamLocked(), slots = teamSlotsOf(state.draft), saved = state.savedTeams.teams[state.teamIndex];
-    const edited = !saved || !sameSlots(slots, saved.slots), count = state.savedTeams.teams.length;
+    $('team-bar').toggleAttribute('data-saved', saved);
+    if (!saved) return;
+    const locked = teamLocked(), slots = teamSlotsOf(state.draft), current = state.savedTeams.teams[state.teamIndex];
+    const edited = !current || !sameSlots(slots, current.slots), count = state.savedTeams.teams.length;
     const select = $('team-select');
-    select.replaceChildren(...(edited ? [new Option(saved ? saved.name + ' (edited)' : count ? 'Unsaved team' : 'No saved teams yet', 'current')] : []),
+    select.replaceChildren(...(edited ? [new Option(current ? current.name + ' (edited)' : count ? 'Unsaved team' : 'No saved teams yet', 'current')] : []),
       ...state.savedTeams.teams.map((team, i) => new Option(team.name, String(i))));
     select.value = edited ? 'current' : String(state.teamIndex); teamSelectUi.sync();
     select.disabled = locked || !count;
     $('team-prev').disabled = $('team-next').disabled = locked || !count || (count === 1 && !edited);
-    $('team-save').textContent = saved ? 'Save changes' : 'Save team';
-    $('team-save').disabled = locked || !slots || !edited || (!saved && count >= 30);
+    $('team-save').textContent = current ? 'Save changes' : 'Save team';
+    $('team-save').disabled = locked || !slots || !edited || (!current && count >= 30);
     $('team-save').title = slots ? '' : 'Fill every position with your own ubus to save the team';
     $('team-save-new').disabled = locked || !slots || count >= 30;
-    $('team-rename').disabled = $('team-delete').disabled = locked || !saved;
+    $('team-rename').disabled = $('team-delete').disabled = locked || !current;
   }
   // Names come from a game dialog: a new team, or a new name for the current one.
   async function nameTeam(mode) {
@@ -2447,6 +2451,100 @@
       try { localStorage.setItem('ububall-audio-mode', audioMode); } catch {}
     };
   }
+  // Tabletop (hot-seat, device flat between the players): the controls turn to face whoever plans and
+  // the rink never moves. Both bands take the taller one's height, so the rink sits midway between them.
+  let tabletopOn = false;
+  try { tabletopOn = localStorage.getItem('ububall-tabletop') === 'on'; } catch {}
+  // Where the players sit: at the goals (the rink's ends) or along its sides. The rink keeps its orientation;
+  // in tabletop the orientation button switches this instead.
+  let tabletopSeats = 'goals';
+  try { if (localStorage.getItem('ububall-tabletop-seats') === 'sides') tabletopSeats = 'sides'; } catch {}
+  let tabletopKey = '';
+  function showRotateButton(axis) {
+    const button = $('btn-rotate');
+    if (!axis) {
+      const portrait = Boolean(state.fieldView?.portrait);
+      button.setAttribute('aria-pressed', String(portrait));
+      button.title = portrait ? 'Switch to landscape orientation' : 'Switch to portrait orientation';
+    } else {
+      // The icon shows the shape the controls switch to, as the players see the screen.
+      const seenPortrait = (axis === 'y') === (innerHeight >= innerWidth);
+      button.setAttribute('aria-pressed', String(seenPortrait));
+      button.title = tabletopSeats === 'goals' ? 'Players sit at the goals: switch to the sides' : 'Players sit at the sides: switch to the goals';
+    }
+    button.setAttribute('aria-label', button.title);
+  }
+  function applyTabletop(force = false) {
+    const offered = state.hotseat && !state.online?.active && !state.demo && !state.theater;
+    const button = $('btn-tabletop');
+    if (button.hidden === offered) button.hidden = !offered;
+    const on = tabletopOn && offered && document.body.dataset.shot === 'match';
+    const portrait = Boolean(state.fieldView?.portrait), facing = document.body.dataset.facing === '1' ? 1 : 0;
+    // Players at the goals sit along the rink's length: top and bottom when it stands upright.
+    const axis = on ? ((tabletopSeats === 'goals') === portrait ? 'y' : 'x') : '';
+    const key = on ? `${innerWidth}x${innerHeight}|${matchLayout().skaters}|${axis}|${facing}|${portrait}` : '';
+    if (!force && key === tabletopKey) return;
+    tabletopKey = key;
+    const body = document.body, stadium = document.querySelector('.stadium');
+    const [score, dock] = ['.stadium > .scoreboard', '.stadium > .stadium-actions'].map(sel => document.querySelector(sel));
+    const clear = el => { for (const prop of ['left', 'top', 'width', 'height', 'rotate']) el?.style.removeProperty(prop); };
+    clear(score); clear(dock);
+    body.classList.toggle('tabletop', on);
+    showRotateButton(axis);
+    if (!on || !stadium || !score || !dock) {
+      delete body.dataset.tabletopAxis; delete body.dataset.tabletopTurn;
+      body.style.removeProperty('--tabletop-turn'); stadium?.style.removeProperty('--tabletop-band');
+      return;
+    }
+    // Saffron's player sits at the bottom (y) or the left (x); Amethyst's opposite. The planner's dock is on
+    // their side, the scoreboard across the rink, both turned to read from where they sit.
+    const turn = axis === 'y' ? (facing ? 180 : 0) : (facing ? -90 : 90);
+    body.dataset.tabletopAxis = axis; body.dataset.tabletopTurn = String(turn);
+    body.style.setProperty('--tabletop-turn', `${turn}deg`);
+    const w = stadium.clientWidth, h = stadium.clientHeight, length = axis === 'y' ? w : h;
+    for (const el of [score, dock]) el.style.width = `${length}px`;
+    const band = Math.max(score.offsetHeight, dock.offsetHeight);
+    stadium.style.setProperty('--tabletop-band', `${band}px`);
+    const near = facing ? 1 : 0;
+    const spot = end => axis === 'y' ? [w / 2, end ? band / 2 : h - band / 2] : [end ? w - band / 2 : band / 2, h / 2];
+    for (const [el, end] of [[dock, near], [score, 1 - near]]) {
+      const [x, y] = spot(end);
+      Object.assign(el.style, { left: `${x}px`, top: `${y}px`, height: `${band}px`, rotate: `${turn}deg` });
+    }
+  }
+  addEventListener('resize', () => requestAnimationFrame(() => applyTabletop())); // after the rink has picked its orientation
+  // The match can open straight from a saved game, so follow the shot as well as sync().
+  new MutationObserver(() => applyTabletop()).observe(document.body, { attributes: true, attributeFilter: ['data-shot'] });
+  // The toolbar button beside fullscreen, shown in hot-seat only.
+  const showTabletop = () => {
+    const button = $('btn-tabletop');
+    button.setAttribute('aria-pressed', String(tabletopOn));
+    button.title = tabletopOn ? 'Tabletop on: controls face whoever plans' : 'Tabletop: turn the controls to face whoever plans';
+  };
+  showTabletop();
+  // In tabletop the orientation button moves the players' seats, not the rink.
+  $('btn-rotate').onclick = () => {
+    if (!document.body.classList.contains('tabletop')) { toggleRotate(); return; }
+    tabletopSeats = tabletopSeats === 'goals' ? 'sides' : 'goals';
+    try { localStorage.setItem('ububall-tabletop-seats', tabletopSeats); } catch {}
+    applyTabletop(true); draw();
+  };
+  $('btn-tabletop').onclick = () => {
+    tabletopOn = !tabletopOn;
+    showTabletop();
+    try { localStorage.setItem('ububall-tabletop', tabletopOn ? 'on' : 'off'); } catch {}
+    applyTabletop(true); draw();
+  };
+  // Reveal moves: every planned arrow shows for a second before a local turn plays.
+  let revealMoves = true;
+  try { revealMoves = localStorage.getItem('ububall-reveal-moves') !== 'off'; } catch {}
+  showSetting('setting-reveal', revealMoves);
+  $('setting-reveal').onclick = e => {
+    const picked = clickedSettingValue(e);
+    revealMoves = picked ? picked === 'on' : !revealMoves;
+    showSetting('setting-reveal', revealMoves);
+    try { localStorage.setItem('ububall-reveal-moves', revealMoves ? 'on' : 'off'); } catch {}
+  };
   // The floating spin slider and touch aim aid are preferences kept per device.
   showSetting('setting-spin', state.spinSlider);
   $('setting-spin').onclick = e => {
@@ -2885,11 +2983,11 @@
     state.hotseatNames = [...state.setupNames];
     state.draft = saffron.map(own);
     state.roster = [...state.draft];
-    state.cpuTeam = amethyst.map(own);
-    try { localStorage.setItem(hotseatKey, JSON.stringify({ names: state.hotseatNames, teams: [state.roster.map(savedEntry), state.cpuTeam.map(savedEntry)] })); } catch {}
+    state.otherTeam = amethyst.map(own);
+    try { localStorage.setItem(hotseatKey, JSON.stringify({ names: state.hotseatNames, teams: [state.roster.map(savedEntry), state.otherTeam.map(savedEntry)] })); } catch {}
     state.cpuMode = mode;
     state.cpuRules = rules;
-    newMatch(true, state.draft, { opponents: state.cpuTeam });
+    newMatch(true, state.draft, { opponents: state.otherTeam });
     enterMatch();
     state.online?.contextChanged();
   }
@@ -3396,7 +3494,7 @@
         }
         state.roster = entries.slice(0, 3);
         state.draft = [...state.roster];
-        state.cpuTeam = entries.slice(3, 6);
+        state.otherTeam = entries.slice(3, 6);
         state.fieldView.entries = [...entries];
         state.fieldView.mode = 'standard'; state.fieldView.rules = ububallRules.builtIn('standard');
         state.stats = entries.map(e => ({ ...e.model.stats }));
