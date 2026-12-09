@@ -565,6 +565,7 @@ SOFTWARE.
         <label><input type="radio" name="match-kind" value="cpu" checked><span>CPU</span></label>
         <label><input type="radio" name="match-kind" value="hotseat"><span>Friend on this device</span></label>
       </fieldset>
+      <div class="opponent-options">
       <fieldset id="play-side" class="cpu-levels two-choice play-side"><legend>Play as</legend>
         <label data-side="0"><input type="radio" name="play-side" value="0" checked><span>Saffron</span></label>
         <label data-side="1"><input type="radio" name="play-side" value="1"><span>Amethyst</span></label>
@@ -577,6 +578,8 @@ SOFTWARE.
         <label data-tier="god"><input type="radio" name="cpu-level" value="god"><span>Ububall God</span></label>
         <label data-tier="ballistic" hidden><input type="radio" name="cpu-level" value="ballistic"><span>Ballistic</span></label>
       </fieldset>
+      <p class="hotseat-note"><b class="home">Saffron</b> and <b class="away">Amethyst</b> share this device. Each picks a team next, then you take turns planning in secret.</p>
+      </div>
     </section>
     <section class="sheet-step team-step" aria-labelledby="team-title">
       <header class="team-step-head"><button id="team-back" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>Mode</button><div class="team-heading"><h2 id="team-title">Your team</h2><button id="team-player-name" class="icon-button" type="button" aria-label="Change player name" data-tip="Change name"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button><span id="team-mode" class="team-mode"></span></div></header>

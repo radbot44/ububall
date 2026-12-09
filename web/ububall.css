@@ -1356,9 +1356,10 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 
 /* Mode screen: the logo across the sheet, then the three rules (any combination) in their colours,
    and Custom, which replaces them with the rules editor. */
-.mode-step { justify-content: center; gap: .875rem; overflow-y: auto; overscroll-behavior: contain; padding-block: .75rem; }
+/* Safe centring: when the step overflows it scrolls from the top, so the logo is never cut off. */
+.mode-step { justify-content: safe center; gap: .875rem; overflow-y: auto; overscroll-behavior: contain; padding-block: .75rem; container-type: inline-size; }
 .mode-logo { margin: 0; padding: 0 2.75rem; }
-.mode-logo img { display: block; width: 100%; max-height: clamp(4rem, calc(100dvh * 0.22), 13.75rem); object-fit: contain; }
+.mode-logo img { display: block; width: 100%; max-height: clamp(4rem, calc(100dvh * 0.15), 13.75rem); object-fit: contain; }
 .mode-intro { margin: 0; color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: clamp(.875rem, calc(100vw * 0.024), 1.125rem); text-align: center; }
 .mode-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .625rem; margin: 0; padding: 0; border: 0; }
 .team-sheet:not([data-for="cpu"]) .mode-option[data-rule="custom"] { display: none; }
@@ -1400,6 +1401,30 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .mode-option:has(input:focus-visible), .cpu-levels label:has(input:focus-visible) { outline: .125rem solid var(--mode, var(--primary)); outline-offset: .125rem; }
 .cpu-levels { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: 0; border: 0; }
 .cpu-levels legend { margin-bottom: .5rem; padding: 0; font-size: 1.125rem; }
+/* With room, each label sits beside its choices, so the rows stay short. A floated legend is laid out as an
+   ordinary grid item, in the first column across all of the fieldset's rows. */
+@container (min-width: 34rem) {
+  .cpu-levels { grid-template-columns: 6.25rem repeat(6, minmax(0, 1fr)); grid-template-rows: auto; align-items: center; }
+  #cpu-levels { grid-template-rows: auto auto; }
+  .cpu-levels legend { float: left; grid-column: 1; grid-row: 1 / -1; margin: 0; }
+}
+/* The CPU's choices and the hot-seat note share one space, so switching opponent never moves the sheet. */
+.opponent-options { display: grid; grid-template-rows: auto auto; gap: inherit; }
+.opponent-options > #play-side { grid-area: 1 / 1; }
+.opponent-options > #cpu-levels { grid-area: 2 / 1; }
+.hotseat-note { grid-column: 1; grid-row: 1 / -1; align-self: center; margin: 0; padding: 0 1rem; color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: 1.0625rem; line-height: 1.4; text-align: center; visibility: hidden; }
+.team-sheet[data-kind="hotseat"] .hotseat-note { visibility: visible; }
+/* Short screens (1080p at 125%, the Discord Activity): the mode step tightens so every choice fits
+   without scrolling; the rule cards keep their big coloured titles. */
+@media (max-height: 56rem) {
+  .mode-step { gap: .625rem; }
+  .mode-logo img { max-height: clamp(3rem, calc(100dvh * 0.11), 6rem); }
+  .mode-intro { display: none; }
+  .mode-option { padding-block: .625rem .5rem; }
+  .cpu-levels span { min-height: 2.5rem; }
+}
+@media (max-height: 44rem) { .mode-step { gap: .5rem; } }
+.team-sheet:not([data-for="cpu"]) .opponent-options { display: none; }
 .cpu-levels label { position: relative; grid-column: span 2; min-width: 0; cursor: pointer; }
 .cpu-levels:has([data-tier="ballistic"][hidden]) label:nth-of-type(n + 4) { grid-column: span 3; }
 .cpu-levels span {
@@ -1409,8 +1434,11 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .cpu-levels input:checked + span { border-color: var(--primary); background: var(--primary); color: #1f1206; }
 .two-choice label { grid-column: span 3; }
 /* Hot-seat needs no side or CPU level, and both teams are chosen before the match starts. */
-.team-sheet[data-kind="hotseat"] :is(#play-side, #cpu-levels, #sheet-start) { display: none; }
-.team-sheet[data-step="mode"][data-for="cpu"][data-kind="hotseat"] .team-sheet-foot { display: block; }
+/* Hot-seat: Choose teams spans the footer over the hidden Start button, which keeps the footer's height. */
+.team-sheet[data-step="mode"][data-for="cpu"] .team-sheet-foot > button { grid-row: 1; }
+.team-sheet[data-kind="hotseat"] #sheet-start { grid-column: 1; visibility: hidden; }
+.team-sheet[data-step="mode"][data-kind="hotseat"] #sheet-next { grid-column: 1 / -1; }
+.team-sheet[data-kind="hotseat"] :is(#play-side, #cpu-levels) { visibility: hidden; }
 .team-sheet:not([data-kind="hotseat"]) :is(#team-random, #team-player-name) { display: none; }
 .team-sheet[data-kind="hotseat"] #team-title { color: var(--team-home); }
 .team-sheet[data-kind="hotseat"][data-side="1"] #team-title { color: var(--team-away); }
