@@ -1037,7 +1037,7 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
 #skaters { position: absolute; inset: 0; pointer-events: none; }
 .first-turn-guide { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
 .first-turn-guide > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-#first-turn-arrow { fill: none; stroke: var(--team-home); stroke-width: 3; stroke-dasharray: 6 5; stroke-linecap: round; }
+#first-turn-arrow { fill: none; stroke: var(--team-active); stroke-width: 3; stroke-dasharray: 6 5; stroke-linecap: round; }
 .first-turn-prompt {
   position: absolute; top: var(--tip-y, 1rem); left: var(--tip-x, 50%); transform: translateX(-50%);
   width: max-content; max-width: min(23rem, var(--tip-width, 100%), calc(100% - 1rem)); padding: .5rem .75rem;
@@ -1241,7 +1241,7 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
   height: 100%;
   border-radius: 50%;
   box-sizing: border-box;
-  border: .15625rem solid var(--team-home);
+  border: .15625rem solid var(--team-active);
   background: var(--background);
   box-shadow:
     0 0 0 .125rem rgb(16 18 23 / .92),
@@ -1281,7 +1281,7 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
   width: .75rem;
   height: .5rem;
   transform: translate(-50%, calc(var(--loupe-radius, 3.5rem) - .0625rem));
-  background: var(--team-home);
+  background: var(--team-active);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   filter: drop-shadow(0 .125rem .1875rem rgb(0 0 0 / .65));
 }
@@ -1402,6 +1402,17 @@ body:has(#online-dialog[open]) { overflow: hidden; }
   background: var(--elevated); font-family: var(--font-display); font-weight: 700; font-size: clamp(.9375rem, calc(100vw * 0.028), 1.3125rem); text-align: center; white-space: nowrap;
 }
 .cpu-levels input:checked + span { border-color: var(--primary); background: var(--primary); color: #1f1206; }
+.two-choice label { grid-column: span 3; }
+/* Hot-seat needs no side or CPU level, and both teams are chosen before the match starts. */
+.team-sheet[data-kind="hotseat"] :is(#play-side, #cpu-levels, #sheet-start) { display: none; }
+.team-sheet[data-step="mode"][data-for="cpu"][data-kind="hotseat"] .team-sheet-foot { display: block; }
+.team-sheet:not([data-kind="hotseat"]) :is(#team-random, #team-player-name) { display: none; }
+.team-sheet[data-kind="hotseat"] #team-title { color: var(--team-home); }
+.team-sheet[data-kind="hotseat"][data-side="1"] #team-title { color: var(--team-away); }
+#team-player-name { width: 2rem; height: 2rem; padding: .3125rem; }
+#team-random { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; }
+.play-side label[data-side="0"] input:checked + span { border-color: var(--team-home); background: var(--team-home); color: #1d1600; }
+.play-side label[data-side="1"] input:checked + span { border-color: var(--team-away); background: var(--team-away); color: #fff; }
 .cpu-levels label[data-tier="insane"] input:checked + span {
   border-color: #ff5c39; background: #ff5c39; color: #1d0804; box-shadow: var(--bevel), 0 0 .875rem rgb(255 92 57 / .4);
 }
@@ -1417,7 +1428,8 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .team-step { padding-top: .75rem; }
 .team-step-head { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; padding-right: 3.25rem; margin-bottom: .625rem; }
 .team-step-head .quiet { flex: none; padding: .5rem .75rem; white-space: nowrap; }
-.team-heading { display: grid; min-width: 0; }
+.team-heading { display: grid; grid-template-columns: minmax(0, auto) auto 1fr; align-items: center; column-gap: .25rem; min-width: 0; }
+.team-heading .team-mode { grid-column: 1 / -1; }
 .team-step-head h2 { margin: 0; font-size: 1.375rem; line-height: 1.1; white-space: nowrap; }
 .team-mode { overflow: hidden; color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
 /* On-ice kickoff position cards (--x, --y, --r from physics kickoff spots). */
@@ -1436,9 +1448,14 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .roster-slots .formation-slot:not([data-position]) { width: max(12.5cqw, 7.5rem); }
 .formation-slot.is-selected { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); }
 .formation-slot.is-empty { border-style: dashed; }
-.formation-slot.drop-target { border-color: var(--team-home); background: color-mix(in srgb, var(--elevated), var(--team-home) 18%); }
+/* The team being chosen, and the one planning in a match, in its own colour. */
+body { --team-active: var(--team-home); }
+body[data-planner="1"] { --team-active: var(--team-away); }
+.roster-slots { --team-active: var(--team-home); }
+.roster-slots[data-side="1"] { --team-active: var(--team-away); }
+.formation-slot.drop-target { border-color: var(--team-active); background: color-mix(in srgb, var(--elevated), var(--team-active) 18%); }
 .formation-slot.just-changed { animation: slot-changed .6s ease-out; }
-@keyframes slot-changed { from { box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--team-home) 70%, transparent); } to { box-shadow: 0 0 0 0 transparent; } }
+@keyframes slot-changed { from { box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--team-active) 70%, transparent); } to { box-shadow: 0 0 0 0 transparent; } }
 .formation-pick {
   display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 0; align-items: center;
   width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: center; box-shadow: none;
@@ -1667,6 +1684,15 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   }
   .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super img { width: 1rem; height: 1rem; }
   .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super svg { width: .75rem; height: .75rem; }
+  /* Amethyst's lineup stands on the right half. */
+  .roster-slots[data-side="1"] .formation-slot[data-position="back"] { left: auto; right: 6.5%; }
+  .roster-slots[data-side="1"] .formation-slot:is([data-position="top"], [data-position="bottom"]) { left: auto; right: 39%; }
+}
+/* Choosing Amethyst's team, the panel docks over the left (Saffron) half instead. */
+@media not ((orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
+  .team-sheet[data-side="1"] { inset: var(--setup-top, 4.5rem) 50% max(1rem, var(--safe-bottom, 0px)) max(1rem, var(--safe-left, 0px)); translate: calc(-100% - 2rem) 0; }
+  .team-sheet[data-side="1"].open { translate: 0 0; }
+  @starting-style { .team-sheet[data-side="1"].open { translate: calc(-100% - 2rem) 0; } }
 }
 @media (max-width: 34rem) {
   .team-sheet .roster-grid {
@@ -1747,6 +1773,17 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
 .rink-stage { container-type: size; }
 .field-banner[data-tone="launch"] { color: var(--primary); }
 .field-banner[data-tone="home"] { color: var(--team-home); }
+/* Hot-seat hand-over: covers the rink between one player's plans and the next's. */
+.handoff { --handoff-team: var(--team-home); position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; border-radius: inherit;
+  background: color-mix(in srgb, var(--background) 90%, transparent); backdrop-filter: blur(.5rem); }
+.handoff[hidden], body:not([data-shot="match"]) .handoff { display: none; }
+.handoff[data-team="1"] { --handoff-team: var(--team-away); }
+.handoff-card { display: grid; justify-items: center; gap: .625rem; max-width: min(26rem, 88%); padding: 1.25rem 1.75rem 1.5rem; text-align: center;
+  border: .125rem solid var(--handoff-team); border-radius: 1.375rem; background: var(--card); box-shadow: var(--panel-shadow); }
+.handoff-card strong { color: var(--handoff-team); font-size: clamp(1.25rem, 3cqw, 1.875rem); }
+.handoff-card p { margin: 0; color: var(--muted, var(--text)); }
+.handoff-card button { min-width: 12rem; min-height: 3rem; border-radius: 1rem; font-size: 1.125rem; }
+.stadium:has(.handoff:not([hidden])) .stadium-actions { visibility: hidden; }
 .field-banner[data-tone="away"] { color: var(--team-away); }
 .field-banner.show { animation: field-banner var(--banner-ms, 1200ms) ease both; }
 @keyframes field-banner {
@@ -2495,8 +2532,8 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 }
 .selected-ubu-slot {
   flex: none; padding: .0625rem .3125rem; border-radius: .375rem;
-  background: color-mix(in srgb, var(--team-home) 22%, transparent);
-  color: var(--team-home); font-variant-numeric: tabular-nums; font-size: .6875rem;
+  background: color-mix(in srgb, var(--team-active) 22%, transparent);
+  color: var(--team-active); font-variant-numeric: tabular-nums; font-size: .6875rem;
 }
 .selected-ubu-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selected-ubu-pick .icon { flex: none; width: .875rem; height: .875rem; opacity: .75; }
@@ -2518,8 +2555,8 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 }
 .selected-ubu-num {
   display: grid; place-items: center; width: 1.375rem; height: 1.375rem; border-radius: 50%;
-  background: color-mix(in srgb, var(--team-home) 22%, transparent);
-  color: var(--team-home); font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--team-active) 22%, transparent);
+  color: var(--team-active); font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .selected-ubu-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .selected-ubu-item small { color: var(--muted); font-size: .75rem; white-space: nowrap; }

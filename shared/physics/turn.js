@@ -284,9 +284,10 @@ module.exports = function build(C, X, S) {
       equippedSuper: b.equippedSuper ? { ...b.equippedSuper } : b.equippedSuper
     }));
     const held = { angle: 0, power: 0, spin: 0 };
+    // Skaters with a plan move by it; the rest (the opponents the planner cannot see) hold still, unarmed.
     const predictedPlans = sim.map((b, i) => {
-      if (b.team === 0) return plans[i] || held;
-      if (b.team > 0 && b.superArm !== undefined) b.superArm = false;
+      if (b.team >= 0 && plans[i]) return plans[i];
+      if (b.team >= 0 && b.superArm !== undefined) b.superArm = false;
       return held;
     });
     startTurn(sim, predictedPlans);

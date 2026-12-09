@@ -189,7 +189,7 @@
   </main>
   <div class="arena-layout">
     <aside class="team-column home-column" aria-label="Your team">
-      <div class="column-heading"><span class="home">Your team</span></div>
+      <div class="column-heading"><span class="home" id="home-heading">Your team</span></div>
       <div id="team" class="team"></div>
     </aside>
     <section class="stadium" aria-label="Ububall match">
@@ -284,6 +284,9 @@ SOFTWARE.
           </div>
           <div id="roster-slots" class="roster-slots" aria-label="Your team in kickoff formation"></div>
           <div id="field-banner" class="field-banner" role="status" aria-live="polite"></div>
+          <div id="handoff" class="handoff" role="group" aria-labelledby="handoff-title" hidden>
+            <div class="handoff-card"><strong id="handoff-title"></strong><p id="handoff-note"></p><button id="handoff-ready" class="primary" type="button"></button></div>
+          </div>
           <div class="demo-badge" aria-hidden="true">DEMO</div>
           <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" hidden><span class="demo-badge"></span></button>
           <button id="demo-play" class="demo-play" type="button" aria-label="Play vs CPU"><span class="demo-hook">3v3 turn-based hockey</span><span class="demo-cta">Click or tap to play</span></button>
@@ -358,7 +361,12 @@ SOFTWARE.
             <button id="replay-trails" class="replay-toggle" type="button" aria-pressed="false" title="Show the path each ubu has taken this turn">Trails</button>
             <button id="replay-stats" type="button">Stats</button>
             <button id="replay-rules" type="button" aria-haspopup="dialog">Rules</button>
-            <button id="replay-take-over" type="button" title="Play against the CPU from the start of this turn">Play from here</button>
+            <button id="replay-take-over" class="replay-export" type="button" title="Play on from the start of this turn">Play from here<svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
+            <div id="replay-take-over-menu" class="replay-export-menu">
+              <button id="replay-take-saffron" type="button">As Saffron (left)</button>
+              <button id="replay-take-amethyst" type="button">As Amethyst (right)</button>
+              <button id="replay-take-hotseat" type="button">Hot-seat (both, this device)</button>
+            </div>
             <button id="replay-export-open" class="replay-export" type="button" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M8.7 10.7l6.6 -3.4"/><path d="M8.7 13.3l6.6 3.4"/></svg>Share / Export<svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
             <div id="replay-export-menu" class="replay-export-menu">
               <button id="replay-export-video" class="replay-export" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M8 4l0 16"/><path d="M16 4l0 16"/><path d="M4 8l4 0"/><path d="M4 16l4 0"/><path d="M4 12l16 0"/><path d="M16 8l4 0"/><path d="M16 16l4 0"/></svg>Export video</button>
@@ -553,6 +561,14 @@ SOFTWARE.
       <div id="custom-rules" class="custom-rules" hidden></div>
       <p id="mode-summary" class="mode-summary" role="status"></p>
       <p id="rules-status" class="roster-status" role="status"></p>
+      <fieldset id="match-kind" class="cpu-levels two-choice"><legend>Opponent</legend>
+        <label><input type="radio" name="match-kind" value="cpu" checked><span>CPU</span></label>
+        <label><input type="radio" name="match-kind" value="hotseat"><span>Friend on this device</span></label>
+      </fieldset>
+      <fieldset id="play-side" class="cpu-levels two-choice play-side"><legend>Play as</legend>
+        <label data-side="0"><input type="radio" name="play-side" value="0" checked><span>Saffron</span></label>
+        <label data-side="1"><input type="radio" name="play-side" value="1"><span>Amethyst</span></label>
+      </fieldset>
       <fieldset id="cpu-levels" class="cpu-levels"><legend>CPU</legend>
         <label><input type="radio" name="cpu-level" value="easy"><span>Easy</span></label>
         <label><input type="radio" name="cpu-level" value="medium" checked><span>Medium</span></label>
@@ -563,7 +579,7 @@ SOFTWARE.
       </fieldset>
     </section>
     <section class="sheet-step team-step" aria-labelledby="team-title">
-      <header class="team-step-head"><button id="team-back" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>Mode</button><div class="team-heading"><h2 id="team-title">Your team</h2><span id="team-mode" class="team-mode"></span></div></header>
+      <header class="team-step-head"><button id="team-back" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>Mode</button><div class="team-heading"><h2 id="team-title">Your team</h2><button id="team-player-name" class="icon-button" type="button" aria-label="Change player name" data-tip="Change name"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button><span id="team-mode" class="team-mode"></span></div></header>
       <div id="lobby-panel" class="lobby-panel" hidden>
         <div id="lobby-invite" class="lobby-invite"><input id="online-invite" readonly aria-label="Invite link"><button id="online-copy" type="button">Copy invite</button><button id="online-share" type="button" hidden>Share</button></div>
         <p id="lobby-status" class="lobby-status" role="status"></p>
@@ -578,6 +594,7 @@ SOFTWARE.
         <button id="team-more" class="team-step-btn" type="button" aria-label="More team actions"><svg class="icon" aria-hidden="true"><use href="#icon-dots"/></svg></button>
         <div id="team-menu" class="team-menu"><button id="team-save-new" type="button">Save as new team</button><button id="team-rename" type="button">Rename</button><button id="team-delete" type="button">Delete</button></div>
       </div>
+      <button id="team-random" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrows-shuffle"/></svg>Random team</button>
       <p id="roster-hint" class="roster-hint" role="status"></p>
       <p id="roster-status" class="roster-status" role="status"></p>
       <div id="roster-scroll" class="roster-scroll">

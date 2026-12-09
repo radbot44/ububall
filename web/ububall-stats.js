@@ -791,7 +791,7 @@
       let winner = null;
       if (isGame) {
         winner = online?.active
-          ? (online.state.winner == null ? null : online.state.winner === online.state.seat ? 0 : 1)
+          ? online.state.winner ?? null
           : (scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1);
       } else if (ctx.theater?.replay?.final) {
         const fin = ctx.theater.replay.final;

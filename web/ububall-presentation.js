@@ -500,8 +500,8 @@
     if (P.option?.('mechanics.dribble.enabled', true) === false) return null;
     const owner = bodies[index];
     if (!owner || owner.team < 0 || owner.carded || owner.stunned || owner.holding || owner.guarding || plan?.guard) return null;
-    const isHome = owner.team === 0;
-    const activeSuper = owner.superActive || (isHome && owner.superArm && (owner.meter ?? 0) >= 100 ? owner.equippedSuper?.key : null);
+    const planned = Boolean(plan); // Only the planner's own plans are passed; an opponent's arm stays hidden.
+    const activeSuper = owner.superActive || (planned && owner.superArm && (owner.meter ?? 0) >= 100 ? owner.equippedSuper?.key : null);
     if (activeSuper === 'stalwart' || activeSuper === 'sticky' || activeSuper === 'cannonball') return null;
     const count = bodies.length;
     const tailBall = count >= 2 && bodies[count - 1]?.team === -1;
@@ -591,7 +591,7 @@
       for (let i = 0; i < skaterEnd; i++) {
         const b = bodies[i];
         if (!b || b.team < 0) continue;
-        const plan = b.team === 0 ? fieldPlans?.[i] : null;
+        const plan = fieldPlans?.[i] ?? null;
         const state = pocketAimState(P, bodies, i, plan);
         if (state && state.mode !== 'wrist') {
           const alpha = state.mode === 'orbit' || (b.pocketTicks || 0) > 0 ? 0.64 : 0.54;
@@ -6232,7 +6232,7 @@
             }
           }
         }
-        if (b.team === 0 && phase === 'plan') drawImpulseWebGL(b, fieldPlans[i], home, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        if (fieldPlans[i] && phase === 'plan') drawImpulseWebGL(b, fieldPlans[i], b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
       });
 
       // Second pass over skater head-top indicators (daze swirl & stun stars) so adjacent skaters never cover them
@@ -6703,7 +6703,7 @@
           if (isSuperReady && b.superArm && (b.superActive || b.equippedSuper?.key || 'stalwart') === 'colossus') {
             gpu.strokeCircle(b.x, b.y, Math.max(b.baseRadius ?? b.radius, P.SUPER?.colossusRadius || 56.25), '#ffe043cc', 2, 1, 5, 5);
           }
-          if (b.team === 0) drawImpulseWebGL(b, fieldPlans[i], home, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+          if (fieldPlans[i]) drawImpulseWebGL(b, fieldPlans[i], b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         });
         const sel = view.bodies[getSelected()];
         if (sel) gpu.strokeCircle(sel.x, sel.y, sel.radius + 8, text, 2, 1);
@@ -7607,7 +7607,7 @@
             view.ctx.restore();
           }
         }
-        if (b.team === 0 && phase === 'plan') drawImpulse(b, fieldPlans[i], home, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        if (fieldPlans[i] && phase === 'plan') drawImpulse(b, fieldPlans[i], b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         if (view.field || !skaters[i] || bench?.flags.noDomSkaters) return;
         const style = skaters[i].style, f = shownRink().frame;
         const wPct = b.radius * 200 / f.w + '%';
@@ -7935,7 +7935,7 @@
             circle(b.x, b.y, Math.max(b.baseRadius ?? b.radius, P.SUPER?.colossusRadius || 56.25), '#ffe043cc', 2);
             view.ctx.restore();
           }
-          if (b.team === 0) drawImpulse(b, fieldPlans[i], home, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+          if (fieldPlans[i]) drawImpulse(b, fieldPlans[i], b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         });
         const sel = view.bodies[getSelected()];
         if (sel) circle(sel.x, sel.y, sel.radius + 8, text, 2);

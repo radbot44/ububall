@@ -10,7 +10,7 @@ Completed online play architecture:
 - Dedicated `UbuballMatch` Durable Object per match, persisting state to SQLite and driven by alarms for turn resolution and timeouts.
 - Authenticated HTTP and WebSocket routes enforce Discord session identity and exact Origin; player drafts remain strictly private until turn resolution.
 - Trusted roster verification queries `MintRegistry` for owned ubus and validates equipped supers; guest teams generate server-side DNA.
-- Symmetrical rightward-attacking client view transform flips seat 1 coordinates and angles seamlessly.
+- Both players see the rink as it is: the host (seat 0) plays Saffron on the left and the invitee (seat 1) Amethyst on the right, as spectators do. The lobby's team screen says which ("Online · You're Amethyst") and stands the invitee's lineup on the right. Online replays record seat 0.
 - Replay playback interpolates 30 Hz sampled frames, delays scoreboard updates until the goal moment, triggers fanfare, bursts, and super audio, and highlights scoring players.
 - Strict control locking across moves locking, turn motion, opponent disconnects, and match completion; disconnects freeze Blitz planning and allow forfeit claims after 60 seconds.
 - Heartbeats use the Durable Object WebSocket auto-response, so `{"type":"ping"}` never wakes a hibernating match; liveness uses the auto-response timestamp.

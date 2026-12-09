@@ -2000,7 +2000,7 @@
       getView: () => view,
       getEffects: () => fx,
       getPhase: () => phase,
-      getPlans: () => plans,
+      getPlans: () => plans.slice(0, 3), // The catalog plans Saffron; Amethyst's plans stay unseen.
       getSelected: () => selected,
       getTurn: () => turn,
       getElapsed: () => elapsed,

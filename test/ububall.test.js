@@ -198,6 +198,15 @@ test('shared prediction matches live ticks for team plans and every super withou
   }
 });
 
+test('prediction moves exactly the skaters given plans, so either side can plan without seeing the other', () => {
+  const bodies = P.kickoff();
+  bodies.slice(0, 6).forEach(b => P.applyStats(b, normal));
+  const right = [, , , { angle: Math.PI / 2, power: 0.3, spin: 0 }]; // Amethyst's back skates into empty ice.
+  const pred = P.predictTurn(bodies, right);
+  assert.ok(pred.paths[3].at(-1).y > bodies[3].y, 'a right-side plan moves its skater');
+  for (const i of [0, 4]) assert.deepEqual([pred.paths[i].at(-1).x, pred.paths[i].at(-1).y], [bodies[i].x, bodies[i].y], `unplanned skater ${i} holds still`);
+});
+
 test('prediction preserves active Pulse supers, hides opponent superArm, handles Sticky, and respects stun/budget', () => {
   const bodies = P.kickoff();
   bodies.slice(0, 6).forEach(b => P.applyStats(b, normal));

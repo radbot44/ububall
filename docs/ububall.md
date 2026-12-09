@@ -26,10 +26,18 @@ Standard Ububall is 3v3, first to 5 goals, with stats from DNA, supers on, untim
 
 3v3 and first to five are the built-in defaults, not limits on custom matches.
 
+### Players and sides
+
+Saffron is always the left team and Amethyst the right; every view of a match shows it that way. Each ubu is planned by one player (`setPlayers` in `web/ububall-playback.js`): a human at this device, the CPU, or an online opponent. Only the planner's own ubus take input, and only their plans appear on the rink and in the turn preview, where everyone else holds still.
+
+- **Against the CPU** the player chooses **Play as** Saffron or Amethyst; the CPU plays the other side. Quick play keeps the last choice.
+- **Hot-seat** (Opponent: Friend on this device) is two people on one device, Saffron against Amethyst. Saffron's team is chosen first, then Amethyst's from the same collection (an ubu plays for one side only; a saved team leaves open any position whose ubu plays for the other side) or a **Random team**. Each player can set a name (up to 20 characters, blank for the side's colour) with the pencil beside the team title; the scoreboard, messages and hand-over screen use it. The device remembers the last hot-seat lineups and names (`ububall-last-hotseat`); owned ubus return only while the signed-in collection still holds them. Each turn the players plan in secret one after the other: the first presses **Lock in moves**, a hand-over screen covers the rink until the next player taps **I'm …**, and the last player's **Launch team** starts both teams together. The planning order rotates every turn (Saffron then Amethyst, then Amethyst then Saffron), so the device changes hands once a turn. Blitz gives each player their own 5 s, starting when the hand-over screen closes. An armed super moves into the locked plan, out of sight. A reloaded hot-seat match reopens behind the hand-over screen.
+- **Online** the host (seat 0) plays Saffron on the left and the invitee Amethyst on the right, as spectators and replays see them.
+
 ### Turn cycle
 
 1. **Kickoff.** Teams line up at their kickoff spots with the ball at centre ice. A new game seeds each ubu's super meter (see [Super meter](#super-meter)). A kickoff after a goal keeps each ubu's meter, stun and remaining penalty turns.
-2. **Plan.** Each ubu gets a launch (direction, power and spin), a Guard, or nothing. It can also arm its super if its meter is full.
+2. **Plan.** Each ubu gets a launch (direction, power and spin), a Guard, or nothing. It can also arm its super if its meter is full. Neither side sees the other's plans (see [Players and sides](#players-and-sides)).
 3. **Resolve.** All plans start together. The simulation runs until a goal, until the field settles (Standard), or until the turn's time runs out (Pulse).
 4. **End of turn.** If a goal was scored, the scoring team gets the point and play returns to kickoff. Otherwise fouls are called (see [Fouls](#fouls)), and the next turn is planned from where everything stopped.
 

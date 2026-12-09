@@ -149,6 +149,7 @@
     const runPlaybackTicks = deps.runPlaybackTicks ?? pb?.runPlaybackTicks ?? act.runPlaybackTicks;
     const syncViewBodies = deps.syncViewBodies ?? pb?.syncViewBodies ?? act.syncViewBodies;
 
+    const showTeamLabels = deps.showTeamLabels ?? act.showTeamLabels;
     const getSkaters = deps.getSkaters ?? (s ? () => s.skaters : act.getSkaters);
     const getTheater = deps.getTheater ?? (s ? () => s.theater : act.getTheater);
     const setTheater = deps.setTheater ?? (s ? next => { s.theater = next; } : act.setTheater);
@@ -664,7 +665,9 @@
       const nextStats = fieldView.entries.map(entry => equalStats ? normalStats() : { ...entry.model.stats });
       $('home-label').textContent = names[0];
       $('opponent-label').textContent = names[1];
-      $('opponent-heading').textContent = `${names[1]}'s team`;
+      const heading = name => name === 'You' ? 'Your team' : name === 'CPU' ? 'CPU team' : `${name}'s team`;
+      $('home-heading').textContent = heading(names[0]);
+      $('opponent-heading').textContent = heading(names[1]);
       fieldView.bodies = kickoff(true);
       const session = createReplaySession(replay, { file, speed: Number($('replay-speed').value), anonymous: Boolean(replay.anonymous) });
       session.bodies = fieldView.bodies;
@@ -688,9 +691,7 @@
 
     function endReplay() {
       if (!clearReplayViewer(false)) return;
-      $('home-label').textContent = 'You';
-      $('opponent-label').textContent = 'CPU';
-      $('opponent-heading').textContent = 'CPU team';
+      showTeamLabels();
       onEndReplayState?.();
       updateHome?.();
     }
@@ -1276,10 +1277,16 @@
       $('share-dialog').showModal();
     }
 
-    // Play from here: a match against the CPU from the start of the turn on screen, playing the left team.
-    function playFromHere() {
+    // Play from here: a match from the start of the turn on screen, against the CPU playing the side shown on
+    // the left (side 0, which becomes Saffron) or the right (1, Amethyst), or 'hotseat' for two people here.
+    function playFromHere(side = 0) {
+      const hotseat = side === 'hotseat';
+      if (hotseat) side = 0;
       const th = getTheater();
       if (!th || isExporting()) return;
+      // Hot-seat keeps the replay's player names where they are people's, else the sides' colours.
+      const shownNames = th.seat ? [...th.replay.names].reverse() : th.replay.names;
+      const hotseatNames = !th.replay.anonymous && shownNames.every(n => n && !/^(you|cpu)$/i.test(n)) ? shownNames.map(n => n.slice(0, 20)) : ['Saffron', 'Amethyst'];
       const fieldView = getFieldView();
       const layout = th.layout || ububallMatch.rosterLayout(th.replay.rules);
       const viewLeft = th.seat ? layout.counts[1] : layout.counts[0];
@@ -1302,19 +1309,23 @@
       });
       stopFanfare(); gameAudio()?.stop?.();
       setTheater(null); clearEffects(); enterMatch('match');
-      $('home-label').textContent = 'You';
-      $('opponent-label').textContent = 'CPU';
-      $('opponent-heading').textContent = 'CPU team';
-      const nextRoster = entries.slice(0, viewLeft).map((e, i) => e.key ? e : { ...e, key: `replay-${i}`, label: e.label || 'Replay ubu' });
+      const asReplay = (e, i) => e.key ? e : { ...e, key: `replay-${i}`, label: e.label || 'Replay ubu' };
+      const left = entries.slice(0, viewLeft).map(asReplay), right = entries.slice(viewLeft, layout.skaters).map((e, i) => asReplay(e, viewLeft + i));
+      const nextRoster = side ? right : left;
       const nextScores = th.seat ? [...t.scores].reverse() : [...t.scores];
       const nextFouls = viewFouls({ ...ububallMatch.newFouls(), ...structuredClone(t.fouls) }, th.seat, layout);
       const nextRecording = ububallReplay.create({
         rules: ububallMatch.rulesForSeat(th.replay.rules, th.seat),
-        names: ['You', 'CPU'],
+        names: hotseat ? hotseatNames : side ? ['CPU', 'You'] : ['You', 'CPU'],
         ubus: field.slice(0, layout.skaters).map((b, i) => ({ dna: entries[i].dna, super: b.equippedSuper?.id ?? null }))
       });
       onPlayFromHereState?.({
         roster: nextRoster,
+        cpuTeam: side ? left : right,
+        side,
+        hotseat,
+        names: hotseat ? hotseatNames : null,
+        leftCount: viewLeft,
         simBodies: field,
         scores: nextScores,
         turn: t.turn,
@@ -1323,7 +1334,7 @@
         progress: t.progress,
         recording: nextRecording
       });
-      buildTeam(); resetPlans(); saveActiveMatch?.(); say('Playing from the replay. Plan your launches.'); draw();
+      showTeamLabels(); buildTeam(); resetPlans(); saveActiveMatch?.(); say('Playing from the replay. Plan your launches.'); draw();
     }
 
     function showReplayRules() {
@@ -1459,7 +1470,12 @@
       $('share-close').onclick = () => $('share-dialog').close();
       $('export-close').onclick = () => { if (isExporting()) cancelExport(); else $('export-dialog').close(); };
       $('export-dialog').addEventListener?.('cancel', event => { if (isExporting()) { event.preventDefault(); cancelExport(); } });
-      $('replay-take-over').onclick = playFromHere;
+      const takeMenu = $('replay-take-over-menu'), takeOpen = $('replay-take-over');
+      if (takeOpen && takeMenu && gameUi?.dropdown) gameUi.dropdown(takeOpen, takeMenu, { haspopup: 'menu' });
+      const takeOver = side => { if (takeMenu?.matches?.(':popover-open')) try { takeMenu.hidePopover(); } catch {} playFromHere(side); };
+      $('replay-take-saffron').onclick = () => takeOver(0);
+      $('replay-take-amethyst').onclick = () => takeOver(1);
+      $('replay-take-hotseat').onclick = () => takeOver('hotseat');
     }
 
     return {
