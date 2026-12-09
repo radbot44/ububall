@@ -31,7 +31,8 @@
   }
   const cpuStarters = starterEntries('cpu', 'CPU ubu');
   let rosterSlot = 0;
-  const idlePlan = () => ({ angle: 0, power: 0, spin: 0, guard: false });
+  // Skater i's do-nothing plan (see ububallMatch.idlePlan); skaters from leftCountOfView() on are Amethyst's.
+  const idlePlan = i => ububallMatch.idlePlan(i >= leftCountOfView() ? 1 : 0);
   liveField.bodies = P.kickoff();
   liveField.portrait = false;
   liveField.mode = 'standard'; liveField.rules = ububallRules.builtIn('standard');
@@ -327,7 +328,7 @@
     draft: [...guestTeam],
     otherTeam: cpuStarters,
     simBodies: P.kickoff(),
-    plans: Array.from({ length: 6 }, idlePlan),
+    plans: liveField.bodies.slice(0, 6).map(b => ububallMatch.idlePlan(b.team)),
     stats: [...guestTeam, ...cpuStarters].map(p => ({ ...(p.model.stats || normalStats()) })),
     play: ububallMatch.newPlay(),
     tally: ububallMatch.newTally(),
@@ -572,9 +573,7 @@
     keepSelectionOwn();
     const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
     if (!state.online?.active && !allOut && !handTo && !(pulseMode() && state.roundTurns > 0)) showPlanBanner();
-    // An idle plan aims at the other side's goal: right for Saffron, left for Amethyst.
-    state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] }
-      : { ...idlePlan(), angle: state.fieldView.bodies[i]?.team === 1 ? Math.PI : 0 });
+    state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan(i));
     prepareCPU(); // Snapshot before any human planning input.
     sync();
     if (handTo) beginHandoff(handTo);
@@ -967,7 +966,7 @@
     if (planning || state.phase === 'handoff') document.body.dataset.facing = String(plannerTeam());
     applyTabletop();
     keepSelectionOwn();
-    if (!state.plans[state.selected]) state.plans[state.selected] = idlePlan();
+    if (!state.plans[state.selected]) state.plans[state.selected] = idlePlan(state.selected);
     const curB = state.fieldView.bodies[state.selected];
     const isDisabled = Boolean(curB?.stunned || curB?.carded);
     if (isDisabled) {
@@ -993,7 +992,7 @@
     $('shot-spin').setAttribute('aria-valuetext', spinValue === 0 ? 'No spin' : `${Math.abs(spinValue)}% ${spinValue < 0 ? 'counterclockwise' : 'clockwise'}`);
     $('shot-spin').setAttribute('aria-label', `Spin for ${state.fieldView.entries[state.selected]?.model?.parts?.fullName || 'selected ubu'}`);
     const cardState = i => {
-      const body = state.fieldView.bodies[i], plan = state.plans[i] || idlePlan();
+      const body = state.fieldView.bodies[i], plan = state.plans[i] || idlePlan(i);
       const canAct = body && !body.carded && !body.stunned;
       const guarded = canAct && (planning ? plan.guard : state.phase === 'play' && body.guarding);
       const aimed = canAct && (plan.power > 0 || plan.spin || body.superArm);
@@ -1719,7 +1718,7 @@
       gameAudio: () => gameAudio(),
       classicMode: () => classicMode(),
       normalStats: () => normalStats(),
-      idlePlan: () => idlePlan(),
+      idlePlan: i => idlePlan(i),
       resolveEquippedSuper: (entry, i) => resolveEquippedSuper(entry, i),
       kickoff: isNew => kickoff(isNew),
       buildTeam: () => buildTeam(),
@@ -1781,7 +1780,7 @@
   } = statsController;
   // Launch reveal: every planned arrow (and armed super) shows at once, like cards turned over together,
   // before anything moves. Pulse rounds launch without it; reduced motion shows the arrows without growing them.
-  const REVEAL_MS = 1000;
+  const REVEAL_MS = 500;
   const revealsLaunch = turnPlans => revealMoves && !state.demo && !state.theater && state.shot === 'match' && !pulseMode() &&
     turnPlans.some(p => p && (p.power > 0 || p.guard || p.superArm));
   function revealPlans(turnPlans) {
@@ -1894,7 +1893,7 @@
   $('shot-guard').onclick = () => toggleGuard(state.selected);
   $('shot-reset').onclick = () => {
     if (!knobEditable(state.selected)) return;
-    state.plans[state.selected] = idlePlan();
+    state.plans[state.selected] = idlePlan(state.selected);
     state.fieldView.bodies[state.selected].superArm = false;
     sync(); draw();
     saveActiveMatch();
@@ -2529,10 +2528,27 @@
     try { localStorage.setItem('ububall-tabletop-seats', tabletopSeats); } catch {}
     applyTabletop(true); draw();
   };
+  // On a touch device, turning tabletop on also goes fullscreen (where the browser allows it; not iPhone or
+  // Discord) and holds the screen's current orientation, since a device lying flat rotates at random.
+  // Turning it off leaves the fullscreen it entered.
+  const touchScreen = matchMedia('(pointer: coarse)');
+  let tabletopFullscreen = false;
+  async function enterTabletopFullscreen() {
+    if (!document.fullscreenElement && document.fullscreenEnabled) {
+      try { await document.documentElement.requestFullscreen(); tabletopFullscreen = true; } catch { return; }
+    }
+    try { await screen.orientation?.lock?.(screen.orientation.type); } catch {}
+  }
+  function leaveTabletopFullscreen() {
+    try { screen.orientation?.unlock?.(); } catch {}
+    if (tabletopFullscreen) { tabletopFullscreen = false; void exitOwnedFullscreen(); }
+  }
   $('btn-tabletop').onclick = () => {
     tabletopOn = !tabletopOn;
     showTabletop();
     try { localStorage.setItem('ububall-tabletop', tabletopOn ? 'on' : 'off'); } catch {}
+    if (tabletopOn && touchScreen.matches && !state.inDiscord) void enterTabletopFullscreen();
+    else if (!tabletopOn) leaveTabletopFullscreen();
     applyTabletop(true); draw();
   };
   // Reveal moves: every planned arrow shows for a second before a local turn plays.

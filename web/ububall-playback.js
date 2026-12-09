@@ -2228,7 +2228,7 @@
         } else {
           state.phase = 'plan';
           fn('dirtyPrediction')();
-          state.plans = Array.from({ length: L.skaters }, (_, i) => fullPlans?.[i] ?? fn('idlePlan')());
+          state.plans = Array.from({ length: L.skaters }, (_, i) => fullPlans?.[i] ?? fn('idlePlan')(i));
           fn('startPlanClock')();
           if (saved.cpuDone && fullPlans) {
             state.cpuDone = true;
@@ -2296,7 +2296,7 @@
       }
       if (standby) {
         fn('dirtyPrediction')();
-        state.plans = Array.from({ length: L.skaters }, () => fn('idlePlan')());
+        state.plans = Array.from({ length: L.skaters }, (_, i) => fn('idlePlan')(i));
         fn('sync')();
       } else {
         fn('resetPlans')();
@@ -2727,12 +2727,13 @@
         const rawScores = goalPending ? s.game.scores.map((sc, gi) => gi === s.replay.goal ? sc - 1 : sc) : s.game.scores;
         state.scores = [...rawScores];
         state.turn = s.turn;
-        if (s.spectator) state.plans = Array.from({ length: L.skaters }, fn('idlePlan'));
+        if (s.spectator) state.plans = Array.from({ length: L.skaters }, (_, i) => fn('idlePlan')(i));
         else if (fresh) {
-          state.plans = Array.from({ length: L.skaters }, fn('idlePlan'));
+          state.plans = Array.from({ length: L.skaters }, (_, i) => fn('idlePlan')(i));
+          // The server keeps a powerless move's angle at 0; it shows with the idle plan's aim.
           plannerIndices(state).forEach((i, k) => {
             const p = s.moves[k];
-            state.plans[i] = { ...p, angle: p.power === 0 ? 0 : p.angle };
+            state.plans[i] = { ...p, angle: p.power === 0 ? fn('idlePlan')(i).angle : p.angle };
           });
         }
         if (s.replay && !state.onlineReplay) startOnlineReplay(s);
@@ -4284,6 +4285,8 @@
         rot.title = next ? 'Switch to landscape orientation' : 'Switch to portrait orientation';
         rot.setAttribute('aria-label', next ? 'Switch to landscape orientation' : 'Switch to portrait orientation');
       }
+      // Knob arrows show screen directions, so they redraw with the rink's new orientation.
+      if (isMatchShot()) fn('sync')();
       fn('draw')();
     }
 

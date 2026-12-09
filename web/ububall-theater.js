@@ -323,7 +323,7 @@
         viewFouls: ububallMatch.newFouls(),
         scores: [0, 0],
         turn: replay.turns?.[0]?.turn ?? 1,
-        plans: Array.from({ length: viewLeft }, () => (typeof idlePlan === 'function' ? idlePlan() : { angle: 0, power: 0, spin: 0, guard: false })),
+        plans: Array.from({ length: viewLeft }, (_, i) => idlePlan(i)),
         guide: null,
         portrait: false,
         clock,

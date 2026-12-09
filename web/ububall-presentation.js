@@ -4053,7 +4053,7 @@
     const GUARD_TOGGLE_MS = 160;
 
     // Launch reveal: each arrow grows out of its ubu over the first moments, all at once.
-    const REVEAL_GROW_MS = 260;
+    const REVEAL_GROW_MS = 180;
     function revealPlan(plan, phase) {
       const start = getRevealStart();
       if (phase !== 'reveal' || start == null || isReducedMotion()) return plan;

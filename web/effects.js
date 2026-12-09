@@ -84,8 +84,8 @@
         {
           id: 'launch-reveal',
           title: 'Launch Reveal',
-          when: 'A local match launches (hot-seat or vs CPU, not Pulse rounds): `revealPlans` holds the `reveal` phase for 1 s before the turn plays.',
-          visual: 'Every planned arrow on both teams grows out of its ubu at once over 260 ms (`revealPlan`), with guards and armed supers shown, like cards turned over together. Reduced motion shows the arrows at full length.',
+          when: 'A local match launches (hot-seat or vs CPU, not Pulse rounds): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays.',
+          visual: 'Every planned arrow on both teams grows out of its ubu at once over 180 ms (`revealPlan`), with guards and armed supers shown, like cards turned over together. Reduced motion shows the arrows at full length.',
           duration: 3.2,
           run: ctx => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
@@ -95,7 +95,7 @@
             let step = 0;
             ctx.setPlanDriver(t => {
               if (step === 0 && t >= 0.5) { step = 1; ctx.reveal(); }
-              else if (step === 1 && t >= 1.5) { step = 2; ctx.setPlanDriver(null); ctx.launchPlans(ctx.plans); }
+              else if (step === 1 && t >= 1.0) { step = 2; ctx.setPlanDriver(null); ctx.launchPlans(ctx.plans); }
             });
           }
         },

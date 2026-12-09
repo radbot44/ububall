@@ -1793,6 +1793,9 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
 .handoff-card p { margin: 0; color: var(--muted, var(--text)); }
 .handoff-card button { min-width: 12rem; min-height: 3rem; border-radius: 1rem; font-size: 1.125rem; }
 body:has(#handoff:not([hidden])) .stadium-actions { visibility: hidden; }
+/* The scoreboard and its toolbar (menu, stats, view buttons) stay usable above the hand-over's blur. */
+body:has(#handoff:not([hidden])) .stadium > .scoreboard { z-index: 51; }
+body:not(.tabletop):has(#handoff:not([hidden])) .stadium > .scoreboard { position: relative; }
 .field-banner[data-tone="away"] { color: var(--team-away); }
 /* Hot-seat: the turn status names the planner in their side's colour. */
 #phase[data-team="0"] { color: var(--team-home); }
