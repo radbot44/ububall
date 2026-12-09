@@ -1070,7 +1070,7 @@
     const theater = state.theater;
     const goalReplay = state.goalReplay;
     const postGoal = state.postGoal;
-    const pulseFrozen = Boolean(fn('pulseMode')()) && (state.roundTurns || 0) > 0 && (phase === 'plan' || phase === 'cpu-wait' || phase === 'waiting');
+    const pulseFrozen = Boolean(fn('pulseMode')()) && (state.roundTurns || 0) > 0 && (phase === 'plan' || phase === 'cpu-wait' || phase === 'waiting' || phase === 'reveal');
     const exporting = fn('isExporting')();
     const clockNow = fn('clockNow')();
     let speed = 1;
@@ -2657,8 +2657,9 @@
     }
 
     const callbacks = {
+      // Local match in the Activity: the New match sheet, against the CPU or a friend on this device.
       async playCpu() {
-        if (await fn('ownTeamReady')()) fn('startCpuMatch')(state.roster, 'standard', 'easy');
+        if (await fn('ownTeamReady')()) fn('openSetup')('mode');
       },
       cpuActive() { return Boolean(state.inDiscord && fn('matchInProgress')()); },
       resumeCpu() { fn('enterMatch')(); $('pause-menu')?.close?.(); },

@@ -1795,7 +1795,6 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
 body:has(#handoff:not([hidden])) .stadium-actions { visibility: hidden; }
 /* The scoreboard and its toolbar (menu, stats, view buttons) stay usable above the hand-over's blur. */
 body:has(#handoff:not([hidden])) .stadium > .scoreboard { z-index: 51; }
-body:not(.tabletop):has(#handoff:not([hidden])) .stadium > .scoreboard { position: relative; }
 .field-banner[data-tone="away"] { color: var(--team-away); }
 /* Hot-seat: the turn status names the planner in their side's colour. */
 #phase[data-team="0"] { color: var(--team-home); }
@@ -1810,7 +1809,7 @@ body.tabletop[data-shot="match"] .stadium.stadium > .stadium-stage-area { grid-r
 body.tabletop[data-shot="match"][data-tabletop-axis="x"] .stadium.stadium > .stadium-stage-area { grid-column: 1 / -1; margin: 0 var(--tabletop-band, 0px); }
 body.tabletop[data-shot="match"][data-tabletop-axis="x"] .team-column { display: none; }
 body.tabletop[data-shot="match"] .stadium.stadium > :is(.scoreboard, .stadium-actions) {
-  position: absolute; z-index: 2; grid-area: auto; box-sizing: border-box; margin: 0; translate: -50% -50%; align-content: center;
+  position: absolute; grid-area: auto; box-sizing: border-box; margin: 0; translate: -50% -50%; align-content: center;
 }
 body.tabletop[data-shot="match"] :is(.team-column, .field-banner, .handoff-card, #field-spin, .foul-info, .first-turn-prompt, dialog[open], :popover-open) { rotate: var(--tabletop-turn, 0deg); }
 /* A quarter turn swaps the banner's width and height so its text runs along the player's view. */
@@ -1872,7 +1871,10 @@ body.demo-match[data-shot="home"] .demo-play { display: flex; }
    widest text this mode can show, so nothing shifts. Text is centred on its capitals where the
    browser can trim to them. Portrait match headers stack the brand, scores and turn status.
    The short landscape sidebar keeps the turn between the scores. */
+/* The scoreboard is a size container: its text scales with its own width (cqw), which tabletop's bands
+   set independently of the viewport. */
 .scoreboard {
+  container-type: inline-size;
   position: relative; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
   padding: .5rem 3.625rem;
 }
@@ -1881,7 +1883,7 @@ body.demo-match[data-shot="home"] .demo-play { display: flex; }
 .bug-center { display: flex; }
 .bug-right { justify-self: start; display: flex; }
 .bug-brand, .bug-modes, .bug-team, .bug-status { position: relative; z-index: 1; display: flex; align-items: center; height: 2.5rem; box-sizing: border-box; overflow: hidden; }
-.bug-brand img { height: clamp(1.375rem, 2.4vw, 2.25rem); width: auto; display: block; }
+.bug-brand img { height: clamp(1.375rem, 2.4cqw, 2.25rem); width: auto; display: block; }
 .bug-modes { gap: .5625rem; padding: 0 .6875rem; border-left: 0; }
 .bug-modes:empty { display: none; }
 .bug-mode { color: var(--mode); font-family: var(--font-display); font-weight: 700; font-size: 1rem; line-height: 1; }
@@ -1946,129 +1948,129 @@ body.online-match .bug-team { text-transform: none; letter-spacing: .01em; }
 @media (prefers-reduced-motion: reduce) { .bug-tab { transition: opacity .2s; transform: translate(-50%, 0); } }
 /* Compact: phones in landscape (the sidebar) and portrait. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .scoreboard {
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .scoreboard:where([data-layout="row"]) {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: 2rem 1.5rem 1.875rem; gap: .25rem 0;
     grid-template-areas: "pause pause tools" "left left left" "home status away"; padding: .375rem;
   }
 }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :is(.bug-center, .bug-right) { display: contents; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .match-tools { grid-area: pause; justify-self: start; position: static; transform: none; gap: .125rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) :is(.bug-center, .bug-right) { display: contents; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .match-tools { grid-area: pause; justify-self: start; position: static; transform: none; gap: .125rem; }
   body:is([data-shot="match"], [data-shot="replay"]) .match-tools .stadium-tool-btn { width: 2rem; height: 2rem; min-height: 0; padding: .25rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .stadium-toolbar { grid-area: tools; position: static; transform: none; justify-self: end; gap: .125rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .stadium-toolbar { grid-area: tools; position: static; transform: none; justify-self: end; gap: .125rem; }
   body:is([data-shot="match"], [data-shot="replay"]) .stadium-toolbar .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; padding: .3125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-left { grid-area: left; justify-self: center; align-items: center; gap: .375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :is(.bug-brand, .bug-modes) { height: auto; padding: 0; background: none; border: 0; gap: .25rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-brand img { height: 1.375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-mode { font-size: .75rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-team { height: 1.875rem; justify-content: space-between; font-size: .8125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-team > span:not(.bug-score) { padding: 0 .375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-score { min-width: 1.625rem; padding: 0 .3125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-score strong { font-size: 1.375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .turn-long { display: none; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .turn-short { display: inline; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-home { grid-area: home; border-radius: .375rem 0 0 .375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-away { grid-area: away; border-radius: 0 .375rem .375rem 0; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) .bug-status {
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-left { grid-area: left; justify-self: center; align-items: center; gap: .375rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) :is(.bug-brand, .bug-modes) { height: auto; padding: 0; background: none; border: 0; gap: .25rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-brand img { height: 1.375rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-mode { font-size: .75rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-team { height: 1.875rem; justify-content: space-between; font-size: .8125rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-team > span:not(.bug-score) { padding: 0 .375rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-score { min-width: 1.625rem; padding: 0 .3125rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-score strong { font-size: 1.375rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .turn-long { display: none; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .turn-short { display: inline; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-home { grid-area: home; border-radius: .375rem 0 0 .375rem; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-away { grid-area: away; border-radius: 0 .375rem .375rem 0; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-status {
     grid-area: status; height: 1.875rem;
     flex-wrap: wrap; justify-content: center; align-content: center; gap: 0 .25rem; padding: 0 .25rem; font-size: .625rem; line-height: .75rem;
   }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) #blitz-clock { flex-basis: 100%; margin: 0; text-align: center; }
+  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) #blitz-clock { flex-basis: 100%; margin: 0; text-align: center; }
 }
 .portrait-roster { display: none; }
-@media (orientation: portrait) {
-  body:is([data-shot="match"], [data-shot="replay"]) .scoreboard {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    grid-template-areas: "menu brand tools" "score score score" "status status status";
-    gap: .25rem; padding: .1875rem .5rem;
-  }
-  body:is([data-shot="match"], [data-shot="replay"]) .portrait-roster {
-    position: absolute; bottom: -.75rem; left: 50%; transform: translateX(-50%); z-index: 0;
-    width: min(calc(100% - 1rem), 28rem);
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(5.75rem, 25%) minmax(0, 1fr);
-    align-items: center;
-    pointer-events: none;
-  }
-  .portrait-roster-group { display: flex; align-items: center; gap: .375rem; justify-self: center; pointer-events: none; }
-  .portrait-roster-group.home { grid-column: 1; }
-  .portrait-roster-group.away { grid-column: 3; }
-  .portrait-pill {
-    position: relative; width: 2rem; height: 2rem; min-height: 0; padding: 0;
-    border: 0; border-radius: 50%; background: none; box-shadow: none; flex: none;
-    pointer-events: auto;
-  }
-  .portrait-pill:hover { background: none; }
-  .portrait-pill-ring {
-    display: grid; place-items: center; width: 100%; height: 100%; padding: .15625rem; border-radius: 50%;
-    background: conic-gradient(var(--ring-color, #ff7197) var(--meter, 0%), rgb(255 255 255 / .14) 0);
-    transition: box-shadow .15s ease;
-  }
-  .portrait-pill[data-team="home"] { --ring-color: var(--team-home); }
-  .portrait-pill[data-team="away"] { --ring-color: var(--team-away); }
-  .portrait-pill.selected .portrait-pill-ring {
-    box-shadow: 0 0 0 .125rem var(--primary), 0 0 .5rem color-mix(in srgb, var(--primary) 55%, transparent);
-  }
-  .portrait-pill.ready .portrait-pill-ring {
-    background: linear-gradient(135deg, #ff7197, #ffd166);
-    box-shadow: 0 0 .5rem rgba(255, 113, 151, .65);
-  }
-  .portrait-pill.armed .portrait-pill-ring {
-    background: #ff7197;
-    box-shadow: 0 0 .625rem #ff7197;
-  }
-  .portrait-pill.selected.ready .portrait-pill-ring,
-  .portrait-pill.selected.armed .portrait-pill-ring {
-    box-shadow: 0 0 0 .125rem var(--primary), 0 0 .625rem #ff7197;
-  }
-  .portrait-pill-art {
-    display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--card);
-  }
-  .portrait-pill-super {
-    position: absolute; left: -.1875rem; bottom: -.125rem; width: .9375rem; height: .9375rem;
-    border-radius: 50%; background: #0b0d10; border: .0625rem solid var(--border);
-    opacity: .72; pointer-events: none; transition: transform .15s ease, opacity .15s ease, border-color .15s ease;
-  }
-  .portrait-pill:is(.ready, .armed) .portrait-pill-super {
-    opacity: 1; border-color: #ff7197; transform: scale(1.15);
-  }
-  .portrait-pill-state {
-    position: absolute; right: -.1875rem; bottom: -.125rem; width: .9375rem; height: .9375rem;
-    display: grid; place-items: center; border-radius: 50%;
-    background: #0b0d10; border: .0625rem solid var(--border);
-    pointer-events: none;
-  }
-  .portrait-pill-state .icon { width: .6875rem; height: .6875rem; stroke-width: 2.6; }
-  .portrait-pill-state[data-state="aimed"] {
-    color: #42c66b; border-color: #42c66b;
-    box-shadow: 0 0 .375rem rgba(66, 198, 107, .45);
-  }
-  .portrait-pill-state[data-state="guard"] { color: #e8f1ff; border-color: #9bb8db; }
-  .portrait-pill-state[data-state="iron-guard"] { color: #dce6f2; border-color: #6b7785; background: #1d242e; }
-  .portrait-pill-state[data-state="stunned"] { color: #ffd166; border-color: #ffd166; }
-  .portrait-pill-state[data-state="carded"] { border-color: #ffd166; }
-  .portrait-state-card { display: block; width: .375rem; height: .5625rem; border-radius: .0625rem; background: #ffd166; }
-  .portrait-pill:is(.carded, .stunned) .portrait-pill-ring { opacity: .45; filter: grayscale(.8); }
-  .classic-match .portrait-pill-ring { background: rgb(255 255 255 / .14); }
-  .classic-match .portrait-pill-super { display: none; }
-  body:is([data-shot="match"], [data-shot="replay"]) .match-tools { grid-area: menu; justify-self: start; position: static; transform: none; gap: .125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .match-tools .stadium-tool-btn { width: 2rem; height: 2rem; min-height: 0; padding: .25rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium-toolbar { grid-area: tools; position: static; transform: none; justify-self: end; }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-left { grid-area: brand; justify-self: center; flex-direction: column; align-items: center; gap: .125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) :is(.bug-brand, .bug-modes) { height: auto; padding: 0; gap: .25rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-brand img { height: 1.375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-mode { font-size: .75rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-center {
-    grid-area: score; justify-self: center; width: min(100%, 28rem);
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-team { height: 2.625rem; justify-content: space-between; }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-right { grid-area: status; justify-self: center; }
-  body:is([data-shot="match"], [data-shot="replay"]) .bug-status { height: 1.5rem; border-radius: 0; font-size: .75rem; }
+/* Stacked scoreboard: menu and tools above the score, the status below it. Phones in portrait use it, and so
+   does tabletop whenever the players see the screen as portrait; fitScorebug sets data-layout. */
+body:is([data-shot="match"], [data-shot="replay"]) .scoreboard:where([data-layout="stacked"]) {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "menu brand tools" "score score score" "status status status";
+  gap: .25rem; padding: .1875rem .5rem;
 }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .portrait-roster {
+  position: absolute; bottom: -.75rem; left: 50%; transform: translateX(-50%); z-index: 0;
+  width: min(calc(100% - 1rem), 28rem);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(5.75rem, 25%) minmax(0, 1fr);
+  align-items: center;
+  pointer-events: none;
+}
+.portrait-roster-group { display: flex; align-items: center; gap: .375rem; justify-self: center; pointer-events: none; }
+.portrait-roster-group.home { grid-column: 1; }
+.portrait-roster-group.away { grid-column: 3; }
+.portrait-pill {
+  position: relative; width: 2rem; height: 2rem; min-height: 0; padding: 0;
+  border: 0; border-radius: 50%; background: none; box-shadow: none; flex: none;
+  pointer-events: auto;
+}
+.portrait-pill:hover { background: none; }
+.portrait-pill-ring {
+  display: grid; place-items: center; width: 100%; height: 100%; padding: .15625rem; border-radius: 50%;
+  background: conic-gradient(var(--ring-color, #ff7197) var(--meter, 0%), rgb(255 255 255 / .14) 0);
+  transition: box-shadow .15s ease;
+}
+.portrait-pill[data-team="home"] { --ring-color: var(--team-home); }
+.portrait-pill[data-team="away"] { --ring-color: var(--team-away); }
+.portrait-pill.selected .portrait-pill-ring {
+  box-shadow: 0 0 0 .125rem var(--primary), 0 0 .5rem color-mix(in srgb, var(--primary) 55%, transparent);
+}
+.portrait-pill.ready .portrait-pill-ring {
+  background: linear-gradient(135deg, #ff7197, #ffd166);
+  box-shadow: 0 0 .5rem rgba(255, 113, 151, .65);
+}
+.portrait-pill.armed .portrait-pill-ring {
+  background: #ff7197;
+  box-shadow: 0 0 .625rem #ff7197;
+}
+.portrait-pill.selected.ready .portrait-pill-ring,
+.portrait-pill.selected.armed .portrait-pill-ring {
+  box-shadow: 0 0 0 .125rem var(--primary), 0 0 .625rem #ff7197;
+}
+.portrait-pill-art {
+  display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--card);
+}
+.portrait-pill-super {
+  position: absolute; left: -.1875rem; bottom: -.125rem; width: .9375rem; height: .9375rem;
+  border-radius: 50%; background: #0b0d10; border: .0625rem solid var(--border);
+  opacity: .72; pointer-events: none; transition: transform .15s ease, opacity .15s ease, border-color .15s ease;
+}
+.portrait-pill:is(.ready, .armed) .portrait-pill-super {
+  opacity: 1; border-color: #ff7197; transform: scale(1.15);
+}
+.portrait-pill-state {
+  position: absolute; right: -.1875rem; bottom: -.125rem; width: .9375rem; height: .9375rem;
+  display: grid; place-items: center; border-radius: 50%;
+  background: #0b0d10; border: .0625rem solid var(--border);
+  pointer-events: none;
+}
+.portrait-pill-state .icon { width: .6875rem; height: .6875rem; stroke-width: 2.6; }
+.portrait-pill-state[data-state="aimed"] {
+  color: #42c66b; border-color: #42c66b;
+  box-shadow: 0 0 .375rem rgba(66, 198, 107, .45);
+}
+.portrait-pill-state[data-state="guard"] { color: #e8f1ff; border-color: #9bb8db; }
+.portrait-pill-state[data-state="iron-guard"] { color: #dce6f2; border-color: #6b7785; background: #1d242e; }
+.portrait-pill-state[data-state="stunned"] { color: #ffd166; border-color: #ffd166; }
+.portrait-pill-state[data-state="carded"] { border-color: #ffd166; }
+.portrait-state-card { display: block; width: .375rem; height: .5625rem; border-radius: .0625rem; background: #ffd166; }
+.portrait-pill:is(.carded, .stunned) .portrait-pill-ring { opacity: .45; filter: grayscale(.8); }
+.classic-match .portrait-pill-ring { background: rgb(255 255 255 / .14); }
+.classic-match .portrait-pill-super { display: none; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .match-tools { grid-area: menu; justify-self: start; position: static; transform: none; gap: .125rem; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .match-tools .stadium-tool-btn { width: 2rem; height: 2rem; min-height: 0; padding: .25rem; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .stadium-toolbar { grid-area: tools; position: static; transform: none; justify-self: end; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-left { grid-area: brand; justify-self: center; flex-direction: column; align-items: center; gap: .125rem; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) :is(.bug-brand, .bug-modes) { height: auto; padding: 0; gap: .25rem; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-brand img { height: 1.375rem; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-mode { font-size: .75rem; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-center {
+  grid-area: score; justify-self: center; width: min(100%, 28rem);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-team { height: 2.625rem; justify-content: space-between; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-right { grid-area: status; justify-self: center; }
+body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layout="stacked"]) .bug-status { height: 1.5rem; border-radius: 0; font-size: .75rem; }
 
 /* The score is the match HUD. Tools sit at the edges, and each layout gives the score its own space. */
-.ball-page .scoreboard .bug-team { font-size: clamp(.875rem, 1.3vw, 1.125rem); }
-.ball-page .scoreboard .bug-score strong { font-size: clamp(1.5rem, 2.8vw, 2.5rem); }
+.ball-page .scoreboard .bug-team { font-size: clamp(.875rem, 1.3cqw, 1.125rem); }
+.ball-page .scoreboard .bug-score strong { font-size: clamp(1.5rem, 2.8cqw, 2.5rem); }
 .scoreboard .bug-home { border-radius: .625rem 0 0 .625rem; }
 .scoreboard .bug-away { border-radius: 0 .625rem .625rem 0; }
 body:is([data-shot="home"], [data-shot="lobby"]) .scoreboard { padding-inline: .25rem; }
@@ -2076,14 +2078,15 @@ body:is([data-shot="match"], [data-shot="replay"]) .stadium-actions :is(.stadium
 body:is([data-shot="match"], [data-shot="replay"]) #launch { height: 3rem; font-size: 1.0625rem; }
 body:is([data-shot="match"], [data-shot="replay"]) .shot-buttons button { font-size: .8125rem; padding-inline: .375rem; }
 @media (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
-  .scoreboard { column-gap: .75rem; }
-  .scoreboard .bug-team { height: clamp(2.625rem, 4.5vw, 3.625rem); }
-  .bug-team > span:not(.bug-score) { width: clamp(7.75rem, 9.5vw, 10.5rem); max-width: none; padding: 0 .5rem; text-align: center; }
-  .scoreboard:is([data-size="small"], [data-size="tiny"]) .bug-team > span:not(.bug-score) { width: clamp(5.75rem, 8.5vw, 8.5rem); }
-  .scoreboard .bug-score { min-width: clamp(2.25rem, 4vw, 3.5rem); }
-  .bug-status { font-size: 1rem; }
-  .match-tools .stadium-tool-btn { width: 2.625rem; height: 2.625rem; }
-  .match-tools .stadium-tool-btn > svg { width: 1.25rem; height: 1.25rem; }
+  /* The one-row scoreboard at full size. */
+  .scoreboard:where([data-layout="row"]) { column-gap: .75rem; }
+  .scoreboard:where([data-layout="row"]) .bug-team { height: clamp(2.625rem, 4.5cqw, 3.625rem); }
+  :where(.scoreboard[data-layout="row"]) .bug-team > span:not(.bug-score) { width: clamp(7.75rem, 9.5cqw, 10.5rem); max-width: none; padding: 0 .5rem; text-align: center; }
+  .scoreboard:where([data-layout="row"]):is([data-size="small"], [data-size="tiny"]) .bug-team > span:not(.bug-score) { width: clamp(5.75rem, 8.5cqw, 8.5rem); }
+  .scoreboard:where([data-layout="row"]) .bug-score { min-width: clamp(2.25rem, 4cqw, 3.5rem); }
+  :where(.scoreboard[data-layout="row"]) .bug-status { font-size: 1rem; }
+  :where(.scoreboard[data-layout="row"]) .match-tools .stadium-tool-btn { width: 2.625rem; height: 2.625rem; }
+  :where(.scoreboard[data-layout="row"]) .match-tools .stadium-tool-btn > svg { width: 1.25rem; height: 1.25rem; }
   body:is([data-shot="match"], [data-shot="replay"]) .stadium-actions { grid-template-columns: minmax(0, 10rem) minmax(0, 12rem) minmax(0, 13rem); }
   body:is([data-shot="match"], [data-shot="replay"]) #launch { height: 3.375rem; font-size: 1.1875rem; }
 }

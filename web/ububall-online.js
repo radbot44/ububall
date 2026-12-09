@@ -510,7 +510,7 @@ function ububallOnline(hooks) {
       if (id && !await leave()) return false;
       if (next === 'cpu') { await hooks.playCpu(); status(''); return true; }
       if (next === 'watch' && hooks.cpuActive() && !await gameUi.confirm({ title: 'Watch this match?',
-        message: 'Watching will end your CPU match.', confirmLabel: 'Watch match', cancelLabel: 'Keep playing CPU' })) return false;
+        message: 'Watching will end your local match.', confirmLabel: 'Watch match', cancelLabel: 'Keep playing' })) return false;
       clearTimeout(queueTimer);
       if (activity && session?.owner && !await lobbyRequest('unready')) return false;
       await queueTask;
@@ -537,7 +537,7 @@ function ububallOnline(hooks) {
     readyButton.disabled = !available;
     readyButton.textContent = id && !watchKey && state?.phase !== 'over' ? 'Find another match' : me?.status === 'ready' ? 'Cancel ready' : 'Ready to play';
     readyButton.setAttribute('aria-pressed', String(me?.status === 'ready'));
-    $('activity-cpu').textContent = hooks.cpuActive() ? 'Resume CPU' : 'Play vs CPU';
+    $('activity-cpu').textContent = hooks.cpuActive() ? 'Resume match' : 'Local match';
     $('activity-public').textContent = queue === 'public' ? 'Cancel online search' : 'Find Online Match';
     $('activity-cpu').disabled = $('activity-public').disabled = Boolean(pendingMatch || lobbyBusy || switching);
     const present = new Set(), pairs = new Set(), placed = new Set(), nodes = [];

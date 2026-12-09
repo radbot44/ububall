@@ -84,7 +84,7 @@
         {
           id: 'launch-reveal',
           title: 'Launch Reveal',
-          when: 'A local match launches (hot-seat or vs CPU, not Pulse rounds): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays.',
+          when: 'A local match launches (hot-seat or vs CPU, any rules): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays.',
           visual: 'Every planned arrow on both teams grows out of its ubu at once over 180 ms (`revealPlan`), with guards and armed supers shown, like cards turned over together. Reduced motion shows the arrows at full length.',
           duration: 3.2,
           run: ctx => {

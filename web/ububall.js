@@ -86,16 +86,34 @@
   // The largest scorebug size whose sides clear the menu and tools (see the scorebug CSS). Then the turn cell holds the widest text this match can show (two-digit turns,
   // its phases, and Blitz seconds), so text changes never move the score.
   const BUG_SIZES = ['full', 'letters', 'short', 'small', 'tiny'];
+  // A node's box in the scoreboard's own layout, before any transform: tabletop turns the scoreboard
+  // 90° or 180°, which would swap the edges that on-screen rectangles report.
+  function boardBox(node, board) {
+    const offset = el => { let x = 0, y = 0; for (; el; el = el.offsetParent) { x += el.offsetLeft; y += el.offsetTop; } return { x, y }; };
+    const at = offset(node), origin = offset(board);
+    const left = at.x - origin.x, top = at.y - origin.y;
+    return { left, top, right: left + node.offsetWidth, bottom: top + node.offsetHeight, width: node.offsetWidth, height: node.offsetHeight };
+  }
+  // Whether the players see the screen as portrait: a portrait screen, unless tabletop seats them along the
+  // other axis (body[data-tabletop-axis]: y for the top and bottom edges, x for left and right).
+  const portraitView = matchMedia('(orientation: portrait)');
+  const seenPortrait = () => {
+    const axis = document.body.classList.contains('tabletop') ? document.body.dataset.tabletopAxis : '';
+    return axis ? (axis === 'y') === portraitView.matches : portraitView.matches;
+  };
+  portraitView.addEventListener('change', () => fitScorebug());
   function fitScorebug() {
     const board = document.querySelector('.scoreboard'), status = board.querySelector('.bug-status');
+    // The stacked layout (tools above the score) when the players see a portrait screen, else one row.
+    board.dataset.layout = seenPortrait() ? 'stacked' : 'row';
     if (!board.offsetWidth) return;
     const compact = getComputedStyle(board.querySelector('.bug-center')).display !== 'flex';
-    const edge = (node, side) => node.offsetWidth ? node.getBoundingClientRect()[side] : board.getBoundingClientRect()[side === 'right' ? 'left' : 'right'];
+    const edge = (node, side) => node.offsetWidth ? boardBox(node, board)[side] : side === 'right' ? 0 : board.offsetWidth;
     // On phones the logo and rules sit between the menu and tools: rules in full when they fit there.
     for (const size of compact ? ['compact-words', 'compact'] : BUG_SIZES) {
       board.dataset.size = size;
       fitStatus(status);
-      const left = board.querySelector('.bug-left').getBoundingClientRect(), right = compact ? left : board.querySelector('.bug-right').getBoundingClientRect();
+      const left = boardBox(board.querySelector('.bug-left'), board), right = compact ? left : boardBox(board.querySelector('.bug-right'), board);
       if (left.left >= edge(board.querySelector('.match-tools'), 'right') + 8 * gameUi.scale() && right.right <= edge(board.querySelector('.stadium-toolbar'), 'left') - 8 * gameUi.scale()) break;
     }
   }
@@ -105,9 +123,11 @@
     const blitz = ububallMatch.planningMilliseconds(bugRules) !== null;
     status.style.removeProperty('--status-width'); status.style.width = 'max-content';
     let widest = 0;
-    for (const phaseText of ['Plan', 'In play', 'Goal', 'Final', 'Replay', ...(state.online?.active ? ['Waiting', 'Offline', 'Rejoining'] : ['CPU', 'Pass'])]) {
+    // Every phase this match can show, hot-seat planners' names included ("Riley plans").
+    const planners = state.hotseat && !state.online?.active ? state.players.filter(p => p.kind === 'human').map(p => `${p.name} plans`) : [];
+    for (const phaseText of ['Plan', 'In play', 'Goal', 'Final', 'Replay', 'Reveal', ...(state.online?.active ? ['Waiting', 'Offline', 'Rejoining'] : ['CPU', 'Pass']), ...planners]) {
       turnNode.textContent = '88'; phaseNode.textContent = phaseText; clock.textContent = '5s'; clock.hidden = !blitz;
-      widest = Math.max(widest, status.getBoundingClientRect().width);
+      widest = Math.max(widest, parseFloat(getComputedStyle(status).width) || 0);
     }
     [turnNode.textContent, phaseNode.textContent, clock.textContent, clock.hidden] = saved;
     status.style.width = ''; status.style.setProperty('--status-width', Math.ceil(widest) + 'px');
@@ -125,13 +145,13 @@
     const tab = $('bug-tab'), next = bugTabs.shift();
     if (!next) { tab.classList.remove('show'); bugTabTimer = 0; return; }
     tab.textContent = next.text; tab.dataset.tone = next.colour ? (next.team ? 'away' : 'home') : '';
-    const board = tab.parentElement.getBoundingClientRect(), width = tab.offsetWidth;
-    const cell = next.team === null ? null : tab.parentElement.querySelector(next.team ? '.bug-away' : '.bug-home').getBoundingClientRect();
-    const x = cell ? cell.left - board.left + cell.width / 2 : board.width / 2;
-    tab.style.left = Math.max(width / 2, Math.min(board.width - width / 2, x)) + 'px';
-    const scoreBottom = tab.parentElement.querySelector('.bug-home').getBoundingClientRect().bottom;
-    const statusBottom = tab.parentElement.querySelector('.bug-status').getBoundingClientRect().bottom;
-    tab.style.top = Math.max(scoreBottom, statusBottom) - board.top + 'px';
+    const boardEl = tab.parentElement, boardWidth = boardEl.offsetWidth, width = tab.offsetWidth;
+    const cell = next.team === null ? null : boardBox(boardEl.querySelector(next.team ? '.bug-away' : '.bug-home'), boardEl);
+    const x = cell ? cell.left + cell.width / 2 : boardWidth / 2;
+    tab.style.left = Math.max(width / 2, Math.min(boardWidth - width / 2, x)) + 'px';
+    const scoreBottom = boardBox(boardEl.querySelector('.bug-home'), boardEl).bottom;
+    const statusBottom = boardBox(boardEl.querySelector('.bug-status'), boardEl).bottom;
+    tab.style.top = Math.max(scoreBottom, statusBottom) + 'px';
     tab.classList.add('show');
     bugTabTimer = setTimeout(() => { tab.classList.remove('show'); bugTabTimer = setTimeout(nextBugTab, 300); }, 2600);
   }
@@ -572,7 +592,9 @@
     }
     keepSelectionOwn();
     const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
-    if (!state.online?.active && !allOut && !handTo && !(pulseMode() && state.roundTurns > 0)) showPlanBanner();
+    // Pulse skips the generic prompt between pulses; the hot-seat planner's name always shows, since the
+    // same player can plan twice running.
+    if (!state.online?.active && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
     state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan(i));
     prepareCPU(); // Snapshot before any human planning input.
     sync();
@@ -610,7 +632,7 @@
     if (state.phase !== 'handoff') return;
     state.phase = 'plan'; startPlanClock(); keepSelectionOwn();
     sync(); draw(); saveActiveMatch();
-    if (!ububallMatch.teamUnavailable(state.simBodies, plannerTeam()) && !(pulseMode() && state.roundTurns > 0)) showPlanBanner();
+    if (!ububallMatch.teamUnavailable(state.simBodies, plannerTeam())) showPlanBanner();
     maybeAutoIdleTurn();
   }
   $('handoff-ready').onclick = endHandoff;
@@ -1779,9 +1801,9 @@
     replayStats, renderStats, openMatchStats, openStats, downloadReplay, openReplay, openReplays, listReplays
   } = statsController;
   // Launch reveal: every planned arrow (and armed super) shows at once, like cards turned over together,
-  // before anything moves. Pulse rounds launch without it; reduced motion shows the arrows without growing them.
+  // before anything moves, in every rule set including Pulse; reduced motion shows the arrows without growing them.
   const REVEAL_MS = 500;
-  const revealsLaunch = turnPlans => revealMoves && !state.demo && !state.theater && state.shot === 'match' && !pulseMode() &&
+  const revealsLaunch = turnPlans => revealMoves && !state.demo && !state.theater && state.shot === 'match' &&
     turnPlans.some(p => p && (p.power > 0 || p.guard || p.superArm));
   function revealPlans(turnPlans) {
     turnPlans.forEach((p, i) => { const b = state.fieldView.bodies[i]; if (b) b.superArm = Boolean(p.superArm); });
@@ -1818,10 +1840,14 @@
     const generation = state.cpuGeneration;
     stopGuardSettle();
     state.fieldEffects.guardSetTimes?.clear();
-    state.phase = 'cpu-wait'; state.drag = null; sync();
-    if (state.players.some(p => p.kind === 'cpu')) say('CPU is finishing its plan…');
-    await state.cpuReady;
-    if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
+    state.drag = null;
+    // Wait for any CPU player's search to finish; with none playing there is nothing to wait for.
+    if (state.players.some(p => p.kind === 'cpu')) {
+      state.phase = 'cpu-wait'; sync();
+      say('CPU is finishing its plan…');
+      await state.cpuReady;
+      if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
+    }
     if ($('field-spin').contains(document.activeElement)) document.activeElement.blur();
     gameAudio()?.stop();
     state.drag = null;
@@ -2458,7 +2484,7 @@
   // in tabletop the orientation button switches this instead.
   let tabletopSeats = 'goals';
   try { if (localStorage.getItem('ububall-tabletop-seats') === 'sides') tabletopSeats = 'sides'; } catch {}
-  let tabletopKey = '';
+  let tabletopKey = '', tabletopBand = { key: '', size: 0 };
   function showRotateButton(axis) {
     const button = $('btn-rotate');
     if (!axis) {
@@ -2467,8 +2493,7 @@
       button.title = portrait ? 'Switch to landscape orientation' : 'Switch to portrait orientation';
     } else {
       // The icon shows the shape the controls switch to, as the players see the screen.
-      const seenPortrait = (axis === 'y') === (innerHeight >= innerWidth);
-      button.setAttribute('aria-pressed', String(seenPortrait));
+      button.setAttribute('aria-pressed', String(seenPortrait()));
       button.title = tabletopSeats === 'goals' ? 'Players sit at the goals: switch to the sides' : 'Players sit at the sides: switch to the goals';
     }
     button.setAttribute('aria-label', button.title);
@@ -2481,7 +2506,9 @@
     const portrait = Boolean(state.fieldView?.portrait), facing = document.body.dataset.facing === '1' ? 1 : 0;
     // Players at the goals sit along the rink's length: top and bottom when it stands upright.
     const axis = on ? ((tabletopSeats === 'goals') === portrait ? 'y' : 'x') : '';
-    const key = on ? `${innerWidth}x${innerHeight}|${matchLayout().skaters}|${axis}|${facing}|${portrait}` : '';
+    // The bands' size depends on the screen, the seating axis and the team size, never on who faces them.
+    const layoutKey = on ? `${innerWidth}x${innerHeight}|${matchLayout().skaters}|${axis}|${portrait}` : '';
+    const key = on ? `${layoutKey}|${facing}` : '';
     if (!force && key === tabletopKey) return;
     tabletopKey = key;
     const body = document.body, stadium = document.querySelector('.stadium');
@@ -2489,10 +2516,10 @@
     const clear = el => { for (const prop of ['left', 'top', 'width', 'height', 'rotate']) el?.style.removeProperty(prop); };
     clear(score); clear(dock);
     body.classList.toggle('tabletop', on);
-    showRotateButton(axis);
     if (!on || !stadium || !score || !dock) {
       delete body.dataset.tabletopAxis; delete body.dataset.tabletopTurn;
       body.style.removeProperty('--tabletop-turn'); stadium?.style.removeProperty('--tabletop-band');
+      showRotateButton(''); fitScorebug();
       return;
     }
     // Saffron's player sits at the bottom (y) or the left (x); Amethyst's opposite. The planner's dock is on
@@ -2502,7 +2529,10 @@
     body.style.setProperty('--tabletop-turn', `${turn}deg`);
     const w = stadium.clientWidth, h = stadium.clientHeight, length = axis === 'y' ? w : h;
     for (const el of [score, dock]) el.style.width = `${length}px`;
-    const band = Math.max(score.offsetHeight, dock.offsetHeight);
+    showRotateButton(axis); fitScorebug(); // the scoreboard's layout and size follow the band before it is measured
+    // Measured once per layout and reused when the facing flips, so a flip can never move the rink.
+    if (tabletopBand.key !== layoutKey) tabletopBand = { key: layoutKey, size: Math.max(score.offsetHeight, dock.offsetHeight) };
+    const band = tabletopBand.size;
     stadium.style.setProperty('--tabletop-band', `${band}px`);
     const near = facing ? 1 : 0;
     const spot = end => axis === 'y' ? [w / 2, end ? band / 2 : h - band / 2] : [end ? w - band / 2 : band / 2, h / 2];
