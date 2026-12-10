@@ -351,13 +351,15 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const moves = Array.from({ length: 3 }, () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false }));
     const hostMoves = structuredClone(moves); hostMoves[0].power = .25;
     hostSocket.ws.send(JSON.stringify({ type: 'moves', turn: 1, moves: hostMoves, lock: true }));
-    const privateView = await guestSocket.wait(m => m.phase === 'plan' && m.locked[0]);
+    // A lock-in sends only who has locked, to players only, and nobody's moves.
+    const lockUpdate = await guestSocket.wait(m => m.type === 'patch' && m.locked[0]);
+    assert.deepEqual(Object.keys(lockUpdate).sort(), ['canChangeRules', 'locked', 'now', 'revision', 'type']);
+    const privateView = await (await fetch(base + '/state', { headers: guestHeaders })).json();
     assert.deepEqual(privateView.moves, moves); assert.equal(privateView.replay, null);
     assert.ok(!JSON.stringify(privateView).includes('123456789012345678'));
     viewer.ws.send(JSON.stringify({ type: 'moves', turn: 1, moves, lock: true }));
-    const watchPlan = await viewer.wait(m => m.revision === privateView.revision);
-    assert.equal(watchPlan.replay, null);
-    assert.equal(Object.hasOwn(watchPlan, 'moves'), false);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.ok(viewer.messages.every(m => m.type !== 'patch' && !Object.hasOwn(m, 'moves')));
     guestSocket.ws.send(JSON.stringify({ type: 'moves', turn: 1, moves, lock: true }));
     const result = await hostSocket.wait(m => m.phase === 'resolving');
     assert.equal(result.game.turn, 2); assert.equal(result.replay.plans.length, 6);
@@ -559,7 +561,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const moves = Array.from({ length: 3 }, () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false }));
     const stale = await sendAndWait(sockets[0], { type: 'moves', turn: 1, gameNumber: 0, moves, lock: true }, result => result.type === 'error');
     assert.match(stale.error, /game changed/);
-    await sendAndWait(sockets[0], { type: 'moves', turn: 1, gameNumber: 1, moves, lock: true }, result => result.type === 'state' && result.locked[0]);
+    await sendAndWait(sockets[0], { type: 'moves', turn: 1, gameNumber: 1, moves, lock: true }, result => result.type === 'patch' && result.locked[0]);
     assert.equal((await post(quickPath + '/rules', { mode: 'pulse', gameNumber: 1 }, b)).status, 400);
     await checked(await post(quickPath + '/allow-watch', { allowed: true }, a));
     const openWatch = await checked(await post(quickPath + '/allow-watch', { allowed: true }, b));
@@ -690,6 +692,52 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await (await fetch(base + '/state', { headers: d })).json()).occupied[1], false);
     assert.equal((await post(base + '/leave', {}, d)).status, 200);
     assert.equal((await (await fetch(base + '/state', { headers: d })).json()).phase, 'over');
+  });
+
+  await t.test('team rooms relay arrows to teammates only, and an unlocked draft outlives the object in memory', async () => {
+    const seats = await Promise.all(['a', 'b', 'c', 'd'].map(async () => {
+      const start = await fetch('/api/guest', { method: 'POST', headers: { Origin: env.ORIGIN } });
+      const cookie = start.headers.get('Set-Cookie').split(';')[0], { csrf } = await start.json();
+      return { headers: { Cookie: cookie, Origin: env.ORIGIN, 'X-Ubu-CSRF': csrf, 'Content-Type': 'application/json' } };
+    }));
+    const call = (path, data, seat) => fetch(path, { method: 'POST', headers: seat.headers, body: JSON.stringify(data) });
+    const { id } = await (await call('/api/ububall', { mode: 'standard', team: true, side: 0 }, seats[0])).json(), base = '/api/ububall/' + id;
+    assert.equal((await call('/api/ububall', { mode: 'standard', hat: true }, seats[0])).status, 400);
+    for (const [i, side] of [[1, 0], [2, 1], [3, 1]]) assert.equal((await call(base + '/join', { side }, seats[i])).status, 200);
+    for (const seat of seats) {
+      const response = await fetch(base + '/socket', { headers: { ...seat.headers, Upgrade: 'websocket' } });
+      assert.equal(response.status, 101);
+      seat.ws = response.webSocket; seat.got = [];
+      seat.ws.addEventListener('message', event => seat.got.push(JSON.parse(event.data))); seat.ws.accept();
+      t.after(() => { try { seat.ws.close(); } catch {} });
+    }
+    const until = async (seat, test) => {
+      for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))) {
+        const found = seat.got.find(test); if (found) return found;
+      }
+      assert.fail('Timed out: ' + JSON.stringify(seat.got.map(m => m.type + ':' + (m.phase || m.error || ''))));
+    };
+    assert.equal((await call(base + '/start', {}, seats[1])).status, 400);
+    assert.equal((await call(base + '/start', {}, seats[0])).status, 200);
+    const kickoff = await until(seats[0], m => m.phase === 'plan');
+    assert.ok(kickoff.deadline > kickoff.now && kickoff.deadline <= kickoff.now + 20000);
+    assert.deepEqual(kickoff.sides, [0, 0, 1, 1]); assert.equal(kickoff.owned.length, 3);
+    const plan = power => Array.from({ length: 3 }, () => ({ angle: 0, power, spin: 0, superArm: false, guard: false }));
+    seats[0].ws.send(JSON.stringify({ type: 'moves', turn: 1, moves: plan(.33), lock: false }));
+    assert.equal((await until(seats[1], m => m.type === 'team')).moves[0].power, .33);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.ok(seats[2].got.concat(seats[3].got, seats[0].got).every(m => m.type !== 'team'));
+    // No more moves than the seat owns, or fewer.
+    seats[1].ws.send(JSON.stringify({ type: 'moves', turn: 1, moves: plan(.1).slice(0, 2), lock: false }));
+    assert.match((await until(seats[1], m => m.type === 'error')).error, /Submit exactly/);
+    // Aiming writes nothing, and the draft still comes back if the object is evicted from memory.
+    const before = await (await fetch(base + '/state', { headers: seats[0].headers })).json();
+    assert.equal(before.revision, kickoff.revision);
+    await server.getWorker().evictDurableObject('UBUBALL', { name: id });
+    const after = await (await fetch(base + '/state', { headers: seats[0].headers })).json();
+    assert.equal(after.moves[0].power, .33);
+    const mate = await (await fetch(base + '/state', { headers: seats[1].headers })).json(), rival = await (await fetch(base + '/state', { headers: seats[2].headers })).json();
+    assert.equal(mate.teamMoves[0][0].power, .33); assert.deepEqual(rival.teamMoves, { 3: plan(0) });
   });
 
   await t.test('Android Capacitor mobile CORS, PKCE Bearer sessions, and match socket tickets', async () => {

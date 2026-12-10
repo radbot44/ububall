@@ -9,7 +9,8 @@ const CLIENT_HTTP_ERRORS = new Set([
   'The game changed. Choose your team again.', 'Guests play with their given team.',
   'Choose three different owned ubus.', 'Ubu not found in your collection.',
   'Forfeit is not available.', 'Match is not over.', 'Your opponent left the match.',
-  'Choose whether to allow spectators.', 'Spectating is disabled.'
+  'Choose whether to allow spectators.', 'Spectating is disabled.',
+  'Invalid side.', 'That side is full.', 'Only the host can start.', 'Each side needs a player.', 'Choose different owned ubus.'
 ]);
 const CLIENT_WS_ERRORS = new Set([
   'Invalid message.', 'Match is not over.', 'Your opponent left the match.', 'Not a match player.',
@@ -17,6 +18,9 @@ const CLIENT_WS_ERRORS = new Set([
   'Super unavailable.', 'Submit exactly three moves.', 'Invalid move.', 'Invalid mode.',
   'Unsupported match rules.', 'Both teams must submit.', 'Cannot begin turn.'
 ]);
+const clientWsError = message => CLIENT_WS_ERRORS.has(message) || /^Submit exactly \d+ moves?\.$/.test(message);
+// A player's arrows reach teammates at most this often, whatever their client sends (20 a second, with some slack for jitter).
+const RELAY_MS = 40;
 
 // Only the authenticated Worker routes call this object. No owner IDs come from payloads.
 export class UbuballMatch extends DurableObject {
@@ -26,17 +30,14 @@ export class UbuballMatch extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
     // Tables are created on first write, so stray requests for unknown match IDs store nothing.
     this.tables = ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_state'").toArray().length > 0;
-    this.draftsTable = this.tables && ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_drafts'").toArray().length > 0;
     const row = this.tables ? ctx.storage.sql.exec('SELECT data FROM match_state WHERE id=1').toArray()[0] : null;
     if (row) {
-      this.room = Object.create(MatchRoom.prototype);
-      this.room.state = JSON.parse(row.data);
-      if (this.draftsTable && this.room.state.phase === 'plan') {
-        for (const d of ctx.storage.sql.exec('SELECT seat, turn, data FROM match_drafts').toArray()) {
-          if (d.turn === this.room.state.turn && (d.seat === 0 || d.seat === 1)) {
-            this.room.state.drafts[d.seat] = JSON.parse(d.data);
-          }
-        }
+      this.room = MatchRoom.restore(JSON.parse(row.data));
+      // Aiming is never written to storage: each unlocked draft lives on its player's connection, which outlasts this
+      // object's memory while it hibernates. Locking in, or losing the connection, saves it with the match.
+      for (const ws of ctx.getWebSockets()) {
+        const a = ws.deserializeAttachment();
+        if (a?.draft) this.room.restoreDraft(a.owner, a.draft);
       }
     }
   }
@@ -46,22 +47,12 @@ export class UbuballMatch extends DurableObject {
       this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS retired_connections (connection TEXT PRIMARY KEY)');
       this.tables = true;
     }
-    if (!this.draftsTable) {
-      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS match_drafts (seat INTEGER PRIMARY KEY CHECK(seat IN (0, 1)), turn INTEGER NOT NULL, data TEXT NOT NULL)');
-      this.draftsTable = true;
-    }
   }
   seen(ws, a) { return Math.max(a.lastSeen, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0); }
   save() {
     this.ensureTables();
     this.room.state.revision = (this.room.state.revision || 0) + 1;
     this.ctx.storage.sql.exec('INSERT OR REPLACE INTO match_state (id, data) VALUES (1, ?)', JSON.stringify(this.room.state));
-    this.ctx.storage.sql.exec('DELETE FROM match_drafts');
-  }
-  saveDraft(seat) {
-    this.ensureTables();
-    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO match_drafts (seat, turn, data) VALUES (?, ?, ?)',
-      seat, this.room.state.turn, JSON.stringify(this.room.state.drafts[seat]));
   }
   async schedule(now) {
     const s = this.room.state;
@@ -90,6 +81,28 @@ export class UbuballMatch extends DurableObject {
       } catch { /* close handler tracks presence */ }
     }
   }
+  // A lock-in changes only who has locked, so players get just that instead of the whole match.
+  broadcastLocks(now) {
+    const s = this.room.state;
+    const text = JSON.stringify({ type: 'patch', now, revision: s.revision, locked: s.locked, canChangeRules: this.room.canChangeRules() });
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (!a.live || a.watch || !s.players.includes(a.owner)) continue;
+      try { ws.send(text); } catch { /* close handler tracks presence */ }
+    }
+  }
+  // Passes a player's arrows to their teammates only. Nothing is stored and opponents never get this.
+  relayDraft(owner) {
+    const s = this.room.state, mates = this.room.teammates(owner);
+    if (!mates.length) return;
+    const seat = this.room.seat(owner);
+    const text = JSON.stringify({ type: 'team', seat, turn: s.turn, moves: s.drafts[seat] });
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment();
+      if (!a.live || a.watch || !mates.includes(a.owner)) continue;
+      try { ws.send(text); } catch { /* close handler tracks presence */ }
+    }
+  }
   retire(ws, now, code = 4000) {
     const a = ws.deserializeAttachment();
     if (!a?.live) return;
@@ -102,26 +115,28 @@ export class UbuballMatch extends DurableObject {
   }
   sweep(now) {
     let changed = false;
+    this.sweptAt = now;
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       const seen = a.live ? this.seen(ws, a) : 0;
       if (a.live && (now >= seen + 30000 || now >= a.expires)) {
-        const before = this.room ? [...this.room.state.connected] : null;
+        const before = this.room ? this.room.state.connected.join() : null;
         this.retire(ws, Math.min(seen + 30000, a.expires));
-        if (before && (before[0] !== this.room.state.connected[0] || before[1] !== this.room.state.connected[1])) changed = true;
+        if (before !== null && before !== this.room.state.connected.join()) changed = true;
       }
     }
     if (this.room) {
-      for (let i = 0; i < 2; i++) {
-        const owner = this.room.state.players[i];
-        if (owner && this.room.state.connected[i] && !this.ctx.getWebSockets().some(ws => {
-          const a = ws.deserializeAttachment();
-          return a?.live && !a.watch && a.owner === owner;
-        })) {
+      const here = new Set();
+      for (const ws of this.ctx.getWebSockets()) {
+        const a = ws.deserializeAttachment();
+        if (a?.live && !a.watch) here.add(a.owner);
+      }
+      this.room.state.players.forEach((owner, i) => {
+        if (owner && this.room.state.connected[i] && !here.has(owner)) {
           this.room.disconnect(owner, now);
           changed = true;
         }
-      }
+      });
     }
     return changed;
   }
@@ -161,12 +176,24 @@ export class UbuballMatch extends DurableObject {
     return s ? `${s.phase}:${s.turn}:${s.playUntil}:${s.deadline}:${s.pauseEnds}` : '';
   }
   registry() { return this.env.MINT.get(this.env.MINT.idFromName(this.env.MINT_ID)); }
-  async ensureTeam(owner) {
+  async ensureTeam(owner, exact = true) {
     try {
-      const team = await this.registry().matchTeam(owner);
-      if (team?.entries?.length !== 3) throw new Error('Incomplete team.');
+      const team = await this.registry().matchTeam(owner, exact ? 3 : 8, exact);
+      if (exact ? team?.entries?.length !== 3 : !team?.entries?.length) throw new Error('Incomplete team.');
       return team;
     } catch { return null; }
+  }
+  // A team room's player brings what they saved, up to the room their side has left.
+  async fieldSeat(owner) {
+    const room = this.room, i = room.seat(owner);
+    if (room.state.rosters[i]) return true;
+    const space = room.capacity(i);
+    if (room.state.guestTeams[i]) { room.fieldGuest(owner); return true; }
+    let team;
+    try { team = await this.registry().matchTeam(owner, space, false); } catch { return false; }
+    if (!team?.entries?.length) return false;
+    room.selectTeam(owner, team.entries, team.supers);
+    return true;
   }
   async fetch(request) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -248,8 +275,8 @@ export class UbuballMatch extends DurableObject {
         if (path === '/create') {
           if (this.room) throw new Error('Match already exists.');
           const data = await request.json();
-          const room = new MatchRoom(owner, data?.mode, guest);
-          if (!guest && !await this.ensureTeam(owner)) {
+          const room = new MatchRoom(owner, data?.mode, guest, { team: data?.team === true, side: data?.side ?? 0 });
+          if (!guest && !await this.ensureTeam(owner, !room.state.team)) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
           this.room = room;
@@ -269,13 +296,14 @@ export class UbuballMatch extends DurableObject {
           }
         }
         if (path === '/join') {
-          if (!this.room.state.players.includes(owner) && (this.room.state.phase !== 'lobby' || this.room.state.players[1])) {
+          const s = this.room.state;
+          if (!s.players.includes(owner) && (s.phase !== 'lobby' || (!s.team && s.players[1]))) {
             throw new Error('Match is full.');
           }
-          if (!guest && !await this.ensureTeam(owner)) {
+          if (!guest && !await this.ensureTeam(owner, !s.team)) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
-          this.room.join(owner, guest);
+          this.room.join(owner, guest, (await request.json())?.side ?? null);
         }
         else this.room.seat(owner);
         const seat = this.room.seat(owner), previousName = this.room.state.names[seat];
@@ -300,7 +328,7 @@ export class UbuballMatch extends DurableObject {
           let entries;
           if (!this.room.state.guestTeams[this.room.seat(owner)]) {
             let result;
-            try { result = await this.registry().ububallTeam(owner, data.serials); }
+            try { result = await this.registry().ububallTeam(owner, data.serials, this.room.state.team ? this.room.capacity(this.room.seat(owner)) : 3); }
             catch { return json({ error: 'Mint service unavailable. Retry the same request.' }, 503); }
             if (result.error) throw new Error(result.error);
             entries = result.entries;
@@ -309,6 +337,15 @@ export class UbuballMatch extends DurableObject {
             entries = this.room.guestTeam(owner);
           }
           this.room.selectTeam(owner, entries, data.supers);
+        }
+        if (path === '/side') this.room.setSide(owner, (await request.json())?.side);
+        if (path === '/start') {
+          if (this.room.state.phase !== 'lobby') throw new Error('Match already started.');
+          if (!this.room.state.team || this.room.state.players[0] !== owner) throw new Error('Only the host can start.');
+          for (const player of this.room.state.players.filter((_, i) => this.room.state.connected[i])) {
+            if (!await this.fieldSeat(player)) return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
+          }
+          this.room.start(owner);
         }
         if (path === '/forfeit') this.room.claimForfeit(owner, now);
         if (path === '/unready') this.room.unready(owner, guest);
@@ -348,7 +385,8 @@ export class UbuballMatch extends DurableObject {
         return;
       }
       if (a.watch) return;
-      this.sweep(now);
+      // Alarms catch dead connections too, so a busy turn checks about once a second instead of on every arrow.
+      if (now - (this.sweptAt || 0) >= 1000) this.sweep(now);
       if (!ws.deserializeAttachment().live) { this.save(); await this.schedule(now); this.broadcast(now); return; }
       try {
         if (typeof message !== 'string' || message.length > 2048) throw new Error('Invalid message.');
@@ -362,15 +400,19 @@ export class UbuballMatch extends DurableObject {
         }
         if (data.type !== 'moves' || Object.keys(data).some(k => !['type', 'turn', 'moves', 'lock', 'gameNumber'].includes(k))) throw new Error('Invalid message.');
         if ((data.gameNumber || 0) !== (this.room.state.gameNumber || 0)) throw new Error('The game changed. Plan your moves again.');
+        const before = this.stage();
         this.room.submit(a.owner, data.turn, data.moves, data.lock, now);
         this.room.advance(now);
-        if (data.lock === false && this.room.state.phase === 'plan') {
-          // Persist unlocked drafts in match_drafts across DO hibernation without rewriting full match_state.
-          this.saveDraft(this.room.seat(a.owner));
-        } else {
-          this.save();
-          this.broadcast(now);
-          await this.schedule(now);
+        const seat = this.room.seat(a.owner), same = this.stage() === before;
+        a.draft = !data.lock && same ? { turn: this.room.state.turn, gameNumber: this.room.state.gameNumber || 0, moves: this.room.state.drafts[seat] } : null;
+        ws.serializeAttachment(a);
+        if (!same) {
+          this.save(); this.broadcast(now); await this.schedule(now);
+        } else if (data.lock) {
+          this.save(); this.broadcastLocks(now);
+        } else if (now - (a.relayedAt || 0) >= RELAY_MS) {
+          a.relayedAt = now; ws.serializeAttachment(a);
+          this.relayDraft(a.owner);
         }
       } catch (error) {
         // Deadline may have passed before the alarm ran; resolve the last accepted draft.
@@ -379,7 +421,7 @@ export class UbuballMatch extends DurableObject {
         if (this.stage() !== before) {
           this.save(); this.broadcast(now); await this.schedule(now);
         }
-        const safeMessage = CLIENT_WS_ERRORS.has(error.message) ? error.message : 'Invalid message.';
+        const safeMessage = clientWsError(error.message) ? error.message : 'Invalid message.';
         try { ws.send(JSON.stringify({ type: 'error', error: safeMessage })); } catch {}
       }
     });
@@ -387,7 +429,9 @@ export class UbuballMatch extends DurableObject {
   async webSocketClose(ws) {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (!this.room) return;
-      const now = Date.now(); this.retire(ws, now); this.save(); this.broadcast(now); await this.schedule(now);
+      const now = Date.now(), a = ws.deserializeAttachment();
+      if (a?.draft) this.room.restoreDraft(a.owner, a.draft);
+      this.retire(ws, now); this.save(); this.broadcast(now); await this.schedule(now);
     });
   }
   async webSocketError(ws) { return this.webSocketClose(ws); }

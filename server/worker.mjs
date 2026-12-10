@@ -8,7 +8,7 @@ const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const uuid = new RegExp('^' + UUID + '$');
 const watchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(watch-state|watch-socket)$');
-const matchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(join|team|rules|unready|state|socket|socket-ticket|forfeit|rematch|skip-replay|leave|allow-watch|share-watch|activity-watch-state|activity-watch-socket)$');
+const matchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(join|team|side|start|rules|unready|state|socket|socket-ticket|forfeit|rematch|skip-replay|leave|allow-watch|share-watch|activity-watch-state|activity-watch-socket)$');
 const COLLECTION_PAGE = 200;
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: {
   'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers
@@ -179,14 +179,14 @@ export class MintRegistry extends DurableObject {
     } finally { await this.ensureBatch(); } // Regular packs come next, so have them ready.
   }
   // Anyone entering a match has a team: an unopened or interrupted starter pack finishes in the background.
-  async matchTeam(owner) {
+  async matchTeam(owner, size = 3, exact = true) {
     const mint = this.activeMint();
     if (mint.starterStatus(owner).signup ||
         mint.exec("SELECT 1 FROM issued WHERE owner=? AND request LIKE 'starter:%' AND certificate IS NULL LIMIT 1", owner).length) {
       const claimed = await this.claimStarter(owner, 'signup');
       if (claimed.error) throw new Error(claimed.error);
     }
-    return mint.matchTeam(owner);
+    return mint.matchTeam(owner, size, exact);
   }
   // Newest first, pending certificates last. Seek into issued_recent_sort rather than
   // rescanning earlier pages through an OR-combined cursor predicate.
@@ -264,10 +264,11 @@ export class MintRegistry extends DurableObject {
   }
   teams(owner) { return this.activeMint().teams(owner); }
   saveTeams(owner, data) { return this.activeMint().saveTeams(owner, data); }
-  ububallTeam(owner, serials) {
-    const mint = this.activeMint();
-    if (!Array.isArray(serials) || serials.length !== 3 || new Set(serials).size !== 3 ||
-        serials.some(s => typeof s !== 'string' || !/^[0-9]{12}$/.test(s))) return { error: 'Choose three different owned ubus.' };
+  // A 1v1 room fields exactly three; a team room's seat fields up to the room left on its side.
+  ububallTeam(owner, serials, most = 3) {
+    const mint = this.activeMint(), exact = most === 3;
+    if (!Array.isArray(serials) || !serials.length || serials.length > most || (exact && serials.length !== 3) || new Set(serials).size !== serials.length ||
+        serials.some(s => typeof s !== 'string' || !/^[0-9]{12}$/.test(s))) return { error: exact ? 'Choose three different owned ubus.' : 'Choose different owned ubus.' };
     const entries = serials.map(serial => mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
     return entries.every(Boolean) ? { entries } : { error: 'Ubu not found in your collection.' };
   }
@@ -521,7 +522,7 @@ export default {
       if (path === '/api/ububall' && request.method === 'POST') {
         let data;
         try { data = await body(request); } catch { return reply({ error: 'Invalid match request.' }, 400); }
-        if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.mode !== 'string' || Object.keys(data).some(k => k !== 'mode')) return reply({ error: 'Invalid match request.' }, 400);
+        if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.mode !== 'string' || Object.keys(data).some(k => !['mode', 'team', 'side'].includes(k))) return reply({ error: 'Invalid match request.' }, 400);
         const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
         const clientIp = request.headers.get('CF-Connecting-IP') || 'local';
         if (!await queue.allow('match:' + session.owner, 10, 60000) ||

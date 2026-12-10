@@ -243,6 +243,7 @@ function ububallOnline(hooks) {
       lastPong = Date.now();
       if (data.type === 'ended') { if (!stopped && !ended(data.code)) current.close(); return; }
       if (data.type === 'state') receive(data);
+      if (data.type === 'patch' && state) receive({ ...state, ...data, type: 'state' });
       if (data.type === 'error') { lastDraft = ''; status(data.error, true); hooks.onError(data.error); }
     };
     current.onclose = event => {
@@ -853,7 +854,9 @@ function ububallOnline(hooks) {
     send(moves, lock = false) {
       if (outdated || watchKey || !state || state.phase !== 'plan' || state.locked[state.seat] || !(state.planOpen ?? state.connected.every(Boolean)) || socket?.readyState !== WebSocket.OPEN) return false;
       const text = JSON.stringify({ type: 'moves', turn: state.turn, gameNumber: state.gameNumber, moves, lock });
-      if (!lock && (text === lastDraft || Date.now() - sentAt < 120)) return false;
+      // Drafts go out 20 times a second when teammates are watching the arrows, and less often when nobody is.
+      const gap = state.sides?.filter(side => side === state.sides[state.seat]).length > 1 ? 50 : 120;
+      if (!lock && (text === lastDraft || Date.now() - sentAt < gap)) return false;
       socket.send(text); lastDraft = text; sentAt = Date.now(); return true;
     }
   };

@@ -413,12 +413,14 @@ class Mint {
 
   // The team a player fields when a match skips team selection: their last team, otherwise their
   // favorites and newest ubus. A null super is the ubu's first.
-  matchTeam(owner) {
+  matchTeam(owner, size = 3, exact = true) {
     const row = serial => this.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0];
-    // Online rooms field exactly three, so a saved team plays its first three; a shorter one falls back to favorites.
-    const last = this.teams(owner).last?.slice(0, 3), saved = last?.map(slot => row(slot.serial)), kept = saved?.length === 3 && saved.every(Boolean);
+    // A 1v1 room fields exactly three, so a saved team plays its first three and a shorter one falls back to favorites.
+    // A team room's seat plays as much of it as fits.
+    const last = this.teams(owner).last?.slice(0, size), saved = last?.map(slot => row(slot.serial));
+    const kept = Boolean(saved?.length) && (!exact || saved.length === size) && saved.every(Boolean);
     const entries = kept ? saved : this.exec(`SELECT serial, dna FROM issued WHERE owner=? AND certificate IS NOT NULL
-      ORDER BY favorite DESC, issued_at DESC, serial DESC LIMIT 3`, owner);
+      ORDER BY favorite DESC, issued_at DESC, serial DESC LIMIT ?`, owner, size);
     return {
       entries,
       supers: entries.map((entry, i) => {

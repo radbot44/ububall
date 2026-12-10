@@ -558,3 +558,125 @@ test('1v8, 8v1, 8v8 and penalized one-ubu sides preserve team boundaries, fouls,
   assert.equal(resumed.state.bodies[0].stunned, false);
   assert.equal(M.teamUnavailable(resumed.state.bodies, 0), false);
 });
+
+// Team rooms: any set of seats, each owning the ubus it brought.
+const plan = power => ({ angle: 0, power, spin: 0, superArm: false, guard: false });
+const plans = (count, power = 0) => Array.from({ length: count }, () => plan(power));
+function teamRoom(seats) {
+  const [host, ...rest] = seats;
+  const room = new MatchRoom(host.owner, 'standard', true, { team: true, side: host.side });
+  for (const seat of rest) room.join(seat.owner, true, seat.side);
+  for (const seat of seats) {
+    room.connect(seat.owner, 0);
+    const entries = room.guestTeam(seat.owner).slice(0, seat.ubus);
+    room.selectTeam(seat.owner, entries, entries.map(({ dna }) => ubu.decode(ubu.fromCode(dna)).supers[0] % 8));
+  }
+  return room;
+}
+
+test('a team room gives each seat its own ubus, and a seat can plan only those', () => {
+  const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 1, ubus: 1 }, { owner: 'c', side: 0, ubus: 3 }, { owner: 'd', side: 1, ubus: 3 }]);
+  assert.throws(() => room.start('b'), /Only the host/);
+  room.start('a'); room.advance(1000);
+  assert.equal(room.state.phase, 'plan');
+  // Bodies run Saffron's seats then Amethyst's, whatever order people joined.
+  assert.deepEqual(room.state.owned, [[0, 1], [5], [2, 3, 4], [6, 7, 8]]);
+  assert.deepEqual(M.rosterLayout(room.state.game.rules).counts, [5, 4]);
+  assert.deepEqual(room.state.game.bodies.slice(0, 9).map(b => b.team), [0, 0, 0, 0, 0, 1, 1, 1, 1]);
+  assert.equal(room.state.game.rules.settings.rink.width, Rules.RINK_SIZES.large.rink.width);
+  // A seat's message says nothing about which ubus it's for: the room applies it to the ones that seat owns.
+  assert.throws(() => room.submit('a', 1, plans(3), false, 1100), /Submit exactly 2 moves/);
+  assert.throws(() => room.submit('b', 1, plans(3), false, 1100), /Submit exactly 1 move/);
+  assert.throws(() => room.submit('stranger', 1, plans(1), false, 1100), /Not a match player/);
+  room.submit('a', 1, plans(2, .1), true, 1100); room.submit('b', 1, plans(1, .2), true, 1100); room.submit('c', 1, plans(3, .3), true, 1100);
+  assert.equal(room.takeTurn(1100), null);
+  room.submit('d', 1, plans(3, .4), true, 1100);
+  assert.deepEqual(room.takeTurn(1100).map(move => move.power), [.1, .1, .3, .3, .3, .2, .4, .4, .4]);
+});
+
+test('a full 8v8 team room resolves a turn', () => {
+  const seats = Array.from({ length: 16 }, (_, i) => ({ owner: 'p' + i, side: i % 2, ubus: 1 }));
+  const room = teamRoom(seats);
+  room.start('p0'); room.advance(0);
+  assert.equal(room.state.game.rules.settings.rink.width, Rules.RINK_SIZES.huge.rink.width);
+  for (const { owner } of seats) room.submit(owner, 1, plans(1, .5), true, 10);
+  room.advance(10);
+  assert.equal(room.state.phase, 'resolving'); assert.equal(room.state.turn, 2);
+  assert.throws(() => room.join('late', true), /Match is full/);
+});
+
+test('teammates can see each other\'s plans; opponents never can', () => {
+  const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 0, ubus: 1 }, { owner: 'c', side: 1, ubus: 3 }]);
+  room.start('a'); room.advance(0);
+  room.submit('a', 1, plans(2, .7), false, 10);
+  assert.deepEqual(room.teammates('a'), ['b']);
+  assert.deepEqual(room.teammates('c'), []);
+  assert.equal(room.view('b').teamMoves[0][0].power, .7);
+  assert.deepEqual(room.view('c').teamMoves, {});
+  assert.equal(room.view('c').moves[0].power, 0);
+  assert.equal(room.watchView().moves, undefined);
+});
+
+test('a lobby keeps opponents\' teams private and limits each side to eight ubus', () => {
+  const room = teamRoom([{ owner: 'a', side: 0, ubus: 3 }, { owner: 'b', side: 0, ubus: 3 }, { owner: 'c', side: 1, ubus: 3 }]);
+  assert.ok(room.view('a').rosters[1]); assert.equal(room.view('a').rosters[2], null);
+  assert.equal(room.capacity(0), 5);
+  const entries = Array.from({ length: 6 }, () => room.guestTeam('a')[0]);
+  assert.throws(() => room.selectTeam('a', entries, entries.map(() => 0)), /Invalid team/);
+  // Two teams of three leave room for two more seats on that side.
+  room.join('d', true, 0); room.join('e', true, 0);
+  assert.throws(() => room.join('late', true, 0), /side is full/);
+  assert.throws(() => room.setSide('c', 0), /side is full/);
+  assert.equal(room.join('other', true), 5); assert.equal(room.state.sides[5], 1);
+});
+
+test('kickoff needs someone on each side and drops whoever is not here', () => {
+  const room = new MatchRoom('a', 'standard', true, { team: true }); room.join('b', true, 0); room.join('c', true, 1);
+  room.connect('a', 0); room.connect('b', 0);
+  for (const owner of ['a', 'b']) room.fieldGuest(owner);
+  assert.throws(() => room.start('a'), /Each side needs a player/);
+  room.connect('c', 0); room.fieldGuest('c'); room.join('gone', true, 1);
+  room.start('a'); room.advance(0);
+  assert.deepEqual(room.state.players, ['a', 'b', 'c']);
+  assert.equal(room.state.phase, 'plan');
+  // A leaver's ubus stay on the ice, and the turn doesn't wait for them; a side with nobody left concedes.
+  room.leave('b', 1); assert.equal(room.state.phase, 'plan'); assert.equal(room.state.locked[1], true);
+  room.leave('a', 2); assert.equal(room.state.phase, 'over'); assert.equal(room.state.winner, 1);
+});
+
+test('every online match has a planning clock, and running out launches the latest moves', () => {
+  const room = new MatchRoom('host', 'standard', true); room.join('guest', true); room.readyPair([null, null]);
+  room.connect('host', 0); room.connect('guest', 0); room.advance(0);
+  assert.equal(room.state.deadline, 20000);
+  assert.equal(room.view('host').planningMs, 20000);
+  room.submit('host', 1, plans(3, .6), false, 1000);
+  room.advance(19999); assert.equal(room.state.phase, 'plan');
+  room.advance(20000); assert.equal(room.state.phase, 'resolving');
+  assert.equal(room.state.replay.plans[0].power, .6);
+  const blitz = new MatchRoom('host', 'blitz', true); blitz.join('guest', true); blitz.readyPair([null, null]);
+  blitz.connect('host', 0); blitz.connect('guest', 0); blitz.advance(0);
+  assert.equal(blitz.state.deadline, 5000);
+});
+
+test('a draft kept on a connection comes back only for the turn and game it belongs to', () => {
+  const room = new MatchRoom('host', 'standard', true); room.join('guest', true); room.readyPair([null, null]);
+  room.connect('host', 0); room.connect('guest', 0); room.advance(0);
+  const moves = plans(3, .9);
+  room.restoreDraft('host', { turn: 2, gameNumber: 0, moves }); assert.equal(room.state.drafts[0][0].power, 0);
+  room.restoreDraft('host', { turn: 1, gameNumber: 1, moves }); assert.equal(room.state.drafts[0][0].power, 0);
+  room.restoreDraft('stranger', { turn: 1, gameNumber: 0, moves });
+  room.restoreDraft('host', { turn: 1, gameNumber: 0, moves }); assert.equal(room.state.drafts[0][0].power, .9);
+  room.submit('guest', 1, plans(3, .2), true, 1);
+  room.restoreDraft('guest', { turn: 1, gameNumber: 0, moves }); assert.equal(room.state.drafts[1][0].power, .2);
+});
+
+test('a match saved before seats had sides restores as 1v1', () => {
+  const room = new MatchRoom('host', 'standard', true); room.join('guest', true); room.readyPair([null, null]);
+  room.connect('host', 0); room.connect('guest', 0); room.advance(0);
+  const saved = JSON.parse(JSON.stringify(room.state));
+  delete saved.sides; delete saved.owned; delete saved.team; delete saved.started;
+  const restored = MatchRoom.restore(saved);
+  restored.submit('host', 1, plans(3, .5), true, 1); restored.submit('guest', 1, plans(3, .5), true, 1);
+  restored.advance(1);
+  assert.equal(restored.state.phase, 'resolving');
+});

@@ -1015,12 +1015,11 @@
       }
     }
 
-    function drainClock(hidden, left) {
-      const ububallMatch = getMatch();
+    function drainClock(hidden, left, total = getMatch().planningMilliseconds(state.fieldView.rules)) {
       const strip = $('clock-strip');
       if (strip && strip.hidden !== hidden) strip.hidden = hidden;
       if (!hidden && strip?.firstChild) {
-        const xf = `scaleX(${Math.min(1, left / ububallMatch.planningMilliseconds(state.fieldView.rules))})`;
+        const xf = `scaleX(${Math.min(1, left / total)})`;
         if (strip.firstChild.style.transform !== xf) strip.firstChild.style.transform = xf;
       }
     }
@@ -1046,14 +1045,15 @@
       }
       if (state.online?.active) {
         const s = state.online.state;
-        const hideClock = !blitz || s?.phase !== 'plan';
+        // Every online match has a planning clock, whatever its rules.
+        const hideClock = s?.phase !== 'plan';
         setHidden(clock, hideClock);
         const left = hideClock ? 0 : Math.max(0, s.deadline === null ? s.remaining : s.deadline - state.online.now());
         if (!hideClock && clock) {
           const txt = Math.ceil(left / 1000) + 's';
           if (clock.textContent !== txt) clock.textContent = txt;
         }
-        drainClock(hideClock, left);
+        drainClock(hideClock, left, s?.planningMs);
         const other = s ? 1 - s.seat : 1;
         const hideForfeit = !s || s.spectator || s.phase === 'over' || !s.connected[s.seat] || s.connected[other] || s.disconnectedAt[other] === null || state.online.now() - s.disconnectedAt[other] < 60000;
         setHidden($('online-forfeit'), hideForfeit);

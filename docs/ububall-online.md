@@ -1,6 +1,6 @@
 # Online Ububall implementation
 
-Online play supports invite and matchmaking matches; every signed-in player fields their own ubus. Deliberately closing or leaving the Discord Activity forfeits an active match immediately; unexpected network interruptions retain the 60-second disconnect grace before the connected opponent may claim forfeit. Disconnects pause planning and preserve the remaining Blitz time up to a 60-second pause budget per player per game; once a disconnected player's pause budget is exhausted, the Blitz clock runs while they are absent. Blitz expiry uses the latest server-saved draft, even if not locked. Opponent drafts remain private until resolution, and opponent rosters remain private in the lobby until kickoff (and never include opponent serial numbers).
+Online play supports invite and matchmaking matches; every signed-in player fields their own ubus. Deliberately closing or leaving the Discord Activity forfeits an active match immediately; unexpected network interruptions retain the 60-second disconnect grace before the connected opponent may claim forfeit. Every online match has a planning clock: 20 seconds, or the rules' own if they have one (Blitz's 5). Disconnects pause planning and preserve the remaining time up to a 60-second pause budget per player per game; once a disconnected player's pause budget is exhausted, the clock runs while they are absent. Running out launches the latest draft the server has, even if not locked. Opponent drafts remain private until resolution, and opponent rosters remain private in the lobby until kickoff (and never include opponent serial numbers).
 
 The online match shares the local game's meter and Blitz rules. Its server-side lifecycle handles move validation, private drafts, locking, deadline expiry, pause/resume and forfeit authorization.
 
@@ -17,6 +17,12 @@ Completed online play architecture:
 - Guests may host and join without Discord. Guest seats always field three server-generated ubus from the [starter deciles](mint.md#starter-packs), which they cannot keep, and cannot reach the mint; a guest who signs in with Discord in the same browser keeps their seat.
 - Unexpected network interruptions reconnect to the current match. Standalone page reloads restore matches via `?match=<id>`; deliberate Activity closure ends its connection and match participation.
 - Comprehensive test coverage in `test/ububall-match.test.js` and `test/worker.integration.mjs`.
+
+## Team rooms
+
+A room created with `team: true` is on the server but has no screens yet. It grows as players join (`/join` with an optional `side`, up to 16 seats and eight ubus a side), and `/side` moves a lobby seat. Each seat owns the ubus it brought: it chooses with `/team`, or the host's `/start` fields its saved team, as much as fits its side. The host can start once each side has someone present. Anyone absent loses their seat, and the rink sizes to who came (`Rules.sized`). Bodies run Saffron's seats then Amethyst's; the server applies each seat's moves to the ubus it owns, whatever the client sends. A team player who leaves keeps their ubus on the ice with their last plan, and a side with nobody left concedes.
+
+Aiming writes nothing to storage. An unlocked draft lives in memory and on its player's WebSocket attachment, which survives hibernation; closing the connection saves it with the match, and locking in saves the match. A server restart can lose the current turn's unlocked drafts, never locked ones. In a team room each draft is also relayed to that seat's teammates (`{ type: 'team', seat, turn, moves }`, at most 25 a second per player; clients send 20) and is never sent to opponents. A lock-in sends players a small `patch` of who has locked instead of the whole match.
 
 ## Queues and live spectating
 
