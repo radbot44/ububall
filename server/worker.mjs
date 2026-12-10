@@ -531,7 +531,7 @@ export default {
         }
         const id = crypto.randomUUID();
         const response = await env.UBUBALL.get(env.UBUBALL.idFromName(id)).fetch(new Request('https://match/create', {
-          method: 'POST', headers: { 'X-Match-Owner': session.owner, 'X-Match-Guest': session.guest ? '1' : '', 'X-Match-Name': encodeURIComponent(session.name || ''), 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+          method: 'POST', headers: { 'X-Match-Owner': session.owner, 'X-Match-Guest': session.guest ? '1' : '', 'X-Match-Name': encodeURIComponent(session.name || ''), 'X-Match-Instance': session.instance || '', 'Content-Type': 'application/json' }, body: JSON.stringify(data)
         }));
         const result = await response.json();
         return reply(response.ok ? { id, ...result } : result, response.status);
@@ -556,7 +556,7 @@ export default {
         const matchRes = await env.UBUBALL.get(env.UBUBALL.idFromName(id)).fetch(new Request('https://match/' + (activityWatch ? action.slice(9) : action), {
           method: request.method,
           headers: { 'X-Match-Owner': session.owner, 'X-Match-Guest': session.guest ? '1' : '', 'X-Match-Alias': allowAlias ? (session.alias || '') : '',
-            'X-Match-Name': encodeURIComponent(session.name || ''),
+            'X-Match-Name': encodeURIComponent(session.name || ''), 'X-Match-Instance': session.instance || '',
             'X-Match-Expires': session.expires ? String(session.expires * 1000) : '',
             'X-Match-Connection': activityConnection,
             ...(activityWatch ? { 'X-Match-Activity': session.instance } : {}),

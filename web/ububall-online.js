@@ -532,6 +532,8 @@ function ububallOnline(hooks) {
       if (next === 'cpu') { await hooks.playCpu(); status(''); return true; }
       if (next === 'watch' && hooks.cpuActive() && !await gameUi.confirm({ title: 'Watch this match?',
         message: 'Watching will end your local match.', confirmLabel: 'Watch match', cancelLabel: 'Keep playing' })) return false;
+      if (next === 'room' && hooks.cpuActive() && !await gameUi.confirm({ title: 'Go to the team match?',
+        message: 'This will end your local match.', confirmLabel: 'Team match', cancelLabel: 'Keep playing' })) return false;
       clearTimeout(queueTimer);
       if (activity && session?.owner && !await lobbyRequest('unready')) return false;
       await queueTask;
@@ -547,6 +549,32 @@ function ububallOnline(hooks) {
     if (hooks.cpuActive() && next === 'public') hooks.resumeCpu();
     return true;
   }
+  // Rooms open in this Activity, each with a Join button. Everyone here can see them, so there's no link to pass around.
+  let roomsKey = '';
+  function renderRooms(result) {
+    const open = Object.entries(result.matches ?? {}).filter(([match, info]) => info.room?.open && match !== id);
+    const key = JSON.stringify(open.map(([match, info]) => [match, info.room])) + Boolean(pendingMatch || lobbyBusy || switching);
+    if (key === roomsKey) return;
+    roomsKey = key;
+    $('activity-rooms').replaceChildren(...open.map(([match, { room }]) => {
+      const card = document.createElement('div'), label = document.createElement('span'), count = document.createElement('small');
+      const join = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Join', disabled: Boolean(pendingMatch || lobbyBusy || switching), onclick: () => openRoom(match) });
+      card.className = 'activity-room';
+      label.textContent = `${room.host || 'A player'}'s team match `;
+      count.textContent = `· ${room.players} ${room.players === 1 ? 'player' : 'players'}`;
+      label.append(count); card.append(label, join);
+      return card;
+    }));
+  }
+  // Opens a new room in this Activity, or joins one that's open.
+  async function openRoom(match = null) {
+    if (!await switchActivity('room')) return;
+    try {
+      const result = await api(match ? '/api/ububall/' + encodeURIComponent(match) + '/join' : '/api/ububall', match ? {} : { mode: 'standard', team: true });
+      await enter(match ?? result.id, result);
+      void lobbyRequest();
+    } catch (error) { status(error.message, true); }
+  }
   const labels = { idle: 'Not ready', ready: 'Ready', balling: 'Balling', spectating: 'Spectating' };
   function renderLobby(result) {
     lobby = result;
@@ -561,6 +589,8 @@ function ububallOnline(hooks) {
     $('activity-cpu').textContent = hooks.cpuActive() ? 'Resume match' : 'Local match';
     $('activity-public').textContent = queue === 'public' ? 'Cancel online search' : 'Find Online Match';
     $('activity-cpu').disabled = $('activity-public').disabled = Boolean(pendingMatch || lobbyBusy || switching);
+    $('activity-team').disabled = Boolean(pendingMatch || lobbyBusy || switching || (state?.room && state.phase === 'lobby'));
+    renderRooms(result);
     const present = new Set(), pairs = new Set(), placed = new Set(), nodes = [];
     const focused = document.activeElement, list = $('activity-users');
     const users = result.users.filter(user => !activity.participants || activity.participants.has(user.owner));
@@ -605,7 +635,7 @@ function ububallOnline(hooks) {
     }
     for (const user of users) {
       if (placed.has(user.owner)) continue;
-      const opponent = user.match && result.matches?.[user.match]?.players.find(owner => owner !== user.owner);
+      const opponent = user.match && !result.matches?.[user.match]?.room && result.matches?.[user.match]?.players.find(owner => owner !== user.owner);
       const other = users.find(player => player.owner === opponent && player.match === user.match);
       if (other) {
         let pair = matchCards.get(user.match);
@@ -751,6 +781,7 @@ function ububallOnline(hooks) {
   $('online-change-rules').onclick = () => { if (state?.canChangeRules) hooks.editRules(state.mode); };
   $('activity-public').onclick = () => switchActivity(queue === 'public' ? 'off' : 'public');
   $('activity-cpu').onclick = () => switchActivity('cpu');
+  $('activity-team').onclick = () => openRoom();
   $('activity-cancel').onclick = () => switchActivity('off');
   $('online-public').onclick = () => startQueue('public');
   $('online-cancel-queue').onclick = () => queueRequest('cancel');
@@ -858,6 +889,7 @@ function ububallOnline(hooks) {
     // A room's own requests: team, rules, side, remove and start.
     async roomCall(action, data) { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/' + action, { ...data })); },
     inviteLink: () => publicOrigin() + '/?match=' + id,
+    invite: () => activity.invite(),
     now: () => Date.now() + offset,
     async skipReplay() {
       if (outdated || watchKey || state?.phase !== 'resolving' || state.replay?.goal == null || state.playUntil !== null) return;

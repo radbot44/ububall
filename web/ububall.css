@@ -507,6 +507,12 @@ body[data-shot="lobby"] .play-home { align-self: center; gap: .6875rem; }
 .activity-user[data-status="ready"] .activity-user-status { color: #89d8b5; }
 .activity-challenge { padding: .75rem; border: .125rem solid var(--primary); border-radius: .75rem; background: var(--elevated); box-shadow: var(--bevel); }
 .activity-challenge p { margin: 0 0 .625rem; }
+.activity-rooms { display: flex; flex-direction: column; gap: .375rem; }
+.activity-rooms:empty { display: none; }
+.activity-room { display: flex; align-items: center; gap: .5rem; padding: .375rem .375rem .375rem .75rem; border: .125rem solid var(--secondary); border-radius: .75rem; background: var(--elevated); box-shadow: var(--bevel); font-family: var(--font-display); font-weight: 700; }
+.activity-room span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.activity-room small { color: var(--muted); font-weight: 500; }
+.activity-room button { flex: none; min-height: 2.25rem; padding-inline: 1rem; }
 #activity-status { position: absolute; top: 3.5rem; inset-inline: .875rem; z-index: 2; margin: 0; padding: .625rem; border: .0625rem solid var(--primary); border-radius: .625rem; background: var(--card); color: var(--text); font-size: .875rem; box-shadow: var(--panel-shadow); }
 .activity-match { position: relative; grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; min-width: 0; border: .125rem solid var(--border); border-radius: .75rem; background: var(--elevated); box-shadow: var(--bevel); }
 .activity-match:has(.activity-user:not([aria-disabled="true"]):hover) { border-color: var(--primary); }

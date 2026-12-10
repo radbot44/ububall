@@ -2564,7 +2564,7 @@
     const favorites = ubuList.view(ubuList.items(), { sort: 'favorite' }).filter(item => item.model).slice(0, 3).map(entryFor);
     return favorites.length === 3 ? favorites : null;
   }
-  // The standby lineup and online rooms field three: a team's first three, topped up from favorites.
+  // The standby lineup and fixed 1v1 matches field three: a team's first three, topped up from favorites.
   function threeOf(team) {
     if (!team) return null;
     const out = team.slice(0, 3);
@@ -3170,6 +3170,7 @@
     $('rules-status').textContent = '';
     $('roster-dialog').toggleAttribute('data-room', board.inRoom());
     $('room-invite').hidden = !board.inRoom();
+    $('room-invite').textContent = inDiscord ? 'Invite a friend' : 'Copy invite';
     if (purpose === 'rules') rulesGameNumber = state.online.state.gameNumber;
     if (purpose === 'cpu') syncBallisticOption();
     state.draft = purpose === 'cpu' ? team.filter(Boolean) : [...team]; rosterSlot = 0; $('roster-status').textContent = '';
@@ -3283,6 +3284,7 @@
     $('room-invite').hidden = true;
   }
   $('room-invite').onclick = async () => {
+    if (inDiscord) { try { await state.online.invite(); } catch (error) { $('rules-status').textContent = error.message; } return; }
     const button = $('room-invite'), link = state.online.inviteLink(), native = window.ubuPlatform?.isNative;
     if (native ? window.ubuPlatform.canShare() : navigator.share && matchMedia('(pointer: coarse)').matches) {
       await (native ? window.ubuPlatform.shareUrl : navigator.share.bind(navigator))({ title: 'Ububall', text: 'Play in my Ububall room', url: link }).catch(() => {});

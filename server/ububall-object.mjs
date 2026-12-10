@@ -11,7 +11,8 @@ const CLIENT_HTTP_ERRORS = new Set([
   'Forfeit is not available.', 'Match is not over.', 'Your opponent left the match.',
   'Choose whether to allow spectators.', 'Spectating is disabled.',
   'Invalid side.', 'That side is full.', 'Only the host can start.', 'Each side needs a player.', 'Choose different owned ubus.',
-  'Only the host can change the rules.', 'Only the host can remove players.', 'The host removed you from this room.'
+  'Only the host can change the rules.', 'Only the host can remove players.', 'The host removed you from this room.',
+  'This room is in another Discord Activity.'
 ]);
 const CLIENT_WS_ERRORS = new Set([
   'Invalid message.', 'Match is not over.', 'Your opponent left the match.', 'Not a match player.',
@@ -232,7 +233,8 @@ export class UbuballMatch extends DurableObject {
       if (path === '/lobby-info') {
         const s = this.room?.state;
         if (!s || s.activity !== request.headers.get('X-Match-Activity') || now >= s.expires) return json({}, 404);
-        return json({ players: s.players, watchable: Boolean(s.game && s.phase !== 'over' && s.watch?.allowed.every(Boolean)) });
+        return json({ players: s.players, watchable: Boolean(s.game && s.phase !== 'over' && s.watch?.allowed.every(Boolean)),
+          room: s.team ? { open: s.phase === 'lobby' && s.players.length < 16, host: s.names[this.room.hostSeat()] || null, players: s.players.filter((_, i) => !s.left[i]).length } : null });
       }
       if (path === '/depart') {
         const owner = request.headers.get('X-Match-Owner');
@@ -279,6 +281,9 @@ export class UbuballMatch extends DurableObject {
           if (this.room) throw new Error('Match already exists.');
           const data = await request.json();
           const room = new MatchRoom(owner, data?.mode, guest, { team: data?.team === true, side: data?.side ?? 0 });
+          // A room opened in a Discord Activity is for that Activity, which can watch it unless a player says otherwise.
+          const instance = request.headers.get('X-Match-Instance');
+          if (instance && room.state.team) { room.state.activity = instance; room.state.watch = { allowed: [true], key: null }; }
           if (!guest && !await this.ensureTeam(owner, !room.state.team)) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
@@ -304,6 +309,7 @@ export class UbuballMatch extends DurableObject {
           if (!s.players.includes(owner) && (s.phase !== 'lobby' || (!s.team && s.players[1]))) {
             throw new Error('Match is full.');
           }
+          if (s.team && s.activity && !s.players.includes(owner) && request.headers.get('X-Match-Instance') !== s.activity) throw new Error('This room is in another Discord Activity.');
           if (!guest && !await this.ensureTeam(owner, !s.team)) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }

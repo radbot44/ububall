@@ -68,7 +68,7 @@ class MatchRoom {
       s.players.push(owner); s.sides.push(chosen);
       s.names.push(null); s.drafts.push([]); s.locked.push(false); s.connected.push(false); s.disconnectedAt.push(null);
       s.rematch.push(false); s.ready.push(false); s.left.push(false); s.rosters.push(null); s.guestTeams.push(null); s.pauseUsed.push(0);
-      s.watch?.allowed.push(false);
+      s.watch?.allowed.push(Boolean(s.activity)); // In an Activity, watching is on until someone turns it off.
       if (guest) this.guestTeam(owner);
       this.fitSide(chosen);
       return s.players.length - 1;

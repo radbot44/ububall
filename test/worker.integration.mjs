@@ -628,6 +628,16 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
       { ...b.profile, name: b.profile.name, avatar: b.profile.avatar, expires: b.profile.expires * 1000 },
       { action: 'reconcile', connection: b.connection }, { users: [b.owner], checkedBefore: beforeReconnect });
     assert.equal((await lobby(reconnected)).status, 200, 'an older membership snapshot cannot evict a newer connection');
+    // A room opened in an Activity shows in its lobby for that Activity to join, and only that Activity.
+    const roomHost = await member('666666666666666666', 'room-fixture'), roomMate = await member('777777777777777777', 'room-fixture'), elsewhere = await member('888888888888888888', 'other-room-fixture');
+    const { id: roomId } = await checked(await post('/api/ububall', { mode: 'standard', team: true }, roomHost));
+    await checked(await lobby(roomHost, 'poll', { match: roomId }));
+    const listed = await checked(await lobby(roomMate));
+    assert.deepEqual({ open: listed.matches[roomId].room.open, players: listed.matches[roomId].room.players, watchable: listed.matches[roomId].watchable }, { open: true, players: 1, watchable: false });
+    assert.equal((await post('/api/ububall/' + roomId + '/join', {}, elsewhere)).status, 400);
+    const joined = await checked(await post('/api/ububall/' + roomId + '/join', {}, roomMate));
+    assert.deepEqual(joined.sides, [0, 1]); assert.ok(joined.rosters[1].length >= 1);
+    assert.equal((await checked(await lobby(roomMate, 'poll', { match: roomId }))).matches[roomId].room.players, 2);
     for (const socket of sockets) socket.close();
   });
   await t.test('guests play given teams against Discord users, never reach the mint and keep their seat on sign-in', async () => {
