@@ -1370,7 +1370,7 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .mode-option[data-rule="pulse"] { --mode: #DA4DB5; --mode-ink: #fff; }
 .mode-option[data-rule="blitz"] { --mode: #0066FF; --mode-ink: #fff; }
 .mode-option {
-  position: relative; container-type: inline-size; display: grid; justify-items: center; align-content: center; gap: .375rem; min-width: 0;
+  position: relative; container-type: inline-size; display: grid; justify-items: center; align-content: start; gap: .375rem; min-width: 0;
   padding: 1rem .375rem .875rem; border: .125rem solid var(--border); border-radius: 1.125rem; background: var(--elevated); text-align: center; cursor: pointer;
 }
 .mode-option input { position: absolute; opacity: 0; pointer-events: none; }
@@ -2674,7 +2674,7 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
   .board-row { min-height: 2.625rem; }
   .board-token[data-kind="cpu"] span { display: none; }
   .team-sheet[data-for="cpu"][data-step="mode"] .mode-options { gap: .25rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option { align-content: start; padding: .25rem .125rem .375rem; }
+  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option { padding: .25rem .125rem .375rem; }
   .team-sheet[data-for="cpu"][data-step="mode"] .mode-option strong { font-size: clamp(.9375rem, 4.4vw, 1.5rem); }
   .team-sheet[data-for="cpu"][data-step="mode"] .mode-option small { font-size: .6875rem; }
   .team-sheet[data-for="cpu"][data-step="mode"] .team-sheet-foot { display: block; }
