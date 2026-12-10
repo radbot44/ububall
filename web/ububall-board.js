@@ -87,12 +87,12 @@
       const side = sideOf(i), who = kind === 'off' ? 'Off' : kind === 'cpu' ? 'CPU' : friend === side ? 'Friend' : 'You';
       const place = humans(side).findIndex(s => s.i === i);
       const entry = kind === 'you' ? hooks.entry(side, place) : kind === 'cpu' ? hooks.cpuEntry(i) : null;
-      const title = entry?.model?.parts.fullName ?? who, power = entry?.model ? hooks.superOf(entry, lineup(side).findIndex(s => s.i === i)) : null;
+      const title = entry?.model?.parts.fullName ?? '', power = entry?.model ? hooks.superOf(entry, lineup(side).findIndex(s => s.i === i)) : null;
       const art = kind === 'you'
         ? Object.assign(node('button', { type: 'button', className: 'board-pick', onclick: () => hooks.pick(side, place) }, sprite(entry)), { ariaLabel: `Choose the ubu for this ${who} slot` })
         : kind === 'cpu' ? sprite(entry) : node('span', { className: 'board-art-empty' });
       const text = node('button', { type: 'button', className: 'board-cycle', onclick: () => cycle(i) }, node('strong', { textContent: title }),
-        ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : []));
+        ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : []), node('span', { className: 'board-who', textContent: who }));
       text.ariaLabel = `${who}: ${entry?.model ? title + '. ' : ''}Change this slot`;
       const row = node('div', { className: 'board-row' }, art, text);
       row.dataset.kind = kind === 'you' && friend === side ? 'friend' : kind;

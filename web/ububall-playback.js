@@ -4088,6 +4088,20 @@
       state.lineupMove?.cancel?.(); state.lineupMove = null;
       slots.inert = !on;
       if (getReducedMotion()?.matches || !slots.animate) { if (!on) slots.replaceChildren(); return; }
+      // The board stands both teams on the ice, so each skates from its own goal.
+      if (slots.querySelector('.board-token')) {
+        const moves = [...slots.children].map(ubu => {
+          const out = { transform: `translateX(${Number(ubu.dataset.side ?? state.setupSide) ? '' : '-'}45cqw)`, opacity: 0 }, home = { transform: 'none', opacity: 1 };
+          return ubu.animate(on ? [out, home] : [home, out], { duration: on ? 480 : 260, delay: on ? 240 : 0, easing: on ? 'cubic-bezier(.2, .8, .2, 1)' : 'ease-in', fill: 'both' });
+        });
+        const group = state.lineupMove = { cancel: () => moves.forEach(move => move.cancel()) };
+        Promise.allSettled(moves.map(move => move.finished)).then(() => {
+          if (state.lineupMove !== group) return;
+          if (!on) slots.replaceChildren();
+          group.cancel(); state.lineupMove = null;
+        });
+        return;
+      }
       const off = { translate: state.setupSide ? '45cqw 0' : '-45cqw 0', opacity: 0 }, at = { translate: '0 0', opacity: 1 };
       const move = state.lineupMove = slots.animate(on ? [off, at] : [at, off], { duration: on ? 480 : 260, delay: on ? 240 : 0, easing: on ? 'cubic-bezier(.2, .8, .2, 1)' : 'ease-in', fill: 'both' });
       move.onfinish = () => {

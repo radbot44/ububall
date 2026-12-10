@@ -1859,7 +1859,7 @@
           id: 'stage-lineup-arrival',
           title: 'Choose Team Lineup Skate-In & Skate-Out (`skateLineup`)',
           when: 'Opening or closing the docked Choose Team / Rules panel (`openSheet`, `skateLineup(true/false)`).',
-          visual: 'Active match or demo cast scatters off the ice while your three home ubus (`Back`, `Top`, `Bottom`) glide in from the home goal (`-45cqw → 0`, `480ms` after `240ms` lead) inside on-ice kickoff position cards; closing skates the lineup back out (`260ms`) as the cast returns.',
+          visual: 'Active match or demo cast scatters off the ice while your three home ubus (`Back`, `Top`, `Bottom`) glide in from the home goal (`-45cqw → 0`, `480ms` after `240ms` lead) inside on-ice kickoff position cards; closing skates the lineup back out (`260ms`) as the cast returns. On the New match board both teams stand on the ice, and each skates from its own goal (Saffron from the left, Amethyst from the right).',
           variants: [
             { id: 'arrive', label: 'Scatter + Lineup Skate-In' },
             { id: 'depart', label: 'Lineup Skate-Out + Cast Return' }
