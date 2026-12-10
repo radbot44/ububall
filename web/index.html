@@ -287,6 +287,8 @@ SOFTWARE.
           </div>
           <div id="roster-slots" class="roster-slots" aria-label="Your team in kickoff formation"></div>
           <div id="field-banner" class="field-banner" role="status" aria-live="polite"></div>
+          <div id="room-banner" class="room-banner" role="status" aria-live="polite" hidden></div>
+          <div id="mate-tags" class="mate-tags" aria-hidden="true"></div>
           <div class="demo-badge" aria-hidden="true">DEMO</div>
           <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" hidden><span class="demo-badge"></span></button>
           <button id="demo-play" class="demo-play" type="button" aria-label="Play vs CPU"><span class="demo-hook">3v3 turn-based hockey</span><span class="demo-cta">Click or tap to play</span></button>
@@ -611,6 +613,7 @@ SOFTWARE.
     </div>
     <div id="board-menu" class="board-menu"></div>
     <footer class="team-sheet-foot">
+      <button id="room-invite" type="button" hidden>Copy invite</button>
       <button id="sheet-start" class="primary" type="button" hidden>
         <span id="sheet-start-label">Start 3v3</span>
       </button>
@@ -618,17 +621,12 @@ SOFTWARE.
       <button id="start-match" class="primary" type="button">Start match</button>
     </footer>
   </section>
-  <dialog id="online-dialog" aria-labelledby="online-title"><div class="online-heading"><div><h2 id="online-title">Online Ububall</h2><p>One opponent. Three ubus. First to five.</p></div><button id="online-close" class="icon-button" aria-label="Close online settings"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
+  <dialog id="online-dialog" aria-labelledby="online-title"><div class="online-heading"><div><h2 id="online-title">Online Ububall</h2><p>Open a room for friends, or find a 1v1 match.</p></div><button id="online-close" class="icon-button" aria-label="Close online settings"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
     <div id="online-entry" class="lobby-actions">
       <button id="online-public" type="button">Find online match</button>
-      <button id="online-private" type="button">Create invite match</button>
+      <button id="online-private" type="button">Invite friends</button>
     </div>
     <button id="online-cancel-queue" type="button" hidden>Cancel queue</button>
-    <div id="online-create-controls" hidden>
-      <p class="online-mode-line">Mode: <strong id="online-mode-name">Ububall</strong> <button id="online-mode-change" class="quiet" type="button">Change</button></p>
-      <p class="online-hint">Invite a friend with a private link. Moves stay private until launch. When the clock runs out, your latest moves launch.</p>
-      <button id="online-create" class="primary" disabled>Create invite match</button>
-    </div>
     <div id="online-ended" hidden><button id="online-leave">Leave online match</button></div>
     <p id="online-status" role="status"></p><div class="online-account"><span id="online-account-status" role="status">Checking session…</span><a id="online-login" class="button" href="/auth/discord" hidden>Sign in with Discord</a><button id="online-guest" hidden>Play as guest</button></div>
     <p class="legal-consent">By playing online or signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</p>

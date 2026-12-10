@@ -39,7 +39,6 @@ function ububallOnline(hooks) {
     $('online-account-status').textContent = session?.owner ? 'Signed in with Discord' :
       session?.guest ? 'Playing as a guest. Sign in with Discord to use your ubus; you keep your seat.' :
         activity ? 'Connect your Discord account to play online.' : 'Sign in with Discord or play as a guest.';
-    $('online-create').disabled = !playable();
   }
   async function joinInvite() {
     if (!invite || id || !playable()) return;
@@ -48,7 +47,7 @@ function ububallOnline(hooks) {
       $('online-dialog').close();
       await enter(invite, result);
     }
-    catch (error) { status(error.message, true); }
+    catch (error) { showDialog(); status(error.message, true); }
   }
   async function refreshSession() {
     const response = await apiFetch('/api/session', { signal: requests.signal });
@@ -136,15 +135,32 @@ function ububallOnline(hooks) {
       gameUi.blocking({ title: 'Game updated', message: 'Ububall has updated. Refresh the page to continue playing.', confirmLabel: 'Refresh' });
     }
   }
+  // The match screen thinks in two sides. A room's many seats reach it as those two sides; the seats stay in room.
+  function sideView(raw) {
+    if (!raw.team) return raw;
+    const seatsOf = side => raw.sides.flatMap((s, i) => s === side ? [i] : []);
+    const both = read => [0, 1].map(side => read(seatsOf(side), side));
+    const seat = raw.spectator ? 0 : raw.sides[raw.seat];
+    return { ...raw, room: raw, seat,
+      names: both((seats, side) => seats.length === 1 ? raw.names[seats[0]] || 'Guest' : side ? 'Amethyst' : 'Saffron'),
+      occupied: both(seats => seats.length > 0),
+      connected: both(seats => seats.some(i => raw.connected[i])),
+      disconnectedAt: both(seats => seats.some(i => raw.connected[i]) ? null : Math.max(0, ...seats.map(i => raw.disconnectedAt[i] ?? 0))),
+      left: both(seats => seats.length > 0 && seats.every(i => raw.left[i])),
+      rosters: both(seats => seats.flatMap(i => raw.rosters[i] ?? [])),
+      // Your side's lock is your own: you're done when you've locked or have no ubus to plan.
+      locked: raw.spectator ? [false, false] : both((seats, side) => side === seat ? Boolean(raw.locked[raw.seat] || (raw.owned && !raw.owned.length)) : seats.every(i => raw.locked[i])),
+      rematch: [false, false], ready: both(() => true) };
+  }
   function receive(next, reopen = false) {
     if (disposed || outdated) return;
     if (isOutdatedState(next)) { flagOutdated(next); return; }
     if (state && next.revision < state.revision) return;
     if (next.spectator) next.seat = 0; // Fixed rink orientation for viewers.
+    next = sideView(next);
     const before = state; state = next; offset = next.now - Date.now();
     $('online-change-rules').hidden = !next.quickStart || !next.canChangeRules || next.spectator;
     if (before && before.gameNumber !== next.gameNumber) { lastDraft = ''; hooks.onNewGame(); }
-    $('online-create-controls').hidden = true;
     $('online-ended').hidden = true;
     updateWatchControls(next);
     if (next.spectator) {
@@ -168,6 +184,7 @@ function ububallOnline(hooks) {
       return;
     }
     if (next.phase === 'lobby') {
+      if (next.room) { hooks.room(next.room, reopen || !before || before.phase !== 'lobby'); status(''); hooks.onState(next); return; }
       // Entering the lobby (a new match or a rematch) brings up the team screen.
       const note = next.guestTeam ? 'Guests play with three given ubus. Sign in with Discord to use your own ubus; you keep your seat.' : '';
       hooks.lobby({ state: next, ready, guestTeam: next.guestTeam, guest: Boolean(session?.guest),
@@ -226,7 +243,8 @@ function ububallOnline(hooks) {
       const current = new WebSocket(wsEndpoint);
       socket = current;
     function ended(code) {
-      if (![4001, 4002, 4003].includes(code)) return false;
+      if (![4001, 4002, 4003, 4004].includes(code)) return false;
+      if (code === 4004) { clearLeft(); status('The host removed you from this room.', true); hooks.onError('The host removed you from this room.'); return true; }
       connecting = false; stopped = true; showLoading(); hooks.onDisconnect(false);
       const message = code === 4001 ? 'Match opened in another tab.' : code === 4002 ? 'Match expired.' :
         watchKey ? 'Spectating has ended.' : 'You left this match.';
@@ -243,7 +261,8 @@ function ububallOnline(hooks) {
       lastPong = Date.now();
       if (data.type === 'ended') { if (!stopped && !ended(data.code)) current.close(); return; }
       if (data.type === 'state') receive(data);
-      if (data.type === 'patch' && state) receive({ ...state, ...data, type: 'state' });
+      if (data.type === 'patch' && state) receive({ ...(state.room ?? state), ...data, type: 'state' });
+      if (data.type === 'team' && state?.room) hooks.onTeamMoves(data);
       if (data.type === 'error') { lastDraft = ''; status(data.error, true); hooks.onError(data.error); }
     };
     current.onclose = event => {
@@ -372,7 +391,9 @@ function ububallOnline(hooks) {
     if (!id || outdated) return !outdated;
     const historyState = watchKey ? history.state : null;
     const live = !watchKey && state && ['plan', 'resolving'].includes(state.phase);
-    if (live && !await gameUi.confirm({ title: 'Forfeit match?', message: `Leaving will forfeit this match and give ${state.names[1 - state.seat] || 'your opponent'} the win.`,
+    const room = state?.room, mates = room ? room.sides.filter((side, i) => i !== room.seat && side === state.seat && !room.left[i]).length : 0;
+    if (live && !await gameUi.confirm(mates ? { title: 'Leave match?', message: 'A teammate will take over your ubus, and you can\'t come back to this match.',
+      confirmLabel: 'Leave match', cancelLabel: 'Keep playing', danger: true } : { title: 'Forfeit match?', message: `Leaving will forfeit this match and give ${state.names[1 - state.seat] || 'your opponent'} the win.`,
       confirmLabel: 'Forfeit match', cancelLabel: 'Keep playing', danger: true })) return false;
     const wasStopped = stopped;
     stopped = true;
@@ -380,6 +401,11 @@ function ububallOnline(hooks) {
       try { await api('/api/ububall/' + encodeURIComponent(id) + '/leave', {}); }
       catch (error) { stopped = wasStopped; hooks.onError(error.message); return false; }
     }
+    clearLeft(historyState);
+    status('');
+    return true;
+  }
+  function clearLeft(historyState = null) {
     stopped = true; connecting = false; showLoading();
     clearTimeout(retry); clearInterval(heartbeat); socket?.close(); socket = null; id = null; state = null; watchKey = null;
     hooks.closeLobby();
@@ -390,35 +416,29 @@ function ububallOnline(hooks) {
       $('online-friends').disabled = false;
       $('activity-cancel').hidden = true;
     }
-    $('online-create-controls').hidden = true; $('online-ended').hidden = true; $('online-dialog').close();
+    $('online-ended').hidden = true; $('online-dialog').close();
     hooks.onLeave();
-    status('');
     if (activity) void lobbyRequest('poll');
-    return true;
   }
-  // The rules come from the mode screen; this dialog then sets up the invite.
-  let createMode = 'standard';
-  function showDialog(create = false) {
-    $('online-entry').hidden = Boolean(id || create || queue);
-    $('online-create-controls').hidden = !create;
+  function showDialog() {
+    $('online-entry').hidden = Boolean(id || queue);
     $('online-ended').hidden = !id;
     $('online-leave').textContent = watchKey ? 'Stop watching' : 'Leave online match';
     if (!$('online-dialog').open) $('online-dialog').showModal();
     refreshSession().catch(error => status(error.message, true));
   }
-  $('online-open').onclick = () => { if (id && !watchKey && state?.phase === 'lobby') receive(state, true); else showDialog(); };
-  $('online-private').onclick = () => { $('online-dialog').close(); hooks.chooseMode(createMode); };
-  $('online-mode-change').onclick = () => { $('online-dialog').close(); hooks.chooseMode(createMode); };
-  $('online-close').onclick = () => $('online-dialog').close();
-  $('online-leave').onclick = leave;
-  $('online-create').onclick = async () => {
-    $('online-create').disabled = true;
+  $('online-open').onclick = () => { if (id && !watchKey && state?.phase === 'lobby') receive(state.room ?? state, true); else showDialog(); };
+  // An invite opens a room at once: its board has the link, the rules and the seats.
+  $('online-private').onclick = async () => {
+    $('online-private').disabled = true;
     try {
-      const result = await api('/api/ububall', { mode: createMode });
+      const result = await api('/api/ububall', { mode: 'standard', team: true });
       await enter(result.id, result);
     } catch (error) { status(error.message, true); }
-    finally { $('online-create').disabled = !playable(); }
+    finally { $('online-private').disabled = false; }
   };
+  $('online-close').onclick = () => $('online-dialog').close();
+  $('online-leave').onclick = leave;
   async function guestSession() {
     const response = await apiFetch('/api/guest', { method: 'POST', signal: requests.signal });
     const result = await readJson(response);
@@ -835,7 +855,9 @@ function ububallOnline(hooks) {
     async ready(team) { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/team', { ...team, gameNumber: state.gameNumber })); },
     async unready() { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/unready', {})); },
     async rules(mode, gameNumber) { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/rules', { mode, gameNumber })); },
-    create(mode) { if (outdated) return; createMode = mode; $('online-mode-name').textContent = ububallMatch.modeName(mode); showDialog(true); },
+    // A room's own requests: team, rules, side, remove and start.
+    async roomCall(action, data) { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/' + action, { ...data })); },
+    inviteLink: () => publicOrigin() + '/?match=' + id,
     now: () => Date.now() + offset,
     async skipReplay() {
       if (outdated || watchKey || state?.phase !== 'resolving' || state.replay?.goal == null || state.playUntil !== null) return;
@@ -852,10 +874,10 @@ function ububallOnline(hooks) {
       }
     },
     send(moves, lock = false) {
-      if (outdated || watchKey || !state || state.phase !== 'plan' || state.locked[state.seat] || !(state.planOpen ?? state.connected.every(Boolean)) || socket?.readyState !== WebSocket.OPEN) return false;
+      if (outdated || watchKey || !state || state.phase !== 'plan' || !moves.length || state.locked[state.seat] || !(state.planOpen ?? state.connected.every(Boolean)) || socket?.readyState !== WebSocket.OPEN) return false;
       const text = JSON.stringify({ type: 'moves', turn: state.turn, gameNumber: state.gameNumber, moves, lock });
       // Drafts go out 20 times a second when teammates are watching the arrows, and less often when nobody is.
-      const gap = state.sides?.filter(side => side === state.sides[state.seat]).length > 1 ? 50 : 120;
+      const gap = state.room && state.room.sides.filter(side => side === state.seat).length > 1 ? 50 : 120;
       if (!lock && (text === lastDraft || Date.now() - sentAt < gap)) return false;
       socket.send(text); lastDraft = text; sentAt = Date.now(); return true;
     }

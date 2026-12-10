@@ -1055,7 +1055,8 @@
         }
         drainClock(hideClock, left, s?.planningMs);
         const other = s ? 1 - s.seat : 1;
-        const hideForfeit = !s || s.spectator || s.phase === 'over' || !s.connected[s.seat] || s.connected[other] || s.disconnectedAt[other] === null || state.online.now() - s.disconnectedAt[other] < 60000;
+        fn('updateRoomStatus')(s);
+        const hideForfeit = !s || s.room || s.spectator || s.phase === 'over' || !s.connected[s.seat] || s.connected[other] || s.disconnectedAt[other] === null || state.online.now() - s.disconnectedAt[other] < 60000;
         setHidden($('online-forfeit'), hideForfeit);
         return;
       }
@@ -2489,6 +2490,18 @@
         if (st) st.textContent = '';
         return;
       }
+      // A room's host takes everyone back to the board.
+      if (s.room) {
+        for (const button of [$('online-rematch'), $('summary-rematch')]) {
+          if (!button) continue;
+          button.hidden = s.phase !== 'over' || s.room.hostSeat !== s.room.seat;
+          button.disabled = false;
+          button.textContent = 'Rematch';
+        }
+        const note = $('summary-rematch-status');
+        if (note) note.textContent = s.phase === 'over' && s.room.hostSeat !== s.room.seat ? `Waiting for ${s.room.names[s.room.hostSeat] || 'the host'} to start a rematch.` : '';
+        return;
+      }
       const them = onlineNames(s)[1], mine = s.rematch[s.seat], theirs = s.rematch[1 - s.seat];
       for (const button of [$('online-rematch'), $('summary-rematch')]) {
         if (!button) continue;
@@ -2724,7 +2737,6 @@
         fn('closeFoulInfo')();
         $('pause-menu')?.close?.(); fn('closeSummary')();
       },
-      chooseMode(mode) { fn('openSetup')('mode', 'online', mode); },
       editRules(mode) { fn('openSetup')('mode', 'rules', mode); },
       onNewGame() {
         fn('saveRecording')();
@@ -2733,7 +2745,9 @@
         fn('closeSummary')(); fn('endGoalReplay')(); fn('stopFanfare')();
       },
       lobby(view, open) { void fn('showLobby')(view, open); },
-      closeLobby(...args) { return fn('closeLobby')(...args); },
+      room(view, open) { void fn('showRoom')(view, open); },
+      onTeamMoves(data) { fn('teamMovesArrived')(data); },
+      closeLobby(...args) { fn('closeRoomBoard')(); return fn('closeLobby')(...args); },
       // Each server state is applied in one order: the page around the rink, the teams, the turn, the
       // replay, the scoreboard and plans, then the field. Only showOnlineField moves the field's bodies.
       onState(s) {
@@ -2742,11 +2756,17 @@
         const L = layoutOf(state.fieldView.rules);
         // The host (seat 0) plays Saffron on the left and the invitee Amethyst on the right, as everyone sees
         // them; a spectator plans nothing.
+        // In a room, this player's ubus are the ones the server says they hold; teammates plan the rest of the side.
+        const held = s.room && !s.spectator ? s.room.owned.map(body => s.seat ? body - L.counts[0] : body) : null;
         setPlayers(state, s.spectator ? [{ id: 'left', kind: 'remote', team: 0 }, { id: 'right', kind: 'remote', team: 1 }]
+          : held ? [{ id: 'p1', kind: 'human', team: s.seat, only: held }, { id: 'mates', kind: 'remote', team: s.seat }, { id: 'opponent', kind: 'remote', team: 1 - s.seat }]
           : [{ id: 'p1', kind: 'human', team: s.seat }, { id: 'opponent', kind: 'remote', team: 1 - s.seat }], L.counts[0], L.skaters);
         adoptOnlineRoster(s, L);
         if (!s.spectator) recordOnline(s);
-        const fresh = state.onlineTurn !== s.turn || state.onlineDisconnected || (s.phase === 'plan' && state.onlinePhase !== 'plan');
+        const heldKey = held ? held.join() : '';
+        const fresh = state.onlineTurn !== s.turn || state.onlineDisconnected || (s.phase === 'plan' && state.onlinePhase !== 'plan') || heldKey !== (state.onlineHeld ?? '');
+        state.onlineHeld = heldKey;
+        fn('adoptRoomState')(s);
         const justFinished = s.phase === 'over' && state.onlinePhase !== 'over' && s.winner !== null;
         state.onlinePhase = s.phase;
         state.onlineDisconnected = false;
@@ -2801,7 +2821,7 @@
         fn('stopDemo')();
         state.phase = 'waiting'; state.drag = null; state.postGoal = null;
         fn('endGoalReplay')(); fn('stopFanfare')(); fn('gameAudio')()?.stop?.();
-        fn('closeLobby')(); fn('closeSummary')();
+        fn('closeRoomBoard')(); fn('closeLobby')(); fn('closeSummary')();
         fn('closeFoulInfo')();
         if (fn('sheetOpen')()) fn('closeSheet')();
         for (const dlg of doc?.querySelectorAll?.('dialog[open]') || []) {
@@ -2823,6 +2843,7 @@
         fn('saveRecording')();
         state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
         state.postGoal = null; state.onlinePhase = ''; state.scoringPlayer = null; state.onlinePlanFouls = null;
+        state.onlineHeld = ''; fn('adoptRoomState')(null);
         doc?.body?.classList?.remove?.('online-match');
         $('online-open-label').textContent = 'Play online';
         $('online-open-note').hidden = false;
@@ -4133,7 +4154,7 @@
       if (slotsEl) slotsEl.dataset.side = sheet.dataset.side;
       const nextBtn = $('sheet-next');
       if (nextBtn) {
-        nextBtn.textContent = state.setupFor === 'rules' ? 'Apply rules' : state.setupFor === 'online' ? 'Next: online match' : 'Choose team';
+        nextBtn.textContent = state.setupFor === 'rules' ? 'Apply rules' : 'Choose team';
         nextBtn.classList.toggle('primary', state.setupFor !== 'cpu');
       }
       const shortcut = step === 'mode' && state.setupFor === 'cpu';
@@ -4157,7 +4178,7 @@
       }
       const startMatchEl = $('start-match');
       if (startMatchEl) {
-        startMatchEl.textContent = state.setupFor === 'pick' ? 'Use team' : state.setupFor !== 'lobby' ? 'Start match' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
+        startMatchEl.textContent = state.roomView ? 'Done' : state.setupFor === 'pick' ? 'Use team' : state.setupFor !== 'lobby' ? 'Start match' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
       }
       if (sheetOpen()) {
         setShot(step === 'team' ? 'team' : 'rules');

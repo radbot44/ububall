@@ -727,9 +727,13 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await until(seats[1], m => m.type === 'team')).moves[0].power, .33);
     await new Promise(resolve => setTimeout(resolve, 60));
     assert.ok(seats[2].got.concat(seats[3].got, seats[0].got).every(m => m.type !== 'team'));
-    // No more moves than the seat owns, or fewer.
+    // Moves for the wrong number of ubus aren't taken: their ubus may have just changed hands, so the seat gets the current state.
+    seats[1].got.length = 0;
     seats[1].ws.send(JSON.stringify({ type: 'moves', turn: 1, moves: plan(.1).slice(0, 2), lock: false }));
-    assert.match((await until(seats[1], m => m.type === 'error')).error, /Submit exactly/);
+    assert.equal((await until(seats[1], m => m.type === 'state')).moves[0].power, 0);
+    // Only the host sets the rules or removes a player.
+    assert.equal((await call(base + '/rules', { mode: 'classic', size: 'auto', goals: 3 }, seats[1])).status, 400);
+    assert.equal((await call(base + '/remove', { seat: 2 }, seats[1])).status, 400);
     // Aiming writes nothing, and the draft still comes back if the object is evicted from memory.
     const before = await (await fetch(base + '/state', { headers: seats[0].headers })).json();
     assert.equal(before.revision, kickoff.revision);

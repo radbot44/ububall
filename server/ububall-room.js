@@ -11,8 +11,12 @@ const PAUSE_BUDGET_MS = 60000;
 // Every online match has a planning clock, so nobody can hold up the others. Rules with their own (Blitz) keep it.
 const PLANNING_MS = 20000;
 const MAX_SIDE = Rules.MAX_TEAM_SIZE, MAX_SEATS = MAX_SIDE * 2;
-// A 1v1 room seats host and invitee on fixed sides with three ubus each. A team room (team: true) grows as players
-// join: each seat is on a side and owns the ubus it brought, so a seat's ubus are not always three.
+// A dropped player's ubus go to a teammate after this long offline, and a side with nobody online forfeits after this long.
+const HANDOFF_MS = 15000, SIDE_GONE_MS = 20000;
+const ROOM_GOALS = [1, 3, 5, 7, 10];
+// Matchmaking and Discord's Ready and Challenge seat two players on fixed sides with three ubus each. An invite room
+// (team: true) grows as players join: each seat is on a side and owns the ubus it brought, so a seat's ubus are not
+// always three. The first seat still in the room is its host.
 const SEAT_LISTS = ['names', 'drafts', 'locked', 'connected', 'disconnectedAt', 'rematch', 'ready', 'left', 'rosters', 'guestTeams', 'pauseUsed'];
 // Durable storage adapter will persist this object; no client-supplied owner identities.
 class MatchRoom {
@@ -30,6 +34,7 @@ class MatchRoom {
     this.state.replay = null;
     this.state.playUntil = null;
     this.state.expires = Date.now() + 86400000;
+    if (team) Object.assign(this.state, { rink: { size: 'auto', goals: null }, removed: [], home: null, handoffs: 0 });
     if (guest) this.guestTeam(host);
   }
   // A match saved before seats had sides and owned ubus was always 1v1.
@@ -43,6 +48,8 @@ class MatchRoom {
   sideSeats(side) { return this.state.sides.flatMap((s, i) => s === side ? [i] : []); }
   // Seats in body order: Saffron's, then Amethyst's.
   seatOrder() { return [...this.sideSeats(0), ...this.sideSeats(1)]; }
+  hostSeat() { return this.state.left.indexOf(false); }
+  isHost(owner) { return this.state.players[this.hostSeat()] === owner; }
   // How many ubus this seat may field: the side's eight, less what the side's other seats take (at least one each).
   capacity(i, side = this.state.sides[i]) {
     const s = this.state;
@@ -53,15 +60,17 @@ class MatchRoom {
     if (typeof owner !== 'string' || !owner) throw new Error('Invalid player.');
     if (s.players.includes(owner)) return this.seat(owner);
     if (s.team) {
+      if (s.removed.includes(owner)) throw new Error('The host removed you from this room.');
       if (s.phase !== 'lobby' || s.players.length >= MAX_SEATS) throw new Error('Match is full.');
       const chosen = side ?? (this.sideSeats(0).length <= this.sideSeats(1).length ? 0 : 1);
       if (![0, 1].includes(chosen)) throw new Error('Invalid side.');
-      if (this.capacity(-1, chosen) < 1) throw new Error('That side is full.');
+      if (this.sideSeats(chosen).length >= MAX_SIDE) throw new Error('That side is full.');
       s.players.push(owner); s.sides.push(chosen);
       s.names.push(null); s.drafts.push([]); s.locked.push(false); s.connected.push(false); s.disconnectedAt.push(null);
       s.rematch.push(false); s.ready.push(false); s.left.push(false); s.rosters.push(null); s.guestTeams.push(null); s.pauseUsed.push(0);
       s.watch?.allowed.push(false);
       if (guest) this.guestTeam(owner);
+      this.fitSide(chosen);
       return s.players.length - 1;
     }
     if (s.phase !== 'lobby' || s.players[1]) throw new Error('Match is full.');
@@ -75,7 +84,7 @@ class MatchRoom {
     if (!alias || i < 0 || s.players.includes(owner)) return false;
     s.players[i] = owner;
     // A former guest who hasn't readied yet may now pick their own ubus.
-    if (s.phase === 'lobby' && !s.ready[i]) { s.guestTeams[i] = null; s.rosters[i] = null; }
+    if (s.phase === 'lobby' && (s.team || !s.ready[i])) { s.guestTeams[i] = null; s.rosters[i] = null; s.ready[i] = false; }
     return true;
   }
   // Discord display names label each side; guests have none.
@@ -86,15 +95,38 @@ class MatchRoom {
     const i = this.seat(owner);
     return this.state.guestTeams[i] ||= starterTeam(ubu).map(dna => ({ dna }));
   }
-  // Moves a lobby seat to the other side. A team too big for that side has to be chosen again.
+  // A side holds eight ubus: over that, the largest team gives up its last one (the newest player's, in a tie) until it fits.
+  fitSide(side) {
+    const s = this.state, seats = this.sideSeats(side), size = i => s.rosters[i]?.length ?? 1;
+    while (seats.reduce((sum, i) => sum + size(i), 0) > MAX_SIDE) s.rosters[seats.reduce((big, i) => size(i) >= size(big) ? i : big)].pop();
+  }
+  // Moves a lobby seat to the other side.
   setSide(owner, side) {
     const s = this.state, i = this.seat(owner);
     if (!s.team || s.phase !== 'lobby') throw new Error('Match already started.');
     if (![0, 1].includes(side)) throw new Error('Invalid side.');
     if (side === s.sides[i]) return;
-    if (this.capacity(i, side) < 1) throw new Error('That side is full.');
-    if ((s.rosters[i]?.length ?? 1) > this.capacity(i, side)) { s.rosters[i] = null; s.ready[i] = false; }
+    if (this.sideSeats(side).length >= MAX_SIDE) throw new Error('That side is full.');
     s.sides[i] = side;
+    this.fitSide(side);
+  }
+  // The host sets a room's rules, and may remove a player, who can't come back in on the same link.
+  setRules(owner, { mode, size, goals }) {
+    const s = this.state;
+    if (!s.team || !this.isHost(owner)) throw new Error('Only the host can change the rules.');
+    if (s.phase !== 'lobby') throw new Error('Match already started.');
+    if (!rules.MODES.includes(mode) || (size !== 'auto' && !Object.hasOwn(Rules.RINK_SIZES, size)) || (goals !== null && !ROOM_GOALS.includes(goals))) throw new Error('Invalid rules.');
+    s.mode = mode; s.rink = { size, goals };
+  }
+  remove(owner, seat) {
+    const s = this.state;
+    if (!s.team || !this.isHost(owner)) throw new Error('Only the host can remove players.');
+    if (s.phase !== 'lobby') throw new Error('Match already started.');
+    if (!Number.isInteger(seat) || !s.players[seat] || s.players[seat] === owner) throw new Error('Invalid player.');
+    const removed = s.players[seat];
+    s.removed.push(removed);
+    this.removeSeat(seat);
+    return removed;
   }
   removeSeat(i) {
     const s = this.state;
@@ -106,29 +138,40 @@ class MatchRoom {
   start(owner) {
     const s = this.state;
     if (s.phase !== 'lobby') throw new Error('Match already started.');
-    if (!s.team || s.players[0] !== owner) throw new Error('Only the host can start.');
+    if (!s.team || !this.isHost(owner)) throw new Error('Only the host can start.');
     const here = s.players.flatMap((_, i) => s.connected[i] ? [i] : []);
     if (!s.connected[0] || ![0, 1].every(side => here.some(i => s.sides[i] === side))) throw new Error('Each side needs a player.');
     if (here.some(i => !s.rosters[i])) throw new Error('Invalid team.');
     for (let i = s.players.length - 1; i > 0; i--) if (!s.connected[i]) this.removeSeat(i);
     s.started = true;
   }
-  // A guest who hasn't chosen plays as many of their given ubus as their side has room for, with each one's first super.
+  // A guest who hasn't chosen plays their given ubus, each with its first super.
   fieldGuest(owner) {
-    const entries = this.guestTeam(owner).slice(0, this.capacity(this.seat(owner)));
-    this.selectTeam(owner, entries, entries.map(({ dna }) => ubu.decode(ubu.fromCode(dna)).supers[0] % 8));
+    const entries = this.guestTeam(owner);
+    this.fieldTeam(owner, entries, entries.map(({ dna }) => ubu.decode(ubu.fromCode(dna)).supers[0] % 8));
   }
-  selectTeam(owner, entries, supers) {
-    const s = this.state, i = this.seat(owner);
-    if (s.phase !== 'lobby' || !Array.isArray(entries) || !Array.isArray(supers) || supers.length !== entries.length ||
-        (s.team ? entries.length < 1 || entries.length > this.capacity(i) : entries.length !== 3)) throw new Error('Invalid team.');
-    // Entries come from the registry or the room's guest team, never the browser.
-    const roster = entries.map((entry, index) => {
+  // Entries come from the registry or the room's guest team, never the browser.
+  makeRoster(entries, supers) {
+    return entries.map((entry, index) => {
       const model = ubu.decode(ubu.fromCode(entry.dna)), id = supers[index];
       if (!Number.isInteger(id) || !model.supers.map(n => n % 8).includes(id)) throw new Error('Super not available to this ubu.');
       return { dna: entry.dna, serial: entry.serial || null, superId: id };
     });
-    s.rosters[i] = roster; s.ready[i] = true;
+  }
+  // Someone arriving with the team they saved: their side makes room for them.
+  fieldTeam(owner, entries, supers) {
+    const s = this.state, i = this.seat(owner);
+    s.rosters[i] = this.makeRoster(entries, supers); s.ready[i] = true;
+    this.fitSide(s.sides[i]);
+  }
+  // A team chosen on the board: it takes the room its side has left, so another player keeps theirs.
+  selectTeam(owner, entries, supers) {
+    const s = this.state, i = this.seat(owner);
+    if (s.phase !== 'lobby' || !Array.isArray(entries) || !Array.isArray(supers) || supers.length !== entries.length ||
+        (s.team ? entries.length < 1 : entries.length !== 3)) throw new Error('Invalid team.');
+    s.rosters[i] = this.makeRoster(entries, supers);
+    if (s.team) s.rosters[i].length = Math.min(s.rosters[i].length, this.capacity(i));
+    s.ready[i] = true;
   }
   // Both players start at once: each owned team comes from the registry, a null seat is a guest's.
   readyPair(teams) {
@@ -168,19 +211,21 @@ class MatchRoom {
     const s = this.state;
     s.drafts = s.team ? s.players.map(() => []) : [hold(), hold()];
     s.locked = s.players.map(() => false);
-    if (s.team) s.owned = null;
+    if (s.team) { s.owned = null; s.home = null; }
   }
   // Leaving ends the match for both players: a lobby guest frees their seat, anyone else concedes.
   leave(owner, now) {
     const s = this.state, i = this.seat(owner);
-    if (s.team && s.phase === 'lobby' && i > 0) { this.removeSeat(i); return; }
-    // A team plays on without someone who leaves. Their ubus keep their last plan; the side concedes when nobody is left.
-    if (s.team && s.game && s.phase !== 'over') {
-      s.left[i] = true; s.connected[i] = false; s.disconnectedAt[i] ??= now; s.locked[i] = true; s.pauseUsed[i] = PAUSE_BUDGET_MS;
-      if (this.sideSeats(s.sides[i]).every(seat => s.left[seat])) {
-        s.phase = 'over'; s.winner = 1 - s.sides[i]; s.rematch = s.players.map(() => false);
-        s.deadline = null; s.remaining = null; s.playUntil = null; s.replay = null;
-      } else if (s.phase === 'plan') this.resumeClock(now);
+    if (s.team) {
+      // Before kickoff the seat just frees up, and the next player becomes host if it was the host's. Once a match has
+      // begun the ubus go to a teammate at once, and a side with nobody left concedes.
+      if (s.phase === 'lobby') this.removeSeat(i);
+      else {
+        s.left[i] = true; s.connected[i] = false; s.disconnectedAt[i] ??= now; s.locked[i] = true;
+        if (s.phase !== 'over' && this.sideSeats(s.sides[i]).every(seat => s.left[seat])) this.endMatch(1 - s.sides[i]);
+        else if (s.phase !== 'over') this.handOver(now);
+      }
+      if (this.hostSeat() < 0) { s.phase = 'over'; s.expires = now + 1000; }
       return;
     }
     if (s.phase === 'lobby' && i === 1 && !s.paired) {
@@ -202,15 +247,87 @@ class MatchRoom {
     bodies.forEach((b, i) => { if (i < skaters.length) b.playerIndex = i; });
     return { bodies, stats: skaters.map(s => s.stats) };
   }
+  endMatch(winner) {
+    const s = this.state;
+    s.phase = 'over'; s.winner = winner; s.rematch = s.players.map(() => false);
+    s.deadline = null; s.remaining = null; s.playUntil = null; s.replay = null;
+  }
+  // The rink the host chose, or the one that fits who came if theirs is too small.
+  roomRules() {
+    const s = this.state, teams = { left: this.sideSize(0), right: this.sideSize(1) };
+    try { return Rules.sized(s.mode, { ...teams, ...s.rink }); }
+    catch { return Rules.sized(s.mode, { ...teams, goals: s.rink.goals }); }
+  }
+  // Who takes a dropped player's ubus: the teammate online with the fewest.
+  taker(i) {
+    const s = this.state;
+    return this.sideSeats(s.sides[i]).filter(j => j !== i && s.connected[j] && !s.left[j])
+      .reduce((best, j) => best < 0 || s.owned[j].length < s.owned[best].length ? j : best, -1);
+  }
+  // Moves an ubu and its plan between seats. A seat's ubus stay in body order, which its moves follow.
+  moveBody(from, to, body) {
+    const s = this.state, at = s.owned[from].indexOf(body), plan = s.drafts[from].splice(at, 1)[0];
+    s.owned[from].splice(at, 1);
+    const place = s.owned[to].findIndex(b => b > body), into = place < 0 ? s.owned[to].length : place;
+    s.owned[to].splice(into, 0, body); s.drafts[to].splice(into, 0, plan);
+  }
+  handOver(now) {
+    const s = this.state;
+    s.players.forEach((_, i) => {
+      if (s.connected[i] || !s.owned[i].length || (!s.left[i] && now - s.disconnectedAt[i] < HANDOFF_MS)) return;
+      const to = this.taker(i);
+      if (to < 0) return;
+      for (const body of [...s.owned[i]]) this.moveBody(i, to, body);
+      s.handoffs++;
+    });
+  }
+  // A player who came back takes their own ubus again as the next turn starts.
+  takeBack() {
+    const s = this.state;
+    s.players.forEach((_, i) => {
+      if (!s.connected[i] || s.left[i]) return;
+      for (const body of s.home[i]) if (!s.owned[i].includes(body)) this.moveBody(s.owned.findIndex(list => list.includes(body)), i, body);
+    });
+  }
+  // A side with nobody online forfeits soon, so dropping out can't stall a match; if both sides are gone, nobody wins.
+  endGoneSides(now) {
+    const s = this.state, gone = [0, 1].map(side => {
+      const seats = this.sideSeats(side);
+      return !seats.some(i => s.connected[i]) && now - Math.max(...seats.map(i => s.disconnectedAt[i] ?? 0)) >= SIDE_GONE_MS;
+    });
+    if (gone[0] || gone[1]) this.endMatch(gone[0] && gone[1] ? null : gone[0] ? 1 : 0);
+  }
+  // A host gone from the lobby stops being host once someone else is here, so the room can still start.
+  replaceAbsentHost(now) {
+    const s = this.state, next = s.connected.indexOf(true);
+    if (s.connected[0] || next < 0 || s.disconnectedAt[0] === null || now - s.disconnectedAt[0] < HANDOFF_MS) return;
+    for (const list of [s.players, s.sides, ...SEAT_LISTS.map(name => s[name]), s.watch?.allowed]) list?.unshift(list.splice(next, 1)[0]);
+    s.handoffs++;
+  }
+  // When the server next has to look again for a room's drops.
+  nextDropCheck(now) {
+    const s = this.state;
+    if (!s.team || s.phase === 'over') return null;
+    const seats = s.players.flatMap((_, i) => !s.connected[i] && s.disconnectedAt[i] !== null ? [i] : []);
+    const times = seats.flatMap(i => s.phase === 'lobby' ? [s.disconnectedAt[i] + HANDOFF_MS] : [s.disconnectedAt[i] + HANDOFF_MS, s.disconnectedAt[i] + SIDE_GONE_MS]);
+    return times.filter(t => t > now).reduce((soonest, t) => soonest === null || t < soonest ? t : soonest, null);
+  }
   advance(now) {
     const s = this.state;
-    if (s.phase === 'lobby' && (s.team ? s.started : s.ready.every(Boolean)) && s.connected.every(Boolean)) {
+    if (s.team && s.phase === 'lobby') this.replaceAbsentHost(now);
+    if (s.team && s.game && s.phase !== 'over') {
+      this.endGoneSides(now);
+      if (s.phase === 'over') return;
+      this.handOver(now);
+    }
+    if (s.phase === 'lobby' && (s.team ? s.started : s.ready.every(Boolean) && s.connected.every(Boolean))) {
       // A game plays the built-in rules of the lobby's mode, frozen at kickoff; a team room's rink fits who came.
-      const gameRules = s.team ? Rules.sized(s.mode, { left: this.sideSize(0), right: this.sideSize(1) }) : Rules.builtIn(s.mode);
+      const gameRules = s.team ? this.roomRules() : Rules.builtIn(s.mode);
       let next = 0;
       const owned = s.players.map(() => null);
       for (const i of this.seatOrder()) owned[i] = s.rosters[i].map(() => next++);
       s.owned = owned;
+      if (s.team) s.home = structuredClone(owned);
       s.game = { version: rules.VERSION, rules: gameRules, ...this.kickoff(gameRules), play: rules.newPlay({}, rules.rosterLayout(gameRules).skaters), scores: [0, 0], turn: 1 };
       s.pauseUsed = s.players.map(() => 0);
       this.beginPlanning(now);
@@ -266,6 +383,7 @@ class MatchRoom {
   // The clock runs while everyone is connected, or once every absent player has spent their pause budget.
   clockRuns() {
     const s = this.state, used = s.pauseUsed || [];
+    if (s.team) return true; // A room's clock never pauses: a teammate takes over, or the side forfeits.
     return s.connected.every((on, i) => on || (used[i] ?? 0) >= PAUSE_BUDGET_MS);
   }
   // Bills paused time to each absent player.
@@ -297,6 +415,7 @@ class MatchRoom {
   beginPlanning(now) {
     const s = this.state;
     if (s.players.some(owner => !owner) || !['lobby', 'resolving'].includes(s.phase)) throw new Error('Cannot begin turn.');
+    if (s.team && s.phase === 'resolving') this.takeBack();
     // Guarding ubus stay on guard into the next turn of the same round; other plans clear.
     const keepGuard = s.game?.phase === 'plan';
     s.phase = 'plan'; s.locked = s.left.map(Boolean);
@@ -310,7 +429,7 @@ class MatchRoom {
   }
   submit(owner, turn, moves, lock, now) {
     const s = this.state, i = this.seat(owner);
-    if (s.phase !== 'plan' || s.turn !== turn || s.locked[i] || s.left[i] || !this.planOpen() ||
+    if (s.phase !== 'plan' || s.turn !== turn || s.locked[i] || s.left[i] || !s.owned[i].length || !this.planOpen() ||
         (s.deadline !== null && now >= s.deadline) || typeof lock !== 'boolean') throw new Error('Turn is not editable.');
     const validated = rules.validatePlans(moves, s.owned[i].length);
     if (!rules.supersOn(this.currentRules()) && validated.some(p => p.superArm)) throw new Error('These rules have no supers.');
@@ -322,7 +441,10 @@ class MatchRoom {
   }
   takeTurn(now) {
     const s = this.state;
-    if (!this.planOpen() || !(s.locked.every(Boolean) || (s.deadline !== null && now >= s.deadline))) return null;
+    if (!this.planOpen()) return null;
+    // A room doesn't wait for a player offline or with no ubus; their last plan stands.
+    const allIn = s.team ? s.connected.some(Boolean) && s.players.every((_, i) => s.locked[i] || !s.connected[i] || !s.owned[i].length) : s.locked.every(Boolean);
+    if (!(allIn || (s.deadline !== null && now >= s.deadline))) return null;
     s.phase = 'resolving'; s.deadline = null; s.pausedAt = null; s.pauseEnds = null;
     const moves = [];
     s.owned.forEach((bodies, i) => bodies.forEach((body, n) => { moves[body] = s.drafts[i][n]; }));
@@ -332,7 +454,7 @@ class MatchRoom {
   // from an earlier turn or game is stale, and a locked seat's saved plan stands.
   restoreDraft(owner, draft) {
     const s = this.state, i = s.players.indexOf(owner);
-    if (i < 0 || !draft || s.phase !== 'plan' || s.locked[i] || draft.turn !== s.turn || draft.gameNumber !== (s.gameNumber || 0)) return;
+    if (i < 0 || !draft || s.phase !== 'plan' || s.locked[i] || draft.turn !== s.turn || draft.gameNumber !== (s.gameNumber || 0) || draft.moves.length !== s.owned[i].length) return;
     s.drafts[i] = draft.moves;
   }
   // Who sees this seat's arrows while planning: the other players on its side, never the opponents.
@@ -347,7 +469,20 @@ class MatchRoom {
     s.phase = 'over'; s.winner = s.sides[i]; s.deadline = null;
     s.playUntil = null; s.replay = null;
   }
+  // The host's rematch brings a room back to the board with its seats and teams, for the host to start again.
+  backToBoard(owner, now) {
+    const s = this.state;
+    if (s.phase !== 'over') throw new Error('Match is not over.');
+    if (!this.isHost(owner)) throw new Error('Only the host can start.');
+    for (let i = s.players.length - 1; i >= 0; i--) if (s.left[i]) this.removeSeat(i);
+    s.gameNumber = (s.gameNumber || 0) + 1;
+    s.started = false; s.winner = null; s.turn = 1; s.phase = 'lobby'; s.handoffs = 0;
+    s.rematch = s.players.map(() => false); s.pauseUsed = s.players.map(() => 0);
+    this.clearSeats(); s.deadline = null; s.remaining = null; s.playTicks = 0; s.playStops = 0;
+    s.game = null; s.replay = null; s.playUntil = null; s.expires = now + 86400000;
+  }
   rematch(owner, now) {
+    if (this.state.team) { this.backToBoard(owner, now); return; }
     const s = this.state, i = this.seat(owner);
     if (s.phase !== 'over') throw new Error('Match is not over.');
     if (s.left.some(Boolean)) throw new Error('Your opponent left the match.');
@@ -385,7 +520,8 @@ class MatchRoom {
     return { version: s.version, physicsVersion: P.VERSION, spectator: true, mode: s.mode, phase: s.phase, turn: s.turn,
       names: [...s.names], connected: [...s.connected], winner: s.winner, deadline: s.deadline, remaining: s.remaining,
       rosters: s.game ? s.rosters.map(team => team.map(({ dna, superId }) => ({ dna, superId }))) : s.players.map(() => null),
-      sides: [...s.sides], planningMs: this.planningMs(),
+      sides: [...s.sides], planningMs: this.planningMs(), team: Boolean(s.team), owners: s.owned ?? null, left: [...s.left],
+      disconnectedAt: [...s.disconnectedAt], takers: this.takers(),
       game: structuredClone(s.game), replay: s.phase === 'resolving' ? structuredClone(s.replay) : null,
       playUntil: s.playUntil };
   }
@@ -395,11 +531,17 @@ class MatchRoom {
     return s.rosters.map((team, i) => i === seat ? structuredClone(team) :
       (s.game || s.sides[i] === s.sides[seat]) && team ? team.map(({ dna, superId }) => ({ dna, superId })) : null);
   }
+  // For a banner: who would take each offline player's ubus.
+  takers() {
+    const s = this.state;
+    return s.team && s.owned ? s.players.map((_, i) => !s.connected[i] && s.owned[i].length ? this.taker(i) : -1) : null;
+  }
   view(owner) {
     const s = this.state, seat = this.seat(owner);
     return { version: s.version, physicsVersion: P.VERSION, seat, mode: s.mode, phase: s.phase, turn: s.turn,
       occupied: s.players.map(Boolean), names: [...s.names], connected: [...s.connected], locked: [...s.locked],
-      team: Boolean(s.team), sides: [...s.sides], owned: s.owned?.[seat] ?? null, planningMs: this.planningMs(),
+      team: Boolean(s.team), sides: [...s.sides], owned: s.owned?.[seat] ?? null, owners: s.owned ?? null, planningMs: this.planningMs(),
+      ...(s.team ? { hostSeat: this.hostSeat(), rink: { ...s.rink }, counts: s.rosters.map(team => team?.length ?? 0), takers: this.takers() } : {}),
       // Teammates' plans so far, for a player arriving or coming back mid-turn. Opponents' never appear here.
       teamMoves: s.team && s.phase === 'plan' ? Object.fromEntries(this.sideSeats(s.sides[seat]).filter(i => i !== seat).map(i => [i, structuredClone(s.drafts[i])])) : {},
       moves: structuredClone(s.drafts[seat]), deadline: s.deadline, remaining: s.remaining, winner: s.winner,
@@ -409,7 +551,7 @@ class MatchRoom {
       playUntil: s.playUntil, disconnectedAt: [...s.disconnectedAt], rematch: [...s.rematch],
       paired: Boolean(s.paired), challenge: Boolean(s.challenge), quickStart: Boolean(s.quickStart), gameNumber: s.gameNumber || 0,
       matchKind: s.matchKind || 'friend',
-      canChangeRules: this.canChangeRules(), watchAllowed: s.watch?.allowed[seat] ?? false, watchKey: s.watch?.key ?? null };
+      canChangeRules: s.team ? s.phase === 'lobby' && this.isHost(owner) : this.canChangeRules(), watchAllowed: s.watch?.allowed[seat] ?? false, watchKey: s.watch?.key ?? null };
   }
 }
-module.exports = { MatchRoom };
+module.exports = { MatchRoom, HANDOFF_MS, SIDE_GONE_MS };

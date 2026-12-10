@@ -8,7 +8,7 @@ const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const uuid = new RegExp('^' + UUID + '$');
 const watchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(watch-state|watch-socket)$');
-const matchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(join|team|side|start|rules|unready|state|socket|socket-ticket|forfeit|rematch|skip-replay|leave|allow-watch|share-watch|activity-watch-state|activity-watch-socket)$');
+const matchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(join|team|side|start|remove|rules|unready|state|socket|socket-ticket|forfeit|rematch|skip-replay|leave|allow-watch|share-watch|activity-watch-state|activity-watch-socket)$');
 const COLLECTION_PAGE = 200;
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: {
   'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers
@@ -265,8 +265,8 @@ export class MintRegistry extends DurableObject {
   teams(owner) { return this.activeMint().teams(owner); }
   saveTeams(owner, data) { return this.activeMint().saveTeams(owner, data); }
   // A 1v1 room fields exactly three; a team room's seat fields up to the room left on its side.
-  ububallTeam(owner, serials, most = 3) {
-    const mint = this.activeMint(), exact = most === 3;
+  ububallTeam(owner, serials, most = 3, exact = true) {
+    const mint = this.activeMint();
     if (!Array.isArray(serials) || !serials.length || serials.length > most || (exact && serials.length !== 3) || new Set(serials).size !== serials.length ||
         serials.some(s => typeof s !== 'string' || !/^[0-9]{12}$/.test(s))) return { error: exact ? 'Choose three different owned ubus.' : 'Choose different owned ubus.' };
     const entries = serials.map(serial => mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
@@ -408,7 +408,7 @@ export default {
           { owner: session.owner, name: session.name ?? null, csrf: session.csrf, ...(session.mobile ? { site } : {}) });
         const clientIp = request.headers.get('CF-Connecting-IP') || 'local';
         const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
-        if (!await queue.allow('guest:' + clientIp, 15, 60000)) return reply({ error: 'Too many guest sessions. Try again shortly.' }, 429);
+        if (!await queue.allow('guest:' + clientIp, 20, 60000)) return reply({ error: 'Too many guest sessions. Try again shortly.' }, 429);
         const created = await auth.guest(env, { mobile: mobileReq });
         return mobileReq
           ? reply({ owner: null, guest: true, csrf: created.value.csrf, token: created.token, site })

@@ -3909,6 +3909,7 @@
 
       ctx.save();
       if (plan.guard) ctx.globalAlpha = .25;
+      else if (plan.mate) ctx.globalAlpha = .5;
       ctx.beginPath();
       ctx.moveTo(startX, startY);
       ctx.lineTo(endX, endY);
@@ -5827,7 +5828,7 @@
         const startX = body.x + ux * arrow.ringR;
         const startY = body.y + uy * arrow.ringR;
         const endX = arrow.x, endY = arrow.y;
-        const a = plan.guard ? 0.25 : 1;
+        const a = plan.guard ? 0.25 : plan.mate ? 0.5 : 1;
         gpu.strokeLine(startX, startY, endX, endY, col, 4, a, true);
         if (pocket && pocket.mode === 'orbit' && !plan.guard) {
           gpu.strokeLine(startX, startY, endX, endY, '#ffffff', 1.6, 0.48, true);
@@ -6242,6 +6243,7 @@
           }
         }
         if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulseWebGL(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        else if (deps.getTeamPlans?.()?.[i]) drawImpulseWebGL(b, deps.getTeamPlans()[i], b.team === 0 ? home : away);
       });
 
       // Second pass over skater head-top indicators (daze swirl & stun stars) so adjacent skaters never cover them
@@ -7617,6 +7619,7 @@
           }
         }
         if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulse(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        else if (deps.getTeamPlans?.()?.[i]) drawImpulse(b, deps.getTeamPlans()[i], b.team === 0 ? home : away);
         if (view.field || !skaters[i] || bench?.flags.noDomSkaters) return;
         const style = skaters[i].style, f = shownRink().frame;
         const wPct = b.radius * 200 / f.w + '%';

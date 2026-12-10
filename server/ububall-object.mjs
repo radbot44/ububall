@@ -10,17 +10,20 @@ const CLIENT_HTTP_ERRORS = new Set([
   'Choose three different owned ubus.', 'Ubu not found in your collection.',
   'Forfeit is not available.', 'Match is not over.', 'Your opponent left the match.',
   'Choose whether to allow spectators.', 'Spectating is disabled.',
-  'Invalid side.', 'That side is full.', 'Only the host can start.', 'Each side needs a player.', 'Choose different owned ubus.'
+  'Invalid side.', 'That side is full.', 'Only the host can start.', 'Each side needs a player.', 'Choose different owned ubus.',
+  'Only the host can change the rules.', 'Only the host can remove players.', 'The host removed you from this room.'
 ]);
 const CLIENT_WS_ERRORS = new Set([
   'Invalid message.', 'Match is not over.', 'Your opponent left the match.', 'Not a match player.',
   'The game changed. Plan your moves again.', 'Turn is not editable.', 'These rules have no supers.',
   'Super unavailable.', 'Submit exactly three moves.', 'Invalid move.', 'Invalid mode.',
-  'Unsupported match rules.', 'Both teams must submit.', 'Cannot begin turn.'
+  'Unsupported match rules.', 'Both teams must submit.', 'Cannot begin turn.', 'Only the host can start.'
 ]);
 const clientWsError = message => CLIENT_WS_ERRORS.has(message) || /^Submit exactly \d+ moves?\.$/.test(message);
 // A player's arrows reach teammates at most this often, whatever their client sends (20 a second, with some slack for jitter).
 const RELAY_MS = 40;
+// A connection unheard for this long counts as dropped. Rooms hand ubus on, so they find out sooner.
+const SILENT_MS = 30000, SILENT_ROOM_MS = 15000;
 
 // Only the authenticated Worker routes call this object. No owner IDs come from payloads.
 export class UbuballMatch extends DurableObject {
@@ -49,6 +52,7 @@ export class UbuballMatch extends DurableObject {
     }
   }
   seen(ws, a) { return Math.max(a.lastSeen, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0); }
+  silentMs() { return this.room?.state.team ? SILENT_ROOM_MS : SILENT_MS; }
   save() {
     this.ensureTables();
     this.room.state.revision = (this.room.state.revision || 0) + 1;
@@ -56,11 +60,11 @@ export class UbuballMatch extends DurableObject {
   }
   async schedule(now) {
     const s = this.room.state;
-    const deadlines = [s.expires, s.deadline, s.playUntil, s.phase === 'plan' ? s.pauseEnds ?? null : null];
+    const deadlines = [s.expires, s.deadline, s.playUntil, s.phase === 'plan' ? s.pauseEnds ?? null : null, this.room.nextDropCheck(now)];
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (a.live) {
-        if (s.phase !== 'over') deadlines.push(this.seen(ws, a) + 30000);
+        if (s.phase !== 'over') deadlines.push(this.seen(ws, a) + this.silentMs());
         deadlines.push(a.expires);
       }
     }
@@ -119,9 +123,9 @@ export class UbuballMatch extends DurableObject {
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       const seen = a.live ? this.seen(ws, a) : 0;
-      if (a.live && (now >= seen + 30000 || now >= a.expires)) {
+      if (a.live && (now >= seen + this.silentMs() || now >= a.expires)) {
         const before = this.room ? this.room.state.connected.join() : null;
-        this.retire(ws, Math.min(seen + 30000, a.expires));
+        this.retire(ws, Math.min(seen + this.silentMs(), a.expires));
         if (before !== null && before !== this.room.state.connected.join()) changed = true;
       }
     }
@@ -173,7 +177,7 @@ export class UbuballMatch extends DurableObject {
   }
   stage() {
     const s = this.room?.state;
-    return s ? `${s.phase}:${s.turn}:${s.playUntil}:${s.deadline}:${s.pauseEnds}` : '';
+    return s ? `${s.phase}:${s.turn}:${s.playUntil}:${s.deadline}:${s.pauseEnds}:${s.handoffs ?? 0}` : '';
   }
   registry() { return this.env.MINT.get(this.env.MINT.idFromName(this.env.MINT_ID)); }
   async ensureTeam(owner, exact = true) {
@@ -183,16 +187,15 @@ export class UbuballMatch extends DurableObject {
       return team;
     } catch { return null; }
   }
-  // A team room's player brings what they saved, up to the room their side has left.
+  // A team room's player arrives with the team they saved, and their side makes room for it.
   async fieldSeat(owner) {
     const room = this.room, i = room.seat(owner);
     if (room.state.rosters[i]) return true;
-    const space = room.capacity(i);
     if (room.state.guestTeams[i]) { room.fieldGuest(owner); return true; }
     let team;
-    try { team = await this.registry().matchTeam(owner, space, false); } catch { return false; }
+    try { team = await this.registry().matchTeam(owner, 8, false); } catch { return false; }
     if (!team?.entries?.length) return false;
-    room.selectTeam(owner, team.entries, team.supers);
+    room.fieldTeam(owner, team.entries, team.supers);
     return true;
   }
   async fetch(request) {
@@ -284,7 +287,7 @@ export class UbuballMatch extends DurableObject {
         if (this.sweep(now)) changed = true;
         const alias = request.headers.get('X-Match-Alias');
         if (alias && this.room.state.players.includes(alias) && !this.room.state.players.includes(owner)) {
-          if (!guest && !await this.ensureTeam(owner)) {
+          if (!guest && !await this.ensureTeam(owner, !this.room.state.team)) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
           if (this.room.claim(owner, alias)) {
@@ -293,6 +296,7 @@ export class UbuballMatch extends DurableObject {
               const a = ws.deserializeAttachment();
               if (a.owner === alias) { a.owner = owner; ws.serializeAttachment(a); }
             }
+            if (this.room.state.team && this.room.state.phase === 'lobby') await this.fieldSeat(owner);
           }
         }
         if (path === '/join') {
@@ -306,6 +310,7 @@ export class UbuballMatch extends DurableObject {
           this.room.join(owner, guest, (await request.json())?.side ?? null);
         }
         else this.room.seat(owner);
+        if ((path === '/create' || path === '/join') && this.room.state.team && this.room.state.phase === 'lobby') await this.fieldSeat(owner);
         const seat = this.room.seat(owner), previousName = this.room.state.names[seat];
         this.room.rename(owner, decodeURIComponent(request.headers.get('X-Match-Name') || ''));
         if (this.room.state.names[seat] !== previousName) changed = true;
@@ -323,25 +328,31 @@ export class UbuballMatch extends DurableObject {
         if (path === '/team') {
           if (this.room.state.phase !== 'lobby') throw new Error('Match already started.');
           const data = await request.json();
-          if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => !['serials', 'supers', 'gameNumber'].includes(k)) ||
+          if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => !['serials', 'picks', 'supers', 'gameNumber'].includes(k)) ||
               (data.gameNumber || 0) !== (this.room.state.gameNumber || 0)) throw new Error('The game changed. Choose your team again.');
           let entries;
           if (!this.room.state.guestTeams[this.room.seat(owner)]) {
             let result;
-            try { result = await this.registry().ububallTeam(owner, data.serials, this.room.state.team ? this.room.capacity(this.room.seat(owner)) : 3); }
+            try { result = await this.registry().ububallTeam(owner, data.serials, this.room.state.team ? 8 : 3, !this.room.state.team); }
             catch { return json({ error: 'Mint service unavailable. Retry the same request.' }, 503); }
             if (result.error) throw new Error(result.error);
             entries = result.entries;
           } else {
             if (data.serials !== undefined) throw new Error('Guests play with their given team.');
             entries = this.room.guestTeam(owner);
+            // In a room a guest may field some of their given ubus.
+            if (this.room.state.team) {
+              const picks = data.picks;
+              if (!Array.isArray(picks) || new Set(picks).size !== picks.length || picks.some(n => !entries[n])) throw new Error('Invalid team.');
+              entries = picks.map(n => entries[n]);
+            }
           }
           this.room.selectTeam(owner, entries, data.supers);
         }
         if (path === '/side') this.room.setSide(owner, (await request.json())?.side);
         if (path === '/start') {
           if (this.room.state.phase !== 'lobby') throw new Error('Match already started.');
-          if (!this.room.state.team || this.room.state.players[0] !== owner) throw new Error('Only the host can start.');
+          if (!this.room.state.team || !this.room.isHost(owner)) throw new Error('Only the host can start.');
           for (const player of this.room.state.players.filter((_, i) => this.room.state.connected[i])) {
             if (!await this.fieldSeat(player)) return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
@@ -351,7 +362,19 @@ export class UbuballMatch extends DurableObject {
         if (path === '/unready') this.room.unready(owner, guest);
         if (path === '/rules') {
           const data = await request.json();
-          this.room.changeRules(owner, data?.mode, data?.gameNumber);
+          if (this.room.state.team) this.room.setRules(owner, data ?? {});
+          else this.room.changeRules(owner, data?.mode, data?.gameNumber);
+        }
+        if (path === '/remove') {
+          const removed = this.room.remove(owner, (await request.json())?.seat);
+          for (const ws of this.ctx.getWebSockets()) {
+            const a = ws.deserializeAttachment();
+            if (a.owner === removed && !a.watch && a.live) {
+              a.live = false; ws.serializeAttachment(a);
+              try { ws.send(JSON.stringify({ type: 'ended', code: 4004 })); } catch { /* peer may already have closed */ }
+              ws.close(4004, 'Removed by the host');
+            }
+          }
         }
         if (path === '/allow-watch') this.room.allowWatch(owner, (await request.json())?.allowed);
         if (path === '/share-watch') this.room.shareWatch(owner);
@@ -401,6 +424,12 @@ export class UbuballMatch extends DurableObject {
         if (data.type !== 'moves' || Object.keys(data).some(k => !['type', 'turn', 'moves', 'lock', 'gameNumber'].includes(k))) throw new Error('Invalid message.');
         if ((data.gameNumber || 0) !== (this.room.state.gameNumber || 0)) throw new Error('The game changed. Plan your moves again.');
         const before = this.stage();
+        // A room's ubus can change hands while a player's moves are on their way; they just get the new state.
+        if (this.room.state.team && this.room.state.owned?.[this.room.seat(a.owner)] && Array.isArray(data.moves) &&
+            data.moves.length !== this.room.state.owned[this.room.seat(a.owner)].length) {
+          ws.send(JSON.stringify(this.snapshot(a.owner, now)));
+          return;
+        }
         this.room.submit(a.owner, data.turn, data.moves, data.lock, now);
         this.room.advance(now);
         const seat = this.room.seat(a.owner), same = this.stage() === before;
@@ -431,7 +460,7 @@ export class UbuballMatch extends DurableObject {
       if (!this.room) return;
       const now = Date.now(), a = ws.deserializeAttachment();
       if (a?.draft) this.room.restoreDraft(a.owner, a.draft);
-      this.retire(ws, now); this.save(); this.broadcast(now); await this.schedule(now);
+      this.retire(ws, now); this.room.advance(now); this.save(); this.broadcast(now); await this.schedule(now);
     });
   }
   async webSocketError(ws) { return this.webSocketClose(ws); }

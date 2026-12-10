@@ -420,7 +420,7 @@ class Mint {
     const last = this.teams(owner).last?.slice(0, size), saved = last?.map(slot => row(slot.serial));
     const kept = Boolean(saved?.length) && (!exact || saved.length === size) && saved.every(Boolean);
     const entries = kept ? saved : this.exec(`SELECT serial, dna FROM issued WHERE owner=? AND certificate IS NOT NULL
-      ORDER BY favorite DESC, issued_at DESC, serial DESC LIMIT ?`, owner, size);
+      ORDER BY favorite DESC, issued_at DESC, serial DESC LIMIT ?`, owner, exact ? size : Math.min(size, 3));
     return {
       entries,
       supers: entries.map((entry, i) => {
