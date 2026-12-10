@@ -57,7 +57,9 @@
   // The built-in ruleset they equal, if any, names them.
   function rulesName(rules) {
     const match = Rules.BUILT_INS.find(b => Rules.same(Rules.builtIn(b.id), rules));
-    return match ? match.name : 'Custom rules';
+    if (match) return match.name;
+    const sized = Rules.sizedOf(rules);
+    return sized ? `${Rules.BUILT_INS.find(b => b.id === sized.mode).name} · ${Rules.RINK_SIZES[sized.size].name} rink` : 'Custom rules';
   }
   function builtInId(rules) {
     return Rules.BUILT_INS.find(b => Rules.same(Rules.builtIn(b.id), rules))?.id ?? null;

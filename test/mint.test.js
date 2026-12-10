@@ -361,13 +361,23 @@ test('saved teams accept only owned signed ubus with DNA-granted supers, reject 
   assert.deepEqual(team.entries.map(row => row.serial), last.map(slot => slot.serial));
   assert.deepEqual(team.supers, [chosen, firstSuper(issuedRows[3]), firstSuper(issuedRows[2])]);
   assert.deepEqual(mint.matchTeam('987654321098765432'), { entries: [], supers: [] });
+  // Teams hold one to eight in order; online rooms take the first three, and a shorter last team falls back to favorites.
+  const pair = { teams: [{ name: 'Pair', slots: last.slice(0, 2) }], last: last.slice(0, 2) };
+  assert.deepEqual(mint.saveTeams(owner, pair), pair);
+  assert.equal(mint.matchTeam(owner).entries.length, 3);
+  assert.equal(mint.matchTeam(owner).entries[0].serial, serials[0]);
+  const four = serials.slice(0, 4).map(serial => ({ serial, super: null }));
+  assert.deepEqual(mint.saveTeams(owner, { teams: [{ name: 'Four', slots: four }], last: four }), { teams: [{ name: 'Four', slots: four }], last: four });
+  assert.deepEqual(mint.matchTeam(owner).entries.map(row => row.serial), serials.slice(0, 3));
+  mint.saveTeams(owner, saved);
 
   const invalid = [
     null, [], { teams: [] }, { teams: [], last: null, extra: 1 },
     { teams: [{ name: 'Dup', slots: slots(serials[0], serials[0], serials[1]) }], last: null },
     { teams: [{ name: 'ArrDup', slots: [{ serial: [serials[0]], super: null }, { serial: [serials[0]], super: null }, { serial: [serials[0]], super: null }] }], last: null },
     { teams: [{ name: 'NumSerial', slots: [{ serial: 100000000000, super: null }, { serial: serials[1], super: null }, { serial: serials[2], super: null }] }], last: null },
-    { teams: [{ name: 'Two', slots: slots(serials[0], serials[1]).slice(0, 2) }], last: null },
+    { teams: [{ name: 'Empty', slots: [] }], last: null },
+    { teams: [{ name: 'Nine', slots: Array.from({ length: 9 }, (_, i) => ({ serial: String(i).padStart(12, '0'), super: null })) }], last: null },
     { teams: [{ name: 'Super', slots: slots(serials[0], serials[1], serials[2], 8) }], last: null },
     { teams: [{ name: 'UnavailableSuper', slots: [{ serial: issuedRows[0].serial, super: missingSuper(issuedRows[0]) }, validEquippedSlots[1], validEquippedSlots[2]] }], last: null },
     { teams: Array.from({ length: 31 }, (_, i) => ({ name: 'T' + i, slots: saved.teams[0].slots })), last: null }

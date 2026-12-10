@@ -685,6 +685,46 @@
     return builtInCache.get(id);
   }
 
+  // The four rink sizes New match offers. Goals grow with the rink because a crowded rink barely scores
+  // otherwise (docs/ububall.md, Rink sizes); Standard is the standard game's own rink and goals.
+  const RINK_SIZES = freezeDeep({
+    small: { name: 'Small', rink: { width: 660, height: 360, corner: 75 }, goal: { width: 110, crease: 65 }, goals: 5 },
+    standard: { name: 'Standard', rink: { width: 880, height: 480, corner: 100 }, goal: { width: 140, crease: 80 }, goals: 5 },
+    large: { name: 'Large', rink: { width: 1100, height: 600, corner: 125 }, goal: { width: 300, crease: 160 }, goals: 3 },
+    huge: { name: 'Huge', rink: { width: 1320, height: 720, corner: 150 }, goal: { width: 400, crease: 210 }, goals: 3 }
+  });
+  // The size Auto picks for the bigger team.
+  const rinkSizeFor = count => count <= 2 ? 'small' : count <= 4 ? 'standard' : count <= 6 ? 'large' : 'huge';
+  // A built-in ruleset played with these team sizes on this rink. Throws if the teams cannot fit.
+  function sized(mode, { left = 3, right = 3, size = 'auto', goals = null } = {}) {
+    const id = size === 'auto' ? rinkSizeFor(Math.max(left, right)) : size, chosen = RINK_SIZES[id], base = builtIn(mode);
+    if (!chosen) fail('Unknown rink size.');
+    const settings = structuredClone(base.settings);
+    settings.roster.left = { count: left, formation: null };
+    settings.roster.right = { count: right, formation: null };
+    Object.assign(settings.rink, chosen.rink);
+    for (const end of [settings.goals.left, settings.goals.right]) Object.assign(end, chosen.goal);
+    settings.victory.goals = goals ?? chosen.goals;
+    const rules = resolve({ defaults: base.defaults, settings });
+    return same(rules, base) ? base : rules;
+  }
+  // What sized() was given for these rules, or null for any other rules.
+  function sizedOf(rules) {
+    const { roster, rink, victory } = rules.settings;
+    const size = Object.keys(RINK_SIZES).find(id => RINK_SIZES[id].rink.width === rink.width && RINK_SIZES[id].rink.height === rink.height);
+    if (!size || roster.left.formation || roster.right.formation) return null;
+    const asked = { left: roster.left.count, right: roster.right.count, size, goals: victory.goals };
+    const mode = BUILT_INS.find(b => { try { return same(sized(b.id, asked), rules); } catch { return false; } })?.id;
+    return mode ? { mode, ...asked } : null;
+  }
+  // The same rules with other team sizes; kickoff spots go back to automatic when a team's size changes.
+  function withRoster(rules, left, right) {
+    const settings = structuredClone(rules.settings), side = (s, count) => s.count === count ? s : { count, formation: null };
+    settings.roster.left = side(settings.roster.left, left);
+    settings.roster.right = side(settings.roster.right, right);
+    return resolve({ defaults: rules.defaults, settings });
+  }
+
   // The settings that differ from the standard game of the rules' own defaults version, by
   // effective value, so a setting changed and reset again is unchanged.
   function changes(rules) {
@@ -930,6 +970,6 @@
     return { name, rules };
   }
 
-  const api = Object.freeze({ FORMAT, DEFAULTS, MAX_FILE_LENGTH, MAX_CODE_LENGTH, MAX_NAME, MIN_TEAM_SIZE, MAX_TEAM_SIZE, BALL_RADIUS, UBU_RADIUS, FIELDS, FIELD, GROUPS, BUILT_INS, LAYOUT_3V3, layoutFromCounts, rosterLayout, layoutFromBodies, teamOf, slotOf, rinkGeometry, clampFormationSpot, validateFormation, autoFormation, formationSpots, defaults, resolve, problems, world, builtIn, get, changes, same, sameValue, toFile, fromFile, encodeCode, decodeCode });
+  const api = Object.freeze({ RINK_SIZES, rinkSizeFor, sized, sizedOf, withRoster, FORMAT, DEFAULTS, MAX_FILE_LENGTH, MAX_CODE_LENGTH, MAX_NAME, MIN_TEAM_SIZE, MAX_TEAM_SIZE, BALL_RADIUS, UBU_RADIUS, FIELDS, FIELD, GROUPS, BUILT_INS, LAYOUT_3V3, layoutFromCounts, rosterLayout, layoutFromBodies, teamOf, slotOf, rinkGeometry, clampFormationSpot, validateFormation, autoFormation, formationSpots, defaults, resolve, problems, world, builtIn, get, changes, same, sameValue, toFile, fromFile, encodeCode, decodeCode });
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallRules = api;
 })(globalThis);

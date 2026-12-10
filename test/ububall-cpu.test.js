@@ -198,3 +198,11 @@ test('CPU plans legal moves for 1v1, 1v8, 8v1, and 8v8 on both sides, handles pe
   assert.equal(fallback.diagnostics.level, 'god');
   assert.equal(fallback.plans.length, 1);
 });
+
+test('a CPU sharing a side with people keeps their locked moves', () => {
+  const state = S.initialState(5);
+  const locked = M.validatePlans([{ angle: 1.25, power: .8, spin: .2, superArm: false, guard: false }], 1)[0];
+  const { plans } = C.plan(state, 0, { level: 'easy', seed: 9, fixed: [null, locked, null] });
+  assert.equal(JSON.stringify(plans[1]), JSON.stringify(locked));
+  assert.equal(plans.length, 3);
+});

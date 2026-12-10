@@ -161,7 +161,10 @@ module.exports = function build(K) {
 
     const weights = { ...rawWeights };
 
-    let best = legacy(state, team), simulations = 0, ticks = 0, evaluated = 0;
+    // A side shared with people: `fixed` holds their locked moves by team slot (null for the CPU's own), so every
+    // candidate plays them as they are and the search only chooses the rest.
+    const pin = config.fixed ? moves => moves.map((move, k) => config.fixed[k] ?? move) : moves => moves;
+    let best = pin(legacy(state, team)), simulations = 0, ticks = 0, evaluated = 0;
     const startCreaseWarned = Boolean(state.fouls?.crease?.[team]);
     const jobs = roles(state, team);
     const primaryAtkIdx = jobs.indexOf('attack');
@@ -290,7 +293,8 @@ module.exports = function build(K) {
 
     const canDecide = !advancedVictory && !pulse && !state.fouls?.crease?.[team] && !state.fouls?.crease?.[1 - team] && state.fouls?.corner === null;
 
-    function runRollout(moves, response, evalOpp = false) {
+    function runRollout(unpinned, response, evalOpp = false) {
+      const moves = pin(unpinned);
       let toucher = null, touches = 0, boards = 0;
       let firstTeamTouch = null, multiTeamTouch = false;
       let aMask = 0;
@@ -595,8 +599,9 @@ module.exports = function build(K) {
 
     const isGoalLockedExit = () => bestScore >= weights.goal * 0.995 && Boolean(bestEntry?.wobbled) && postGoalChecks >= 8;
 
-    function consider(moves, primaryStrike = false, keepDefSafe = false, source = null) {
+    function consider(unpinned, primaryStrike = false, keepDefSafe = false, source = null) {
       if (evaluated >= settings.candidates || isGoalLockedExit()) return false;
+      const moves = pin(unpinned);
       const pk = planKey(moves, 0);
       if (seenPlans.has(pk)) return false;
       seenPlans.add(pk);
@@ -1296,7 +1301,7 @@ module.exports = function build(K) {
       }));
     }
     return {
-      plans: M.validatePlans(chosen.moves, ownCount),
+      plans: M.validatePlans(pin(chosen.moves), ownCount),
       diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
     };
   }

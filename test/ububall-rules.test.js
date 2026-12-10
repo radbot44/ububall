@@ -12,6 +12,15 @@ const MODE_FIXTURES = {
   blitz: { goals: 5, planning: 5000, turnTicks: 2880, timed: false, supers: true, equal: false }
 };
 
+test('rink sizes fit every team size Auto gives them and name the rules they make', () => {
+  assert.equal(Rules.sized('standard'), Rules.builtIn('standard'));
+  for (let left = 1; left <= 8; left++) for (let right = 1; right <= 8; right++) {
+    const rules = Rules.sized('pulse', { left, right });
+    assert.equal(Rules.sizedOf(rules).mode, 'pulse');
+    assert.deepEqual(M.rosterLayout(rules).counts, [left, right]);
+  }
+});
+
 test('every mode is the built-in ruleset of its id, combining Classic, Pulse and Blitz', () => {
   assert.deepEqual(Rules.BUILT_INS.map(b => b.id), M.MODES);
   for (const mode of M.MODES) {

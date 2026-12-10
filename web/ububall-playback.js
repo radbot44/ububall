@@ -30,12 +30,16 @@
   // Who plans each ubu. `players` are [{ id, kind, team }] with team as shown (0 left, 1 right) and kind
   // 'human' (plans on this device), 'cpu' (planned by the CPU), 'remote' (an online opponent) or 'demo'
   // (acted out by the home-screen demo). `control[i]` is the id of the player planning skater i: each team's
-  // ubus go to its first player, until team play hands them out one by one. `planner` is the player at this
-  // device's controls: only their ubus take input and only their plans are shown.
+  // ubus go to its first player, or in a mixed lineup to the player whose `only` lists that ubu's place on the team,
+  // with the CPU taking the rest. One id on both teams is one person playing both. `planner` is the player at this device's controls: only their ubus take input and
+  // only their plans are shown.
   const LOCAL_PLAYERS = Object.freeze([{ id: 'p1', kind: 'human', team: 0 }, { id: 'cpu', kind: 'cpu', team: 1 }]);
   function setPlayers(state, players, leftCount, skaters, planner = players.find(p => p.kind === 'human')?.id ?? null) {
     state.players = players.map(p => ({ ...p }));
-    state.control = Array.from({ length: skaters }, (_, i) => players.find(p => p.team === (i < leftCount ? 0 : 1))?.id ?? null);
+    state.control = Array.from({ length: skaters }, (_, i) => {
+      const team = i < leftCount ? 0 : 1, place = team ? i - leftCount : i;
+      return players.find(p => p.team === team && (!p.only || p.only.includes(place)))?.id ?? null;
+    });
     state.planner = planner;
   }
   const ownsUbu = (state, i) => state.planner != null && state.control?.[i] === state.planner;
@@ -55,13 +59,20 @@
   }
   // The side a local human plays in a match against the CPU, and the players for it.
   const cpuMatchPlayers = side => [{ id: 'p1', kind: 'human', team: side }, { id: 'cpu', kind: 'cpu', team: 1 - side }];
+  // A mixed lineup from the setup board: `places` are the ubus people play on each team, the CPU plans each team's
+  // rest. With `names`, each team's people are a player of their own on this device.
+  const boardPlayers = ({ places, levels, names }) => [0, 1].flatMap(team => [
+    ...(places[team].length ? [names
+      ? { id: team ? 'amethyst' : 'saffron', kind: 'human', team, name: names[team], only: places[team] }
+      : { id: 'p1', kind: 'human', team, only: places[team] }] : []),
+    { id: `cpu${team}`, kind: 'cpu', team, level: levels[team] }]);
   // Two people sharing this device (hot-seat), each planning a side in secret.
   const HOTSEAT_PLAYERS = Object.freeze([{ id: 'saffron', kind: 'human', team: 0, name: 'Saffron' }, { id: 'amethyst', kind: 'human', team: 1, name: 'Amethyst' }]);
   const hotseatPlayers = (names = null) => HOTSEAT_PLAYERS.map((p, i) => ({ ...p, name: names?.[i] || p.name }));
   // The humans here in this turn's planning order: it rotates every turn, so with two players the device
   // changes hands once a turn (Saffron then Amethyst, then Amethyst then Saffron, ...).
   function planningOrder(state) {
-    const humans = (state.players || []).filter(p => p.kind === 'human');
+    const humans = (state.players || []).filter((p, i, all) => p.kind === 'human' && all.findIndex(q => q.id === p.id) === i);
     const k = humans.length ? (Math.max(1, state.turn || 1) - 1) % humans.length : 0;
     return [...humans.slice(k), ...humans.slice(0, k)].map(p => p.id);
   }
@@ -1285,24 +1296,12 @@
 
     // Plans every CPU player's ubus into state.plans: a quick baseline at once (or `initialPlans`, a full
     // saved plan list), then the search's plans when they arrive. state.cpuReady settles when all have.
-    function prepareCPU(initialPlans = null) {
-      const ububallCPU = deps.ububallCPU ?? state.ububallCPU ?? root.ububallCPU;
-      const ububallMatch = deps.ububallMatch ?? state.ububallMatch;
-      const generation = (state.cpuGeneration = (state.cpuGeneration || 0) + 1);
-      state.cpuDone = false;
-      state.cpuClient?.cancel?.();
-      if (state.online?.active) return;
-      const L = layoutOf(state.fieldView.rules);
-      const worldCpu = ububallCPU.forRules ? ububallCPU.forRules(state.fieldView.rules) : ububallCPU;
-      const cpus = (state.players || []).filter(p => p.kind === 'cpu').map(p => ({ team: p.team, indices: playerIndices(state, p.id) }));
-      const restored = Array.isArray(initialPlans) && initialPlans.length === L.skaters;
-      for (const { team, indices } of cpus) {
-        const baseline = restored ? indices.map(i => initialPlans[i])
-          : team === 1 ? worldCpu.cpuPlans(state.simBodies, () => .5, state.scores)
-          : worldCpu.legacy({ bodies: state.simBodies, scores: state.scores, rules: state.fieldView.rules }, team, () => .5);
-        indices.forEach((i, k) => { state.plans[i] = baseline[k]; });
-      }
-      if (!cpus.length) { state.cpuDone = true; state.cpuReady = Promise.resolve(); return; }
+    const cpuPlayers = () => (state.players || []).filter(p => p.kind === 'cpu').map(p => ({ team: p.team, level: p.level, indices: playerIndices(state, p.id) })).filter(c => c.indices.length);
+    // A CPU sharing a side with people plans once they have locked, around their moves; others plan at the turn's start.
+    const hasHumanTeammate = cpu => (state.players || []).some(p => p.kind === 'human' && p.team === cpu.team);
+    // What a search gets: the public state at the start of the turn, plus the recent turns the harder levels learn from.
+    function searchInput() {
+      const ububallMatch = deps.ububallMatch ?? state.ububallMatch, L = layoutOf(state.fieldView.rules);
       const turns = !state.demo ? state.recording?.turns : null;
       let history;
       if (turns?.length) {
@@ -1325,38 +1324,83 @@
       }
       const seed = ((typeof state.cpuMatchSeed === 'number' ? state.cpuMatchSeed : 0) ^ Math.imul(state.turn, 2654435761)) >>> 0;
       const demoLevels = state.demoLevels || ['medium', 'hard'];
-      const snapshot = {
-        version: ububallMatch.VERSION,
-        rules: state.fieldView.rules,
-        bodies: state.simBodies,
-        stats: state.stats,
-        scores: state.scores,
-        turn: state.turn,
-        fouls: state.fouls,
-        clock: state.matchTicks,
-        overtime: state.matchOvertime,
-        roundTurns: state.roundTurns,
-        play: ububallMatch.newPlay(state.play, L.skaters)
+      return {
+        snapshot: {
+          version: ububallMatch.VERSION,
+          rules: state.fieldView.rules,
+          bodies: state.simBodies,
+          stats: state.stats,
+          scores: state.scores,
+          turn: state.turn,
+          fouls: state.fouls,
+          clock: state.matchTicks,
+          overtime: state.matchOvertime,
+          roundTurns: state.roundTurns,
+          play: ububallMatch.newPlay(state.play, L.skaters)
+        },
+        config: { level: state.demo ? demoLevels[1] : state.cpuLevel, seed, history }
       };
-      const config = { level: state.demo ? demoLevels[1] : state.cpuLevel, seed, history };
+    }
+    // Called at launch, once every person has locked: CPU teammates search with those moves in place.
+    function planTeammates() {
+      const L = layoutOf(state.fieldView.rules), generation = state.cpuGeneration, mates = cpuPlayers().filter(hasHumanTeammate);
+      if (!mates.length || !state.cpuClient?.plan) return Promise.resolve();
+      const { snapshot, config } = searchInput();
+      const lockedMove = i => {
+        if ((state.players || []).find(p => p.id === state.control?.[i])?.kind !== 'human') return null;
+        const { angle, power, spin = 0, guard = false, superArm = false } = state.plans[i];
+        return { angle, power, spin, guard, superArm: Boolean(superArm || (ownsUbu(state, i) && state.fieldView.bodies[i]?.superArm)) };
+      };
+      return mates.reduce((ready, { team, level, indices }) => ready.then(() => {
+        if (generation !== state.cpuGeneration) return;
+        const start = team ? L.counts[0] : 0, fixed = Array.from({ length: L.counts[team] }, (_, k) => lockedMove(start + k));
+        return state.cpuClient.plan(snapshot, { ...config, ...(level ? { level } : {}), fixed }, team).then(result => {
+          if (generation !== state.cpuGeneration || !result) return;
+          if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
+          for (const i of indices) state.plans[i] = result.plans[i - start];
+        });
+      }), Promise.resolve());
+    }
+    function prepareCPU(initialPlans = null) {
+      const ububallCPU = deps.ububallCPU ?? state.ububallCPU ?? root.ububallCPU;
+      const ububallMatch = deps.ububallMatch ?? state.ububallMatch;
+      const generation = (state.cpuGeneration = (state.cpuGeneration || 0) + 1);
+      state.cpuDone = false;
+      state.cpuClient?.cancel?.();
+      if (state.online?.active) return;
+      const L = layoutOf(state.fieldView.rules);
+      const worldCpu = ububallCPU.forRules ? ububallCPU.forRules(state.fieldView.rules) : ububallCPU;
+      const cpus = cpuPlayers();
+      const restored = Array.isArray(initialPlans) && initialPlans.length === L.skaters;
+      for (const { team, indices } of cpus) {
+        const start = team ? L.counts[0] : 0;
+        const baseline = restored ? null
+          : team === 1 ? worldCpu.cpuPlans(state.simBodies, () => .5, state.scores)
+          : worldCpu.legacy({ bodies: state.simBodies, scores: state.scores, rules: state.fieldView.rules }, team, () => .5);
+        for (const i of indices) state.plans[i] = restored ? initialPlans[i] : baseline[i - start];
+      }
+      const solo = cpus.filter(cpu => !hasHumanTeammate(cpu));
+      if (!solo.length) { state.cpuDone = true; state.cpuReady = Promise.resolve(); return; }
+      const { snapshot, config } = searchInput();
       // The client searches one team at a time, so CPU players take turns.
       let searched = 0;
-      state.cpuReady = cpus.reduce((ready, { team, indices }) => ready.then(() => {
+      state.cpuReady = solo.reduce((ready, { team, indices, level }) => ready.then(() => {
         if (generation !== state.cpuGeneration || state.online?.active) return;
-        return state.cpuClient.plan(snapshot, config, team).then(result => {
+        return state.cpuClient.plan(snapshot, level ? { ...config, level } : config, team).then(result => {
           if (generation !== state.cpuGeneration || !result || state.online?.active) return;
           if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
-          indices.forEach((i, k) => { state.plans[i] = result.plans[k]; });
+          const start = team ? L.counts[0] : 0;
+          for (const i of indices) state.plans[i] = result.plans[i - start];
           searched++;
         });
       }), Promise.resolve()).then(() => {
-        if (generation !== state.cpuGeneration || searched < cpus.length || state.online?.active) return;
+        if (generation !== state.cpuGeneration || searched < solo.length || state.online?.active) return;
         state.cpuDone = true;
         if (state.phase === 'plan') fn('saveActiveMatch')();
       });
     }
 
-    return { prepareCPU };
+    return { prepareCPU, planTeammates };
   }
 
   function positionSpinControl(deps = {}) {
@@ -2066,6 +2110,7 @@
           bodies: ububallReplay.snapshot(activeSim),
           turnPlans: launchState ? launchState.turnPlans : null,
           players: state.players,
+          pickupHome: state.pickup?.home?.map(entryData) ?? null,
           planner: state.planner,
           locked: state.locked,
           // Every skater's plan; a human's armed super is on its shown body.
@@ -2159,8 +2204,10 @@
         state.fieldView.entries = saved.teamEntries.map(restoreFn);
         state.otherTeam = side ? state.fieldView.entries.slice(0, L.counts[0]) : state.fieldView.entries.slice(L.counts[0], L.skaters);
         setPlayers(state, players, L.counts[0], L.skaters, saved.players ? saved.planner ?? null : undefined);
-        state.hotseat = players.filter(p => p.kind === 'human').length > 1;
-        state.hotseatNames = state.hotseat ? [0, 1].map(team => players.find(p => p.team === team)?.name) : null;
+        state.hotseat = new Set(players.filter(p => p.kind === 'human').map(p => p.id)).size > 1;
+        state.pickup = players.some(p => p.only) ? { players,
+          home: Array.isArray(saved.pickupHome) ? saved.pickupHome.map(restoreFn) : [] } : null;
+        state.hotseatNames = state.hotseat ? [0, 1].map(team => players.find(p => p.team === team && p.kind === 'human')?.name) : null;
         state.locked = Array.isArray(saved.locked) ? saved.locked.filter(id => players.some(p => p.id === id)) : [];
         fn('showTeamLabels')();
         const normalStats = fn('normalStats');
@@ -2268,7 +2315,7 @@
       // The player's team takes their side (Saffron on the left or Amethyst on the right); the CPU the other.
       // otherTeam is the team across from the roster: the CPU's, or Amethyst's in hot-seat.
       if (standby) state.hotseat = false;
-      const hotseat = !state.demo && state.hotseat;
+      const hotseat = !state.demo && state.hotseat, pickup = !state.demo && !standby ? state.pickup : null;
       const side = state.demo || hotseat ? 0 : (keepSide ?? state.playSide) ? 1 : 0, cpuCount = L.counts[1 - side];
       const homeTeam = fn('fitRoster')(team, L.counts[side]);
       const candidates = opponents ?? ((state.cpuRules || hotseat) && state.otherTeam?.length >= cpuCount ? state.otherTeam : null);
@@ -2281,7 +2328,7 @@
       const normalStats = fn('normalStats');
       state.stats = state.fieldView.entries.map(entry => getMatch().equalStats(state.fieldView.rules) ? normalStats() : { ...(entry.model.stats || normalStats()) });
       state.fieldView.bodies = kickoff(true);
-      setPlayers(state, state.demo ? [{ id: 'saffron', kind: 'demo', team: 0 }, { id: 'cpu', kind: 'cpu', team: 1 }] : hotseat ? hotseatPlayers(state.hotseatNames) : cpuMatchPlayers(side), L.counts[0], L.skaters, state.demo ? 'saffron' : undefined);
+      setPlayers(state, state.demo ? [{ id: 'saffron', kind: 'demo', team: 0 }, { id: 'cpu', kind: 'cpu', team: 1 }] : pickup ? pickup.players : hotseat ? hotseatPlayers(state.hotseatNames) : cpuMatchPlayers(side), L.counts[0], L.skaters, state.demo ? 'saffron' : undefined);
       state.locked = [];
       if (!state.demo) fn('showTeamLabels')();
       fn('buildTeam')();
@@ -2979,7 +3026,7 @@
       if (!visible) return;
       if (!state.drag && plannerIndices(state).some(i => state.plans?.[i]?.power > 0)) state.firstTurnStep = 'launch';
       const tip = state.firstTurnStep === 'launch'
-        ? 'Aim any other ubus, then press Launch team. Both teams move together.'
+        ? plannerIndices(state).length === 1 ? 'Press Launch. Everyone moves together.' : 'Aim any other ubus, then press Launch team. Both teams move together.'
         : state.pullBehind ? 'Pull back from an ubu to aim. Pull farther for more power.'
           : 'Drag from an ubu to aim. Drag farther for more power.';
       const tipEl = $('first-turn-tip');
@@ -4024,7 +4071,7 @@
       const locked = Boolean(fn('teamLocked')());
       const fixed = Boolean(fn('fixedTeam')());
       const text = locked ? 'Your team is locked in. Choose Change team to edit it.' :
-        fixed ? (classic ? 'Guests play with these three ubus.' : 'Guests play with these three ubus. Pick each ubu’s super with its super button.') : '';
+        fixed ? (classic ? 'Guests play with these ubus.' : 'Guests play with these ubus. Pick each ubu’s super with its super button.') : '';
       hint.textContent = text;
     }
 
@@ -4064,44 +4111,29 @@
       if (!sheet) return;
       const hadLineup = (slotsEl?.childElementCount || 0) > 0;
       const ububallMatch = getMatch();
-      const renderFn = fn('ubuRender');
       sheet.dataset.step = step; sheet.dataset.for = state.setupFor;
       const hotseat = state.setupFor === 'cpu' && state.setupKind === 'hotseat', sideName = state.setupSide ? 'Amethyst' : 'Saffron';
       const names = state.setupNames || ['Saffron', 'Amethyst'];
       sheet.dataset.kind = hotseat ? 'hotseat' : 'cpu';
+      if (state.setupFor === 'cpu') fn('renderBoard')();
       // The team being chosen stands on its own half; the panel covers the other.
       sheet.dataset.side = state.setupSide ? '1' : '0';
       if (slotsEl) slotsEl.dataset.side = sheet.dataset.side;
       const nextBtn = $('sheet-next');
       if (nextBtn) {
-        nextBtn.textContent = state.setupFor === 'rules' ? 'Apply rules' : state.setupFor === 'online' ? 'Next: online match' : hotseat ? 'Choose teams' : 'Choose team';
+        nextBtn.textContent = state.setupFor === 'rules' ? 'Apply rules' : state.setupFor === 'online' ? 'Next: online match' : 'Choose team';
         nextBtn.classList.toggle('primary', state.setupFor !== 'cpu');
       }
       const shortcut = step === 'mode' && state.setupFor === 'cpu';
       const startBtn = $('sheet-start');
       if (startBtn) startBtn.hidden = !shortcut;
-      if (shortcut) {
-        const allowCustom = Boolean(fn('customOn')());
-        const complete = allowCustom ? state.draft.length >= 1 : (state.draft.length === 3 && state.draft.every(entry => entry?.model));
-        const signed = Boolean(fn('signedIn')());
-        const slots = state.draft.length === 3 && state.draft.every(entry => entry?.model) && signed ? fn('teamSlotsOf')(state.draft) : null;
-        const selectedTeam = state.savedTeams?.teams?.[state.teamIndex];
-        const same = fn('sameSlots');
-        const name = same?.(slots, selectedTeam?.slots) ? selectedTeam.name : state.savedTeams?.teams?.find(team => same?.(slots, team.slots))?.name;
-        if (startBtn) startBtn.disabled = !complete || (!allowCustom && signed && !slots);
-        const nameEl = $('sheet-team-name');
-        if (nameEl) { nameEl.textContent = name || ''; nameEl.hidden = !name; }
-        $('sheet-team-preview')?.replaceChildren?.(...state.draft.filter(entry => entry?.model).map(entry =>
-          renderFn?.spriteImg ? renderFn.spriteImg(entry.model, 'sheet-team-art', 256) : renderFn?.(entry.model, 'sheet-team-art')
-        ));
-      }
       const lobbyPanel = $('lobby-panel');
       if (lobbyPanel) lobbyPanel.hidden = state.setupFor !== 'lobby';
       const titleEl = $('team-title');
       if (titleEl) titleEl.textContent = state.setupFor === 'lobby' ? `Online · You're ${sideName}` : hotseat ? `${names[state.setupSide ? 1 : 0]}'s team` : 'Your team';
       const backBtn = $('team-back');
       if (backBtn) backBtn.hidden = state.setupFor === 'pick' || (state.setupFor === 'lobby' && !state.lobbyView?.state?.canChangeRules);
-      if (backBtn?.lastChild?.nodeType === 3) backBtn.lastChild.nodeValue = hotseat && state.setupSide ? names[0] : 'Mode';
+      if (backBtn?.lastChild?.nodeType === 3) backBtn.lastChild.nodeValue = state.setupFor === 'cpu' ? 'Back' : 'Mode';
       if (step === 'team') {
         const tmEl = $('team-mode');
         if (tmEl) tmEl.textContent = state.setupFor === 'lobby' ? ububallMatch.modeName(state.lobbyView.state.mode) : ububallMatch.rulesName(fn('chosenRules')() ?? getRules().builtIn('standard'));
@@ -4113,7 +4145,7 @@
       }
       const startMatchEl = $('start-match');
       if (startMatchEl) {
-        startMatchEl.textContent = state.setupFor === 'pick' ? 'Use team' : hotseat && !state.setupSide ? `Next: ${names[1]}’s team` : state.setupFor !== 'lobby' ? 'Start match' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
+        startMatchEl.textContent = state.setupFor === 'pick' ? 'Use team' : state.setupFor !== 'lobby' ? 'Start match' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
       }
       if (sheetOpen()) {
         setShot(step === 'team' ? 'team' : 'rules');
@@ -4627,6 +4659,7 @@
     cpuMatchPlayers,
     HOTSEAT_PLAYERS,
     hotseatPlayers,
+    boardPlayers,
     planningOrder,
     teamLabel,
     setPlayers,

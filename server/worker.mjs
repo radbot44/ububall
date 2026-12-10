@@ -585,7 +585,7 @@ export default {
       if (path === '/api/teams' && request.method === 'GET') return reply(await registry.teams(session.owner));
       if (path === '/api/teams' && request.method === 'POST') {
         let data;
-        try { data = await body(request, 8192); } catch { return reply({ error: 'Invalid saved teams body.' }, 400); }
+        try { data = await body(request, 16384); } catch { return reply({ error: 'Invalid saved teams body.' }, 400); }
         const result = await registry.saveTeams(session.owner, data);
         return reply(result, result.status || 200);
       }

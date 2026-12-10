@@ -415,7 +415,8 @@ class Mint {
   // favorites and newest ubus. A null super is the ubu's first.
   matchTeam(owner) {
     const row = serial => this.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0];
-    const last = this.teams(owner).last, saved = last?.map(slot => row(slot.serial)), kept = saved?.every(Boolean);
+    // Online rooms field exactly three, so a saved team plays its first three; a shorter one falls back to favorites.
+    const last = this.teams(owner).last?.slice(0, 3), saved = last?.map(slot => row(slot.serial)), kept = saved?.length === 3 && saved.every(Boolean);
     const entries = kept ? saved : this.exec(`SELECT serial, dna FROM issued WHERE owner=? AND certificate IS NOT NULL
       ORDER BY favorite DESC, issued_at DESC, serial DESC LIMIT 3`, owner);
     return {
@@ -432,14 +433,14 @@ class Mint {
     const row = this.exec('SELECT data FROM saved_teams WHERE owner=?', owner)[0];
     return row ? JSON.parse(row.data) : { teams: [], last: null };
   }
-  // Replaces the account's saved ububall teams: named three-ubu lineups (Back, Top, Bottom) of owned,
-  // signed ubus with an optional equipped super each, plus the last team played.
+  // Replaces the account's saved ububall teams: named, ordered lists of one to eight owned, signed ubus with an
+  // optional equipped super each, plus the last team played.
   saveTeams(owner, data) {
     const plain = value => value && typeof value === 'object' && !Array.isArray(value);
-    const slots = value => Array.isArray(value) && value.length === 3 &&
+    const slots = value => Array.isArray(value) && value.length >= 1 && value.length <= 8 &&
       value.every(slot => plain(slot) && Object.keys(slot).length === 2 && typeof slot.serial === 'string' && /^[0-9]{12}$/.test(slot.serial) &&
         (slot.super === null || (Number.isInteger(slot.super) && slot.super >= 0 && slot.super < 8))) &&
-      new Set(value.map(slot => slot.serial)).size === 3;
+      new Set(value.map(slot => slot.serial)).size === value.length;
     const named = team => plain(team) && Object.keys(team).length === 2 && typeof team.name === 'string' &&
       team.name === team.name.trim() && team.name.length >= 1 && team.name.length <= TEAM_NAME_LIMIT &&
       !/[\u0000-\u001f\u007f]/.test(team.name) && slots(team.slots);
