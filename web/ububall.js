@@ -1566,7 +1566,7 @@
   // only the ubus being planned wear them.
   const youMarkers = [];
   function updateYouMarker() {
-    const live = state.pickup && state.shot === 'match' && !state.cameraMove && (!state.hotseat || state.phase === 'plan');
+    const live = state.mixed && state.shot === 'match' && !state.cameraMove && (!state.hotseat || state.phase === 'plan');
     const bodies = live ? plannerIndices().map(i => state.fieldView.bodies[i]).filter(Boolean) : [];
     const name = state.hotseat ? hotseatPlanner()?.name ?? '' : 'You';
     const frame = bodies.length ? ububallMatch.physics(P, state.fieldView.rules).rink.frame : null, box = state.fieldBox;
@@ -2875,6 +2875,8 @@
     return null;
   }
   // Custom edits on top of the Classic, Pulse and Blitz rules turned on beside it.
+  const CPU_LEVELS = [{ value: 'easy', label: 'Easy' }, { value: 'medium', label: 'Medium' }, { value: 'hard', label: 'Hard' },
+    { value: 'insane', label: 'Insane' }, { value: 'god', label: 'Ububall God' }, { value: 'ballistic', label: 'Ballistic' }];
   // The ubus a CPU slot could field: one for every slot, so a slot keeps its ubu as others change.
   let boardPool = null;
   const boardCpuEntry = i => (boardPool ||= starterEntries('cpu', 'CPU ubu', ububallRules.MAX_TEAM_SIZE * 2))[i];
@@ -2935,7 +2937,7 @@
     cpuEntry: boardCpuEntry,
     teamPicker,
     superOf: (entry, i) => setupClassic() ? null : resolveEquippedSuper(entry, i),
-    levels: () => [...cpuLevels.querySelectorAll('label')].filter(label => !label.hidden).map(label => ({ value: label.querySelector('input').value, label: label.textContent.trim() })),
+    levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
     pick: pickFor,
     humanChanged(side, place, added) {
       const list = sideDraft(side);
@@ -3054,8 +3056,8 @@
     state.teamIndex = -1;
     rosterSlot = 0; changed(0);
   };
-  const cpuLevels = $('cpu-levels');
-  const ballisticTier = cpuLevels.querySelector('[data-tier="ballistic"]');
+  // Ballistic is offered only where a model covers the rules being set up.
+  let ballisticOffered = false;
   const checkedModels = new Map(), availableModels = new Map();
 
   // Ballistic plays the standard 3v3 game with its Standard and Pulse specialists and other rules with the
@@ -3068,8 +3070,8 @@
     const rules = chosenRules();
     if (rules && !checkedModels.has(ballisticKey(rules))) void checkBallistic(rules);
     const available = hasBallisticWeights(rules);
-    if (ballisticTier.hidden !== !available) {
-      ballisticTier.hidden = !available;
+    if (ballisticOffered !== available) {
+      ballisticOffered = available;
       if (sheetOpen()) board.render();
     }
     startLabel();
@@ -3100,8 +3102,6 @@
         dialog.close();
         dialog.remove();
         state.cpuLevel = 'god';
-        const radio = document.querySelector('input[name="cpu-level"][value="god"]');
-        if (radio) radio.checked = true;
         if (state.phase === 'plan') saveActiveMatch();
         updateHome();
       }
@@ -3316,10 +3316,10 @@
     const places = [0, 1].map(team => board.lineup(team).flatMap(({ kind }, n) => kind === 'you' ? [n] : []));
     const names = withFriend ? [...state.setupNames] : null;
     boardDrafts = [[...sideDraft(0)], [...sideDraft(1)]];
-    const home = state.pickup?.home ?? state.roster;
+    const home = state.mixed?.home ?? state.roster;
     state.hotseat = withFriend;
     state.hotseatNames = names;
-    state.pickup = { players: ububallPlayback.boardPlayers({ places, levels: board.levels(), names }), home: [...home] };
+    state.mixed = { players: ububallPlayback.boardPlayers({ places, levels: board.levels(), names }), home: [...home] };
     state.cpuMode = mode;
     state.cpuRules = ububallMatch.builtInId(rules) ? null : rules;
     state.cpuLevel = board.levels()[1 - side];
@@ -3332,18 +3332,18 @@
     }
   }
   // After a mixed match, the player's own team is theirs again.
-  function leavePickup() {
-    if (!state.pickup || matchInProgress()) return;
-    state.roster = state.pickup.home;
+  function leaveMixed() {
+    if (!state.mixed || matchInProgress()) return;
+    if (state.mixed.home.length) state.roster = state.mixed.home;
     state.draft = [...state.roster];
-    state.pickup = null;
+    state.mixed = null;
     state.hotseat = false;
   }
   // Hot-seat: two people on this device, Saffron's team against Amethyst's. Quick play keeps the last CPU setup.
   function startHotseatMatch(saffron, amethyst, mode, rules = null) {
     clearReplayViewer();
     stopDemo();
-    state.pickup = null;
+    state.mixed = null;
     const own = entry => ({ ...entry, key: entry.key || `custom-${Math.random().toString(36).slice(2)}`, label: entry.label || 'Custom ubu' });
     state.hotseat = true;
     state.hotseatNames = [...state.setupNames];
@@ -3360,7 +3360,7 @@
   function startCpuMatch(team, mode, level, rules = null, opponents = null, side = state.playSide) {
     clearReplayViewer();
     stopDemo();
-    state.pickup = null;
+    state.mixed = null;
     state.hotseat = false;
     state.draft = team.map((entry, idx) => ({ ...entry, key: entry.key || `custom-${idx}`, label: entry.label || 'Custom ubu' }));
     state.roster = [...state.draft];
@@ -3434,7 +3434,7 @@
   async function openNewMatch(event) {
     const button = event.currentTarget;
     button.disabled = true;
-    leavePickup();
+    leaveMixed();
     try {
       if (!await ownTeamReady()) return;
       let team = state.roster;
@@ -3467,7 +3467,7 @@
   }
   async function runQuickPlay() {
     if (state.online?.active || matchInProgress()) { cancelQuickPlay(); enterMatch(); return; }
-    leavePickup();
+    leaveMixed();
     if (quickPlayInFlight) return;
     const button = $('home-play'), retryBtn = $('quick-play-retry');
     const attempt = ++quickPlayAttempt;

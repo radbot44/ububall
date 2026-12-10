@@ -1339,8 +1339,7 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .team-sheet-close { position: absolute; top: .75rem; right: .75rem; z-index: 3; }
 .sheet-step { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 1rem; }
 .team-sheet[data-step="mode"] .team-step, .team-sheet[data-step="team"] .mode-step,
-.team-sheet[data-step="mode"] #start-match, .team-sheet[data-step="team"] #sheet-next,
-.team-sheet:not([data-for="cpu"]) .cpu-levels { display: none; }
+.team-sheet[data-step="mode"] #start-match, .team-sheet[data-step="team"] #sheet-next { display: none; }
 .team-sheet[data-for="rules"] #sheet-next { display: block; }
 .team-sheet-foot { flex: none; padding: .75rem 1rem calc(.75rem + var(--safe-bottom)); border-top: .0625rem solid var(--border); background: var(--card); }
 .team-sheet-foot button { width: 100%; min-height: 3.5rem; border-radius: 1rem; font-size: 1.25rem; }
@@ -1366,7 +1365,6 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .mode-step:has(#rule-custom:checked) .mode-option strong { font-size: clamp(1rem, 16cqi, 1.5rem); }
 @media (max-width: 520px), (max-height: 520px) {
   .team-sheet .mode-step:has(#rule-custom:checked) .mode-logo img { max-height: 2rem; }
-  .mode-step:has(#rule-custom:checked) .cpu-levels span { white-space: normal; }
 }
 .mode-option[data-rule="classic"] { --mode: #E8CA48; --mode-ink: #1d1600; }
 .mode-option[data-rule="pulse"] { --mode: #DA4DB5; --mode-ink: #fff; }
@@ -1375,7 +1373,7 @@ body:has(#online-dialog[open]) { overflow: hidden; }
   position: relative; container-type: inline-size; display: grid; justify-items: center; align-content: center; gap: .375rem; min-width: 0;
   padding: 1rem .375rem .875rem; border: .125rem solid var(--border); border-radius: 1.125rem; background: var(--elevated); text-align: center; cursor: pointer;
 }
-.mode-option input, .cpu-levels input { position: absolute; opacity: 0; pointer-events: none; }
+.mode-option input { position: absolute; opacity: 0; pointer-events: none; }
 .mode-option strong { color: var(--mode); font-family: var(--font-display); font-size: clamp(1.375rem, 30cqi, 3.75rem); font-weight: 700; line-height: 1; }
 .mode-option small { color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: clamp(.8125rem, 8cqi, 1.25rem); line-height: 1.2; }
 /* The whole card is the toggle; a rule that is on glows in its colour and wears a check badge on
@@ -1390,16 +1388,7 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .mode-option:has(input:checked) .mode-check { scale: 1; }
 @media (orientation: portrait) and (max-width: 520px) { .mode-check { top: -.4375rem; right: -.4375rem; width: 1.375rem; height: 1.375rem; } .mode-check .icon { width: .875rem; height: .875rem; } }
 .mode-summary { margin: 0; color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: clamp(1rem, calc(100vw * 0.028), 1.375rem); text-align: center; }
-.mode-option:has(input:focus-visible), .cpu-levels label:has(input:focus-visible) { outline: .125rem solid var(--mode, var(--primary)); outline-offset: .125rem; }
-.cpu-levels { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem; margin: 0; padding: 0; border: 0; }
-.cpu-levels legend { margin-bottom: .5rem; padding: 0; font-size: 1.125rem; }
-/* With room, each label sits beside its choices, so the rows stay short. A floated legend is laid out as an
-   ordinary grid item, in the first column across all of the fieldset's rows. */
-@container (min-width: 34rem) {
-  .cpu-levels { grid-template-columns: 6.25rem repeat(6, minmax(0, 1fr)); grid-template-rows: auto; align-items: center; }
-  #cpu-levels { grid-template-rows: auto auto; }
-  .cpu-levels legend { float: left; grid-column: 1; grid-row: 1 / -1; margin: 0; }
-}
+.mode-option:has(input:focus-visible) { outline: .125rem solid var(--mode, var(--primary)); outline-offset: .125rem; }
 /* Short screens (1080p at 125%, the Discord Activity): the mode step tightens so every choice fits
    without scrolling; the rule cards keep their big coloured titles. */
 @media (max-height: 56rem) {
@@ -1407,18 +1396,8 @@ body:has(#online-dialog[open]) { overflow: hidden; }
   .mode-logo img { max-height: clamp(3rem, calc(100dvh * 0.11), 6rem); }
   .mode-intro { display: none; }
   .mode-option { padding-block: .625rem .5rem; }
-  .cpu-levels span { min-height: 2.5rem; }
 }
 @media (max-height: 44rem) { .mode-step { gap: .5rem; } }
-.cpu-levels label { position: relative; grid-column: span 2; min-width: 0; cursor: pointer; }
-.cpu-levels:has([data-tier="ballistic"][hidden]) label:nth-of-type(n + 4) { grid-column: span 3; }
-.cpu-levels span {
-  display: grid; place-items: center; min-height: 2.875rem; padding: 0 .375rem; border: .125rem solid var(--border); border-radius: .875rem;
-  background: var(--elevated); font-family: var(--font-display); font-weight: 700; font-size: clamp(.9375rem, calc(100vw * 0.028), 1.3125rem); text-align: center; white-space: nowrap;
-}
-.cpu-levels input:checked + span { border-color: var(--primary); background: var(--primary); color: #1f1206; }
-.two-choice label { grid-column: span 3; }
-/* Hot-seat needs no side or CPU level, and both teams are chosen before the match starts. */
 .team-sheet:not([data-kind="hotseat"]) :is(#team-random, #team-player-name) { display: none; }
 .team-sheet[data-kind="hotseat"] #team-title { color: var(--team-home); }
 .team-sheet[data-kind="hotseat"][data-side="1"] #team-title { color: var(--team-away); }
@@ -1428,16 +1407,6 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 #team-random { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; }
 .team-bar[data-saved] #team-random { width: 2.25rem; padding: 0; }
 .team-bar[data-saved] #team-random span { display: none; }
-.cpu-levels label[data-tier="insane"] input:checked + span {
-  border-color: #ff5c39; background: #ff5c39; color: #1d0804; box-shadow: var(--bevel), 0 0 .875rem rgb(255 92 57 / .4);
-}
-.cpu-levels label[data-tier="god"] input:checked + span {
-  border-color: #ffd84d; background: linear-gradient(135deg, #c266ff, #ff8f3d 55%, #ffd84d); color: #170a24;
-  box-shadow: var(--bevel), 0 0 1.125rem rgb(218 115 255 / .5);
-}
-.cpu-levels label[data-tier="ballistic"] input:checked + span {
-  border-color: #72edff; background: #72edff; color: #06242c; box-shadow: var(--bevel), 0 0 .875rem rgb(114 237 255 / .45);
-}
 
 /* Team screen. */
 .team-step { padding-top: .75rem; }
@@ -1599,7 +1568,6 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   .team-sheet .mode-step { justify-content: flex-start; gap: .5rem; padding-block: .5rem; }
   .team-sheet .mode-logo img { max-height: clamp(2.25rem, 8dvh, 4.5rem); }
   .team-sheet .mode-option { padding: .625rem .25rem .5rem; }
-  .team-sheet .cpu-levels span { min-height: 2.3125rem; }
   @starting-style { .team-sheet.open { opacity: 0; translate: 0 .625rem; } }
   .team-sheet .team-sheet-close { top: .375rem; right: .5rem; width: 1.875rem; height: 1.875rem; min-height: 0; padding: .25rem; }
   .team-sheet .sheet-step { padding: 0 .75rem; }
@@ -1743,7 +1711,6 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
 @media (orientation: portrait) and (max-height: 36rem), (width < 56rem) and (max-height: 36rem), (pointer: coarse) and (max-height: 36rem) {
   .team-sheet .mode-logo img { max-height: 2.5rem; }
   .team-sheet .mode-option { padding: .5rem .25rem; }
-  .team-sheet .cpu-levels span { min-height: 2.125rem; }
 }
 /* Extreme short viewports (e.g., open software keyboard or heavy zoom): let the page scroll explicitly
    rather than clipping controls or squeezing content into a one-line inner scroller. */
@@ -2711,6 +2678,26 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
   .team-sheet[data-for="cpu"][data-step="mode"] .mode-option strong { font-size: clamp(.9375rem, 4.4vw, 1.5rem); }
   .team-sheet[data-for="cpu"][data-step="mode"] .mode-option small { font-size: .6875rem; }
   .team-sheet[data-for="cpu"][data-step="mode"] .team-sheet-foot { display: block; }
+}
+/* A portrait window gives the rink the height the rules don't need. */
+@media (orientation: portrait) {
+  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open) .rink-stage { width: min(100%, calc(46dvh * 5 / 3)); }
+  .team-sheet[data-for="cpu"][data-step="mode"], .team-sheet[data-for="cpu"][data-step="mode"] .mode-step { flex: 0 1 auto; }
+}
+/* A long side on a narrow screen: smaller slots and rink, and the rink's choices share a line, so the rules stay in reach. */
+@media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
+  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open .board-col > .board-row:nth-of-type(6)) .rink-stage { width: min(78%, calc(46dvh * 5 / 3)); }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-col { gap: .125rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-row { min-height: 2.125rem; padding: 0 .125rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-pick { width: 1.75rem; height: 1.75rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) :is(.board-art, .board-art-empty) { width: 1.5rem; height: 1.5rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-cycle { min-height: 1.75rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-cycle strong { font-size: .75rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-cycle small { font-size: .625rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .rules-setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .75rem; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .rules-setup[hidden] { display: none; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .rink-sizes { grid-column: 1 / -1; grid-row: 2; }
+  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .goal-row { grid-column: 2; grid-row: 1; white-space: nowrap; }
 }
 /* A side's saved team, under its name. */
 .board-team { display: flex; align-items: center; justify-content: space-between; gap: .375rem; min-height: 2.25rem; padding: 0 .625rem; border: .125rem solid var(--border); border-radius: .625rem; background: var(--elevated); color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: .8125rem; }

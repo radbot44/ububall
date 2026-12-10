@@ -360,11 +360,11 @@ button:hover, .button:hover, .quiet:hover { background: var(--hover); }
    tiles. Menu items and plain icon actions stay flat. */
 :is(button:not([class]), .button, .quiet, .primary, .mint-entry-cta, .mint-entry-link, .game-dialog-danger, .stadium-tool-btn, .stadium-super-btn,
   .super-choice, .formation-super, .setting, .game-select, .ubu-direction, .ubu-filters-toggle, .ubu-chip, .voice-play-btn,
-  .ubu-tile-main, .mode-option, .cpu-levels span) { box-shadow: var(--bevel); }
+  .ubu-tile-main, .mode-option) { box-shadow: var(--bevel); }
 .viewer-tabs [aria-selected="true"] { box-shadow: var(--bevel); }
 :is(button:not([class]), .button, .quiet, .primary, .mint-entry-cta, .mint-entry-link, .stadium-tool-btn, .stadium-super-btn,
   .super-choice, .formation-super, .setting, .game-select, .ubu-direction, .ubu-filters-toggle, .ubu-chip, .voice-play-btn,
-  .ubu-tile-main, .mode-option, .cpu-levels span):active:not(:disabled) { transform: translateY(.125rem); box-shadow: var(--bevel-pressed); }
+  .ubu-tile-main, .mode-option):active:not(:disabled) { transform: translateY(.125rem); box-shadow: var(--bevel-pressed); }
 /* Tiles and inner panels that hold controls are raised but do not press. */
 .home-ubu, .formation-slot, .lobby-panel, .roster-signin, .replays-list li, .viewer-stat-group, .viewer-voice { box-shadow: var(--bevel); }
 button:disabled { opacity: .4; cursor: default; }

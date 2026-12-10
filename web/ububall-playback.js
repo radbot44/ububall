@@ -2110,7 +2110,7 @@
           bodies: ububallReplay.snapshot(activeSim),
           turnPlans: launchState ? launchState.turnPlans : null,
           players: state.players,
-          pickupHome: state.pickup?.home?.map(entryData) ?? null,
+          mixedHome: state.mixed?.home?.map(entryData) ?? null,
           planner: state.planner,
           locked: state.locked,
           // Every skater's plan; a human's armed super is on its shown body.
@@ -2192,8 +2192,6 @@
           return false;
         }
         const doc = getDoc();
-        const radio = doc?.querySelector?.(`input[name="cpu-level"][value="${state.cpuLevel}"]`);
-        if (radio) radio.checked = true;
         doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
         fn('showMode')(state.fieldView.rules);
 
@@ -2205,8 +2203,8 @@
         state.otherTeam = side ? state.fieldView.entries.slice(0, L.counts[0]) : state.fieldView.entries.slice(L.counts[0], L.skaters);
         setPlayers(state, players, L.counts[0], L.skaters, saved.players ? saved.planner ?? null : undefined);
         state.hotseat = new Set(players.filter(p => p.kind === 'human').map(p => p.id)).size > 1;
-        state.pickup = players.some(p => p.only) ? { players,
-          home: Array.isArray(saved.pickupHome) ? saved.pickupHome.map(restoreFn) : [] } : null;
+        state.mixed = players.some(p => p.only) ? { players,
+          home: Array.isArray(saved.mixedHome) ? saved.mixedHome.map(restoreFn) : [] } : null;
         state.hotseatNames = state.hotseat ? [0, 1].map(team => players.find(p => p.team === team && p.kind === 'human')?.name) : null;
         state.locked = Array.isArray(saved.locked) ? saved.locked.filter(id => players.some(p => p.id === id)) : [];
         fn('showTeamLabels')();
@@ -2315,7 +2313,7 @@
       // The player's team takes their side (Saffron on the left or Amethyst on the right); the CPU the other.
       // otherTeam is the team across from the roster: the CPU's, or Amethyst's in hot-seat.
       if (standby) state.hotseat = false;
-      const hotseat = !state.demo && state.hotseat, pickup = !state.demo && !standby ? state.pickup : null;
+      const hotseat = !state.demo && state.hotseat, mixed = !state.demo && !standby ? state.mixed : null;
       const side = state.demo || hotseat ? 0 : (keepSide ?? state.playSide) ? 1 : 0, cpuCount = L.counts[1 - side];
       const homeTeam = fn('fitRoster')(team, L.counts[side]);
       const candidates = opponents ?? ((state.cpuRules || hotseat) && state.otherTeam?.length >= cpuCount ? state.otherTeam : null);
@@ -2328,7 +2326,7 @@
       const normalStats = fn('normalStats');
       state.stats = state.fieldView.entries.map(entry => getMatch().equalStats(state.fieldView.rules) ? normalStats() : { ...(entry.model.stats || normalStats()) });
       state.fieldView.bodies = kickoff(true);
-      setPlayers(state, state.demo ? [{ id: 'saffron', kind: 'demo', team: 0 }, { id: 'cpu', kind: 'cpu', team: 1 }] : pickup ? pickup.players : hotseat ? hotseatPlayers(state.hotseatNames) : cpuMatchPlayers(side), L.counts[0], L.skaters, state.demo ? 'saffron' : undefined);
+      setPlayers(state, state.demo ? [{ id: 'saffron', kind: 'demo', team: 0 }, { id: 'cpu', kind: 'cpu', team: 1 }] : mixed ? mixed.players : hotseat ? hotseatPlayers(state.hotseatNames) : cpuMatchPlayers(side), L.counts[0], L.skaters, state.demo ? 'saffron' : undefined);
       state.locked = [];
       if (!state.demo) fn('showTeamLabels')();
       fn('buildTeam')();
