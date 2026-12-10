@@ -2613,22 +2613,29 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 /* The whole rink stands between the two sides' slots, with the rules in a strip under them. The sheet itself lets
    clicks through to the ubus on the ice. */
 @media not ((orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
-  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open) {
+  /* On the body itself, so the sheet keeps its shape while it fades out. The slots stay beside the rink and the
+     rules under it, however large the screen. */
+  body {
     --board-col: clamp(11rem, 16vw, 15rem);
+    --board-height: calc(100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px)));
+    --board-rink: min(calc(min(114rem, 100vw) - 2 * var(--board-col) - 2rem), calc((var(--board-height) - var(--board-strip, 11.25rem) - .5rem) * 5 / 3));
   }
-  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open) .stadium-stage-area {
+  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"]) .stadium-stage-area {
     align-items: flex-start; padding-inline: calc(var(--board-col) + 1rem); padding-bottom: calc(var(--board-strip, 11.25rem) + .5rem);
   }
-  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open) .rink-stage {
-    width: min(100%, calc((100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px)) - var(--board-strip, 11.25rem) - .5rem) * 5 / 3));
+  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"]) .rink-stage {
+    width: min(100%, var(--board-rink));
     margin-block: 0 auto;
   }
   .team-sheet[data-for="cpu"][data-step="mode"] {
-    left: max(1rem, var(--safe-left, 0px)); right: max(1rem, var(--safe-right, 0px)); translate: 0 0;
+    left: max(1rem, var(--safe-left, 0px), calc(50% - 57rem)); right: max(1rem, var(--safe-right, 0px), calc(50% - 57rem)); translate: 0 0;
+    bottom: auto; height: min(var(--board-height), calc(var(--board-rink) * 3 / 5 + var(--board-strip, 11.25rem) + .5rem));
+    opacity: 0; transition: opacity .2s, display .2s allow-discrete;
     display: none; grid-template: auto minmax(0, 1fr) auto / var(--board-col) minmax(0, 1fr) var(--board-col); gap: .375rem 1rem;
     overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; pointer-events: none;
   }
-  .team-sheet[data-for="cpu"][data-step="mode"].open { display: grid; }
+  .team-sheet[data-for="cpu"][data-step="mode"].open { display: grid; opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .team-sheet[data-for="cpu"][data-step="mode"] { transition: none; } }
   @starting-style { .team-sheet[data-for="cpu"][data-step="mode"].open { translate: 0 0; opacity: 0; } }
   .team-sheet[data-for="cpu"][data-step="mode"] :is(.mode-step, .board, .board-heads, .board-cols) { display: contents; }
   .team-sheet[data-for="cpu"][data-step="mode"] :is(.team-sheet-close, .board-head, .board-col, .rules-panel, .team-sheet-foot) { pointer-events: auto; }
@@ -2650,7 +2657,7 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
   .team-sheet[data-for="cpu"][data-step="mode"] .team-sheet-foot {
     grid-row: 3; grid-column: 3; align-self: stretch; display: grid; padding: 0; border: 0; background: none;
   }
-  .team-sheet[data-for="cpu"][data-step="mode"] #sheet-start { min-height: 3.5rem; height: 100%; }
+  .team-sheet[data-for="cpu"][data-step="mode"] #sheet-start { align-self: end; min-height: 3.5rem; height: 100%; max-height: 7.625rem; }
 }
 .board-token {
   --art: calc(var(--r, 5) * 1cqw);
@@ -2681,12 +2688,12 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 }
 /* A portrait window gives the rink the height the rules don't need. */
 @media (orientation: portrait) {
-  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open) .rink-stage { width: min(100%, calc(46dvh * 5 / 3)); }
+  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"]) .rink-stage { width: min(100%, calc(46dvh * 5 / 3)); }
   .team-sheet[data-for="cpu"][data-step="mode"], .team-sheet[data-for="cpu"][data-step="mode"] .mode-step { flex: 0 1 auto; }
 }
 /* A long side on a narrow screen: smaller slots and rink, and the rink's choices share a line, so the rules stay in reach. */
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  body:has(.team-sheet[data-for="cpu"][data-step="mode"].open .board-col > .board-row:nth-of-type(6)) .rink-stage { width: min(78%, calc(46dvh * 5 / 3)); }
+  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"] .board-col > .board-row:nth-of-type(6)) .rink-stage { width: min(78%, calc(46dvh * 5 / 3)); }
   .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-col { gap: .125rem; }
   .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-row { min-height: 2.125rem; padding: 0 .125rem; }
   .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-pick { width: 1.75rem; height: 1.75rem; }
