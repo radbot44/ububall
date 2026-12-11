@@ -207,12 +207,13 @@
   }
 
   // A starter pack, guest team or CPU team: one ubu from each of the three rarest deciles,
-  // commonest first. Each draw is ordinary random DNA, kept only if it lands in its decile.
-  function starterTeam(ubu) {
+  // commonest first. Each draw is ordinary random DNA, kept only if it lands in its decile
+  // and, when given, `keep(model)` accepts it (a CPU team's Brawn band).
+  function starterTeam(ubu, keep = null) {
     return [70, 80, 90].map(decile => {
       for (;;) {
-        const dna = ubu.randomDNA();
-        if (Math.min(90, Math.floor(scoreRarity(ubu.decode(dna)).percentile / 10) * 10) === decile) return ubu.toCode(dna);
+        const dna = ubu.randomDNA(), model = ubu.decode(dna);
+        if (Math.min(90, Math.floor(scoreRarity(model).percentile / 10) * 10) === decile && (!keep || keep(model))) return ubu.toCode(dna);
       }
     });
   }

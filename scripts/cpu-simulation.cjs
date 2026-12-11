@@ -6,6 +6,7 @@ const M = require('../shared/ububall-match.js');
 const Rules = require('../shared/ububall-rules.js');
 const C = require('../shared/ububall-cpu.js');
 const U = require('../shared/ubu.js');
+const Sim = require('../shared/ububall-sim.js');
 
 const KICKOFF_POS = Object.freeze([
   { x: 180, y: 300 }, { x: 310, y: 180 }, { x: 310, y: 420 },
@@ -73,44 +74,38 @@ function choose(state, team, profile, seed, history) {
   return C.plan(state, team, { ...resolveProfileConfig(profile), seed, ...(history?.length ? { history } : {}) });
 }
 
+// initialState's rosters, as DNA codes for the match runner: the same random stream, left team first.
+function rosters(seed) {
+  const random = C.randomSource(seed);
+  const codes = Array.from({ length: 6 }, () => U.toCode(Uint8Array.from({ length: 128 }, () => Math.floor(random() * 256))));
+  return [codes.slice(0, 3).map(dna => ({ dna })), codes.slice(3).map(dna => ({ dna }))];
+}
+
 function match({ seed = 1, mode = 'standard', profiles = ['medium', 'legacy'], maxTurns = 80, swapped = false, fixedRosters = false, trace = false } = {}) {
-  let state = initialState(seed, mode);
-  if (swapped && !fixedRosters) {
-    const bodies = state.bodies;
-    for (let i = 0; i < 3; i++) {
-      const a = bodies[i], b = bodies[i + 3];
-      a.x = 1000 - a.x; b.x = 1000 - b.x;
-      bodies[i] = b; bodies[i + 3] = a;
-      b.team = 0; a.team = 1;
-      [state.stats[i], state.stats[i + 3]] = [state.stats[i + 3], state.stats[i]];
-    }
-  }
+  let teams = rosters(seed);
+  if (swapped && !fixedRosters) teams = [teams[1], teams[0]];
   if (swapped) profiles = [...profiles].reverse();
-  const timing = [[], []], simulations = [0, 0], turns = [], history = [];
+  const timing = [[], []], simulations = [0, 0], turns = [];
   const fouls = { campingWarnings: [0, 0], cornerWarnings: 0, cards: [0, 0], cornerResets: 0 };
   let count = 0;
-  while (state.winner === null && count < maxTurns) {
-    const decisions = profiles.map((p, team) => choose(state, team, p, seed + count * 17 + (swapped && !fixedRosters ? 1 - team : team), history));
-    decisions.forEach((d, i) => { timing[i].push(d.diagnostics.milliseconds); simulations[i] += d.diagnostics.simulations; });
-    const moves = [...decisions[0].plans, ...decisions[1].plans];
-    history.push({
-      roundTurns: state.roundTurns || 0,
-      bodies: state.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })),
-      plans: moves
-    });
-    if (history.length > 32) history.shift();
-    const result = M.resolveTurn(P, state, moves, RESOLVE_OPTS);
-    if (trace) turns.push({ turn: state.turn, plans: moves, goal: result.replay.goal, ticks: result.replay.ticks });
-    state = result.state; count++;
-    const side = team => swapped ? 1 - team : team, f = state.fouls;
+  const cpu = profiles.map(p => (state, team, _seed, history) => {
+    const d = choose(state, team, p, seed + count * 17 + (swapped && !fixedRosters ? 1 - team : team), history);
+    timing[team].push(d.diagnostics.milliseconds); simulations[team] += d.diagnostics.simulations;
+    return d.plans;
+  });
+  const side = team => swapped ? 1 - team : team;
+  const onTurn = (turn, state) => {
+    count++;
+    if (trace) turns.push({ turn: turn.turn, plans: turn.plans, goal: turn.goal, ticks: turn.ticks });
+    const f = state.fouls;
     for (const team of [0, 1]) if (f.crease[team]) fouls.campingWarnings[side(team)]++;
     if (f.cornerTurns === M.FOULS.stallTurns) fouls.cornerWarnings++;
     for (const i of f.cards) fouls.cards[side(state.bodies[i].team)]++;
     if (f.faceoff) fouls.cornerResets++;
-    if (state.phase === 'goal') kickoff(state);
-  }
-  return { seed, mode, swapped, profiles, scores: state.scores, winner: state.winner, turns: count, fouls,
-    capped: state.winner === null, simulations, timing: timing.map(values => {
+  };
+  const result = Sim.play({ rules: Rules.builtIn(mode), teams, cpu, seed, maxTurns, onTurn });
+  return { seed, mode, swapped, profiles, scores: result.scores, winner: result.winner, turns: result.turns, fouls,
+    capped: result.capped, simulations, timing: timing.map(values => {
       values.sort((a, b) => a - b);
       return { meanMs: values.reduce((a, b) => a + b, 0) / values.length,
         p95Ms: values[Math.min(values.length - 1, Math.floor(values.length * .95))], maxMs: values[values.length - 1] };

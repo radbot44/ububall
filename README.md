@@ -40,4 +40,4 @@ Run tests with:
 - `npm test`: runs unit and integration tests across audio, rendering, physics, match engine, DNA decoder, file profiles, appearance rarity, mint transactions, auth and installer forwarding.
 - `npm run test:worker`: runs isolated Cloudflare Worker runtime integration tests against ephemeral local storage.
 
-CPU search and difficulty presets: [CPU planning](docs/cpu-simulation.md). Reproducible match experiments, benchmarks and model training: [CPU experiments](docs/cpu-experiments.md). Run `npm run test:cpu` for focused checks or `npm run sim:cpu -- --scenarios --a hard` for tactical diagnostics.
+Local knockout tournaments (designed, not yet built): [tournaments](docs/tournaments.md). CPU search and difficulty presets: [CPU planning](docs/cpu-simulation.md). Reproducible match experiments, benchmarks and model training: [CPU experiments](docs/cpu-experiments.md). Run `npm run test:cpu` for focused checks or `npm run sim:cpu -- --scenarios --a hard` for tactical diagnostics.
