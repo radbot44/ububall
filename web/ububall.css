@@ -1878,6 +1878,7 @@ body.demo-match[data-shot="home"] .demo-play { display: flex; }
 .bug-mode[data-rule="classic"] { --mode: #E8CA48; }
 .bug-mode[data-rule="pulse"] { --mode: #DA4DB5; }
 .bug-mode[data-rule="blitz"] { --mode: #0066FF; }
+.bug-mode[data-rule="tour"] { --mode: var(--team-home); }
 .scoreboard[data-size="compact"] .bug-mode span { display: none; }
 .scoreboard[data-size="compact"] .bug-mode b { display: inline; }
 .bug-mode b, .turn-short { display: none; font-weight: inherit; font-style: normal; }
@@ -2797,6 +2798,8 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
   box-shadow: var(--panel-shadow); backdrop-filter: blur(.5rem); }
 .tour-card.top { top: 4rem; bottom: auto; } /* when the bottom would hide the play (ububall-tour.js, place) */
 .tour-card[hidden], body:not([data-shot="match"]) .tour-card { display: none; }
+.tour-card { transition: opacity .2s; }
+body.tour-aiming .tour-card { opacity: .4; }
 /* Tour stops (ububall-tour.js): the card stays up on a real screen, with rings around the controls it is about. */
 body.tour-stop .tour-card:not([hidden]) { display: grid; }
 .tour-spot { position: fixed; z-index: 44; pointer-events: none; border: .1875rem solid var(--team-home); border-radius: .875rem;

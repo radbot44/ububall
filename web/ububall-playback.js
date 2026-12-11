@@ -3044,13 +3044,23 @@
       guide.style.setProperty('--tip-width', Math.max(130, state.fieldBox.width * 0.8) + 'px');
     }
 
+    // After the guided first turn has played, the guide offers the tour (state.tourOfferTurn, set by the launch
+    // in ububall.js) at the next plan: Take the tour, or Keep playing (also any launch).
     function updateFirstTurnGuide() {
+      if (state.tourOfferTurn != null && state.firstTurnStep === null && state.phase === 'plan' && state.turn > state.tourOfferTurn) {
+        state.tourOfferTurn = null; state.firstTurnStep = 'offer';
+      }
       const visible = state.firstTurnStep !== null && state.shot === 'match' && !state.cameraMove && state.phase === 'plan' && !state.online?.active;
       const guideEl = $('first-turn-guide');
       if (guideEl) guideEl.hidden = !visible;
       if (!visible) return;
-      if (!state.drag && plannerIndices(state).some(i => state.plans?.[i]?.power > 0)) state.firstTurnStep = 'launch';
-      const tip = state.firstTurnStep === 'launch'
+      const offer = state.firstTurnStep === 'offer';
+      const tourEl = $('first-turn-tour'), skipEl = $('skip-first-turn-guide');
+      if (tourEl) tourEl.hidden = !offer;
+      if (skipEl) skipEl.textContent = offer ? 'Keep playing' : 'Skip guide';
+      if (!offer && !state.drag && plannerIndices(state).some(i => state.plans?.[i]?.power > 0)) state.firstTurnStep = 'launch';
+      const tip = offer ? 'Nice! Want to learn the moves? The tour has short drills, and finishing it earns a free Bonus Pack.'
+        : state.firstTurnStep === 'launch'
         ? plannerIndices(state).length === 1 ? 'Press Launch. Everyone moves together.' : 'Aim any other ubus, then press Launch team. Both teams move together.'
         : state.pullBehind ? 'Pull back from an ubu to aim. Pull farther for more power.'
           : 'Drag from an ubu to aim. Drag farther for more power.';
@@ -3098,6 +3108,7 @@
     }
 
     function closeFirstTurnGuide(remember = false) {
+      if (!remember) state.tourOfferTurn = null; // Leaving the match drops a pending tour offer.
       if (remember && state.firstTurnStep !== null) {
         state.firstTurnSeen = true;
         try { getStorage()?.setItem?.(state.firstTurnKey || 'ububall-first-turn-guide', 'seen'); } catch {}

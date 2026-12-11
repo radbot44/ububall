@@ -444,6 +444,7 @@
 
     return {
       openMenu, turnPlayed, engage,
+      begin: (id = steps[0].id) => begin(id),
       active: () => Boolean(current),
       phase: () => phase,
       leave: () => { if (current) finishTour(); },

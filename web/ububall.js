@@ -75,7 +75,8 @@
   function showMode(rules) {
     bugRules = rules;
     const id = ububallMatch.builtInId(rules) ?? ububallRules.sizedOf(rules)?.mode;
-    const parts = id ? ububallMatch.RULES.filter(rule => ububallMatch.rule(id, rule)) : ['custom'];
+    // Tour lessons on rules of their own read Tour rather than Custom.
+    const parts = id ? ububallMatch.RULES.filter(rule => ububallMatch.rule(id, rule)) : [state.touring ? 'tour' : 'custom'];
     $('mode-tags').replaceChildren(...parts.map(rule => {
       const tag = document.createElement('span'); tag.className = 'bug-mode'; tag.dataset.rule = rule; tag.title = rule[0].toUpperCase() + rule.slice(1);
       tag.append(Object.assign(document.createElement('span'), { textContent: tag.title }), Object.assign(document.createElement('b'), { textContent: rule[0].toUpperCase() }));
@@ -971,6 +972,8 @@
     // A drill's intro takes input: the first change you make to a plan starts your attempt (ububall-tour.js, engage).
     if (state.tourIntro && state.tourIntro !== tourIntroKey()) { state.tourIntro = null; startTourClock(); tourUi.engage(); }
     updateFirstTurnGuide();
+    // The tour card fades while you aim, so it never hides the arrow you are dragging.
+    document.body.classList.toggle('tour-aiming', Boolean(state.touring && state.drag !== null));
     if (state.drag === null) { state.spinDrag = null; updateAimLoupe(); }
     updateClock();
     const planning = state.phase === 'plan';
@@ -1868,6 +1871,8 @@
     }
     if (state.phase !== 'plan' || (state.tourLock && !state.tourLaunching)) return;
     cancelAutoIdleTurn();
+    // Launching the guided first turn: once it has played, the guide offers the tour to anyone who hasn't begun it.
+    if ((state.firstTurnStep === 'aim' || state.firstTurnStep === 'launch') && !state.touring && !ububallTour.loadProgress().done.length) state.tourOfferTurn = state.turn;
     closeFirstTurnGuide(true);
     if (state.hotseat && ububallPlayback.planningOrder(state).some(id => id !== state.planner && !state.locked.includes(id))) { lockIn(); return; }
     const generation = state.cpuGeneration;
@@ -4276,6 +4281,7 @@
     }
   });
   $('tour-open').onclick = () => tourUi.openMenu();
+  $('first-turn-tour').onclick = () => { closeFirstTurnGuide(true); void tourUi.begin(); };
   $('match-help-tour').onclick = () => { $('match-help').close(); tourUi.openMenu(); };
   async function demoLoop(run) {
     try {

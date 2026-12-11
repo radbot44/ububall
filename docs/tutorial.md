@@ -126,4 +126,6 @@ Finishing the whole tour earns a free **Bonus Pack** (the tour kind; see [mint.m
 
 ## UI placement
 
-The lesson card sits over the bottom of the rink while you read, and becomes a bar under the scoreboard while you watch or play, so the rink and Launch stay clear. The Tour button is the last of the home actions. These placements are proposals for owner review; once approved, record them as a decision in [rink-stage.md](rink-stage.md).
+Decided by the owner; recorded as decision 15 in [rink-stage.md](rink-stage.md). The lesson card sits over the bottom of the rink while you read (the top when the bottom would hide the play), and becomes a bar over the scoreboard while you watch or play, so the rink and Launch stay clear. While you drag an aim, the card fades to 40% (`body.tour-aiming`). The Tour button is the last of the home actions. Lessons on rules of their own (Supers) read **Tour** on the scorebug instead of Custom.
+
+**First match.** Once the first-turn guide's turn has played, the guide offers **Take the tour** (starts The basics, asking before it ends the match) or **Keep playing** (any launch also dismisses it). It is offered once, only to a player who hasn't begun the tour on this device (`state.tourOfferTurn`, set at that launch in `web/ububall.js`; shown by `updateFirstTurnGuide`).
