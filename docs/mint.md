@@ -54,9 +54,12 @@ Run `npm test`. Tests use disposable temporary databases and ephemeral keys. The
 
 ## Starter packs
 
-An account receives one signup pack and one daily pack per UTC day. Each holds three ubus, one from each of the three rarest [rarity](rarity.md) deciles (percentiles 70–80, 80–90 and 90–100), revealed commonest first. Daily packs do not carry over. The daily pack must be opened before regular packs are offered.
+An account receives free **Bonus Packs**: one for signing up (kind `signup`), one per UTC day (`daily`) and one for finishing the [tour](tutorial.md#reward) (`tour`). Signup and tour are once per account. Bonus Pack is the player-facing name, and more ways to earn one may follow; the code calls them starter packs. Each holds three ubus, one from each of the three rarest [rarity](rarity.md) deciles (percentiles 70–80, 80–90 and 90–100), revealed commonest first, so a new player has nine ubus, a full team of eight, before any regular pack. Daily packs do not carry over.
 
-- `claimStarter({ owner, kind })` issues a pack under the reserved request `starter:signup` or `starter:daily:<UTC day number>`, so it is exactly-once per owner and retries return the same certificates. The colon cannot appear in a caller's request ID.
+Every waiting Bonus Pack is opened before regular packs are dealt. The Mint shows one at a time, signup, then tour, then daily, and the next appears when one is revealed; each kind has its own record, so opening one never uses up another. The server enforces the order only for the daily pack (`POST /api/packs` answers 409 until it is opened), because it cannot tell whether a player has finished the tour; the site holds back regular packs for the others.
+
+- `claimStarter({ owner, kind })` issues a pack under the reserved request `starter:signup`, `starter:tour` or `starter:daily:<UTC day number>`, so it is exactly-once per owner and retries return the same certificates. The colon cannot appear in a caller's request ID. These stored IDs are permanent: renaming a kind must not change them, or an account could open the same pack again.
+- The server does not see the tour (owner, 2026-12-11): it only remembers that an account has opened its tour pack, so each account gets one. The site offers it once this device's tour progress is complete (`ububall-tour` in local storage); progress stays on the device.
 - Starter ubus are an exception to batch distribution. Each is ordinary random DNA, kept only if it lands in its decile, so regular packs keep their rare slots. Serials come from `next_serial` after the reserved batch ranges.
 - A pack exists only once opened: `starterStatus(owner)` derives what is available from `issued`, with no record of missed days. Starter packs do not count against the lifetime limit.
 - Each claim also signs any starter pack left unsigned by an interrupted claim, even one from an earlier day.

@@ -50,7 +50,7 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
    rink. Entering Ubu Mint scatters all skaters off the rink (pausing the demo) as the ice goes
    dark with spotlights picking out each pack. Clicking a pack swipes the other packs away, glides
    the chosen pack and its spotlight to centre ice and opens it; the five ubus inside (three for a
-   daily or signup pack) appear silhouetted under spotlights, and the camera zooms to the first ubu
+   Bonus Pack or signup pack) appear silhouetted under spotlights, and the camera zooms to the first ubu
    to reveal its card with Prev/Next arrows (the active ubu shows its trading card while neighbours
    appear as ubus off to the side — silhouetted until seen, full colour once seen). Pressing Done
    zooms back out, scampers all the ubus away and fades the next packs into position. Clicking the

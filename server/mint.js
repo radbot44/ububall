@@ -53,10 +53,12 @@ function purgeOwnerStorage(storage, owner) {
   });
 }
 
-// Starter packs are recorded as issuance under reserved request IDs. The colon keeps them apart
-// from caller request IDs, and the day number makes each daily pack exactly-once per UTC day.
+// Starter packs (the signup pack and the Bonus Packs) are recorded as issuance under reserved request
+// IDs. The colon keeps them apart from caller request IDs. Signup and tour are exactly-once per account;
+// the day number makes each daily Bonus Pack exactly-once per UTC day. Stored IDs never change meaning.
 const utcDay = () => Math.floor(Date.now() / 86400000);
-const starterRequest = kind => kind === 'signup' ? 'starter:signup' : 'starter:daily:' + utcDay();
+const STARTER_KINDS = ['signup', 'daily', 'tour'];
+const starterRequest = kind => kind === 'daily' ? 'starter:daily:' + utcDay() : 'starter:' + kind;
 
 // A pack's wrapper comes from its random choice token, so each pack is independently random yet
 // stays the same when an offer is shown again. Summing the 6-bit digits keeps the bias negligible.
@@ -384,17 +386,18 @@ class Mint {
     return pending.length;
   }
 
-  // What this account may open now, and the seconds until the next UTC day's daily pack.
+  // What this account may open now, and the seconds until the next UTC day's daily Bonus Pack. The
+  // tour Bonus Pack is reported as unopened; finishing the tour is judged in the browser (docs/mint.md).
   starterStatus(owner) {
     const open = kind => !this.exec('SELECT 1 FROM issued WHERE owner=? AND request=? LIMIT 1', owner, starterRequest(kind)).length;
-    return { signup: open('signup'), daily: open('daily'), seconds: Math.ceil((utcDay() + 1) * 86400 - Date.now() / 1000) };
+    return { signup: open('signup'), daily: open('daily'), tour: open('tour'), seconds: Math.ceil((utcDay() + 1) * 86400 - Date.now() / 1000) };
   }
 
   // Starter ubus come straight from the rarity deciles, outside the batches: taking them from
   // inventory would leave regular packs without their rare slots. Serials follow the reserved
   // batch ranges. A pack exists only once opened, so a missed day has nothing to carry over.
   async claimStarter({ owner, kind }) {
-    if (!discordOwner(owner) || !['signup', 'daily'].includes(kind)) throw new Error('Invalid issuance request.');
+    if (!discordOwner(owner) || !STARTER_KINDS.includes(kind)) throw new Error('Invalid issuance request.');
     const request = starterRequest(kind);
     this.transaction(() => {
       if (this.exec('SELECT 1 FROM issued WHERE owner=? AND request=? LIMIT 1', owner, request).length) return;

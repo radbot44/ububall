@@ -142,7 +142,7 @@ function createBenchServer() {
 
     // Minimal local offline stubs for session/config endpoints so benchmark screens never error without Wrangler
     if (pathname === '/api/session') return sendJson(res, 200, { owner: null, csrf: 'bench' });
-    if (pathname === '/api/starter') return sendJson(res, 200, { signup: false, daily: false });
+    if (pathname === '/api/starter') return sendJson(res, 200, { signup: false, daily: false, tour: false });
     if (pathname === '/api/config') return sendJson(res, 200, { ready: false, mint: 'bench', keys: {} });
     if (pathname.startsWith('/api/')) return sendJson(res, 200, { ok: true, items: [] });
 

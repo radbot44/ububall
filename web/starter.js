@@ -1,5 +1,8 @@
 'use strict';
-// Starter packs: what this account may open, the daily notification and its countdown.
+// Bonus Packs (starter packs in code): what this account may open, the notice and the daily countdown.
+// Each is a free three-ubu pack: one for signing up (signup), one each UTC day (daily) and one for finishing
+// the tour (tour, once per account; the server cannot see the tour, so this device's progress decides when
+// it is offered). Together they make nine ubus, a full team of eight, before any regular pack.
 (() => {
   const $ = id => document.getElementById(id);
   const currentOwner = () => window.getUbuSession?.()?.owner || null;
@@ -14,6 +17,10 @@
     if (!response.ok) throw new Error(data.error || 'The mint is unavailable. Try again.');
     return data;
   }
+  const tourFinished = () => Boolean(window.ububallTour?.loadProgress().completed);
+  // The Bonus Pack to open next, if any; the rest wait their turn. The once-only packs come first, as the
+  // daily one is there every day. All are opened before regular packs are dealt.
+  const bonus = () => status?.signup ? 'signup' : status?.tour && tourFinished() ? 'tour' : status?.daily ? 'daily' : null;
   function tick() {
     const left = Math.ceil((deadline - Date.now()) / 1000);
     if (status && left <= 0) {
@@ -25,17 +32,17 @@
     dailyNext.hidden = !status || status.daily;
     if (!status || status.daily) return;
     const part = value => String(value).padStart(2, '0');
-    dailyNext.textContent = `Next daily pack in ${part(Math.floor(left / 3600))}:${part(Math.floor(left / 60) % 60)}:${part(left % 60)}`;
+    dailyNext.textContent = `Next Bonus Pack in ${part(Math.floor(left / 3600))}:${part(Math.floor(left / 60) % 60)}:${part(left % 60)}`;
   }
   function publish() {
-    const ready = Boolean(status?.daily);
+    const ready = Boolean(bonus());
     for (const link of document.querySelectorAll('.site-nav a[href="/mint"], .mint-entry-cta')) {
       link.classList.toggle('has-notice', ready);
-      if (ready) link.setAttribute('aria-description', 'Daily pack ready');
+      if (ready) link.setAttribute('aria-description', 'Bonus Pack ready');
       else link.removeAttribute('aria-description');
     }
     const cta = $('mint-cta-label');
-    if (cta) cta.textContent = ready ? 'Open daily pack' : 'Open packs';
+    if (cta) cta.textContent = ready ? 'Open Bonus Pack' : 'Open packs';
     tick();
     window.dispatchEvent(new Event('ubu:starter'));
   }
@@ -83,7 +90,7 @@
     publish();
   }
 
-  window.ubuStarter = { get status() { return status; }, get known() { return known; }, refresh, claim, ensureSignup };
+  window.ubuStarter = { get status() { return status; }, get known() { return known; }, bonus, refresh, claim, ensureSignup };
   window.addEventListener('ubu:session', () => { void refresh().catch(() => {}); });
   if (signedIn()) void refresh().catch(() => {});
   setInterval(tick, 1000);

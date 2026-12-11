@@ -400,7 +400,10 @@
     ububallMatch,
     ububallReplay,
     state,
-    getPlans: () => state.phase === 'reveal' && state.reveal ? state.reveal.plans : visiblePlansOf(state),
+    // In the tour your scripted teammates' plans show too (a pass you have to meet), though only yours take input.
+    getPlans: () => state.phase === 'reveal' && state.reveal ? state.reveal.plans
+      : state.touring ? (state.plans || []).map((p, i) => ['you', 'tour-team'].includes(state.control?.[i]) ? p : undefined)
+      : visiblePlansOf(state),
     getTeamPlans: () => state.teamPlans,
     guideShown: (key, g) => guideShown(key, g),
     getPredictionTickLimit: () => {
@@ -965,12 +968,14 @@
   }
   function sync() {
     const _tSync = bench?.rec ? performance.now() : 0;
+    // A drill's intro takes input: the first change you make to a plan starts your attempt (ububall-tour.js, engage).
+    if (state.tourIntro && state.tourIntro !== tourIntroKey()) { state.tourIntro = null; startTourClock(); tourUi.engage(); }
     updateFirstTurnGuide();
     if (state.drag === null) { state.spinDrag = null; updateAimLoupe(); }
     updateClock();
     const planning = state.phase === 'plan';
     const isGoal = state.phase === 'goal';
-    $('phase').textContent = state.phase === 'replay' ? 'Replay' : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' :
+    $('phase').textContent = state.phase === 'replay' ? 'Replay' : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' : state.phase === 'tour' ? 'Lesson' :
       state.phase === 'waiting' ? state.onlineDisconnected ? 'Rejoining' : state.online?.state?.connected.includes(false) ? 'Offline' : 'Waiting' : 'In play';
     $('turn-label').textContent = state.turn;
     const planningPlayer = planning || state.phase === 'handoff' ? hotseatPlanner() : null;
@@ -1000,7 +1005,7 @@
       state.plans[state.selected].power = state.plans[state.selected].spin = 0;
     }
     for (const id of ['shot-spin', 'spin-less', 'spin-more']) $(id).disabled = !knobEditable(state.selected);
-    $('launch').disabled = ['play', 'cpu-wait', 'handoff', 'reveal'].includes(state.phase);
+    $('launch').disabled = ['play', 'cpu-wait', 'handoff', 'reveal', 'tour'].includes(state.phase) || Boolean(state.tourLock);
     $('handoff').hidden = state.phase !== 'handoff';
     const lockStep = planning && state.hotseat && ububallPlayback.planningOrder(state).some(id => id !== state.planner && !state.locked.includes(id));
     document.querySelector('.stadium')?.classList.toggle('goal-phase', isGoal);
@@ -1085,6 +1090,8 @@
         iconNode.dataset.tip = `${superTitle}: ${b.equippedSuper.desc}${masteryBonus}`;
       }
       const panel = $(`super-panel-${i}`);
+      // An ubu with no super (only in tour lessons, which equip just the ones they teach) shows no super row.
+      if (panel && !classicMode()) panel.hidden = !b.equippedSuper;
       panel?.classList.toggle('armed', Boolean(b.superArm));
       panel?.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b));
       const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b) ? 'Ready' : `${Math.round(b.meter || 0)}%`;
@@ -1145,6 +1152,8 @@
     const hudSuperBtn = $('stadium-super-btn');
     const hudSuperText = $('stadium-super-text');
     const hudSuperIcon = $('stadium-super-icon');
+    // A lesson gives supers only to the ubus it teaches with: the others show no super button (not a "Stalwart 0%").
+    hudSuperBtn?.parentElement.classList.toggle('no-super', Boolean(state.touring && curB && !curB.equippedSuper));
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
       const sName = s.displayName || s.name;
@@ -1857,7 +1866,7 @@
       saveActiveMatch();
       draw(); return;
     }
-    if (state.phase !== 'plan') return;
+    if (state.phase !== 'plan' || (state.tourLock && !state.tourLaunching)) return;
     cancelAutoIdleTurn();
     closeFirstTurnGuide(true);
     if (state.hotseat && ububallPlayback.planningOrder(state).some(id => id !== state.planner && !state.locked.includes(id))) { lockIn(); return; }
@@ -1885,6 +1894,7 @@
       if (generation !== state.cpuGeneration || state.phase !== 'reveal' || state.online?.active) return;
     }
     state.fieldView.bodies.slice(0, layout.skaters).forEach(b => { b.superArm = false; });
+    if (state.tourTurn) state.tourTurn.plans = turnPlans;
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
     if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
     saveActiveMatch({ bodies: state.simBodies, turnPlans });
@@ -1954,8 +1964,8 @@
   const liveView = cb => toViewBody(cb, liveSim(), 0);
   const syncLive = () => (typeof syncTickBodies === 'function' ? syncTickBodies(liveSim(), 0) : syncViewBodies(liveSim(), 0));
   const liveFx = {
-    collide: contact => { syncLive(); handleCollision({ ...contact, a: liveView(contact.a), b: liveView(contact.b) }); },
-    wall: (body, velocity, wallType, nx, ny, rimmed = false, spinBite = 0, counterScuff = 0) => { syncLive(); handleWall(liveView(body), velocity, wallType, nx, ny, rimmed, spinBite, counterScuff); },
+    collide: contact => { state.tourTurn?.contacts.collide(contact); syncLive(); handleCollision({ ...contact, a: liveView(contact.a), b: liveView(contact.b) }); },
+    wall: (body, velocity, wallType, nx, ny, rimmed = false, spinBite = 0, counterScuff = 0) => { state.tourTurn?.contacts.wall(body, velocity, wallType, nx, ny, rimmed); syncLive(); handleWall(liveView(body), velocity, wallType, nx, ny, rimmed, spinBite, counterScuff); },
     shockwave: (source, radius, type = null) => { syncLive(); handleShockwave(liveView(source), radius, type); },
     super: (key, stage, body, target = null) => { syncLive(); handleSuper(key, stage, liveView(body), target ? liveView(target) : null); },
     launch: (body, idx, kind, preVx, preVy, postVx, postVy, strength) => { syncLive(); handleLaunch(liveView(body), idx, kind, preVx, preVy, postVx, postVy, strength); }
@@ -2607,12 +2617,12 @@
       else rosterSlots();
     }
   });
-  // An unopened signup pack takes the place of the home team until it is opened.
+  // An unopened signup Bonus Pack takes the place of the home team until it is opened.
   function showSignupPack() {
     const signup = Boolean(window.ubuStarter.status?.signup);
     $('home-pack').hidden = !signup;
     $('home-lineup').hidden = $('new-match').hidden = signup;
-    $('home-title').textContent = signup ? 'Signup bonus' : 'Your team';
+    $('home-title').textContent = signup ? 'Your Bonus Pack' : 'Your team';
     if (signup) void window.loadMintScripts();
     const adopted = !signup && signedIn() ? ubuList.load({ refresh: true }).then(adoptAccountTeam).catch(() => {}) : null;
     if (window.ubuStarter.known) void Promise.resolve(adopted).then(() => $('home-pack').parentElement.classList.add('settled'));
@@ -3834,7 +3844,7 @@
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
     toggleRotate, point, fieldTarget, aimPower, measureField, teamHint, setupStep, fitSetupShot, skateLineup,
     resetSetupSlots, stepCollectionLength, compactPhoneStage, updateHome, leaveForHome, leavePlayOverlays,
-    screenTransition, demoPaused
+    screenTransition, demoPaused, finishTourTurn
   });
   state.online = ububallOnline(onlineCallbacks);
   $('online-rematch').onclick = () => state.online.rematch();
@@ -3990,6 +4000,283 @@
     document.body.classList.remove('demo-match');
     showTeamLabels();
   }
+  // ---- Tour host. The tour (web/ububall-tour.js) runs its lessons on the live rink through these. A drill
+  // is a non-recorded, standby match on the lesson's rules with the lesson's positions, your ubus taking
+  // input and scripted players for the rest. A tour turn reports what happened instead of carrying on. ----
+  let tourRun = 0, tourSaved = null;
+  const tourWait = (run, ms) => new Promise(resolve => setTimeout(resolve, ms)).then(() => { if (run !== tourRun) throw DEMO_STOP; });
+  const tourPlayers = step => [
+    { id: 'you', kind: 'human', team: 0, only: step.you || [0], name: 'You' },
+    { id: 'tour-team', kind: 'tour', team: 0, name: 'Saffron' },
+    { id: 'tour-cpu', kind: 'tour', team: 1, name: 'CPU' }
+  ];
+  async function startTour() {
+    if (state.online?.active) {
+      await gameUi.confirm({ title: 'Finish your online match first', message: 'The tour plays on this rink, so it waits until your online match is over.', confirmLabel: 'OK' });
+      return false;
+    }
+    if (matchInProgress()) {
+      if (!await gameUi.confirm({ title: 'Start the tour?', message: `Starting the tour ends your current ${state.hotseat ? 'hot-seat' : 'CPU'} match.`, confirmLabel: 'Start the tour', cancelLabel: 'Keep match', danger: true })) return false;
+      finishCpuMatch();
+    }
+    clearReplayViewer();
+    stopDemo();
+    tourSaved ||= { roster: state.roster, otherTeam: state.otherTeam };
+    state.touring = true;
+    return true;
+  }
+  // Resolves a lead-in still playing when the lesson is staged again, so its stage call can finish.
+  let cancelLead = null;
+  // Returns false when a newer stage replaced this one before it finished (a lead-in was still playing).
+  async function stageTour(step) {
+    const run = ++tourRun;
+    cancelLead?.(); cancelLead = null;
+    hideFinger();
+    if (!await leaveTourStop() || run !== tourRun) return false;
+    state.tourTurn = null; state.tourLock = true; state.tourIntro = null; state.postGoal = null;
+    endGoalReplay(); stopFanfare(); gameAudio()?.stop?.(); clearEffects();
+    const rules = ububallTourSim.rulesFor(step.rink), L = ububallTourSim.layoutOf(rules);
+    state.hotseat = false; state.mixed = null;
+    newMatch(false, fitRoster(tourSaved?.roster, L.counts[0]), { rules, opponents: fitRoster(cpuStarters, L.counts[1]), side: 0, standby: true });
+    ububallPlayback.setPlayers(state, tourPlayers(step), L.counts[0], L.skaters, 'you');
+    // A spot without x, y keeps the kickoff spot; `carded` stages an ubu sitting out a yellow card.
+    (step.bodies || []).forEach((spot, i) => {
+      const b = state.simBodies[i];
+      if (!spot || !b) return;
+      if (spot.x != null) Object.assign(b, { x: spot.x, y: spot.y, vx: 0, vy: 0, omega: 0 });
+      if (spot.carded) Object.assign(b, { carded: true, stunned: true });
+    });
+    // A lesson may start with a foul warning already given (ububallTourSim.stageFouls).
+    state.fouls = ububallTourSim.stageFouls(step.fouls) || ububallMatch.newFouls();
+    // A lesson with supers equips exactly the ones it names (mastery level 1), whatever the roster's DNA gives;
+    // every other ubu has none, so only the lesson's supers can be armed. The meter comes from the lesson's rules.
+    if (ububallMatch.supersOn(rules)) state.simBodies.slice(0, L.skaters).forEach((b, i) => {
+      const id = step.supers?.[i];
+      b.equippedSuper = id == null ? null : { ...P.SUPERS[id], ...P.superMastery(null, id) };
+      b.superBonusTicks = 0; b.superBonusRefund = 0;
+      if (id == null) b.meter = 0;
+    });
+    syncViewBodies(state.simBodies, 0);
+    state.fieldView.bodies.slice(0, L.skaters).forEach((vb, i) => { vb.equippedSuper = state.simBodies[i].equippedSuper; vb.superArm = false; });
+    const planned = scripted => Array.from({ length: L.skaters }, (_, i) => scripted[i] ? { ...ububallTourSim.IDLE, ...scripted[i] } : idlePlan(i));
+    state.selected = (step.you || [0])[0];
+    state.phase = 'plan'; state.drag = null;
+    if (!isMatchShot()) enterMatch('match');
+    // A lead-in (step.lead): its scripted turn plays for real first, then the lesson freezes where it stopped
+    // (in Pulse, still moving) and the lesson's own turn is planned from there.
+    if (step.lead) {
+      state.plans = planned(Object.assign([], step.lead.plans));
+      showTeamLabels(); buildTeam(); dirtyPrediction(); sync(); draw();
+      await new Promise(resolve => {
+        cancelLead = resolve;
+        setTimeout(() => { if (run === tourRun) launchTour(step, { lead: true }).then(resolve); }, 500);
+      });
+      if (run !== tourRun) return false;
+      cancelLead = null;
+      // The lead-in was a turn of its own: your turn is the second (so a goal now is no ACE!).
+      state.postGoal = null; state.phase = 'plan'; state.tourLock = true; state.turn++; state.roundTurns++;
+    }
+    state.plans = planned(ububallTourSim.drillPlans(step, null));
+    // Blitz: the clock shows full and waits for your attempt (startTourClock), so it never fires while you read
+    // the card or watch the hand.
+    state.tourClockHeld = true; startPlanClock();
+    showTeamLabels(); buildTeam(); dirtyPrediction(); sync(); draw();
+    return true;
+  }
+  function startTourClock() {
+    if (!state.tourClockHeld) return;
+    state.tourClockHeld = false; startPlanClock();
+  }
+  function tourTurn(step, done) {
+    const result = ububallTourSim.newResult();
+    return { step, result, plans: [], done, contacts: ububallTourSim.contactRecorder(result, () => state.simBodies), observe: (tick, bodies) => ububallTourSim.observe(result, tick, bodies) };
+  }
+  // Plays the turn the tour planned, as if Launch were pressed, and resolves with what happened.
+  function launchTour(step, { lead = false } = {}) {
+    return new Promise(resolve => {
+      state.tourTurn = tourTurn(step, resolve);
+      state.tourTurn.lead = lead;
+      state.tourLaunching = true;
+      Promise.resolve($('launch').onclick()).finally(() => { state.tourLaunching = false; });
+    });
+  }
+  // The hand drags out each of your ubus' demo moves (or taps the selected ubu to guard), then the turn plays.
+  async function demonstrateTour(step) {
+    const run = tourRun, finger = $('demo-finger');
+    try {
+      const you = step.you || [0];
+      for (let k = 0; k < you.length; k++) {
+        const i = you[k], b = state.fieldView.bodies[i], target = { ...ububallTourSim.IDLE, ...(step.demo?.[k] || {}) };
+        if (!target.guard && !(target.power > 0) && !target.superArm) continue; // this one stays put: nothing to show
+        state.selected = i; sync(); draw();
+        if (target.superArm) {
+          // Arming: the hand taps the super button (when it is on screen), then plans the move as usual.
+          const btn = $('stadium-super-btn'), box = btn?.getBoundingClientRect(), stage = finger.parentElement.getBoundingClientRect();
+          if (box?.width) {
+            finger.style.left = box.left + box.width / 2 - stage.left + 'px'; finger.style.top = box.top + box.height / 2 - stage.top + 'px';
+            finger.toggleAttribute('hidden', false); // an SVG: no .hidden property
+            await tourWait(run, 450);
+            finger.classList.add('pressed'); await tourWait(run, 220); finger.classList.remove('pressed');
+          }
+          b.superArm = true; state.plans[i] = { ...state.plans[i], superArm: true };
+          dirtyPrediction(); sync(); draw();
+          await tourWait(run, 300);
+        }
+        if (!target.guard && !(target.power > 0) && target.superArm) { hideFinger(); continue; } // armed, staying put
+        placeFinger(b.x, b.y); finger.toggleAttribute('hidden', false); // an SVG: no .hidden property
+        await tourWait(run, 400);
+        if (target.guard || !(target.power > 0)) {
+          finger.classList.add('pressed'); await tourWait(run, 220); finger.classList.remove('pressed');
+          state.plans[i] = { ...state.plans[i], ...target };
+          presenter.triggerGuardToggle?.(i, Boolean(target.guard));
+          sync(); draw();
+        } else {
+          finger.classList.add('pressed');
+          await tourWait(run, 200);
+          const began = performance.now(), ms = 900;
+          for (let k2 = 0; k2 < 1; ) {
+            await new Promise(r => requestAnimationFrame(r));
+            if (run !== tourRun) throw DEMO_STOP;
+            k2 = Math.min(1, (performance.now() - began) / ms);
+            state.plans[i] = { ...target, power: target.power * (1 - (1 - k2) ** 3) };
+            const tip = impulseGeometry(b, state.plans[i]);
+            placeFinger(tip.x, tip.y); sync(); draw();
+          }
+          finger.classList.remove('pressed');
+        }
+        await tourWait(run, 350);
+        hideFinger();
+      }
+      await tourWait(run, 300);
+      await launchTour(step);
+      await tourWait(run, 1600);
+    } catch (error) { if (error !== DEMO_STOP) throw error; } finally { hideFinger(); }
+  }
+  // `quiet`: the drill's intro, with the card still open. Your ubus take input, and the first plan you change
+  // (sync, tourIntroKey) tells the tour you've started.
+  function letPlayerTry(step, { quiet = false } = {}) {
+    state.tourLock = false;
+    state.tourTurn = tourTurn(step, result => tourUi.turnPlayed(result));
+    state.tourIntro = null;
+    if (!quiet) { say(step.prompt ? ububallTour.plainText(step.prompt) : aimHelp()); startTourClock(); }
+    sync(); draw();
+    if (quiet) state.tourIntro = tourIntroKey();
+  }
+  const tourIntroKey = () => JSON.stringify([state.plans, state.fieldView.bodies.map(b => Boolean(b.superArm))]);
+  // Called from finishTurn in place of the match's own end of turn.
+  function finishTourTurn(goal, call) {
+    const turn = state.tourTurn;
+    state.tourTurn = null; state.tourLock = true; state.tourIntro = null;
+    // A lesson that starts with a foul warning ends its turn as a match would: cards, a corner reset.
+    if (turn?.step.fouls && !turn.lead) ububallTourSim.callFouls(turn.result, ububallMatch.physics(P, state.fieldView.rules), state.simBodies, state.fouls, state.fieldView.rules);
+    syncViewBodies(state.simBodies, 0);
+    state.phase = 'tour'; state.accumulator = 0; state.layoutDirty = true;
+    if (goal !== null) {
+      const view = state.fieldView.bodies;
+      state.postGoal = { ticks: 0, sim: structuredClone(state.simBodies), seat: 0 };
+      P.stop(state.simBodies);
+      celebrate(goal, ububallMatch.ballOf(view), call.label, call.own ? null : view[call.scorer] || null);
+    }
+    if (turn?.step.fouls && !turn.lead && goal === null) announceFouls();
+    sync(); draw();
+    turn?.done({ ...turn.result, plans: turn.plans });
+  }
+  // Tour stops (docs/tutorial.md): the tour leaves the rink for a real screen and the card stays up there.
+  // `stop`: { screen: 'play' | 'mint' | 'collection', board: true for the New match board, open: what Show me
+  // opens ('custom', 'online', 'replays') }. Nothing is saved: the board's choices only stick when a match starts.
+  const appScreen = () => /^\/(mint|collection)\b/.exec(location.pathname)?.[1] || 'play';
+  const TOUR_DIALOGS = ['online-dialog', 'replays-dialog'];
+  async function leaveTourMatch() {
+    if (!isMatchShot()) return;
+    exitMatchMode();
+    if (history.state?.match) await new Promise(resolve => { addEventListener('popstate', resolve, { once: true }); setTimeout(resolve, 600); history.back(); });
+    startDemo(); updateHome();
+  }
+  async function visitTour(stop) {
+    const run = ++tourRun;
+    cancelLead?.(); cancelLead = null;
+    hideFinger();
+    state.tourTurn = null; state.tourLock = true; state.tourIntro = null; state.tourClockHeld = false; state.postGoal = null;
+    endGoalReplay(); stopFanfare(); gameAudio()?.stop?.(); clearEffects();
+    state.tourStop = stop;
+    if (tourSaved) { state.roster = tourSaved.roster; state.otherTeam = tourSaved.otherTeam; }
+    for (const id of TOUR_DIALOGS) if ($(id)?.open) $(id).close();
+    if (sheetOpen()) closeSheet();
+    const screen = stop.screen || 'play';
+    if (screen === 'play') {
+      if (appScreen() !== 'play') await window.navigateUbuScreen('/');
+      await leaveTourMatch();
+      if (run !== tourRun) return false;
+      if (stop.board) openSetup('mode', 'cpu');
+      else { if (!state.demo) startDemo(); updateHome(); } // home: the demo on the rink, your team beside it
+    } else {
+      await leaveTourMatch();
+      if (run === tourRun && appScreen() !== screen) await window.navigateUbuScreen('/' + screen);
+    }
+    return run === tourRun;
+  }
+  function openTourStop(stop) {
+    if (stop.open === 'custom') { $('rule-custom').checked = true; $('rule-custom').dispatchEvent(new Event('change')); }
+    else if (stop.open === 'online') $('online-open').click();
+    else if (stop.open === 'replays') $('replays-open').click();
+  }
+  // Back on the rink from a stop: close what it opened and return to Play.
+  async function leaveTourStop() {
+    if (!state.tourStop) return true;
+    state.tourStop = null;
+    for (const id of TOUR_DIALOGS) if ($(id)?.open) $(id).close();
+    if (sheetOpen()) closeSheet();
+    if (appScreen() !== 'play') await window.navigateUbuScreen('/');
+    stopDemo();
+    return true;
+  }
+  // `toMint`: the tour is finished, and ends on the Mint (where the finishing reward will be opened).
+  function endTour({ navigate = true, toMint = false } = {}) {
+    if (!state.touring) return;
+    tourRun++;
+    const stop = state.tourStop;
+    state.touring = false; state.tourTurn = null; state.tourLock = false; state.tourIntro = null; state.tourClockHeld = false; state.postGoal = null; state.tourStop = null;
+    hideFinger(); endGoalReplay(); stopFanfare();
+    if (tourSaved) { state.roster = tourSaved.roster; state.otherTeam = tourSaved.otherTeam; tourSaved = null; }
+    tourUi.leave();
+    if (!navigate) return;
+    if (toMint) {
+      if (sheetOpen()) closeSheet();
+      void leaveTourMatch().then(() => { if (appScreen() !== 'mint') window.navigateUbuScreen('/mint'); updateHome(); });
+      return;
+    }
+    // Finished at a stop: stay on that screen (the Mint, say), only closing the New match board.
+    if (stop) { if (sheetOpen()) closeSheet(); updateHome(); return; }
+    exitMatchMode();
+    if (history.state?.match) history.back();
+    startDemo();
+    updateHome();
+  }
+  // Leaving the rink ends the tour, except while it waits at a stop: there you may look around.
+  state.leaveTour = ({ force = false } = {}) => { if (force || !state.tourStop) endTour({ navigate: false }); };
+  const tourUi = ububallTour.createTour({
+    host: {
+      startTour, stage: stageTour, demonstrate: demonstrateTour, letPlayerTry, visit: visitTour, openStop: openTourStop,
+      endTour: options => endTour(options),
+      // Figures use the player's ubus on the left and the CPU's on the right, whatever the panel's team sizes.
+      entries: () => {
+        const mine = fitRoster(tourSaved?.roster, 8), theirs = fitRoster(cpuStarters, 8);
+        return { left: mine, right: theirs };
+      },
+      // Where each body is on screen, for keeping the card off the play: your ubus and the ball count double.
+      bodyPoints: () => (state.fieldView.bodies || []).map(b => {
+        const c = screenPoint(b), e = screenPoint({ x: b.x + b.radius, y: b.y });
+        return { x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y), weight: b.team === 0 || b.team === -1 ? 2 : 1 };
+      }),
+      // Finishing the whole tour earns a Bonus Pack, once per account (docs/tutorial.md#reward). 'guest' before
+      // signing in, 'opened' once this account has opened it, otherwise 'ready' (also while its status is unknown).
+      tourReward: () => !signedIn() ? 'guest' : window.ubuStarter?.status?.tour === false ? 'opened' : 'ready',
+      // Show the Bonus Pack notice now that this device has finished the tour.
+      tourComplete: () => { void window.ubuStarter?.refresh().catch(() => {}); }
+    }
+  });
+  $('tour-open').onclick = () => tourUi.openMenu();
+  $('match-help-tour').onclick = () => { $('match-help').close(); tourUi.openMenu(); };
   async function demoLoop(run) {
     try {
       for (;;) {

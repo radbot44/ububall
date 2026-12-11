@@ -16,6 +16,7 @@ Read the **relevant** specification before changing its system, rather than load
 | Mint batches, starter packs, ownership, online access | [docs/mint.md](docs/mint.md), [docs/worker.md](docs/worker.md), [docs/ububall-online.md](docs/ububall-online.md) |
 | Persistent rink, navigation and established UI decisions | [docs/rink-stage.md](docs/rink-stage.md) |
 | Tests, deployment and sandbox-specific workarounds | [docs/development.md](docs/development.md), [docs/worker.md](docs/worker.md) |
+| Tutorial and tour: lessons, drills, figures | [docs/tutorial.md](docs/tutorial.md) |
 
 Only approved specifications and implemented behavior are binding. Keep proposed experiments distinct; ask before changing an accepted protocol, game rule or owner-approved design.
 
@@ -23,7 +24,7 @@ Only approved specifications and implemented behavior are binding. Keep proposed
 
 - DNA is **exactly 1024 bits (128 bytes)**. Preserve every byte, existing field assignments, reserve bits and deterministic interpretation. There is no legacy 256/512-bit compatibility. Text-to-DNA uses exact UTF-8 and the documented dual SHA-512 flow; random generation uses platform cryptography. Do not silently normalize or reinterpret inputs. The packed uburithm and assigned visual materials are fixed. Consult the canonical specifications and vector tests for exact values, not this summary.
 - Keep DNA separate from its transport certificate and current ownership. Custom `.ubu` files imply neither official minting nor ownership. Verify signed certificates against **caller-trusted** mint public keys, without trusting keys supplied by the file or silently falling back to unsigned. Never install test keys as production trust.
-- The mint generates its own random DNA. Respect atomic, unique, idempotent serial and batch allocation, lifetime limits and the special signup/daily pack rules in `docs/mint.md`. Never bypass account, origin, session, membership or ownership checks. Guests and CPUs are not official owners.
+- The mint generates its own random DNA. Respect atomic, unique, idempotent serial and batch allocation, lifetime limits and the special signup and Bonus Pack rules in `docs/mint.md`. Never bypass account, origin, session, membership or ownership checks. Guests and CPUs are not official owners.
 - Never commit, log, bundle or expose production credentials, signing keys, private state or mint secrets. Public verification material must not confer minting authority. Keep private keys out of browser code. Use platform cryptography, not custom primitives.
 
 ## Game, rendering and interaction
@@ -32,6 +33,7 @@ Only approved specifications and implemented behavior are binding. Keep proposed
 - For production game UI use shared components in `web/game-ui.js`: no `alert()`, `confirm()`, `prompt()`, native browser-styled select menus or inline-expanding dropdowns. Overlay controls from their triggers; use Tabler SVG icons, not textual glyph substitutes. Designer/workbench pages are temporary exceptions.
 - Preserve Discord Activity membership, ready/challenge behavior, online forfeit versus reconnect grace, private player drafts and opt-in external spectating as documented in `docs/ububall-online.md`. Online match state is server-authoritative; do not promote client simulations into the next turn or demand exact cross-engine equality for cosmetic comparisons.
 - When effects or sound behavior changes, update the `web/effects.html` catalog and `EFFECT_GROUPS` in `web/effects.js` alongside the implementation.
+- **Keep the tour current.** The tour (`web/ububall-tour-lessons.js`) teaches real mechanics with real positions. When a change touches physics, match rules, controls, how a mechanic is described, or a screen the tour visits, run `npm run check:tour` and reread the lessons about that mechanic, as [docs/tutorial.md](docs/tutorial.md#keep-it-current) describes. Fix facts the change made wrong; the copy's voice is the owner's, so leave rewording to them and log the change in `personal/tour/README.md`.
 
 ## Implementation and verification
 

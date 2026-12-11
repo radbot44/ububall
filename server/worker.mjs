@@ -140,7 +140,7 @@ export class MintRegistry extends DurableObject {
       if (mint.exec('SELECT 1 FROM issued WHERE owner=? AND certificate IS NULL LIMIT 1', owner).length) {
         await this.trackSigning(owner, () => mint.finishPending(owner));
       }
-      if (mint.starterStatus(owner).daily) return { error: 'Open your daily pack first.', status: 409 };
+      if (mint.starterStatus(owner).daily) return { error: 'Open your Bonus Pack first.', status: 409 };
       return mint.offer({ owner, request }, { lifetimeLimit: this.config.limit });
     } catch (error) {
       if (error.message === 'Lifetime mint limit reached.') return { error: error.message, status: 403 };

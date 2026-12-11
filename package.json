@@ -21,7 +21,8 @@
     "sim:ability:quick": "node scripts/ability-benchmark.cjs --quick",
     "sim:ability:deep": "node scripts/ability-benchmark.cjs --deep",
     "calibrate:ability": "node scripts/calibrate-ability.cjs",
-    "docs:rules": "node scripts/rules-doc.cjs"
+    "docs:rules": "node scripts/rules-doc.cjs",
+    "check:tour": "node scripts/check-tour.cjs"
   },
   "engines": {
     "node": ">=22.13.0"

@@ -22,7 +22,7 @@ test('starter packs hold one signed ubu from each rarest decile, once per accoun
   const inventory = mint.exec('SELECT COUNT(*) AS n FROM inventory')[0].n, day = 86400000;
   let now = 20000 * day + 3600000;
   t.mock.method(Date, 'now', () => now);
-  assert.deepEqual(mint.starterStatus(owner), { signup: true, daily: true, seconds: 82800 });
+  assert.deepEqual(mint.starterStatus(owner), { signup: true, daily: true, tour: true, seconds: 82800 });
 
   const signup = await mint.claimStarter({ owner, kind: 'signup' });
   assert.equal(signup.certificates.length, 3);
@@ -30,7 +30,7 @@ test('starter packs hold one signed ubu from each rarest decile, once per accoun
   assert.deepEqual(verified.map(item => Math.min(90, Math.floor(rarity.scoreRarity(ubu.decode(ubu.fromCode(item.dna))).percentile / 10) * 10)), [70, 80, 90]);
   assert.deepEqual(verified.map(item => item.certificate.serial), ['000000000031', '000000000032', '000000000033']);
   assert.deepEqual(await mint.claimStarter({ owner, kind: 'signup' }), signup);
-  assert.deepEqual(mint.starterStatus(owner), { signup: false, daily: true, seconds: 82800 });
+  assert.deepEqual(mint.starterStatus(owner), { signup: false, daily: true, tour: true, seconds: 82800 });
 
   // Signup and daily are separate packs, and a retry returns the same daily pack.
   const daily = await mint.claimStarter({ owner, kind: 'daily' });
@@ -43,6 +43,14 @@ test('starter packs hold one signed ubu from each rarest decile, once per accoun
   assert.equal(mint.starterStatus(owner).daily, true);
   await mint.claimStarter({ owner, kind: 'daily' });
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM issued WHERE owner=?', owner)[0].n, 9);
+
+  // The tour Bonus Pack is once per account, whatever the day.
+  const tour = await mint.claimStarter({ owner, kind: 'tour' });
+  assert.equal(tour.certificates.length, 3);
+  now += day;
+  assert.deepEqual(await mint.claimStarter({ owner, kind: 'tour' }), tour);
+  assert.equal(mint.starterStatus(owner).tour, false);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM issued WHERE owner=?', owner)[0].n, 12);
 
   // Starter packs leave regular inventory and the lifetime limit alone.
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM inventory')[0].n, inventory);

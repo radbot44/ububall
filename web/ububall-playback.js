@@ -996,15 +996,18 @@
         Boolean(doc?.querySelector?.('.game-dialog[open]')) ||
         Boolean(state.foulInfo && !state.online?.active);
     }
+    // A lesson holds the Blitz clock (only the clock, never play) until your attempt starts (web/ububall.js).
+    const clockHeld = () => localPlayBlocked() || Boolean(state.tourClockHeld);
 
     function startPlanClock() {
       const ububallMatch = getMatch();
       const now = getPerf()?.now?.() ?? 0;
       state.planDeadline = now + (ububallMatch.planningMilliseconds(state.fieldView.rules) ?? Infinity);
-      state.planPausedAt = localPlayBlocked() ? now : null;
+      state.planPausedAt = clockHeld() ? now : null;
     }
 
     function updateLocalPlanClock(blocked = localPlayBlocked()) {
+      blocked ||= Boolean(state.tourClockHeld);
       const blitz = Boolean(fn('blitzMode')());
       if (state.online?.active || state.phase !== 'plan' || !blitz) return;
       const now = getPerf()?.now?.() ?? 0;
@@ -1139,7 +1142,7 @@
           fn('startGoalReplay')();
         }
       } else {
-        if (active && fn('blitzMode')() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
+        if (active && !state.tourClockHeld && fn('blitzMode')() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
         if (state.goalReplayAt) {
           if (active) state.goalReplayDelayMs -= delta * 1000;
           if (active && state.goalReplayDelayMs <= 0) {
@@ -1195,6 +1198,7 @@
                 onStop: () => { state.accumulator = 0; if (typeof clrPose === 'function') clrPose(); }
               });
               fn('noteEvents')(Math.round(state.elapsed / P.DT), tick.saves, tick.stop);
+              state.tourTurn?.observe(tick, state.simBodies);
               fn('recordTrails')();
               if (goal !== null || P.settled(state.simBodies) || Math.round(state.elapsed / P.DT) >= ububallMatch.liveTurnTicks(state.fieldView.rules, state.matchTicks, state.matchOvertime)) {
                 postGoalState.steps = 0;
@@ -2360,6 +2364,8 @@
       const ace = goal !== null && !state.roundTurns;
       const call = goal === null ? null : ububallMatch.callGoal(P, state.simBodies, state.play, state.tally, goal, ace);
       if (goal !== null && fn('ballOnFire')()) fn('lightNet')(goal); else fn('quench')();
+      // A tour drill is one turn on its own: the tour judges it (web/ububall.js, finishTourTurn).
+      if (state.tourTurn) { fn('finishTourTurn')(goal, call); return; }
       const before = fn('trailPositions')() || [];
       ububallMatch.finishTurn(
         P, state.simBodies, state.stats, state.scores, goal, state.fieldView.rules,
@@ -3119,7 +3125,7 @@
       const plan = state.plans[i];
       return kind === 'angle' ? screenDegrees(plan.angle) : kind === 'power' ? plan.power * 100 : (plan.spin || 0) * 100;
     }
-    const knobEditable = i => state.phase === 'plan' && ownsUbu(state, i) && Boolean(state.plans?.[i] && state.fieldView.bodies?.[i] && !state.fieldView.bodies[i].stunned && !state.fieldView.bodies[i].carded);
+    const knobEditable = i => state.phase === 'plan' && !state.tourLock && ownsUbu(state, i) && Boolean(state.plans?.[i] && state.fieldView.bodies?.[i] && !state.fieldView.bodies[i].stunned && !state.fieldView.bodies[i].carded);
     function setKnob(kind, i, value, deferDraw = false) {
       if (!knobEditable(i)) return;
       const plan = state.plans[i], [min, max] = KNOB_RANGE[kind];
@@ -3955,7 +3961,7 @@
         const warning = fn('warningAt')(point(event));
         if (warning) { openFoulInfo(warning); return; }
         if (state.foulInfo) { closeFoulInfo(); return; }
-        if (!playableShot() || state.phase !== 'plan') return;
+        if (!playableShot() || state.phase !== 'plan' || state.tourLock) return;
         const p = point(event);
         const target = fieldTarget(event);
         if (target.index < 0) return;
@@ -4406,6 +4412,8 @@
     }
 
     function enterMatch(next = 'match') {
+      // Starting a match or a replay yourself while the tour waits at a stop (on a real screen) ends the tour.
+      if (state.tourStop) state.leaveTour?.({ force: true });
       const l = getLoc(), h = getHistory(), UrlCtor = getURL() ?? URL;
       if (l?.pathname !== '/') return;
       if (state.demo) { fn('stopDemo')(); fn('newMatch')(true); }
@@ -4432,6 +4440,7 @@
     }
 
     function exitMatchMode() {
+      state.leaveTour?.();
       closeFirstTurnGuide();
       closeFoulInfo();
       fn('closeSummary')();
@@ -4536,6 +4545,7 @@
     });
 
     function leavePlayOverlays() {
+      state.leaveTour?.();
       closeFirstTurnGuide();
       closeFoulInfo();
       fn('closeSummary')();

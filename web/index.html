@@ -26,7 +26,7 @@
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="ubu-archetype.js" defer></script>
-  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
+  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
@@ -143,11 +143,12 @@
         <button id="home-end-match" type="button" hidden>End match</button>
       </div>
       <button id="online-open" type="button"><span id="online-open-label">Play online</span><small id="online-open-note">Play with friends or find a match</small></button>
+      <button id="tour-open" type="button"><span>Tour</span><small>Learn the moves</small></button>
     </div>
     <div id="home-team" class="home-team">
       <div class="home-team-head"><h1 id="home-title">Your team</h1><button id="new-match" type="button">Change team</button></div>
       <div id="home-lineup" class="home-lineup"></div>
-      <div id="home-pack" class="starter-pack" hidden><button class="candy-pack" type="button" aria-label="Open your signup pack"><canvas aria-hidden="true"></canvas></button></div>
+      <div id="home-pack" class="starter-pack" hidden><button class="candy-pack" type="button" aria-label="Open your Bonus Pack"><canvas aria-hidden="true"></canvas></button></div>
     </div>
     <button id="replays-open" type="button">Replays</button>
     <aside class="mint-entry" aria-label="Ubu Mint">
@@ -268,8 +269,8 @@ SOFTWARE.
           </div>
           <div id="mint-world" class="mint-world" hidden>
             <canvas id="mint-lights" class="mint-lights" aria-hidden="true"></canvas>
-            <div id="daily-pack" class="starter-pack mint-center-pack" hidden><button class="candy-pack" type="button" aria-label="Open your daily pack"><canvas aria-hidden="true"></canvas></button></div>
-            <div id="signup-stage-pack" class="starter-pack mint-center-pack" hidden><button class="candy-pack" type="button" aria-label="Open your signup pack"><canvas aria-hidden="true"></canvas></button></div>
+            <div id="bonus-pack" class="starter-pack mint-center-pack" hidden><button class="candy-pack" type="button" aria-label="Open your Bonus Pack"><canvas aria-hidden="true"></canvas></button></div>
+            <div id="signup-stage-pack" class="starter-pack mint-center-pack" hidden><button class="candy-pack" type="button" aria-label="Open your Bonus Pack"><canvas aria-hidden="true"></canvas></button></div>
             <div id="pack-choices" class="pack-choices" hidden></div>
             <div id="mint-ubus" class="mint-ubus" hidden></div>
           </div>
@@ -452,7 +453,12 @@ SOFTWARE.
         <li><span><kbd>Esc</kbd></span> Pause menu</li>
       </ul>
     </div>
-    <button id="match-help-back" class="primary" type="button">Back to menu</button>
+    <div class="game-dialog-actions"><button id="match-help-tour" type="button">Take the tour</button><button id="match-help-back" class="primary" type="button">Back to menu</button></div>
+  </dialog>
+  <dialog id="tour-menu" class="pause-menu tour-menu" aria-labelledby="tour-menu-title">
+    <div class="online-heading"><div><h2 id="tour-menu-title">Tour</h2><p>Short lessons, from the basics to the tricks.</p></div><button id="tour-menu-close" class="icon-button" type="button" aria-label="Close tour"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
+    <ol id="tour-chapters" class="tour-chapters"></ol>
+    <div class="game-dialog-actions"><button id="tour-reset" class="quiet" type="button">Start over</button><button id="tour-continue" class="primary" type="button">Start the tour</button></div>
   </dialog>
   <dialog id="replays-dialog" class="replays-dialog" aria-labelledby="replays-title">
     <div class="online-heading"><div><h2 id="replays-title">Replays</h2><p id="replays-note"></p></div><button id="replays-close" class="icon-button" type="button" aria-label="Close replays"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
@@ -489,6 +495,18 @@ SOFTWARE.
     <div class="export-actions"><button id="share-save" type="button">Save</button><button id="share-send" class="primary" type="button">Share</button></div>
   </dialog>
   <!-- Hot-seat hand-over: covers the whole screen between one player's plans and the next's. -->
+  <section id="tour-card" class="tour-card" aria-live="polite" aria-labelledby="tour-card-title" hidden>
+    <div class="tour-card-head">
+      <small id="tour-card-chapter"></small>
+      <button id="tour-card-toggle" class="icon-button" type="button" aria-label="Show or hide the lesson" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
+      <button id="tour-exit" class="icon-button" type="button" aria-label="Leave the tour"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+    </div>
+    <h2 id="tour-card-title"></h2>
+    <p id="tour-card-text"></p>
+    <div id="tour-card-figure" class="tour-figure" hidden></div>
+    <p id="tour-card-status" class="tour-card-status" hidden></p>
+    <div class="tour-card-actions"><button id="tour-back" class="quiet" type="button">Back</button><button id="tour-show" type="button">Show me</button><button id="tour-next" class="primary" type="button">Next</button></div>
+  </section>
   <div id="handoff" class="handoff" role="group" aria-labelledby="handoff-title" hidden>
     <div class="handoff-card"><strong id="handoff-title"></strong><p id="handoff-note"></p><button id="handoff-ready" class="primary" type="button"></button></div>
   </div>

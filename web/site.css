@@ -391,7 +391,7 @@ h2 { font-size: 1.125rem; margin: 0; }
 .pack-prompt:empty { display: none; }
 /* Nothing shows until the page knows its screen, so a load never flashes the wrong one. */
 html.booting body { visibility: hidden; }
-/* The heading depends on whether a daily pack is waiting. */
+/* The heading depends on whether a Bonus Pack is waiting. */
 .pack-shop:not(.settled) :is(h1, .pack-subtitle) { visibility: hidden; }
 .daily-next { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 @keyframes prompt-pulse { 50% { transform: scale(1.06); color: var(--secondary); } }

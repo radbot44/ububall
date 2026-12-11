@@ -162,7 +162,7 @@
     };
   })();
 
-  // Positions (% of rink width) and camera zoom for 3-ubu starter/daily packs vs 5-ubu regular packs.
+  // Positions (% of rink width) and camera zoom for 3-ubu signup/Bonus Packs vs 5-ubu regular packs.
   // Keeping x_0 * zoom >= 50 ensures the zoomed rink canvas always fills 100% of .rink-stage.
   const ubuPositions = count => count <= 3 ? [31, 50, 69] : [21, 35.5, 50, 64.5, 79];
   const ubuZoom = count => count <= 3 ? 1.85 : 2.4;
@@ -224,15 +224,17 @@
   });
   // Sounds need a page gesture first; packs dealt on page load, or while another screen is up, stay silent.
   const sound = (kind, name, opts) => { if (navigator.userActivation?.hasBeenActive && onMintShot()) window.ubuAudio?.[kind]?.(name, opts); };
-  // The signup and daily packs share one horizontal wrapper and open on the Mint stage.
+  // Bonus Packs (signup, tour and daily) share one horizontal wrapper and open on the Mint stage. The Mint's
+  // pack opens whichever kind is next when it is tapped; the home screen's is always the signup pack.
   function starterPack(id, kind, label, bindClick = true) {
+    const kindOf = typeof kind === 'function' ? kind : () => kind;
     const host = $(id);
     if (!host) return null;
     const button = host.querySelector('button'), canvas = button.querySelector('canvas');
     let scene = null;
     try { scene = createPackScene(canvas); scene.setStarter(label); } catch { canvas.hidden = true; button.textContent = label; }
     const view = { host, button, scene };
-    if (bindClick) button.addEventListener('click', () => openStarter(kind, view));
+    if (bindClick) button.addEventListener('click', () => { const now = kindOf(); if (now) void openStarter(now, view); });
     return view;
   }
   async function openStarter(kind, view) {
@@ -240,10 +242,10 @@
     if (pack) { revealIndex = Math.max(0, pack.seen - 1); void beginStageReveal({ freshlyOpened: false }); return; }
     busy = true; view.button.disabled = true; updatePackButton();
     $('pack-choices').hidden = true;
-    if (kind === 'signup') $('daily-pack').hidden = true;
+    if (kind === 'signup') $('bonus-pack').hidden = true;
     else if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
     view.host.hidden = false;
-    $('pack-title').textContent = kind === 'signup' ? 'Signup bonus' : 'Your daily pack';
+    $('pack-title').textContent = 'Your Bonus Pack';
     $('pack-subtitle').textContent = '';
     mintLights.setSpots([{ id: 'starter', x: 50, y: 50, r: 19, alpha: 1, color: '#ffecd2' }]);
     let persisted = false;
@@ -277,11 +279,16 @@
   function syncDaily() {
     syncMintStage();
   }
+  const bonusSubtitle = {
+    signup: 'For signing up. Tap it to crack it open!',
+    tour: 'For finishing the tour. Tap it to crack it open!',
+    daily: 'Today’s pack. Tap it to crack it open!'
+  };
   function syncMintStage() {
     packShop()?.classList.toggle('settled', Boolean(ubuStarter.known || pack || !session?.owner));
     if (!sessionChecked) return;
     if (!session?.owner) {
-      $('daily-pack').hidden = true;
+      $('bonus-pack').hidden = true;
       if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
       $('pack-choices').hidden = true;
       $('mint-ubus').hidden = true;
@@ -294,20 +301,20 @@
       return;
     }
     if (pendingSignupOpen) {
-      $('daily-pack').hidden = true;
+      $('bonus-pack').hidden = true;
       $('pack-choices').hidden = true;
       $('mint-ubus').hidden = true;
       $('mint-reveal').hidden = true;
       if ($('signup-stage-pack')) $('signup-stage-pack').hidden = false;
-      $('pack-title').textContent = 'Signup bonus';
-      $('pack-subtitle').textContent = 'Tap it to crack it open!';
+      $('pack-title').textContent = 'Your Bonus Pack';
+      $('pack-subtitle').textContent = bonusSubtitle.signup;
       mintLights.setSpots([{ id: 'starter', x: 50, y: 50, r: 19, alpha: 1, color: '#ffecd2' }]);
       return;
     }
     if (busy || revealOpen) return;
     if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
     if (pack) {
-      $('daily-pack').hidden = true;
+      $('bonus-pack').hidden = true;
       $('pack-choices').hidden = true;
       renderStageUbus();
       const xs = ubuPositions(pack.items.length);
@@ -323,17 +330,17 @@
     $('mint-ubus').hidden = true;
     $('mint-reveal').hidden = true;
     resetMintCamera({ immediate: true });
-    const daily = Boolean(ubuStarter.status?.daily);
-    $('daily-pack').hidden = !daily;
-    if (daily) {
+    const bonus = ubuStarter.bonus();
+    $('bonus-pack').hidden = !bonus;
+    if (bonus) {
       $('pack-choices').hidden = true;
-      $('pack-title').textContent = 'Your daily pack';
-      $('pack-subtitle').textContent = 'Tap it to crack it open!';
+      $('pack-title').textContent = 'Your Bonus Pack';
+      $('pack-subtitle').textContent = bonusSubtitle[bonus];
       status('', true);
       mintLights.setSpots([{ id: 'starter', x: 50, y: 50, r: 19, alpha: 1, color: '#ffecd2' }]);
       if (fadeNextChoices && !motionOff()) {
         fadeNextChoices = false;
-        $('daily-pack').animate([{ opacity: 0, scale: .9 }, { opacity: 1, scale: 1 }], { duration: 380, easing: 'ease-out' });
+        $('bonus-pack').animate([{ opacity: 0, scale: .9 }, { opacity: 1, scale: 1 }], { duration: 380, easing: 'ease-out' });
       }
       return;
     }
@@ -931,7 +938,7 @@
     const seq = ++revealSeq;
     revealOpen = true;
     $('pack-choices').hidden = true;
-    $('daily-pack').hidden = true;
+    $('bonus-pack').hidden = true;
     if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
     updatePackButton();
     renderStageUbus();
@@ -1930,7 +1937,7 @@
     offer = null;
   }
   async function loadChoices() {
-    if (busy || !session?.owner || pack || !ubuStarter.status || ubuStarter.status.daily) return;
+    if (busy || !session?.owner || pack || !ubuStarter.status || ubuStarter.bonus()) return;
     busy = true; dealFailed = false; updatePackButton();
     try {
       let request = localStorage.getItem(pendingKey);
@@ -2082,9 +2089,9 @@
     if (event.detail !== 'collection' && collectionViewerOpen) void closeCollectionViewer({ immediate: true });
   });
 
-  starterPack('daily-pack', 'daily', 'Daily pack');
-  const signupStageView = starterPack('signup-stage-pack', 'signup', 'Signup bonus');
-  const homeSignupView = starterPack('home-pack', 'signup', 'Signup bonus', false);
+  starterPack('bonus-pack', () => ubuStarter.bonus(), 'Bonus Pack');
+  const signupStageView = starterPack('signup-stage-pack', 'signup', 'Bonus Pack');
+  const homeSignupView = starterPack('home-pack', 'signup', 'Bonus Pack', false);
   homeSignupView?.button.addEventListener('click', async () => {
     if (busy) return;
     pendingSignupOpen = true;
@@ -2124,7 +2131,7 @@
     picking = false;
     busy = false;
     $('pack-choices').hidden = true;
-    $('daily-pack').hidden = true;
+    $('bonus-pack').hidden = true;
     if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
     $('mint-ubus').hidden = true;
     $('mint-ubus').replaceChildren();

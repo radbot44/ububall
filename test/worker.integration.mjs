@@ -105,10 +105,10 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await starter('daily', { ...headers, 'X-Ubu-CSRF': 'wrong' })).status, 403);
     assert.equal((await starter('bonus')).status, 400);
     const status = await (await fetch('/api/starter', { headers })).json();
-    assert.equal(status.signup, true); assert.equal(status.daily, true);
+    assert.equal(status.signup, true); assert.equal(status.daily, true); assert.equal(status.tour, true);
     assert.ok(status.seconds > 0 && status.seconds <= 86400);
     const blocked = await offer('first_request_0001');
-    assert.equal(blocked.status, 409); assert.match((await blocked.json()).error, /daily pack/);
+    assert.equal(blocked.status, 409); assert.match((await blocked.json()).error, /Bonus Pack/);
     const attempts = await Promise.all(Array.from({ length: 4 }, () => starter('daily')));
     const packs = await Promise.all(attempts.map(response => response.json()));
     for (const pack of packs) assert.deepEqual(pack, packs[0]);
