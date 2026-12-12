@@ -403,8 +403,9 @@
           const human = other !== null && (info.control === 'human' || teamOf(t, other).control === 'human');
           // Setup's preview has nothing to watch or play yet.
           const live = t === current, job = live ? running.get(key(at)) : null;
-          if (job) row.append(node('em', { textContent: job.watch ? 'Getting it ready' : 'Simming' }));
-          else if (live && other !== null && !human && T.currentRound(t) === r) row.append(node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at); } }));
+          // A match simming can be watched from the turn it has reached (decision 26).
+          if (job?.watch && !job.live?.turns.length) row.append(node('em', { textContent: 'Getting it ready' }));
+          else if (live && other !== null && !human && T.currentRound(t) === r) row.append(...(job ? [node('em', { textContent: 'Simming' })] : []),node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at); } }));
           else if (live && other !== null && human) row.append(node('em', { textContent: 'Up next' }));
         }
         games.push(row);
@@ -572,7 +573,9 @@
 
     // Back to the bracket after a match, with background sims still running.
     async function back() {
+      // A match left while watched is simming like any other now (Finish instantly includes it).
       watching = null;
+      for (const job of running.values()) if (job.shown) job.watch = false;
       if (!current) return resume();
       hooks.showBracket(true);
       await advance();
