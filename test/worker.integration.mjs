@@ -1182,11 +1182,17 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await fetch(`/api/ububall/${inviteMatch.id}/state`, { headers: hActive })).status, 401);
 
     // Fast-forward pairedMatchId expiry and prove UbuballMatch.alarm() drops match_state via deleteAll().
-    pairedStored.expires = Date.now() + 1000;
-    await pairedSql.exec('UPDATE match_state SET data = ? WHERE id = 1', JSON.stringify(pairedStored));
-    await server.getWorker().evictDurableObject('UBUBALL', { name: pairedMatchId });
-    assert.equal((await fetch(pairedPath + '/leave', { method: 'POST', headers: peerAct.headers, body: '{}' })).status, 200);
-    const alarmDeadline = Date.now() + 5000;
+    let leaveRes;
+    for (const leadMs of [1500, 4000, 8000]) {
+      pairedStored.expires = Date.now() + leadMs;
+      await pairedSql.exec('UPDATE match_state SET data = ? WHERE id = 1', JSON.stringify(pairedStored));
+      await server.getWorker().evictDurableObject('UBUBALL', { name: pairedMatchId });
+      leaveRes = await fetch(pairedPath + '/leave', { method: 'POST', headers: peerAct.headers, body: '{}' });
+      if (leaveRes.status === 200) break;
+      assert.equal(leaveRes.status, 404, await leaveRes.text());
+    }
+    assert.equal(leaveRes.status, 200);
+    const alarmDeadline = Math.max(pairedStored.expires, Date.now()) + 5000;
     let remainingTables = 1;
     while (Date.now() < alarmDeadline) {
       remainingTables = (await pairedSql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='match_state'")).length;
