@@ -3011,13 +3011,14 @@
   // ---- Tournaments (docs/tournaments.md): the Tournament side of this board, the bracket on the ice and its matches. ----
   let setupGame = localStorage.getItem('ububall-setup-game') === 'tournament' ? 'tournament' : 'match';
   const tournamentSetup = () => setupGame === 'tournament' && state.setupFor === 'cpu' && !board.inRoom();
-  // A tournament's rules: the rule cards' modes, three a side unless Custom sets a size of its own.
+  // A tournament's rules: the rule card's mode with the board's rink and goal target at the tournament's team
+  // size (the board holds it through `fixCount`), unless Custom sets a size of its own.
   function tournamentRules() {
     if (customOn()) {
       const rules = rulesEditor.rules(), counts = rules ? ububallMatch.rosterLayout(rules).counts : null;
       return rules && counts[0] !== counts[1] ? ububallRules.withRoster(rules, counts[0], counts[0]) : rules;
     }
-    return ububallRules.sized(chosenMode(), { left: 3, right: 3, size: ububallRules.rinkSizeFor(3), goals: board.goals() });
+    return board.rules(chosenMode());
   }
   // Teams a tournament entry can bring: your team now, then your saved teams.
   async function tournamentSources() {
@@ -3035,6 +3036,9 @@
     teamSize: () => tournamentRules() ? ububallMatch.rosterLayout(tournamentRules()).counts[0] : 3,
     rules: tournamentRules,
     sources: tournamentSources,
+    custom: () => customOn(),
+    // The Team size stepper: every side of the board takes that size, so the rink and goal target follow it.
+    teamSizeChanged(n) { board.fixCount(n); syncSetupLineup(); },
     openSetup: () => openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, state.roster),
     showBracket(on) {
       if (on) {
@@ -3053,8 +3057,9 @@
       }
     },
     // Where the ice sits in the rink's box, as fractions of it, with its corner radius.
+    // While setting up, the rink it is growing or shrinking to.
     ice() {
-      const rink = ububallMatch.physics(P, state.fieldView.rules).rink, f = rink.frame;
+      const rink = (isSetupShot() ? targetRinkFor(state.shot) : null) ?? state.fieldView.rinkOverride ?? ububallMatch.physics(P, state.fieldView.rules).rink, f = rink.frame;
       const width = rink.right - rink.left, height = rink.bottom - rink.top;
       return { left: (rink.left - f.x) / f.w, top: (rink.top - f.y) / f.h, width: width / f.w, height: height / f.h, rx: rink.corner / width, ry: rink.corner / height };
     },
@@ -3070,7 +3075,9 @@
     $('roster-dialog').dataset.game = on ? 'tournament' : 'match';
     $('tournament-setup').hidden = !on;
     $('tournament-trophies').hidden = !on;
+    board.fixCount(on ? tournaments.teamSize() : null);
     if (on) void tournaments.openSetup();
+    syncSetupLineup();
     startLabel();
   }
   $('kind-match').onclick = () => setSetupGame('match');
@@ -3159,6 +3166,7 @@
     if (customToggle.checked) rulesEditor.load(board.rules(chosenMode()));
     customBox.hidden = !customToggle.checked;
     syncSetupLineup();
+    if (tournamentSetup()) tournaments.renderSetup();
   });
   // The rink of rules being edited, with its kickoff spots (and interactive drag feedback).
   function drawRulesPreview(canvas, rules, meta = null) {

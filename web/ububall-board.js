@@ -39,7 +39,9 @@
     const trimRows = () => { for (const side of [0, 1]) shown[side] = inSide(side).reduce((last, s, n) => s.kind === 'off' ? last : n + 1, 1); };
     trimRows();
     // A room may still be waiting for someone on a side; its rink is sized as if they'd brought one ubu.
-    const sizedCounts = () => counts().map(count => room ? Math.max(1, count) : count);
+    // A tournament being set up fixes every side's size instead (ixCount).
+    let fixed = null;
+    const sizedCounts = () => fixed ? [fixed, fixed] : counts().map(count => room ? Math.max(1, count) : count);
     const fits = (mode, id) => {
       const [left, right] = sizedCounts();
       try { Rules.sized(mode, { left, right, size: id }); return true; } catch { return false; }
@@ -221,6 +223,7 @@
       },
       levels: () => [levelOf(0), levelOf(1)],
       brawn: side => brawns[side],
+      fixCount: n => { fixed = n || null; },
       friendSide: () => friend,
       // The first side with a player on it.
       homeSide: () => humans(0).length ? 0 : 1,

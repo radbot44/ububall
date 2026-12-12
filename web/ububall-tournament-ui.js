@@ -9,10 +9,13 @@
 
   function create({ $, node, gameUi, T, store, R, ubu, Rules, hooks }) {
     // ---- Setup: the player's teams and the tournament's settings, remembered on this device. ----
-    let setup = { size: 16, brain: 'medium', brawn: 'random', mode: 'instant', entries: [] };
+    // Team size: ubus a side, 1 to 8 as on the setup board (Custom rules set their own instead).
+    const TEAM_SIZES = [1, 2, 3, 4, 5, 6, 7, 8];
+    let setup = { size: 16, teamSize: 3, brain: 'medium', brawn: 'random', mode: 'instant', entries: [] };
     try {
       const saved = JSON.parse(localStorage.getItem(SETUP_KEY));
       if (T.SIZES.includes(saved?.size)) setup.size = saved.size;
+      if (TEAM_SIZES.includes(saved?.teamSize)) setup.teamSize = saved.teamSize;
       if (typeof saved?.brain === 'string') setup.brain = saved.brain;
       if (T.BRAWN[saved?.brawn]) setup.brawn = saved.brawn;
       if (T.MODES.includes(saved?.mode)) setup.mode = saved.mode;
@@ -38,11 +41,11 @@
       const name = await gameUi.ask({ title: 'Team name', input: { value: entry.name, maxLength: 40, label: 'Team name', random: () => T.teamNames(1, randomSeed(), taken())[0] } });
       if (name?.trim()) { entry.name = name.trim(); remember(); renderSetup(); }
     }
-    function stepper(label, list, value, set) {
+    function stepper(label, list, value, set, { off = false, shown = null } = {}) {
       const at = Math.max(0, list.findIndex(l => l.value === value));
-      const button = (icon, by, aria) => Object.assign(node('button', { type: 'button', disabled: !list[at + by], onclick: () => set(list[at + by].value) }, gameUi.icon(icon)), { ariaLabel: aria });
+      const button = (icon, by, aria) => Object.assign(node('button', { type: 'button', disabled: off || !list[at + by], onclick: () => set(list[at + by].value) }, gameUi.icon(icon)), { ariaLabel: aria });
       return node('div', { className: 'board-level' }, node('small', { className: 'board-level-name', textContent: label }),
-        button('chevron-left', -1, `Less ${label}`), node('span', { textContent: list[at].label }), button('chevron-right', 1, `More ${label}`));
+        button('chevron-left', -1, `Less ${label}`), node('span', { textContent: shown ?? list[at].label }), button('chevron-right', 1, `More ${label}`));
     }
     function choices(label, list, value, set) {
       return node('div', { className: 't-choice' }, node('small', { className: 'board-level-name', textContent: label }),
@@ -86,6 +89,9 @@
         node('div', { className: 't-settings' },
           node('div', { className: 'board-title' }, node('strong', { textContent: 'Tournament' })),
           choices('Teams', T.SIZES.map(n => ({ value: n, label: String(n) })), setup.size, value => { setup.size = value; setup.entries.length = Math.min(setup.entries.length, value); remember(); renderSetup(); }),
+          stepper('Team size', TEAM_SIZES.map(n => ({ value: n, label: `${n} a side` })), setup.teamSize,
+            value => { setup.teamSize = value; remember(); hooks.teamSizeChanged(value); renderSetup(); },
+            hooks.custom() ? { off: true, shown: `${hooks.teamSize()} a side · Custom` } : {}),
           stepper('Brain', hooks.levels(), setup.brain, set('brain')),
           stepper('Brawn', Object.entries(T.BRAWN).map(([value, b]) => ({ value, label: b.label })), setup.brawn, set('brawn')),
           choices('CPU matches', MODES, setup.mode, set('mode'))));
@@ -299,8 +305,9 @@
     }
     // Sizes the bracket to its box in pixels. Only the first round sits directly above or below the
     // next; later rounds never share a column, so each steps in by a part of a stack, not a whole one.
-    function measure(R, s) {
-      const h = 1.8 * s + 6, gap = Math.max(8, s * .5);
+    const peekOf = count => count > 3 ? .3 : .4;
+    function measure(R, s, count) {
+      const h = s * (1 + peekOf(count) * (count - 1)) + 6, gap = Math.max(8, s * .5);
       const y = [h / 2, h / 2 + h + gap];
       for (let k = 2; k <= R - 2; k++) y.push(y[k - 1] + h * .62);
       y.length = R - 1;
@@ -308,6 +315,7 @@
       return { h, y, champ, middle, half: y[R - 2] + h / 2, total: 2 * (y[R - 2] + h / 2 + middle) + champ };
     }
     function fitBracket(box, tree, parts, R, cols) {
+      const count = parts.count;
       // On the ice, the outermost stacks stay clear of its round corners.
       const corner = Math.min(box.clientWidth * (box._ice?.rx ?? 0), box.clientHeight * (box._ice?.ry ?? 0));
       const padX = Math.max(6, corner * .3), padY = Math.max(6, corner * .22);
@@ -317,20 +325,21 @@
         // A phone's ice is too small for a whole bracket: the ubus stay readable and the bracket scrolls on the ice.
         W = Math.max(W, cols * 28);
         s = Math.min(W / cols * .92 - 6, 22);
-        H = Math.max(H, measure(R, s).total);
+        H = Math.max(H, measure(R, s, count).total);
       } else {
         let lo = 4, hi = Math.min(48, W / cols * .92 - 6);
-        if (measure(R, hi).total <= H) lo = hi;
-        else for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (measure(R, mid).total <= H) lo = mid; else hi = mid; }
+        if (measure(R, hi, count).total <= H) lo = hi;
+        else for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (measure(R, mid, count).total <= H) lo = mid; else hi = mid; }
         s = lo;
       }
-      const m = measure(R, s);
+      const m = measure(R, s, count);
       // Spare height spreads the rounds out rather than leaving a gap in the middle.
       const room = H / 2 - m.champ / 2 - m.middle, spread = m.half > m.h ? Math.max(1, (room - m.h) / (m.half - m.h)) : 1;
       const yTop = k => m.h / 2 + (m.y[Math.min(k, R - 2)] - m.h / 2) * spread;
       const at = n => [padX + n.x * W, padY + (n.h ? H - yTop(n.k) : yTop(n.k))];
       tree.style.width = `${W + padX * 2}px`; tree.style.height = `${H + padY * 2}px`;
       tree.style.setProperty('--s', `${s}px`);
+      tree.style.setProperty('--peek', peekOf(count));
       const mid = padY + H / 2;
       for (const { n, el, path } of parts) {
         const [x, y] = at(n);
@@ -446,7 +455,7 @@
         centre.append(champ);
       } else centre.append(node('span', { className: 't-trophy-slot' }, gameUi.icon('trophy')));
       tree.append(centre);
-      parts.centre = centre; parts.svg = svg;
+      parts.centre = centre; parts.svg = svg; parts.count = t.teams[0].team.length;
       box.replaceChildren(tree);
       const fit = () => fitBracket(box, tree, parts, R, cols);
       fit();
@@ -548,6 +557,7 @@
 
     return {
       openSetup, renderSetup, preview, start,
+      teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
       drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded,
       active: () => current,
