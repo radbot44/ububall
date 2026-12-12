@@ -60,12 +60,20 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ hasNeuralWeights: Boolean(found), model: found?.file ?? null });
       return;
     }
+    const physics = typeof ububallPhysics === 'object' && ububallPhysics ? ububallPhysics : ububallCPU.physics;
+    const targetState = data.advance
+      ? ububallMatch.advanceTurnState(physics, data.state, data.advance.plans, data.advance.skaters)
+      : data.state;
+    if (!targetState) {
+      self.postMessage({ result: { ended: true } });
+      return;
+    }
     let config = data.config, modelFile = null;
     if ((config?.level === 'ballistic' || config?.nn) && !config.nnModel) {
-      const found = await loadNeuralModel(data.state.rules);
+      const found = await loadNeuralModel(targetState.rules);
       if (found) { config = { ...config, nnModel: found.model }; modelFile = found.file; }
     }
-    const result = ububallCPU.plan(data.state, data.team ?? 1, config);
+    const result = ububallCPU.plan(targetState, data.team ?? 1, config);
     if (modelFile && result.diagnostics?.nn) result.diagnostics.model = modelFile;
     self.postMessage({ result });
   } catch (error) {

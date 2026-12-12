@@ -558,6 +558,9 @@
   }
   function prepareCPU(initialPlans = null) { return cpuTurnPlanner.prepareCPU(initialPlans); }
   const planTeammates = () => cpuTurnPlanner.planTeammates();
+  const preplanNextTurn = turnPlans => cpuTurnPlanner.preplanNextTurn(turnPlans);
+  const preplanKickoff = () => cpuTurnPlanner.preplanKickoff();
+  const cancelPreplan = () => cpuTurnPlanner.cancelPreplan();
   // Big announcements over the rink. The promise settles once the banner has gone, or as soon as
   // another banner replaces it.
   let planBanner = Promise.resolve();
@@ -1898,6 +1901,7 @@
     const layout = matchLayout();
     // Every player's plans, in skater order; a human arms a super on its shown body.
     const turnPlans = ububallMatch.validatePlans(state.plans.slice(0, layout.skaters).map((p, i) => ({ ...p, superArm: Boolean((ownsUbu(i) && state.fieldView.bodies[i]?.superArm) || p.superArm) })), layout.skaters);
+    preplanNextTurn(turnPlans);
     if (revealsLaunch(turnPlans)) {
       await revealPlans(turnPlans);
       if (generation !== state.cpuGeneration || state.phase !== 'reveal' || state.online?.active) return;
@@ -4015,7 +4019,7 @@
     enterMatch, exitMatchMode, finishCpuMatch, matchInProgress, ownTeamReady, adoptAccountTeam, startCpuMatch,
     startDemo, stopDemo, closeFirstTurnGuide, openFoulInfo, closeFoulInfo, beginHandoff, stepPostGoalFrame, runPlaybackTicks,
     stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer, endReplay,
-    prepareCPU, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
+    prepareCPU, preplanNextTurn, preplanKickoff, cancelPreplan, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
     beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
     setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, sideName, sideHas, sideWins, sideScores, showTeamLabels, ubuCount, warningAt,
     placeFinger, hideFinger, toggleGuard, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,

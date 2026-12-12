@@ -45,7 +45,7 @@
           } catch { failed(); }
         });
       },
-      plan(state, config, team = 1) {
+      plan(state, config, team = 1, advance = null) {
         cancel();
         return new Promise(resolve => {
           let worker, timer, done = false;
@@ -70,12 +70,13 @@
           try {
             const snapshot = structuredClone(state);
             for (const b of snapshot.bodies) b.superArm = false;
+            const nextAdvance = advance ? structuredClone(advance) : null;
             worker = idle || makeWorker(); idle = null;
             worker.onmessage = ({ data }) => data?.result ? finish(data.result, true) : failed();
             worker.onerror = failed;
             worker.onmessageerror = failed;
             timer = setTimeout(failed, TIMEOUT_MS);
-            worker.postMessage({ state: snapshot, config, team });
+            worker.postMessage(nextAdvance ? { state: snapshot, config, team, advance: nextAdvance } : { state: snapshot, config, team });
           } catch { failed(); }
         });
       }
