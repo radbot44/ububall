@@ -1182,10 +1182,10 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await fetch(`/api/ububall/${inviteMatch.id}/state`, { headers: hActive })).status, 401);
 
     // Fast-forward pairedMatchId expiry and prove UbuballMatch.alarm() drops match_state via deleteAll().
-    pairedStored.expires = Date.now() + 60;
+    pairedStored.expires = Date.now() + 1000;
     await pairedSql.exec('UPDATE match_state SET data = ? WHERE id = 1', JSON.stringify(pairedStored));
     await server.getWorker().evictDurableObject('UBUBALL', { name: pairedMatchId });
-    await fetch(pairedPath + '/leave', { method: 'POST', headers: peerAct.headers, body: '{}' });
+    assert.equal((await fetch(pairedPath + '/leave', { method: 'POST', headers: peerAct.headers, body: '{}' })).status, 200);
     const alarmDeadline = Date.now() + 5000;
     let remainingTables = 1;
     while (Date.now() < alarmDeadline) {
