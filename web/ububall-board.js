@@ -8,9 +8,9 @@
   const freshSlots = () => Array.from({ length: SLOTS * 2 }, (_, i) => i < 3 ? 'you' : i >= SLOTS && i < SLOTS + 3 ? 'cpu' : 'off');
   const sideOf = i => i < SLOTS ? 0 : 1;
   const sideSlots = (list, side) => list.slice(side * SLOTS, (side + 1) * SLOTS);
-  // Each side fields an ubu, someone plays, and with a friend here each of you has a side.
+  // Each side fields an ubu, and with a friend here each of you has a side (all-CPU exhibition matches are allowed).
   const legal = (list, friend) => [0, 1].every(side => sideSlots(list, side).some(kind => kind !== 'off')) &&
-    (friend == null ? list.includes('you') : [0, 1].every(side => sideSlots(list, side).includes('you')));
+    (friend == null || [0, 1].every(side => sideSlots(list, side).includes('you')));
   function create({ $, node, gameUi, Rules, hooks }) {
     let slots = freshSlots(), levels = ['medium', 'medium'], brawns = ['random', 'random'], friend = null, seeded = false;
     const choice = { size: 'auto', target: null };
@@ -225,8 +225,8 @@
       brawn: side => brawns[side],
       fixCount: n => { fixed = n || null; },
       friendSide: () => friend,
-      // The first side with a player on it.
-      homeSide: () => humans(0).length ? 0 : 1,
+      // The first side with a player on it (Saffron when all slots are CPU).
+      homeSide: () => humans(0).length || !humans(1).length ? 0 : 1,
       // A first visit takes the CPU level last played; later ones keep their own.
       open(level) {
         if (!seeded && level) levels = [level, level];
@@ -250,5 +250,5 @@
       remember() { if (room) return; try { localStorage.setItem(KEY, JSON.stringify({ slots, levels, brawns, friend, size: choice.size, target: choice.target })); } catch {} }
     };
   }
-  root.ububallBoard = { create };
+  if (typeof module === 'object' && module.exports) module.exports = { create }; else root.ububallBoard = { create };
 })(globalThis);

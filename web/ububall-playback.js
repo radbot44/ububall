@@ -50,12 +50,19 @@
   }
   // The plans shown on the rink and in previews: the planner's own; everyone else's stay unseen.
   const visiblePlans = state => (state.plans || []).map((p, i) => ownsUbu(state, i) ? p : undefined);
-  // A side's scoreboard name: You for the only human here, CPU, or the player's (or the side's) own name.
+  const isCpuSpectateState = state => Boolean(
+    !state.demo && !state.online?.active && !state.theater && !state.tourTurn &&
+    Array.isArray(state.players) && state.players.length > 0 && state.players.every(p => p.kind === 'cpu')
+  );
+  // A side's scoreboard name: You for the only human here, CPU against a human, or the side's own name.
   function teamLabel(state, team) {
     const p = (state.players || []).find(q => q.team === team);
     // A tournament match shows its teams' names (docs/tournaments.md).
     if (state.tournamentMatch && p?.name) return p.name;
-    if (p?.kind === 'cpu') return 'CPU';
+    if (p?.kind === 'cpu') {
+      if ((state.players || []).some(q => q.kind === 'human')) return 'CPU';
+      return p.name || (team ? 'Amethyst' : 'Saffron');
+    }
     if (p?.kind === 'human' && state.players.filter(q => q.kind === 'human').length === 1) return 'You';
     return p?.name || (team ? 'Amethyst' : 'Saffron');
   }
@@ -1065,7 +1072,7 @@
         setHidden($('online-forfeit'), hideForfeit);
         return;
       }
-      const hideClock = !blitz || state.phase !== 'plan';
+      const hideClock = !blitz || state.phase !== 'plan' || isCpuSpectateState(state);
       setHidden(clock, hideClock);
       const left = hideClock ? 0 : Math.max(0, state.planDeadline - (state.planPausedAt ?? getPerf()?.now?.() ?? 0));
       if (!hideClock && clock) {
@@ -1144,7 +1151,7 @@
           fn('startGoalReplay')();
         }
       } else {
-        if (active && !state.tourClockHeld && fn('blitzMode')() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
+        if (active && !state.tourClockHeld && !isCpuSpectateState(state) && fn('blitzMode')() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
         if (state.goalReplayAt) {
           if (active) state.goalReplayDelayMs -= delta * 1000;
           if (active && state.goalReplayDelayMs <= 0) {
@@ -1333,7 +1340,16 @@
     // A CPU sharing a side with people plans once they have locked, around their moves; others plan at the turn's start.
     const hasHumanTeammate = cpu => (state.players || []).some(p => p.kind === 'human' && p.team === cpu.team);
     const soloSignature = solo => solo.map(c => `${c.team}:${c.level || ''}:${c.indices.join(',')}`).join('|');
-    const seedForTurn = turn => (((typeof state.cpuMatchSeed === 'number' ? state.cpuMatchSeed : 0) ^ Math.imul(turn, 2654435761)) >>> 0);
+    const seedForTeamTurn = (turn, team) => (
+      (((typeof state.cpuMatchSeed === 'number' ? state.cpuMatchSeed : 0) ^ Math.imul(turn, 2654435761)) ^
+        Math.imul(team + 1, 0x85ebca6b)) >>> 0
+    );
+    const teamConfig = (config, team, level, extra = null) => ({
+      level: level || config.level,
+      seed: seedForTeamTurn(config.turn ?? state.turn, team),
+      ...(config.history !== undefined ? { history: config.history } : {}),
+      ...(extra || {})
+    });
     const activeLevel = () => state.demo ? (state.demoLevels || ['medium', 'hard'])[1] : state.cpuLevel;
 
     function buildHistory(L, pendingTurn = null) {
@@ -1395,7 +1411,7 @@
           roundTurns: state.roundTurns,
           play: ububallMatch.newPlay(state.play, L.skaters)
         },
-        config: { level: activeLevel(), seed: seedForTurn(turn), history: buildHistory(L, pendingTurn) }
+        config: { level: activeLevel(), turn, seed: seedForTeamTurn(turn, 1), history: buildHistory(L, pendingTurn) }
       };
     }
 
@@ -1429,7 +1445,7 @@
           entry.cancelled = true;
           return;
         }
-        return state.cpuClient.plan(snapshot, level ? { ...config, level } : config, team, advance).then(result => {
+        return state.cpuClient.plan(snapshot, teamConfig(config, team, level), team, advance).then(result => {
           const curGen = entry.adoptedGeneration ?? entry.sourceGeneration;
           if ((entry.adoptedGeneration === null && preplan !== entry) || (state.cpuGeneration || 0) !== curGen || state.online?.active || !result) {
             entry.cancelled = true;
@@ -1499,7 +1515,7 @@
         roundTurns: 0,
         play: ububallMatch.newPlay(null, L.skaters)
       };
-      const config = { level: activeLevel(), seed: seedForTurn(nextTurn), history: buildHistory(L) };
+      const config = { level: activeLevel(), turn: nextTurn, seed: seedForTeamTurn(nextTurn, 1), history: buildHistory(L) };
       startPreplan(nextTurn, snapshot, config, null);
     }
 
@@ -1599,7 +1615,7 @@
         activeMateEntries.set(entry.team, entry);
         entry.promise = state.cpuClient.plan(
           snapshot,
-          { ...config, ...(target.level ? { level: target.level } : {}), fixed: target.fixed },
+          teamConfig(config, entry.team, target.level, { fixed: target.fixed }),
           entry.team
         ).then(result => {
           if (entry.cancelled || generation !== state.cpuGeneration || state.online?.active || !result || result.error) {
@@ -1658,7 +1674,7 @@
             return;
           }
         }
-        const result = await state.cpuClient.plan(snapshot, { ...config, ...(level ? { level } : {}), fixed }, team);
+        const result = await state.cpuClient.plan(snapshot, teamConfig(config, team, level, { fixed }), team);
         if (generation !== state.cpuGeneration || state.online?.active || !result) return;
         if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
         for (const i of indices) state.plans[i] = result.plans[i - start];
@@ -1734,7 +1750,7 @@
       let searched = 0;
       state.cpuReady = Promise.resolve().then(() => Promise.all(solo.map(({ team, indices, level }) => {
         if (generation !== state.cpuGeneration || state.online?.active) return;
-        return state.cpuClient.plan(snapshot, level ? { ...config, level } : config, team).then(result => {
+        return state.cpuClient.plan(snapshot, teamConfig(config, team, level), team).then(result => {
           if (generation !== state.cpuGeneration || !result || state.online?.active) return;
           if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
           const start = team ? L.counts[0] : 0;
@@ -1757,7 +1773,7 @@
     const control = $('field-spin');
     if (!control) return;
     if (control.hidden) control.hidden = false;
-    const visible = state.shot === 'match' && !state.cameraMove && state.phase === 'plan' && state.drag === null && Boolean(state.spinSlider);
+    const visible = state.shot === 'match' && !state.cameraMove && state.phase === 'plan' && !isCpuSpectateState(state) && state.drag === null && Boolean(state.spinSlider);
     const vis = visible ? 'visible' : 'hidden';
     if (control._lastVis !== vis) { control._lastVis = vis; control.style.visibility = vis; }
     const nextInert = !visible;
@@ -2233,6 +2249,7 @@
       const segments = (state.playSegments || []).filter(s => s.ticks);
       if (!segments.length || (state.online?.active && state.online.state?.phase !== 'resolving')) {
         if (!state.online?.active && state.phase === 'over') fn('openSummary')();
+        else if (!state.online?.active && state.phase === 'goal' && isCpuSpectateState(state) && !$('pause-menu')?.open && state.shot === 'match') $('launch')?.click?.();
         return;
       }
       endGoalReplay();
@@ -2259,6 +2276,17 @@
       if (clockNow < (state.hitStopUntil || 0)) { fn('draw')(); return; }
       const now = getPerf()?.now?.() ?? 0;
       if (state.online?.active ? (r.doneAt && now >= r.doneAt) : (r.doneHoldMs > 0 && (r.doneHoldMs -= delta * 1000) <= 0)) {
+        if (!state.online?.active && isCpuSpectateState(state) && !$('pause-menu')?.open && state.shot === 'match') {
+          if (state.phase === 'over') {
+            endGoalReplay();
+            fn('stopFanfare')();
+            fn('gameAudio')()?.stop?.();
+            fn('openSummary')();
+          } else {
+            $('launch')?.click?.();
+          }
+          return;
+        }
         restartGoalReplay();
         fn('draw')();
         return;
@@ -2468,15 +2496,16 @@
           // Every skater's plan; a human's armed super is on its shown body.
           plans: launchState ? null : (Array.isArray(state.plans) ? state.plans.map((p, i) => p ? ({ angle: p.angle, power: p.power, spin: p.spin || 0, superArm: Boolean((ownsUbu(state, i) && viewBodies[i]?.superArm) || p.superArm), guard: Boolean(p.guard) }) : null) : null),
           cpuDone: launchState ? false : Boolean(state.cpuDone),
+          cpuMatchSeed: state.cpuMatchSeed,
           recording: state.recording || null,
           // A tournament match finds its bracket again after a reload.
-          tournament: state.tournamentMatch && !state.tournamentMatch.done ? { id: state.tournamentMatch.id, at: state.tournamentMatch.at } : null
+          tournament: state.tournamentMatch && !state.tournamentMatch.done ? { id: state.tournamentMatch.id, at: state.tournamentMatch.at, watched: Boolean(state.tournamentMatch.watched) } : null
         };
         getStorage()?.setItem?.('ububall-active-match', JSON.stringify(data));
       } catch {}
     }
 
-    function kickoff(isNewMatch = false) {
+    function kickoff(isNewMatch = false, matchSeed = null) {
       const P = getP(), ububallMatch = getMatch();
       const rules = state.fieldView.rules;
       const L = layoutOf(rules);
@@ -2494,7 +2523,7 @@
         state.matchOvertime = null;
         state.tally = ububallMatch.newTally(L.skaters);
         fn('closeSummary')();
-        state.cpuMatchSeed = (Math.random() * 0x100000000) >>> 0;
+        state.cpuMatchSeed = (matchSeed != null ? matchSeed : Math.random() * 0x100000000) >>> 0;
       }
       const oldBodies = state.authoritativeBodies || state.simBodies;
       state.authoritativeBodies = null;
@@ -2556,13 +2585,14 @@
         state.fieldView.entries = saved.teamEntries.map(restoreFn);
         state.otherTeam = side ? state.fieldView.entries.slice(0, L.counts[0]) : state.fieldView.entries.slice(L.counts[0], L.skaters);
         setPlayers(state, players, L.counts[0], L.skaters, saved.players ? saved.planner ?? null : undefined);
+        state.cpuMatchSeed = Number.isInteger(saved.cpuMatchSeed) ? (saved.cpuMatchSeed >>> 0) : ((Math.random() * 0x100000000) >>> 0);
         state.hotseat = new Set(players.filter(p => p.kind === 'human').map(p => p.id)).size > 1;
-        state.mixed = players.some(p => p.only) ? { players,
+        state.mixed = (players.some(p => p.only) || Array.isArray(saved.mixedHome)) ? { players,
           home: Array.isArray(saved.mixedHome) ? saved.mixedHome.map(restoreFn) : [] } : null;
         state.hotseatNames = state.hotseat ? [0, 1].map(team => players.find(p => p.team === team && p.kind === 'human')?.name) : null;
         state.locked = Array.isArray(saved.locked) ? saved.locked.filter(id => players.some(p => p.id === id)) : [];
         state.tournamentMatch = Number.isInteger(saved.tournament?.id) && Number.isInteger(saved.tournament.at?.round) && Number.isInteger(saved.tournament.at?.index)
-          ? { id: saved.tournament.id, at: { round: saved.tournament.at.round, index: saved.tournament.at.index }, recording: null } : null;
+          ? { id: saved.tournament.id, at: { round: saved.tournament.at.round, index: saved.tournament.at.index }, watched: Boolean(saved.tournament.watched), recording: null } : null;
         fn('showTeamLabels')();
         const normalStats = fn('normalStats');
         const classic = Boolean(fn('classicMode')());
@@ -2639,7 +2669,7 @@
           } else {
             fn('prepareCPU')(fullPlans);
           }
-          fn('say')(plannerIndices(state).length === 1 ? 'Plan your next launch.' : 'Plan your next launches.');
+          fn('say')(isCpuSpectateState(state) ? `${teamLabel(state, 0)} vs ${teamLabel(state, 1)} · CPU planning…` : plannerIndices(state).length === 1 ? 'Plan your next launch.' : 'Plan your next launches.');
           // Hot-seat reopens behind the hand-over screen, so whoever holds the device now sees no plans.
           if (state.hotseat) fn('beginHandoff')(state.planner);
         }
@@ -2653,7 +2683,7 @@
     }
 
     // A rematch passes the finished match's rules and side; otherwise they come from the match settings.
-    function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null, rules = null, side: keepSide = null } = {}) {
+    function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null, rules = null, side: keepSide = null, seed = null } = {}) {
       const ububallReplay = getReplayMod();
       fn('clearReplayViewer')();
       state.authoritativeBodies = null;
@@ -2683,7 +2713,7 @@
       state.fieldView.entries = side ? [...state.otherTeam, ...state.roster] : [...state.roster, ...state.otherTeam];
       const normalStats = fn('normalStats');
       state.stats = state.fieldView.entries.map(entry => getMatch().equalStats(state.fieldView.rules) ? normalStats() : { ...(entry.model.stats || normalStats()) });
-      state.fieldView.bodies = kickoff(true);
+      state.fieldView.bodies = kickoff(true, seed);
       setPlayers(state, state.demo ? [{ id: 'saffron', kind: 'demo', team: 0 }, { id: 'cpu', kind: 'cpu', team: 1 }] : mixed ? mixed.players : hotseat ? hotseatPlayers(state.hotseatNames) : cpuMatchPlayers(side), L.counts[0], L.skaters, state.demo ? 'saffron' : undefined);
       state.locked = [];
       if (!state.demo) fn('showTeamLabels')();
@@ -2705,7 +2735,7 @@
         fn('resetPlans')();
       }
       if (active) saveActiveMatch();
-      fn('say')('Drag from an ubu toward your target to aim. Drag its arrowhead to adjust power and direction.');
+      fn('say')(isCpuSpectateState(state) ? `${teamLabel(state, 0)} vs ${teamLabel(state, 1)} · CPU planning…` : 'Drag from an ubu toward your target to aim. Drag its arrowhead to adjust power and direction.');
       fn('draw')();
       if (playJingle) fn('gameAudio')()?.playGameStart?.();
     }
@@ -2766,8 +2796,8 @@
         const callText = fn('callText')(call.label, scorerName) || '';
         const honourText = outcome.ended && outcome.winner !== null ? fn('honourText')(outcome.winner) || '' : '';
         fn('say')(state.phase === 'over'
-          ? `${outcome.winner === null ? 'Draw.' : fn('sideWins')(outcome.winner, '.')} ${callText}${honourText} Tap the replay for results.`
-          : `${fn('sideScores')(goal)} ${callText} Ready for the next kickoff.`
+          ? `${outcome.winner === null ? 'Draw.' : fn('sideWins')(outcome.winner, '.') } ${callText}${honourText}${isCpuSpectateState(state) ? '' : ' Tap the replay for results.'}`
+          : `${fn('sideScores')(goal)} ${callText} ${isCpuSpectateState(state) ? 'Next kickoff coming up…' : 'Ready for the next kickoff.'}`
         );
         fn('loopFanfare')(scorer?.voice);
         fn('sync')();
@@ -2786,7 +2816,9 @@
         state.turn++; state.phase = 'plan'; fn('resetPlans')(true);
         saveActiveMatch();
         const ft = fn('foulText')();
-        fn('say')(ft || (fn('pulseMode')() && !P.settled(state.simBodies) ? 'Pulse paused. Adjust your launches or guard to brake.' : 'Field settled. Plan your next three launches.'));
+        fn('say')(ft || (isCpuSpectateState(state)
+          ? (fn('pulseMode')() && !P.settled(state.simBodies) ? 'Pulse paused · CPU planning…' : 'Field settled · CPU planning…')
+          : (fn('pulseMode')() && !P.settled(state.simBodies) ? 'Pulse paused. Adjust your launches or guard to brake.' : 'Field settled. Plan your next three launches.')));
       }
       fn('draw')();
     }
@@ -4804,9 +4836,11 @@
       if (state.fieldView) state.fieldView.castHidden = false;
       getRinkWrap()?.classList?.remove?.('cast-away');
       setShot(next);
+      if (next === 'match') fn('resumeCpuSpectate')?.();
     }
 
     function exitMatchMode() {
+      fn('cancelAutoCpuTurn')?.();
       state.leaveTour?.();
       closeFirstTurnGuide();
       closeFoulInfo();
@@ -4847,15 +4881,16 @@
 
     function openPause() {
       const inReplay = Boolean(state.theater), live = Boolean(state.theater?.live);
+      const cpuWatch = !inReplay && isCpuSpectateState(state), tournament = Boolean(state.tournamentMatch);
       const pm = $('pause-menu');
       if (!pm) return;
-      // A tournament match watched live (docs/tournaments.md, decision 26) leaves for its bracket.
-      $('pause-title').textContent = live ? 'Live match' : inReplay ? 'Replay' : state.online?.spectating ? 'Watching' : state.online?.active ? state.online.state.matchKind === 'online' ? 'Online match' : 'Friend match' : state.hotseat ? 'Hot-seat match' : 'CPU match';
-      $('pause-resume').textContent = live ? 'Resume watching' : inReplay ? 'Resume replay' : state.online?.spectating ? 'Resume watching' : state.online?.active || state.hotseat ? 'Resume match' : 'Resume CPU match';
+      // A tournament match (played or watched) leaves for its bracket.
+      $('pause-title').textContent = live ? 'Live match' : inReplay ? 'Replay' : (state.online?.spectating || cpuWatch) ? 'Watching' : state.online?.active ? state.online.state.matchKind === 'online' ? 'Online match' : 'Friend match' : state.hotseat ? 'Hot-seat match' : 'CPU match';
+      $('pause-resume').textContent = (live || state.online?.spectating || cpuWatch) ? 'Resume watching' : inReplay ? 'Resume replay' : state.online?.active || state.hotseat ? 'Resume match' : 'Resume CPU match';
       $('pause-end-match').hidden = inReplay || state.online?.spectating || !(state.online?.active || matchInProgress());
-      $('pause-leave').textContent = live ? 'Back to bracket' : inReplay ? 'Exit replay' : state.inDiscord ? 'Back to lobby' : 'Back to home';
+      $('pause-leave').textContent = (live || tournament) ? 'Back to bracket' : inReplay ? 'Exit replay' : state.inDiscord ? 'Back to lobby' : 'Back to home';
       $('pause-restart').disabled = Boolean($('new-match')?.disabled);
-      $('pause-restart').hidden = Boolean(state.online?.active) || live;
+      $('pause-restart').hidden = Boolean(state.online?.active) || live || tournament;
       if (state.inDiscord) {
         pm.classList.add('has-activity-lobby');
         const pl = $('pause-lobby');
@@ -4872,6 +4907,7 @@
     pauseMenuEl?.addEventListener?.('close', () => {
       if (state.inDiscord && !pauseMenuEl.open) getDoc()?.querySelector?.('.play-home')?.prepend?.($('activity-play'));
       state.online?.contextChanged?.();
+      fn('resumeCpuSpectate')?.();
     });
 
     function finishCpuMatch() {
@@ -5072,6 +5108,7 @@
     hotseatPlayers,
     boardPlayers,
     planningOrder,
+    isCpuSpectateState,
     teamLabel,
     setPlayers,
     ownsUbu,

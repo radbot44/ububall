@@ -1122,6 +1122,13 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
 }
 .online-match-actions:not(:has(> :not([hidden]))) { display: none; }
 .online-match-actions button { flex: none; }
+.cpu-watch-actions {
+  grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: .5rem;
+  min-width: 0; white-space: nowrap;
+}
+.cpu-watch-actions:not(:has(> :not([hidden]))) { display: none; }
+.cpu-watch-actions button { display: inline-flex; align-items: center; gap: .375rem; flex: none; }
+.cpu-watch-actions .icon { width: 1rem; height: 1rem; }
 .stadium-super-btn {
   display: inline-flex;
   justify-content: center;
@@ -2092,6 +2099,9 @@ body:is([data-shot="match"], [data-shot="replay"]) .shot-buttons button { font-s
 body[data-shot="replay"] .replay-bar { display: grid; grid-column: 1 / -1; }
 body[data-shot="replay"] .stadium-actions { grid-template-columns: minmax(0, 1fr); }
 body[data-shot="replay"] .stadium-actions > :not(.replay-bar), body[data-shot="replay"] #field-spin { display: none !important; }
+body[data-cpu-watch][data-shot="match"] .stadium-actions { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+body[data-cpu-watch][data-shot="match"] .stadium-actions > :is(.shot-controls, .stadium-super-controls),
+body[data-cpu-watch][data-shot="match"] #field-spin { display: none !important; }
 .replay-track { position: relative; padding-top: .875rem; }
 #replay-seek { display: block; width: 100%; margin: 0; accent-color: var(--primary); }
 .replay-marks { position: absolute; top: 0; left: .5rem; right: .5rem; height: .75rem; }

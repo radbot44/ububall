@@ -190,9 +190,15 @@
       // With your teams in, each round starts by itself; after that (or with none), one round per tap.
       if (t.champion === null && (T.humansAlive(t).length || step)) {
         if (t.mode === 'instant') {
-          const before = new Set(T.pending(t).map(key));
+          const pendingBefore = T.pending(t);
+          const before = new Set(pendingBefore.map(key));
           T.quickRound(t);
-          for (const k of before) if (!T.pending(t).some(at => key(at) === k)) fresh.add(k);
+          for (const at of pendingBefore) {
+            if (!T.pending(t).some(p => key(p) === key(at))) {
+              hooks.dropMatch?.(t, at);
+              fresh.add(key(at));
+            }
+          }
           if (before.size) await save();
         } else startReal();
       }
@@ -345,6 +351,7 @@
         }
         const t = current;
         if (!t || t.id !== job.tournament) return;
+        hooks.dropMatch?.(t, job.at);
         if (data.error || !data.result || data.result.capped) {
           T.quick(t, job.at);
         } else {
@@ -377,7 +384,7 @@
           running.delete(key(job.at));
           softStopJob(job);
         }
-        for (const { at } of left) if (!current.rounds[at.round][at.index].result) { T.quick(current, at); fresh.add(key(at)); }
+        for (const { at } of left) if (!current.rounds[at.round][at.index].result) { hooks.dropMatch?.(current, at); T.quick(current, at); fresh.add(key(at)); }
         await save();
         await advance();
       } finally {
@@ -387,6 +394,7 @@
     }
     async function simToEnd() {
       stopReal();
+      for (const at of T.pending(current)) hooks.dropMatch?.(current, at);
       T.quickToEnd(current);
       await save();
       render();
@@ -394,29 +402,42 @@
 
     // A person's match: played on the rink. The page calls back with the result when it ends.
     function play(at) { hooks.startMatch(current, at, T.matchSetup(current, at)); }
-    async function matchEnded(tournamentId, at, { scores, winner }, recording) {
+    async function matchEnded(tournamentId, at, { scores, winner }, recording, how = 'played') {
       const t = current?.id === tournamentId ? current : await store.get(tournamentId);
       if (!t || t.rounds[at.round][at.index].result) return;
+      const k = key(at), job = current?.id === t.id ? running.get(k) : null;
+      if (job) { running.delete(k); softStopJob(job); }
       let replay = null;
       try { if (recording) replay = await store.addReplay(t.id, await R.write(recording)); } catch {}
-      T.record(t, at, { scores, winner, how: 'played', replay });
-      fresh.add(key(at));
+      T.record(t, at, { scores, winner, how: how === 'watched' ? 'watched' : 'played', replay });
+      fresh.add(k);
       if (current?.id === t.id) await save(); else { t.updated = Date.now(); await store.put(t); }
     }
     async function simIt(at) {
+      if (!current) return;
+      if (watching === key(at)) watching = null;
       // A match left partway through is over once it is simmed instead.
       hooks.dropMatch?.(current, at);
+      hooks.showBracket?.(true);
       if (current.mode === 'real') { queue(at, 'real'); render(); return; }
-      T.quick(current, at);
-      fresh.add(key(at));
-      await save();
+      if (!current.rounds[at.round]?.[at.index]?.result) {
+        T.quick(current, at);
+        fresh.add(key(at));
+        await save();
+      }
       await advance();
     }
-    // Watching again picks the match up at the turn it has reached.
+    // Watched CPU matches run on the regular Match loop (with move reveals, instant goal replays, and summary),
+    // pausing any background sim while on the rink and picking back up where left off if re-opened.
     function watch(at) {
-      const job = queue(at, 'watched', true);
-      job.shown = false;
-      if (job.live?.turns.length) openLive(job); else render();
+      if (!current || current.rounds[at.round]?.[at.index]?.result) return;
+      const k = key(at), job = running.get(k);
+      if (job) {
+        running.delete(k);
+        softStopJob(job);
+      }
+      watching = k;
+      hooks.startMatch(current, at, T.matchSetup(current, at), { watched: true });
     }
 
     async function openReplay(id) {
@@ -525,9 +546,7 @@
           const human = other !== null && (info.control === 'human' || teamOf(t, other).control === 'human');
           // Setup's preview has nothing to watch or play yet.
           const live = t === current, job = live ? running.get(key(at)) : null;
-          // A match simming can be watched from the turn it has reached (decision 26).
-          if (job?.watch && !job.live?.turns.length) row.append(node('em', { textContent: 'Getting it ready' }));
-          else if (live && other !== null && !human && T.currentRound(t) === r) row.append(...(job ? [node('em', { textContent: 'Simming' })] : []),node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at); } }));
+          if (live && other !== null && !human && T.currentRound(t) === r) row.append(...(job ? [node('em', { textContent: 'Simming' })] : []), node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at); } }));
           else if (live && other !== null && human) row.append(node('em', { textContent: 'Up next' }));
         }
         games.push(row);
@@ -695,17 +714,25 @@
 
     // Back to the bracket after a match, with background sims still running.
     async function back() {
-      // A match left while watched is simming like any other now (Finish instantly includes it).
+      const wasWatching = watching;
       watching = null;
       for (const job of running.values()) if (job.shown) job.watch = false;
       if (!current) return resume();
+      // A Real-mode CPU match left partway through resumes simming in the background (Finish instantly includes it).
+      if (wasWatching && current.mode === 'real') {
+        const [r, i] = wasWatching.split('-').map(Number);
+        const m = current.rounds[r]?.[i];
+        if (m && !m.result && !m.teams.some(team => teamOf(current, team).control === 'human')) {
+          queue({ round: r, index: i }, 'watched');
+        }
+      }
       hooks.showBracket(true);
       await advance();
       return true;
     }
 
     return {
-      openSetup, renderSetup, preview, start,
+      openSetup, renderSetup, preview, start, simIt,
       teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
       drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded,

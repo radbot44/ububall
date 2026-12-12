@@ -259,8 +259,9 @@
   const ownsUbu = i => ownsUbuOf(state, i);
   const plannerIndices = () => plannerIndicesOf(state);
   const plannerTeam = () => state.players.find(p => p.id === state.planner)?.team ?? 0;
+  const isCpuSpectate = () => ububallPlayback.isCpuSpectateState(state);
   // A replay or a spectated match has no planner; its left team's cards keep their full layout.
-  const plansHere = i => state.theater || state.online?.spectating ? i < leftCountOfView() : ownsUbu(i);
+  const plansHere = i => state.theater || state.online?.spectating || isCpuSpectate() ? i < leftCountOfView() : ownsUbu(i);
   const keepSelectionOwn = () => { if (!ownsUbu(state.selected)) state.selected = plannerIndices()[0] ?? 0; };
   const anonymousName = i => formatAnonymousName(ububallReplay, i, leftCountOfView());
   const viewFouls = (f, seat, layout) => projectFouls(ububallMatch, f, seat, layout);
@@ -567,9 +568,33 @@
   let planBanner = Promise.resolve();
   const { restartClassAnimation, banner } = createBannerController({ state });
   // Between turns, guarding ubus stay on guard (keeping their faded arrow); otherwise plans clear.
-  let idleTurnTimer = 0;
+  let idleTurnTimer = 0, autoCpuTimer = 0;
   function cancelAutoIdleTurn() {
     if (idleTurnTimer) { clearTimeout(idleTurnTimer); idleTurnTimer = 0; }
+  }
+  function cancelAutoCpuTurn() {
+    if (autoCpuTimer) { clearTimeout(autoCpuTimer); autoCpuTimer = 0; }
+  }
+  function scheduleAutoCpuTurn(minDelayMs = 240) {
+    cancelAutoCpuTurn();
+    if (!isCpuSpectate() || state.phase !== 'plan') return;
+    const gen = state.cpuGeneration, turn = state.turn, startedAt = performance.now();
+    void Promise.resolve(state.cpuReady).then(() => {
+      if (!isCpuSpectate() || gen !== state.cpuGeneration || turn !== state.turn || state.phase !== 'plan') return;
+      const wait = Math.max(0, minDelayMs - (performance.now() - startedAt));
+      cancelAutoCpuTurn();
+      autoCpuTimer = setTimeout(() => {
+        autoCpuTimer = 0;
+        if (!isCpuSpectate() || gen !== state.cpuGeneration || turn !== state.turn || state.phase !== 'plan') return;
+        if (state.shot !== 'match' || $('pause-menu')?.open || sheetOpen()) return;
+        $('launch').click();
+      }, wait);
+    });
+  }
+  function resumeCpuSpectate() {
+    if (!isCpuSpectate() || state.shot !== 'match' || $('pause-menu')?.open || sheetOpen()) return;
+    if (state.phase === 'plan') scheduleAutoCpuTurn(160);
+    else if (state.phase === 'goal' && !state.goalReplay && !state.goalReplayAt) $('launch').click();
   }
   function maybeAutoIdleTurn() {
     cancelAutoIdleTurn();
@@ -594,6 +619,7 @@
   }
   function resetPlans(keepGuard = false) {
     cancelAutoIdleTurn();
+    cancelAutoCpuTurn();
     dirtyPrediction();
     startPlanClock();
     // Hot-seat: a new turn starts unlocked, planned first by whoever this turn's order puts first.
@@ -607,11 +633,12 @@
     const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
     // Pulse skips the generic prompt between pulses; the hot-seat planner's name always shows, since the
     // same player can plan twice running.
-    if (!state.online?.active && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
+    if (!state.online?.active && !isCpuSpectate() && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
     state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan(i));
     prepareCPU(); // Snapshot before any human planning input.
     sync();
-    if (handTo) beginHandoff(handTo);
+    if (isCpuSpectate()) scheduleAutoCpuTurn(state.turn === 1 ? 360 : 220);
+    else if (handTo) beginHandoff(handTo);
     else if (allOut) maybeAutoIdleTurn();
   }
   // Hot-seat: a player locks in their plans (an armed super moves into its plan, out of sight), and the
@@ -982,7 +1009,9 @@
     updateClock();
     const planning = state.phase === 'plan';
     const isGoal = state.phase === 'goal';
-    $('phase').textContent = state.phase === 'replay' ? (state.theater?.live ? 'Live' : 'Replay') : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' : state.phase === 'tour' ? 'Lesson' :
+    const cpuWatch = isCpuSpectate();
+    document.body.toggleAttribute('data-cpu-watch', cpuWatch && state.shot === 'match');
+    $('phase').textContent = state.phase === 'replay' ? (state.theater?.live ? 'Live' : 'Replay') : state.phase === 'over' ? 'Final' : planning ? (cpuWatch ? 'CPU' : 'Plan') : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' : state.phase === 'tour' ? 'Lesson' :
       state.phase === 'waiting' ? state.onlineDisconnected ? 'Rejoining' : state.online?.state?.connected.includes(false) ? 'Offline' : 'Waiting' : 'In play';
     $('turn-label').textContent = state.turn;
     const planningPlayer = planning || state.phase === 'handoff' ? hotseatPlanner() : null;
@@ -1016,7 +1045,7 @@
     $('handoff').hidden = state.phase !== 'handoff';
     const lockStep = planning && state.hotseat && ububallPlayback.planningOrder(state).some(id => id !== state.planner && !state.locked.includes(id));
     document.querySelector('.stadium')?.classList.toggle('goal-phase', isGoal);
-    $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? 'New match' : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : state.phase === 'reveal' ? 'Get ready…' : lockStep ? 'Lock in moves' : own.length === 1 ? 'Launch' : 'Launch team';
+    $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? (state.tournamentMatch ? 'Back to bracket' : 'New match') : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : state.phase === 'reveal' ? 'Get ready…' : lockStep ? 'Lock in moves' : own.length === 1 ? 'Launch' : 'Launch team';
     const selPlan = state.plans[state.selected];
     const hasResettablePlan = Boolean(selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
     const guardEnabled = state.fieldView.rules.settings.mechanics?.guard.enabled !== false;
@@ -1199,11 +1228,19 @@
     }
     renderKnobs();
     if (statDrawer.matches(':popover-open')) updateStatDrawerSuper(Number(statDrawer.dataset.player));
+    const watchActive = cpuWatch && state.phase !== 'over';
+    if ($('cpu-watch-sim')) $('cpu-watch-sim').hidden = !(watchActive && state.tournamentMatch);
+    if ($('cpu-watch-leave')) {
+      $('cpu-watch-leave').hidden = !watchActive;
+      $('cpu-watch-leave').textContent = state.tournamentMatch ? 'Back to bracket' : 'Back to home';
+    }
     if (state.online?.active) {
       $('launch').disabled = state.phase !== 'plan';
       $('launch-label').textContent = state.phase === 'plan' ? 'Lock moves' : state.phase === 'play' ? 'In motion…' : state.phase === 'over' ? 'Match complete' : 'Waiting…';
       $('new-match').disabled = true;
       $('launch').hidden = state.online.spectating || state.phase === 'over';
+    } else {
+      $('launch').hidden = watchActive;
     }
     if (bench?.rec) bench.rec.syncMs += (performance.now() - _tSync);
   }
@@ -1879,6 +1916,7 @@
     }
     if (state.phase !== 'plan' || (state.tourLock && !state.tourLaunching)) return;
     cancelAutoIdleTurn();
+    cancelAutoCpuTurn();
     // Launching the guided first turn: once it has played, the guide offers the tour to anyone who hasn't begun it.
     if ((state.firstTurnStep === 'aim' || state.firstTurnStep === 'launch') && !state.touring && !ububallTour.loadProgress().done.length) state.tourOfferTurn = state.turn;
     closeFirstTurnGuide(true);
@@ -2027,6 +2065,7 @@
   const otherDraft = () => boardSetup() && board.humans(state.setupSide ? 0 : 1).length ? [...(state.setupDrafts[state.setupSide ? 0 : 1] || []), ...state.setupBench[state.setupSide ? 0 : 1]] : null;
   const sidePool = () => roomGuestPool() ?? (boardSetup() && state.setupSide ? amethystPool : guestPool);
   function syncDraftSize(count = desiredTeamSize()) {
+    if (boardSetup() && count === 0) { state.draft = []; rosterSlot = 0; return; }
     const target = Math.max(1, Math.min(8, Number(count) || 3));
     if (state.draft.length === target && !fixedTeam()) return;
     const next = [];
@@ -3109,12 +3148,16 @@
   $('kind-tournament').onclick = () => setSetupGame('tournament');
   $('tournament-trophies').onclick = () => tournaments.openTrophies();
   $('trophies-close').onclick = () => $('trophies-dialog').close();
-  // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain) play it, the
-  // hand-over naming the team. The result goes back to the bracket when the match ends.
-  function startTournamentMatch(t, at, setup) {
-    // Left for the bracket partway through: Play picks it up where it was.
+  // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain, including
+  // watched CPU-vs-CPU matches) play it on the regular Match loop. The result goes back to the bracket when it ends.
+  function startTournamentMatch(t, at, setup, { watched = false } = {}) {
+    // Left for the bracket partway through: Play or Watch picks it up where it was.
     const left = state.tournamentMatch;
-    if (left && !left.done && left.id === t.id && left.at.round === at.round && left.at.index === at.index && matchInProgress()) { enterMatch(); return; }
+    if (left && !left.done && left.id === t.id && left.at.round === at.round && left.at.index === at.index && matchInProgress()) {
+      left.watched = Boolean(watched || left.watched);
+      enterMatch();
+      return;
+    }
     clearReplayViewer();
     stopDemo();
     $('roster-slots').replaceChildren();
@@ -3133,17 +3176,21 @@
     state.cpuMode = ububallMatch.builtInId(t.rules) || 'standard';
     state.cpuRules = ububallMatch.builtInId(t.rules) ? null : t.rules;
     state.cpuLevel = t.brain;
-    state.tournamentMatch = { id: t.id, at, recording: null, onEnd: endTournamentMatch };
-    newMatch(true, entries(setup.teams[0], 0), { opponents: entries(setup.teams[1], 1), rules: t.rules, side: 0 });
+    state.tournamentMatch = { id: t.id, at, watched: Boolean(watched || !humans), recording: null, onEnd: endTournamentMatch };
+    newMatch(true, entries(setup.teams[0], 0), { opponents: entries(setup.teams[1], 1), rules: t.rules, side: 0, seed: setup.seed });
     enterMatch();
   }
   // The match's end reaches the bracket once, with its replay (kept with the tournament, not in the replay list).
   async function endTournamentMatch() {
     const tm = state.tournamentMatch;
-    if (!tm || tm.done) return;
+    if (!tm) return;
+    if (tm.endPromise) return tm.endPromise;
     tm.done = true;
-    const winner = state.scores[0] === state.scores[1] ? null : state.scores[0] > state.scores[1] ? 0 : 1;
-    if (winner !== null) await tournaments.matchEnded(tm.id, tm.at, { scores: [...state.scores], winner }, tm.recording);
+    const winner = tm.recording?.final?.winner ?? (state.scores[0] === state.scores[1] ? null : state.scores[0] > state.scores[1] ? 0 : 1);
+    tm.endPromise = winner !== null
+      ? tournaments.matchEnded(tm.id, tm.at, { scores: [...state.scores], winner }, tm.recording, tm.watched ? 'watched' : 'played')
+      : Promise.resolve();
+    await tm.endPromise;
   }
   $('summary-bracket').onclick = async () => {
     await endTournamentMatch();
@@ -3152,6 +3199,19 @@
     leaveMixed();
     await tournaments.back();
   };
+  if ($('cpu-watch-sim')) {
+    $('cpu-watch-sim').onclick = async () => {
+      const tm = state.tournamentMatch;
+      if (!tm) return;
+      cancelAutoCpuTurn();
+      exitMatchMode();
+      if (history.state?.match) history.back();
+      await tournaments.simIt(tm.at);
+    };
+  }
+  if ($('cpu-watch-leave')) {
+    $('cpu-watch-leave').onclick = () => leaveMatchMenu($('cpu-watch-leave'), false);
+  }
   // The rink keeps clear of the rules strip as Custom grows it.
   new ResizeObserver(() => {
     const height = document.querySelector('.rules-panel').offsetHeight;
@@ -3724,7 +3784,7 @@
     newMatch(true, teams[side].map(own), { opponents: teams[1 - side].map(own), rules, side });
     enterMatch();
     state.online?.contextChanged();
-    if (!state.firstTurnSeen) {
+    if (!state.firstTurnSeen && (places[0].length || places[1].length)) {
       state.firstTurnStep = 'aim';
       updateFirstTurnGuide();
     }
@@ -4028,7 +4088,7 @@
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
     toggleRotate, point, fieldTarget, aimPower, measureField, teamHint, setupStep, fitSetupShot, skateLineup,
     resetSetupSlots, stepCollectionLength, compactPhoneStage, updateHome, leaveForHome, leavePlayOverlays,
-    screenTransition, demoPaused, finishTourTurn
+    screenTransition, demoPaused, finishTourTurn, isCpuSpectate, cancelAutoCpuTurn, resumeCpuSpectate
   });
   state.online = ububallOnline(onlineCallbacks);
   $('online-rematch').onclick = () => state.online.rematch();
