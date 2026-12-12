@@ -267,6 +267,8 @@
       if (current?.id === t.id) await save(); else { t.updated = Date.now(); await store.put(t); }
     }
     async function simIt(at) {
+      // A match left partway through is over once it is simmed instead.
+      hooks.dropMatch?.(current, at);
       if (current.mode === 'real') { queue(at, 'real'); render(); return; }
       T.quick(current, at);
       fresh.add(key(at));

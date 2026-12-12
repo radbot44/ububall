@@ -1576,11 +1576,14 @@
     }
   }
   // A mixed lineup: a bright ring and a tag follow each of the planner's ubus, turn and play alike. With a friend,
-  // only the ubus being planned wear them.
+  // only the ubus being planned wear them. A side that is all one player's (every tournament match, a hand-over
+  // game of whole teams) wears none: there is nothing to tell apart.
   const youMarkers = [];
   function updateYouMarker() {
     const live = state.mixed && state.shot === 'match' && !state.cameraMove && (!state.hotseat || state.phase === 'plan');
-    const bodies = live ? plannerIndices().map(i => state.fieldView.bodies[i]).filter(Boolean) : [];
+    let bodies = live ? plannerIndices().map(i => state.fieldView.bodies[i]).filter(Boolean) : [];
+    const side = bodies[0]?.team;
+    if (bodies.length && bodies.length === state.fieldView.bodies.filter(b => b.team === side).length) bodies = [];
     const name = state.hotseat ? hotseatPlanner()?.name ?? '' : 'You';
     const frame = bodies.length ? ububallMatch.physics(P, state.fieldView.rules).rink.frame : null, box = state.fieldBox;
     bodies.forEach((body, n) => {
@@ -3064,6 +3067,14 @@
       return { left: (rink.left - f.x) / f.w, top: (rink.top - f.y) / f.h, width: width / f.w, height: height / f.h, rx: rink.corner / width, ry: rink.corner / height };
     },
     startMatch: startTournamentMatch,
+    dropMatch(t, at) {
+      const left = state.tournamentMatch;
+      if (!left || left.id !== t.id || left.at.round !== at.round || left.at.index !== at.index) return;
+      left.done = true;
+      if (matchInProgress()) finishCpuMatch();
+      state.tournamentMatch = null;
+      leaveMixed();
+    },
     watch: (replay, file) => watchReplay(replay, file)
   } });
   function setSetupGame(kind) {
@@ -3087,6 +3098,9 @@
   // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain) play it, the
   // hand-over naming the team. The result goes back to the bracket when the match ends.
   function startTournamentMatch(t, at, setup) {
+    // Left for the bracket partway through: Play picks it up where it was.
+    const left = state.tournamentMatch;
+    if (left && !left.done && left.id === t.id && left.at.round === at.round && left.at.index === at.index && matchInProgress()) { enterMatch(); return; }
     clearReplayViewer();
     stopDemo();
     $('roster-slots').replaceChildren();
@@ -3799,8 +3813,14 @@
   });
   $('match-stats').onclick = () => state.theater ? openStats() : openMatchStats('pause');
   $('pause-resume').onclick = () => $('pause-menu').close();
-  $('pause-leave').onclick = () => leaveForHome($('pause-leave'), false);
-  $('pause-end-match').onclick = () => leaveForHome($('pause-end-match'), true);
+  // Leaving a tournament match goes back to its bracket, even after a reload closed the bracket.
+  async function leaveMatchMenu(button, end) {
+    const tournament = Boolean(state.tournamentMatch);
+    await leaveForHome(button, end);
+    if (tournament && state.shot === 'home') await tournaments.back();
+  }
+  $('pause-leave').onclick = () => leaveMatchMenu($('pause-leave'), false);
+  $('pause-end-match').onclick = () => leaveMatchMenu($('pause-end-match'), true);
   $('home-end-match').onclick = () => leaveForHome($('home-end-match'), true);
   async function openNewMatch(event) {
     const button = event.currentTarget;
@@ -3999,6 +4019,8 @@
   $('online-rematch').onclick = () => state.online.rematch();
   if (!inDiscord) {
     restoredMatch = restoreActiveMatch();
+    // A restored tournament match reports to its bracket when it ends.
+    if (restoredMatch && state.tournamentMatch) state.tournamentMatch.onEnd = endTournamentMatch;
     if (!restoredMatch) newMatch(false, state.draft, { standby: true });
     else if (state.phase === 'plan') maybeAutoIdleTurn();
     if (restoredMatch) void confirmResumedBallistic();

@@ -2130,7 +2130,9 @@
           // Every skater's plan; a human's armed super is on its shown body.
           plans: launchState ? null : (Array.isArray(state.plans) ? state.plans.map((p, i) => p ? ({ angle: p.angle, power: p.power, spin: p.spin || 0, superArm: Boolean((ownsUbu(state, i) && viewBodies[i]?.superArm) || p.superArm), guard: Boolean(p.guard) }) : null) : null),
           cpuDone: launchState ? false : Boolean(state.cpuDone),
-          recording: state.recording || null
+          recording: state.recording || null,
+          // A tournament match finds its bracket again after a reload.
+          tournament: state.tournamentMatch && !state.tournamentMatch.done ? { id: state.tournamentMatch.id, at: state.tournamentMatch.at } : null
         };
         getStorage()?.setItem?.('ububall-active-match', JSON.stringify(data));
       } catch {}
@@ -2221,6 +2223,8 @@
           home: Array.isArray(saved.mixedHome) ? saved.mixedHome.map(restoreFn) : [] } : null;
         state.hotseatNames = state.hotseat ? [0, 1].map(team => players.find(p => p.team === team && p.kind === 'human')?.name) : null;
         state.locked = Array.isArray(saved.locked) ? saved.locked.filter(id => players.some(p => p.id === id)) : [];
+        state.tournamentMatch = Number.isInteger(saved.tournament?.id) && Number.isInteger(saved.tournament.at?.round) && Number.isInteger(saved.tournament.at?.index)
+          ? { id: saved.tournament.id, at: { round: saved.tournament.at.round, index: saved.tournament.at.index }, recording: null } : null;
         fn('showTeamLabels')();
         const normalStats = fn('normalStats');
         const classic = Boolean(fn('classicMode')());
