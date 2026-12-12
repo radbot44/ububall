@@ -1823,7 +1823,7 @@
     {
       id: 'stage',
       title: '9. Stage & Mint',
-      summary: 'Persistent rink cast scatter & return, Choose Team kickoff arrival, and Ubu Mint spotlight reveal & scamper.',
+      summary: 'Persistent rink cast scatter & return, Choose Team kickoff arrival, Ubu Mint spotlight reveal & scamper, and the tournament bracket on the ice.',
       items: [
         {
           id: 'stage-cast-scatter',
@@ -1903,6 +1903,23 @@
           run: (ctx, variant = 'scamper-5') => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
             ctx.runStageMint?.(variant);
+          }
+        },
+        {
+          id: 'stage-tournament-bracket',
+          title: 'Tournament Bracket on the Ice (`drawBracket`)',
+          when: 'Opening or setting up a tournament (`showBracket`, setup `preview`), its results arriving (`advance`, Real mode `finished`) and the final.',
+          visual: 'The cast scatters off (`castTo(true)`) and the bracket lies on the ice inside its round corners, each team a stack of its ubus. New results land with a springy pop (`t-land`, 450 ms): a winner moves one slot inward, leaving a lit dot and line (orange for your teams), and a loser greys out where it fell. Real-mode matches still simming pulse (`t-pulse`, 0.8 s). The champion pops into the middle row beside the trophy with a gold glow.',
+          variants: [
+            { id: 'results', label: 'Results Land' },
+            { id: 'simming', label: 'Real Matches Simming' },
+            { id: 'champion', label: 'Champion Crowned' },
+            { id: 'open', label: 'Scatter + Bracket Opens' }
+          ],
+          duration: 3.4,
+          run: (ctx, variant = 'results') => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.runStageBracket?.(variant);
           }
         }
       ]
@@ -2273,6 +2290,8 @@
 
     function clearStageLayers() {
       castState = null;
+      const bracket = $('tournament-bracket');
+      if (bracket) { bracket.hidden = true; bracket.replaceChildren(); }
       stageChoreoActive = false;
       view.castHidden = false;
       rinkWrap.classList.remove('cast-away');
@@ -2483,6 +2502,46 @@
         lctx.fill();
       }
       lctx.restore();
+    }
+
+    let bracketUi = null;
+    function bracketView() {
+      if (bracketUi || !root.ububallTournamentUi || !root.gameUi) return bracketUi;
+      const node = (tag, props = {}, ...children) => { const n = Object.assign(doc.createElement(tag), props); n.append(...children); return n; };
+      bracketUi = root.ububallTournamentUi.create({ $, node, gameUi: root.gameUi, T: root.ububallTournament, store: null, R: root.ububallReplay, ubu, Rules: ububallRules, hooks: {
+        sprite: (model, size) => ubuRender.spriteImg(model, 't-art', size),
+        levels: () => [], teamSize: () => 3, rules: () => view.rules, sources: async () => [],
+        ice() {
+          const rink = ububallMatch.physics(P, view.rules).rink, f = rink.frame, w = rink.right - rink.left, h = rink.bottom - rink.top;
+          return { left: (rink.left - f.x) / f.w, top: (rink.top - f.y) / f.h, width: w / f.w, height: h / f.h, rx: rink.corner / w, ry: rink.corner / h };
+        }
+      } });
+      return bracketUi;
+    }
+    function runStageBracket(variant = 'results') {
+      stageChoreoActive = true;
+      runStageCast('scatter');
+      const ui = bracketView(), T = root.ububallTournament, box = $('tournament-bracket');
+      if (!ui || !T || !box) return;
+      const key = at => `${at.round}-${at.index}`;
+      const t = T.create({ size: 8, rules: view.rules, entries: [{ control: 'human', team: T.brawnTeam(3, 'goon').map(dna => ({ dna })) }], brawn: 'random', seed: 0x5eed });
+      // Every match but your own, played at once.
+      const cpuRound = () => { const done = T.pending(t).filter(at => !at.human); done.forEach(at => T.quick(t, at)); return done.map(key); };
+      box.hidden = false;
+      if (variant === 'simming') {
+        ui.drawBracket(t, { busy: T.pending(t).filter(at => !at.human).map(key) });
+      } else if (variant === 'champion') {
+        while (T.currentRound(t) !== null && T.currentRound(t) < t.rounds.length - 1) T.pending(t).forEach(at => T.quick(t, at));
+        ui.drawBracket(t);
+        timedCallbacks.push({ at: 0.9, fn: () => { const final = T.pending(t); final.forEach(at => T.quick(t, at)); ui.drawBracket(t, { fresh: final.map(key) }); } });
+      } else if (variant === 'open') {
+        box.style.opacity = '0';
+        ui.drawBracket(t);
+        timedCallbacks.push({ at: 0.45, fn: () => { box.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 320 / speedMultiplier, fill: 'forwards' }); box.style.opacity = ''; } });
+      } else {
+        ui.drawBracket(t);
+        timedCallbacks.push({ at: 0.9, fn: () => ui.drawBracket(t, { fresh: cpuRound() }) });
+      }
     }
 
     function runStageMint(variant = 'scamper-5') {
@@ -2944,6 +3003,7 @@
       runStageCast,
       runStageLineup,
       runStageMint,
+      runStageBracket,
       after: (sec, fn) => timedCallbacks.push({ at: sec, fn }),
       setPlanDriver: fn => { planDriver = typeof fn === 'function' ? fn : null; },
       reveal: () => { phase = 'reveal'; revealStart = clockMs; syncScorebug(); },

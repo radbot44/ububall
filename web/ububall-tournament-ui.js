@@ -386,7 +386,7 @@
         node('ul', {}, ...games));
     }
     let focusKey = '', sizer = null;
-    function renderBracket(t = current) {
+    function renderBracket(t = current, { busy = null } = {}) {
       const box = $('tournament-bracket');
       sizer?.disconnect(); sizer = null;
       box.toggleAttribute('data-preview', t !== null && t !== current);
@@ -428,7 +428,7 @@
         button.dataset.half = String(n.h);
         button.dataset.edge = n.x < .18 ? 'start' : n.x > .82 ? 'end' : '';
         if (n.out) button.dataset.out = '';
-        if (running.has(key(n.at)) && !m.result) button.dataset.busy = '';
+        if ((busy ? busy.has(key(n.at)) : running.has(key(n.at))) && !m.result) button.dataset.busy = '';
         if (next && key(next) === key(n.at)) { button.dataset.next = ''; focus ??= button; }
         if (n.k > 0 && fresh.has(key({ round: n.k - 1, index: n.g >> 1 })) || m.result && fresh.has(key(n.at))) button.classList.add('t-fresh');
         gameUi.dropdown(button, teamCardPop(), { prepare: () => fillTeamCard(t, n.team) });
@@ -547,7 +547,9 @@
     }
 
     return {
-      openSetup, renderSetup, preview, start, show, leave, resume, back, openTrophies, matchEnded,
+      openSetup, renderSetup, preview, start,
+      // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
+      drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded,
       active: () => current,
       refresh: () => (current ? advance() : null)
     };

@@ -15,6 +15,7 @@
   <title>Effects Demo</title>
 </head>
 <body class="effects-page">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="icon-trophy" viewBox="0 0 24 24"><path d="M8 21l8 0"/><path d="M12 17l0 4"/><path d="M7 4l10 0"/><path d="M17 4v8a5 5 0 0 1 -10 0v-8"/><path d="M3 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/></symbol><symbol id="icon-player-play" viewBox="0 0 24 24"><path d="M7 4v16l13 -8l-13 -8"/></symbol></defs></svg>
   <main id="effects-app" class="effects-shell">
     <aside class="effects-stage-column" aria-label="Live rink stage">
       <div class="effects-stage-card">
@@ -56,6 +57,7 @@
               <div id="fx-mint-packs"></div>
               <div id="fx-mint-ubus" class="mint-ubus"></div>
             </div>
+            <section id="tournament-bracket" class="tournament-bracket" aria-label="Tournament bracket" hidden></section>
           </div>
           <div id="field-banner" class="field-banner" aria-live="polite"></div>
           <section id="foul-box" class="foul-info" role="dialog" aria-labelledby="foul-info-title" hidden>
@@ -185,6 +187,10 @@
   <script src="ububall-webgl.js"></script>
   <script src="ububall-presentation.js"></script>
   <script src="pack-scene.js"></script>
-  <script src="effects.js"></script>
+  <script src="game-ui.js"></script>
+<script src="ububall-team-words.js"></script>
+<script src="ububall-tournament.js"></script>
+<script src="ububall-tournament-ui.js"></script>
+<script src="effects.js"></script>
 </body>
 </html>

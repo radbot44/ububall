@@ -2923,7 +2923,9 @@ body.touring .stadium-actions #pause { visibility: visible; }
 .tournament-bracket, .tournament-panel { display: none; }
 /* On the rink the bracket lies on the ice itself (its box from the rink geometry, set by the bracket),
    shading the ice a little so the rink's own lines sit back. */
-body[data-shot="rules"]:has(.team-sheet[data-game="tournament"].open) .tournament-bracket[data-preview], body[data-tournament][data-shot="home"] .tournament-bracket:not([data-preview]) { position: absolute; left: calc(var(--ice-left, 0) * 100%); top: calc(var(--ice-top, 0) * 100%); z-index: 4; display: block; width: calc(var(--ice-width, 1) * 100%); height: calc(var(--ice-height, 1) * 100%); overflow: var(--bracket-overflow, hidden); overscroll-behavior: contain; scrollbar-width: none; border-radius: var(--ice-rx, 0) / var(--ice-ry, 0); background: rgb(12 16 24 / .45); pointer-events: auto; }
+.tournament-bracket { position: absolute; left: calc(var(--ice-left, 0) * 100%); top: calc(var(--ice-top, 0) * 100%); z-index: 4; width: calc(var(--ice-width, 1) * 100%); height: calc(var(--ice-height, 1) * 100%); overflow: var(--bracket-overflow, hidden); overscroll-behavior: contain; scrollbar-width: none; border-radius: var(--ice-rx, 0) / var(--ice-ry, 0); background: rgb(12 16 24 / .45); pointer-events: auto; }
+/* Shown while a tournament is open, and on the setup rink while one is being set up. */
+body[data-shot="rules"]:has(.team-sheet[data-game="tournament"].open) .tournament-bracket[data-preview], body[data-tournament][data-shot="home"] .tournament-bracket:not([data-preview]) { display: block; }
 /* A phone's ice holds the bracket at a readable size and scrolls it. */
 @media (orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px)) {
   :root { --bracket-overflow: auto; }

@@ -667,3 +667,6 @@ body.effects-page {
   padding: 1px 4px;
   color: #d7deeb;
 }
+
+/* The tournament bracket card (9. Stage & Mint) shows the real bracket on the catalog's ice. */
+.effects-stage-area .tournament-bracket:not([hidden]) { display: block; }
