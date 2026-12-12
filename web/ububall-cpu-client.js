@@ -4,40 +4,72 @@
   const noop = () => {};
   const TIMEOUT_MS = 10000;
   function createCPUClient(makeWorker = () => new Worker('ububall-cpu-worker.js')) {
-    // A worker that finished its plan is kept for the next one, so its scripts stay loaded and its
-    // search code stays optimized. A cancelled, disposed or failed worker is terminated and replaced.
-    let cancel = noop, idle = null, disposed = false;
-    const dropIdle = () => {
-      if (!idle) return;
-      const w = idle; idle = null;
+    // A single warm worker stays pooled across finished plans and soft cancellations so its scripts stay
+    // loaded, V8 JIT stays optimized, and loaded Ballistic weights stay cached. Only releaseIdle(),
+    // dispose(), a worker error, or a timeout terminates and replaces the worker.
+    let pool = null, busy = false, drainTimer = 0, nextId = 0;
+    let softCancel = noop, hardCancel = noop, disposed = false;
+
+    const clearDrain = () => {
+      if (drainTimer) { clearTimeout(drainTimer); drainTimer = 0; }
+    };
+    const dropPool = (w = pool) => {
+      clearDrain();
+      if (!w) return;
+      if (pool === w) { pool = null; busy = false; }
       w.onmessage = w.onerror = w.onmessageerror = noop;
       w.terminate();
     };
+    const parkDraining = w => {
+      if (!w || w !== pool || disposed) { dropPool(w); return; }
+      clearDrain();
+      busy = true;
+      w.onmessage = () => {
+        if (pool !== w) return;
+        clearDrain();
+        busy = false;
+        w.onmessage = noop;
+      };
+      w.onerror = w.onmessageerror = () => dropPool(w);
+      drainTimer = setTimeout(() => dropPool(w), TIMEOUT_MS);
+    };
+
     return {
-      cancel() { cancel(); },
-      releaseIdle() { cancel(); dropIdle(); },
-      dispose() { disposed = true; cancel(); dropIdle(); },
+      cancel() { softCancel(false); },
+      releaseIdle() { hardCancel(); dropPool(); },
+      dispose() { disposed = true; hardCancel(); dropPool(); },
       // Whether a Ballistic model covers `rules` (resolved match rules).
       hasNeuralWeights(rules) {
         return new Promise(resolve => {
-          let worker, timer, done = false;
+          let worker, timer, done = false, fromPool = false;
           const finish = (available, keep = false) => {
             if (done) return;
             done = true;
             clearTimeout(timer);
-            const reuse = keep && !disposed && !idle && cancel === noop && Boolean(worker);
+            const reuse = keep && !disposed && (fromPool ? pool === worker : (!pool && softCancel === noop));
             if (worker) {
               worker.onmessage = worker.onmessageerror = noop;
-              worker.onerror = reuse ? () => { if (idle === worker) dropIdle(); } : noop;
+              worker.onerror = reuse ? () => { if (pool === worker) dropPool(worker); } : noop;
             }
-            if (reuse) idle = worker;
-            else worker?.terminate();
+            if (reuse) {
+              pool = worker;
+              busy = false;
+            } else if (fromPool) {
+              dropPool(worker);
+            } else {
+              worker?.terminate();
+            }
             resolve(available);
           };
           const failed = () => finish(false, false);
           try {
-            worker = idle || makeWorker();
-            if (worker === idle) idle = null;
+            if (pool && !busy && softCancel === noop) {
+              worker = pool;
+              fromPool = true;
+              busy = true;
+            } else {
+              worker = makeWorker();
+            }
             worker.onmessage = ({ data }) => finish(data?.hasNeuralWeights === true, true);
             worker.onerror = worker.onmessageerror = failed;
             timer = setTimeout(failed, TIMEOUT_MS);
@@ -46,37 +78,60 @@
         });
       },
       plan(state, config, team = 1, advance = null) {
-        cancel();
+        softCancel(true);
         return new Promise(resolve => {
+          let snapshot, nextAdvance;
+          try {
+            snapshot = structuredClone(state);
+            for (const b of snapshot.bodies) b.superArm = false;
+            nextAdvance = advance ? structuredClone(advance) : null;
+          } catch {
+            resolve({ error: true });
+            return;
+          }
+          const id = ++nextId;
           let worker, timer, done = false;
-          const finish = (value, keep = false) => {
+          const finish = (value, mode = 'hard') => {
             if (done) return;
-            done = true; clearTimeout(timer); cancel = noop;
-            const reuse = keep && !disposed && Boolean(worker);
-            if (worker) {
+            done = true;
+            clearTimeout(timer);
+            softCancel = hardCancel = noop;
+            if (mode === 'keep' && !disposed && worker) {
+              pool = worker;
+              busy = false;
               worker.onmessage = worker.onmessageerror = noop;
-              worker.onerror = reuse ? () => { if (idle === worker) dropIdle(); } : noop;
-            }
-            if (reuse) {
-              if (idle && idle !== worker) dropIdle();
-              idle = worker;
+              worker.onerror = () => { if (pool === worker) dropPool(worker); };
+            } else if (mode === 'soft-standby' && !disposed && worker) {
+              try { worker.postMessage({ cancel: id }); } catch { dropPool(worker); resolve(value); return; }
+              parkDraining(worker);
+            } else if (mode === 'soft-supersede' && !disposed && worker) {
+              // Keep `pool` warm for the replacement plan call about to claim it on this turn.
+              pool = worker;
+              busy = true;
+              worker.onmessage = worker.onmessageerror = noop;
+              worker.onerror = () => { if (pool === worker) dropPool(worker); };
             } else {
-              worker?.terminate();
+              dropPool(worker);
             }
             resolve(value);
           };
-          cancel = () => finish(null);
-          const failed = () => finish({ error: true });
+          softCancel = superseding => finish(null, superseding ? 'soft-supersede' : 'soft-standby');
+          hardCancel = () => finish(null, 'hard');
+          const failed = () => finish({ error: true }, 'hard');
           try {
-            const snapshot = structuredClone(state);
-            for (const b of snapshot.bodies) b.superArm = false;
-            const nextAdvance = advance ? structuredClone(advance) : null;
-            worker = idle || makeWorker(); idle = null;
-            worker.onmessage = ({ data }) => data?.result ? finish(data.result, true) : failed();
+            clearDrain();
+            worker = pool || (pool = makeWorker());
+            busy = true;
+            worker.onmessage = ({ data }) => {
+              if (data?.id !== undefined && data.id !== id) return;
+              if (data?.cancelled) return;
+              if (data?.result) finish(data.result, 'keep');
+              else failed();
+            };
             worker.onerror = failed;
             worker.onmessageerror = failed;
             timer = setTimeout(failed, TIMEOUT_MS);
-            worker.postMessage(nextAdvance ? { state: snapshot, config, team, advance: nextAdvance } : { state: snapshot, config, team });
+            worker.postMessage(nextAdvance ? { id, state: snapshot, config, team, advance: nextAdvance } : { id, state: snapshot, config, team });
           } catch { failed(); }
         });
       }

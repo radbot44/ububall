@@ -559,4 +559,33 @@ test('CPU worker routes specialist and custom weights by rules and falls back cl
   assert.equal(await missing.probe(uneven), false);
   assert.deepEqual(await missing.plan(uneven, 'ballistic'), { level: 'god', modelWidth: undefined });
   assert.deepEqual(missing.requests, [standard, pulse, general, custom]);
+
+  // End-to-end client + worker soft cancellation keeps loaded Ballistic weights cached without re-fetching.
+  const createClient = require('../web/ububall-cpu-client.js');
+  let spawns = 0;
+  const liveClient = createClient(() => {
+    spawns++;
+    const handle = { postMessage(msg) { void workerSelf.onmessage({ data: msg }); }, terminate() { this.terminated = true; } };
+    const workerSelf = { postMessage(reply) { queueMicrotask(() => handle.onmessage?.({ data: reply })); } };
+    const src = fs.readFileSync(path.resolve(__dirname, '../web/ububall-cpu-worker.js'), 'utf8');
+    vm.runInNewContext(src, {
+      self: workerSelf, importScripts() {}, ububallMatch: M, ububallCPU: C,
+      async fetch(url) {
+        const name = url.replace(/^assets\//, '');
+        liveRequests.push(name);
+        return { ok: name === standard, async arrayBuffer() { return valid; } };
+      }
+    });
+    return handle;
+  });
+  const liveRequests = [];
+  const p1 = liveClient.plan(S.initialState(3), { level: 'ballistic', seed: 3 });
+  await new Promise(r => setTimeout(r, 15));
+  const p2 = liveClient.plan(S.initialState(4), { level: 'ballistic', seed: 4, candidates: 4, counterBudget: 0, lookaheadTop: 0 });
+  assert.equal(await p1, null);
+  const res2 = await p2;
+  assert.equal(res2.diagnostics.level, 'ballistic');
+  assert.equal(spawns, 1, 'same worker kept alive across soft cancellation');
+  assert.deepEqual(liveRequests, [standard], 'Ballistic weights fetched once and retained across cancel');
+  liveClient.dispose();
 });

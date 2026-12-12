@@ -173,7 +173,7 @@
     const syncShownScores = deps.syncShownScores ?? (s?.syncShownScores ? sc => s.syncShownScores(sc) : act.syncShownScores);
     const setFouls = deps.setFouls ?? (s ? next => { s.fouls = next; } : act.setFouls);
     const bumpCpuGeneration = deps.bumpCpuGeneration ?? act.bumpCpuGeneration ?? (s?.bumpCpuGeneration ? () => s.bumpCpuGeneration() : (() => {
-      if (s) { s.cpuGeneration++; s.cpuClient?.cancel?.(); (s.cpuClient?.releaseIdle || s.cpuClient?.dispose)?.call(s.cpuClient); }
+      if (s) { s.cancelPreplan?.(); s.cpuGeneration++; s.cpuClient?.cancel?.(); }
     }));
 
     const onWatchReplayLoaded = deps.onWatchReplayLoaded ?? (s?.loadWatchReplay ? payload => s.loadWatchReplay(payload) : act.onWatchReplayLoaded);

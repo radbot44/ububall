@@ -17,7 +17,19 @@ module.exports = function build(K) {
   // Role-ranked slot buffers for v2 (three slots) and v3 (eight slots) observations.
   const newPerm = () => [0, 1, 2, -1, -1, -1, -1, -1];
   const { buildOpponentResponses, sanitizePredictedMove, learnedOpponentResponses } = K;
-  const { runMultiTurnLookahead } = K;
+  const { runMultiTurnLookahead, runMultiTurnLookaheadSteps } = K;
+  const CANCEL_ABORT = Symbol('cpu-cancelled');
+  const defaultYield = (() => {
+    if (typeof setImmediate === 'function') return () => new Promise(resolve => setImmediate(resolve));
+    if (typeof MessageChannel === 'function') {
+      const ch = new MessageChannel();
+      return () => new Promise(resolve => {
+        ch.port1.onmessage = () => { ch.port1.onmessage = null; resolve(); };
+        ch.port2.postMessage(0);
+      });
+    }
+    return () => new Promise(resolve => setTimeout(resolve, 0));
+  })();
 
   function prepareSearchState(input, classic) {
     let maxMeterTick = -Infinity;
@@ -70,7 +82,7 @@ module.exports = function build(K) {
     return fb;
   }
 
-  function plan(input, team = 1, config = {}) {
+  function createPlanStepper(input, team = 1, config = {}) {
     if (team !== 0 && team !== 1) throw new Error('Invalid CPU team.');
     const level = config.level || 'medium';
     if (!Object.hasOwn(LEVELS, level)) throw new Error('Invalid CPU level.');
@@ -107,7 +119,7 @@ module.exports = function build(K) {
     // v2 specialists play only the standard 3v3 game; a v3 model plays the rules its capabilities cover.
     const configuredModel = getModel(settings);
     const nnModel = configuredModel && modelSupportsRules(configuredModel, input.rules) ? configuredModel : null;
-    if (level === 'ballistic' && !nnModel) return plan(input, team, { ...config, level: 'god', nn: false });
+    if (level === 'ballistic' && !nnModel) return createPlanStepper(input, team, { ...config, level: 'god', nn: false });
 
     const started = performance.now(), random = randomSource(config.seed ?? 1);
     const classic = !M.supersOn(input.rules);
@@ -116,10 +128,12 @@ module.exports = function build(K) {
     const tr = teamRange(state.bodies, team);
     const ownStart = tr.start, ownCount = tr.count;
     if (M.teamUnavailable(state.bodies, team)) {
-      return {
-        plans: M.idlePlans(ownCount),
-        diagnostics: { level, candidates: 0, simulations: 0, ticks: 0, score: 0, milliseconds: performance.now() - started }
-      };
+      return (function*() {
+        return {
+          plans: M.idlePlans(ownCount),
+          diagnostics: { level, candidates: 0, simulations: 0, ticks: 0, score: 0, milliseconds: performance.now() - started }
+        };
+      })();
     }
     // Scale preset search budgets for rosters larger than 3v3 so pairwise collision cost stays bounded
     // within the browser worker timeout while preserving 3v3 presets bit-identically.
@@ -190,19 +204,23 @@ module.exports = function build(K) {
       }, new Float32Array(nnModel.D), permOnly);
       const nnOut = forward(obsOnly, true, nnModel);
       const onlyPlans = M.validatePlans(decodePolicyPlans(nnOut.polOut, state, team, permOnly, classic, 0, random), ownCount);
-      return {
-        plans: onlyPlans,
-        diagnostics: {
-          level,
-          nn: 'only',
-          candidates: 1,
-          simulations: 0,
-          ticks: 0,
-          score: nnOut.value * weights.goal * 0.75,
-          milliseconds: performance.now() - started
-        }
-      };
+      return (function*() {
+        return {
+          plans: onlyPlans,
+          diagnostics: {
+            level,
+            nn: 'only',
+            candidates: 1,
+            simulations: 0,
+            ticks: 0,
+            score: nnOut.value * weights.goal * 0.75,
+            milliseconds: performance.now() - started
+          }
+        };
+      })();
     }
+    const shouldCancel = typeof config.shouldCancel === 'function' ? config.shouldCancel : null;
+    const checkCancel = shouldCancel ? () => { if (shouldCancel()) throw CANCEL_ABORT; } : null;
     const nnWeight = nnModel ? (settings.nnWeight ?? 0.50) : 0;
     const nnCtx = nnModel ? {
       model: nnModel,
@@ -320,6 +338,7 @@ module.exports = function build(K) {
         if (touches > 0 && decided(bodies)) { hitDec = true; return true; }
         return false;
       } : null;
+      if (checkCancel) checkCancel();
       const allMoves = team ? [...response, ...moves] : [...moves, ...response];
       const result = M.resolveTurn(P, state, allMoves, {
         effects: false, fastSearch: true, fastTick: true, ticks: searchTicks,
@@ -630,6 +649,9 @@ module.exports = function build(K) {
       return source && { proposal: source.proposal, refined: true };
     }
 
+    function* driveSearch() {
+    try {
+    if (checkCancel) checkCancel();
     // 1.5 Neural Policy Candidate Seeding
     if (nnModel && settings.nnPolicy !== false && evaluated < settings.candidates && !isGoalLockedExit()) {
       syncSlidesFromBodies(state.bodies);
@@ -665,6 +687,7 @@ module.exports = function build(K) {
         Math.hypot(state.bodies[ownStart + b].x - ballBody.x, state.bodies[ownStart + b].y - ballBody.y);
     });
     for (let j = 0; j < maxChoiceLen && evaluated < settings.candidates * 0.45 && !isGoalLockedExit(); j++) {
+      yield;
       for (let si = 0; si < ownCount; si++) {
         const i = sweepOrder[si];
         const opt = choices[i][j];
@@ -682,6 +705,7 @@ module.exports = function build(K) {
     if (evaluated < Math.max(settings.candidates * 0.70, Math.min(settings.candidates, 24)) && !isGoalLockedExit()) {
       const joint = jointTeamPlays(state, team, best, jobs);
       for (let jp = 0; jp < joint.length && evaluated < Math.max(settings.candidates * 0.70, Math.min(settings.candidates, 24)) && !isGoalLockedExit(); jp++) {
+        if ((jp & 3) === 0) yield;
         consider(joint[jp], jp < 5, step4Threat.shotDanger && jp < 2);
       }
     }
@@ -719,6 +743,7 @@ module.exports = function build(K) {
     let loopGuard = 0;
     const maxLoopSteps = settings.candidates * 3;
     while (evaluated < settings.candidates && anyUnstunned && !isGoalLockedExit() && ++loopGuard <= maxLoopSteps) {
+      if ((loopGuard & 3) === 1) yield;
       const frac = (evaluated - refineStart) / refineSpan;
       if (evaluated % 4 === 0 && frac < 0.85) {
         if (consider(teamPlan(), false)) continue;
@@ -827,6 +852,7 @@ module.exports = function build(K) {
       distinct.sort((a, b) => b.preVal - a.preVal);
       const topK = Math.min(distinct.length, settings.screenTop);
       for (let idx = 0; idx < topK; idx++) {
+        yield;
         const cand = distinct[idx];
         const values = new Array(respCount);
         values[0] = cand.v0;
@@ -1152,6 +1178,7 @@ module.exports = function build(K) {
       const baseRounds = settings.counterRounds || 1;
       let maxRounds = baseRounds;
       for (let round = 0; round < maxRounds; round++) {
+        yield;
         const target = topBasins[0];
         if (!target || target === prevTarget || !target.values) break;
         prevTarget = target;
@@ -1176,6 +1203,7 @@ module.exports = function build(K) {
         responses.push(counter.moves);
         results.set(planKey(target.moves, rNew), counter.valForUs);
 
+        yield;
         for (let k = 0; k < topBasins.length; k++) {
           const cand = topBasins[k];
           const vNew = k === 0 ? counter.valForUs : simulate(cand.moves, counter.moves, rNew);
@@ -1255,11 +1283,17 @@ module.exports = function build(K) {
       finalPool = topBasins;
     }
 
-    ({ finalPool, simulations, ticks } = runMultiTurnLookahead({
-      settings, evaluated, finalPool, pulse, fullTurnTicks, state, team, classic,
-      weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin,
-      simulations, ticks, nnCtx, settledStates, planKey
-    }));
+    ({ finalPool, simulations, ticks } = runMultiTurnLookaheadSteps
+      ? yield* runMultiTurnLookaheadSteps({
+          settings, evaluated, finalPool, pulse, fullTurnTicks, state, team, classic,
+          weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin,
+          simulations, ticks, nnCtx, settledStates, planKey, checkCancel
+        })
+      : runMultiTurnLookahead({
+          settings, evaluated, finalPool, pulse, fullTurnTicks, state, team, classic,
+          weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin,
+          simulations, ticks, nnCtx, settledStates, planKey, checkCancel
+        }));
 
     // Before final selection, guarantee that the leader and any contender within the style/Boltzmann window is wobble-verified
     if (settings.wobble !== false && finalPool.length > 0) {
@@ -1304,6 +1338,39 @@ module.exports = function build(K) {
       plans: M.validatePlans(pin(chosen.moves), ownCount),
       diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
     };
+    } catch (err) {
+      if (err === CANCEL_ABORT) {
+        return {
+          plans: M.validatePlans(best, ownCount),
+          cancelled: true,
+          diagnostics: { level, cancelled: true, candidates: evaluated, simulations, ticks, score: 0, milliseconds: performance.now() - started }
+        };
+      }
+      throw err;
+    }
+    }
+    return driveSearch();
+  }
+
+  function plan(input, team = 1, config = {}) {
+    const gen = createPlanStepper(input, team, config);
+    for (;;) {
+      const step = gen.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  async function planAsync(input, team = 1, config = {}, yieldTurn = defaultYield) {
+    const gen = createPlanStepper(input, team, config);
+    let sliceStart = performance.now();
+    for (;;) {
+      const step = gen.next();
+      if (step.done) return step.value;
+      if (performance.now() - sliceStart >= 10) {
+        await yieldTurn();
+        sliceStart = performance.now();
+      }
+    }
   }
 
   function styleBias(entry, style) {
@@ -1377,5 +1444,5 @@ module.exports = function build(K) {
     return pool[topIdx];
   }
 
-  return { prepareSearchState, plan, styleBias, choose };
+  return { prepareSearchState, plan, planAsync, styleBias, choose };
 };

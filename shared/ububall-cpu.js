@@ -29,7 +29,7 @@ function build(physics) {
     NN_MAX_INPUT_DIM: K.NN_MAX_INPUT_DIM, NN_CAPS: K.NN_CAPS, MAX_SLOTS: K.MAX_SLOTS, Y_FLIP_OBS_V3: K.Y_FLIP_OBS_V3, Y_FLIP_POL_V3: K.Y_FLIP_POL_V3,
     roleOrderV3: K.roleOrderV3, encodePlansV3: K.encodePlansV3, modelSupportsRules: K.modelSupportsRules, rulesCapabilities: K.rulesCapabilities,
     teamRange: K.teamRange, roles: K.roles, buildOpponentResponses: K.buildOpponentResponses, planBasinKey: K.planBasinKey,
-    randomSource: K.randomSource, legacy: K.legacy, decided: K.decided, plan: K.plan, aim: K.aim, strike: K.strike, goalStrike: K.goalStrike,
+    randomSource: K.randomSource, legacy: K.legacy, decided: K.decided, plan: K.plan, planAsync: K.planAsync, aim: K.aim, strike: K.strike, goalStrike: K.goalStrike,
     behindBall: K.behindBall, isPointBlank: K.isPointBlank, evaluate: K.evaluate, features: K.features, FEATURE_NAMES: K.FEATURE_NAMES,
     options: K.options, segmentBlocked: K.segmentBlocked, cpuPlans: K.cpuPlans, baseline: K.cpuPlans,
     shotConePoint: K.shotConePoint, goalPocketPoint: K.goalPocketPoint, canOccupyCrease: K.canOccupyCrease, traceIncomingShot: K.traceIncomingShot,
@@ -54,6 +54,7 @@ const api = Object.freeze({
   ...standard,
   // Plans on the world of the state's rules.
   plan(input, team, config) { return forRules(input.rules).plan(input, team, config); },
+  planAsync(input, team, config, yieldTurn) { return forRules(input.rules).planAsync(input, team, config, yieldTurn); },
   forWorld, forRules
 });
 

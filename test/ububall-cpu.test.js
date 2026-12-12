@@ -67,20 +67,21 @@ test('CPU supers are legal and full simulations include guard and meter rules', 
   }
 });
 
-test('worker client snapshots public state, cancels stale work, probes neural weights, recovers from errors, and disposes', async () => {
+test('worker client snapshots public state, soft-cancels stale work without killing warm worker, probes neural weights, recovers from errors, and disposes', async () => {
   const workers = [];
   const client = createClient(() => {
-    const worker = { postMessage(data) { this.data = data; }, terminate() { this.terminated = true; } };
+    const worker = { messages: [], postMessage(data) { this.data = data; this.messages.push(data); }, terminate() { this.terminated = true; } };
     workers.push(worker);
     return worker;
   });
 
-  // Snapshot isolation & cancellation of stale plan
+  // Snapshot isolation & non-destructive superseding cancellation on the same warm worker
   const state = S.initialState();
   state.bodies[0].superArm = true;
   state.bodies[0].superActive = 'magnet';
   state.bodies[0].superTicks = 400;
   const first = client.plan(state, { level: 'god' });
+  const firstId = workers[0].data.id;
   state.bodies[0].x = 999;
   assert.notEqual(workers[0].data.state.bodies[0].x, 999);
   assert.equal(workers[0].data.state.bodies[0].superArm, false);
@@ -88,42 +89,56 @@ test('worker client snapshots public state, cancels stale work, probes neural we
   assert.equal(workers[0].data.state.bodies[0].superTicks, 400);
 
   const second = client.plan(state, { level: 'easy' });
+  const secondId = workers[0].data.id;
   assert.equal(await first, null);
-  assert.equal(workers[0].terminated, true);
-  workers[0].onmessage({ data: { result: { plans: ['stale'] } } });
+  assert.equal(workers.length, 1, 'superseding a plan reuses the same warm worker');
+  assert.equal(workers[0].terminated, undefined);
+  // Stale reply or cancellation acknowledgement from `firstId` is ignored while awaiting `secondId`
+  workers[0].onmessage({ data: { id: firstId, cancelled: true } });
+  workers[0].onmessage({ data: { id: firstId, result: { plans: ['stale'] } } });
 
-  // Concurrent neural-weight probe during active plan uses a separate worker
+  // Concurrent neural-weight probe during active plan uses a separate temporary worker
   const pulseRules = state.rules;
   const probeOk = client.hasNeuralWeights(pulseRules);
-  assert.deepEqual(workers[2].data, { checkNeuralWeights: true, rules: pulseRules });
-  workers[2].onmessage({ data: { hasNeuralWeights: true } });
+  assert.equal(workers.length, 2);
+  assert.deepEqual(workers[1].data, { checkNeuralWeights: true, rules: pulseRules });
+  workers[1].onmessage({ data: { hasNeuralWeights: true } });
   assert.equal(await probeOk, true);
-  assert.equal(workers[2].terminated, true);
-  assert.equal(workers[1].terminated, undefined);
+  assert.equal(workers[1].terminated, true);
+  assert.equal(workers[0].terminated, undefined);
 
-  workers[1].onmessage({ data: { result: { plans: ['current'] } } });
+  workers[0].onmessage({ data: { id: secondId, result: { plans: ['current'] } } });
   assert.deepEqual(await second, { plans: ['current'] });
-  assert.equal(workers[1].terminated, undefined, 'completed worker stays pooled while idle');
+  assert.equal(workers[0].terminated, undefined, 'completed worker stays pooled while idle');
+
+  // Standalone cancel() posts { cancel: id } without terminating the warm worker
+  const standalone = client.plan(state, { level: 'hard' });
+  const standaloneId = workers[0].data.id;
+  client.cancel();
+  assert.equal(await standalone, null);
+  assert.deepEqual(workers[0].data, { cancel: standaloneId });
+  assert.equal(workers[0].terminated, undefined, 'standalone cancel keeps warm worker alive');
+  workers[0].onmessage({ data: { id: standaloneId, cancelled: true } });
 
   // Idle probe error, onerror, onmessageerror, and non-cloneable state recovery
   const probeErr = client.hasNeuralWeights(null);
-  assert.equal(workers.length, 3);
-  assert.deepEqual(workers[1].data, { checkNeuralWeights: true, rules: null });
-  workers[1].onerror();
+  assert.equal(workers.length, 2, 'idle warm worker reused for probe after draining');
+  assert.deepEqual(workers[0].data, { checkNeuralWeights: true, rules: null });
+  workers[0].onerror();
   assert.equal(await probeErr, false);
-  assert.equal(workers[1].terminated, true);
+  assert.equal(workers[0].terminated, true);
 
   const failed = client.plan(state, {});
-  assert.equal(workers.length, 4);
-  workers[3].onerror();
+  assert.equal(workers.length, 3);
+  workers[2].onerror();
   assert.deepEqual(await failed, { error: true });
-  assert.equal(workers[3].terminated, true);
+  assert.equal(workers[2].terminated, true);
 
   const msgErr = client.plan(state, { level: 'easy' });
-  assert.equal(workers.length, 5);
-  workers[4].onmessageerror();
+  assert.equal(workers.length, 4);
+  workers[3].onmessageerror();
   assert.deepEqual(await msgErr, { error: true });
-  assert.equal(workers[4].terminated, true);
+  assert.equal(workers[3].terminated, true);
 
   const badState = { ...state, uncloneable: () => {} };
   assert.deepEqual(await client.plan(badState, {}), { error: true });
@@ -152,6 +167,23 @@ test('worker client snapshots public state, cancels stale work, probes neural we
   client.dispose();
   assert.equal(await pActive, null);
   assert.equal(lastWorker.terminated, true);
+
+  // planAsync matches synchronous plan bit-for-bit when uncancelled and aborts mid-search on shouldCancel
+  const syncRes = C.plan(S.initialState(21), 1, { level: 'hard', seed: 21, candidates: 24 });
+  const asyncRes = await C.planAsync(S.initialState(21), 1, { level: 'hard', seed: 21, candidates: 24 });
+  assert.deepEqual(asyncRes.plans, syncRes.plans);
+  assert.equal(asyncRes.diagnostics.simulations, syncRes.diagnostics.simulations);
+
+  let yields = 0, cancelledFlag = false;
+  const aborted = await C.planAsync(
+    S.initialState(21),
+    1,
+    { level: 'god', seed: 21, shouldCancel: () => cancelledFlag },
+    async () => { if (++yields >= 1) cancelledFlag = true; }
+  );
+  assert.equal(aborted.cancelled, true);
+  assert.ok(aborted.diagnostics.simulations < syncRes.diagnostics.simulations || yields === 1);
+  M.validatePlans(aborted.plans);
 });
 
 test('CPU plans legal moves for 1v1, 1v8, 8v1, and 8v8 on both sides, handles penalized lone ubu, and falls back from Ballistic off 3v3', () => {

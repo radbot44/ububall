@@ -49,34 +49,79 @@ async function runMatch({ rules, teams, cpu, seed, names }) {
   return { result: { scores: result.scores, winner: result.winner, turns: result.turns, capped: result.capped }, file: await ububallReplay.write(result.replay) };
 }
 
-self.onmessage = async ({ data }) => {
+let latestPlanId = 0, queue = Promise.resolve();
+const cancelledJobs = new Set();
+const isJobCancelled = id => id !== undefined && (cancelledJobs.has(id) || latestPlanId > id);
+const withId = (id, payload) => id !== undefined ? { id, ...payload } : payload;
+
+async function handlePlan(data) {
+  const id = data.id;
+  if (isJobCancelled(id)) {
+    cancelledJobs.delete(id);
+    if (id !== undefined) self.postMessage({ id, cancelled: true });
+    return;
+  }
   try {
-    if (data.match) {
-      self.postMessage(await runMatch(data.match));
-      return;
-    }
-    if (data.checkNeuralWeights) {
-      const found = data.rules ? await loadNeuralModel(ububallMatch.checkRules(data.rules)) : null;
-      self.postMessage({ hasNeuralWeights: Boolean(found), model: found?.file ?? null });
-      return;
-    }
     const physics = typeof ububallPhysics === 'object' && ububallPhysics ? ububallPhysics : ububallCPU.physics;
     const targetState = data.advance
       ? ububallMatch.advanceTurnState(physics, data.state, data.advance.plans, data.advance.skaters)
       : data.state;
+    if (isJobCancelled(id)) {
+      if (id !== undefined) self.postMessage({ id, cancelled: true });
+      return;
+    }
     if (!targetState) {
-      self.postMessage({ result: { ended: true } });
+      self.postMessage(withId(id, { result: { ended: true } }));
       return;
     }
     let config = data.config, modelFile = null;
     if ((config?.level === 'ballistic' || config?.nn) && !config.nnModel) {
       const found = await loadNeuralModel(targetState.rules);
+      if (isJobCancelled(id)) {
+        if (id !== undefined) self.postMessage({ id, cancelled: true });
+        return;
+      }
       if (found) { config = { ...config, nnModel: found.model }; modelFile = found.file; }
     }
-    const result = ububallCPU.plan(targetState, data.team ?? 1, config);
+    const planConfig = id !== undefined ? { ...config, shouldCancel: () => isJobCancelled(id) } : config;
+    const result = id !== undefined && typeof ububallCPU.planAsync === 'function'
+      ? await ububallCPU.planAsync(targetState, data.team ?? 1, planConfig)
+      : ububallCPU.plan(targetState, data.team ?? 1, planConfig);
+    if (result?.cancelled || isJobCancelled(id)) {
+      if (id !== undefined) self.postMessage({ id, cancelled: true });
+      return;
+    }
     if (modelFile && result.diagnostics?.nn) result.diagnostics.model = modelFile;
-    self.postMessage({ result });
-  } catch (error) {
-    self.postMessage({ error: error?.message || String(error) });
+    self.postMessage(withId(id, { result }));
+  } finally {
+    if (id !== undefined) cancelledJobs.delete(id);
   }
+}
+
+self.onmessage = ({ data }) => {
+  if (!data) return Promise.resolve();
+  if (data.cancel !== undefined) {
+    cancelledJobs.add(data.cancel);
+    return Promise.resolve();
+  }
+  if (!data.match && !data.checkNeuralWeights && Number.isInteger(data.id) && data.id > latestPlanId) {
+    latestPlanId = data.id;
+  }
+  queue = queue.then(async () => {
+    try {
+      if (data.match) {
+        self.postMessage(await runMatch(data.match));
+        return;
+      }
+      if (data.checkNeuralWeights) {
+        const found = data.rules ? await loadNeuralModel(ububallMatch.checkRules(data.rules)) : null;
+        self.postMessage(withId(data.id, { hasNeuralWeights: Boolean(found), model: found?.file ?? null }));
+        return;
+      }
+      await handlePlan(data);
+    } catch (error) {
+      self.postMessage(withId(data.id, { error: error?.message || String(error) }));
+    }
+  });
+  return queue;
 };

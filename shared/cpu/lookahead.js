@@ -17,11 +17,11 @@ module.exports = function build(K) {
   const t2ObsBuf = new Float32Array(NN_MAX_INPUT_DIM);
   const t2PermBuf = [0, 1, 2, -1, -1, -1, -1, -1];
 
-  function runMultiTurnLookahead(ctx) {
+  function* runMultiTurnLookaheadSteps(ctx) {
     const {
       settings, evaluated, pulse, fullTurnTicks, state, team, classic,
       weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin, nnCtx,
-      settledStates, planKey
+      settledStates, planKey, checkCancel
     } = ctx;
     let { finalPool, simulations, ticks } = ctx;
 
@@ -271,6 +271,7 @@ module.exports = function build(K) {
                 if (s2Touches > 0 && decided(bodies2)) { hitDec2 = true; return true; }
                 return false;
               } : null;
+              if (checkCancel) checkCancel();
               const res2 = M.resolveTurn(P, sNode, mAll, {
                 effects: false, fastSearch: true, fastTick: true, ticks: pulse ? nodeTicks : t2Horizon,
                 decided: checkDec2, watch: watch2, preservePartial: !pulse
@@ -326,6 +327,7 @@ module.exports = function build(K) {
           if (!s2) {
             const bridgeMoves = team ? [...oppMoves, ...moves] : [...moves, ...oppMoves];
             const bridgeTicks = pulse ? fullTurnTicks : Math.min(fullTurnTicks, 1680);
+            if (checkCancel) checkCancel();
             const res1 = M.resolveTurn(P, state, bridgeMoves, {
               effects: false, fastSearch: true, fastTick: true, ticks: bridgeTicks,
               decided: null, preservePartial: false
@@ -397,12 +399,14 @@ module.exports = function build(K) {
 
         const nInspect = Math.min(contenders.length, lookaheadTop);
         for (let idx = 0; idx < nInspect; idx++) {
+          yield;
           applyTurn2ToCandidate(contenders[idx], idx > 0, idx);
         }
         contenders.sort((a, b) => b.value - a.value);
 
         let extraChecks = 0;
         while (contenders.length && !contenders[0].t2Checked && t2SimsUsed < maxT2Sims && extraChecks < 2) {
+          yield;
           extraChecks++;
           applyTurn2ToCandidate(contenders[0], false);
           contenders.sort((a, b) => b.value - a.value);
@@ -414,5 +418,13 @@ module.exports = function build(K) {
     return { finalPool, simulations, ticks };
   }
 
-  return { runMultiTurnLookahead };
+  function runMultiTurnLookahead(ctx) {
+    const gen = runMultiTurnLookaheadSteps(ctx);
+    for (;;) {
+      const step = gen.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  return { runMultiTurnLookahead, runMultiTurnLookaheadSteps };
 };

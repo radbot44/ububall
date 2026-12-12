@@ -175,7 +175,6 @@
       state.cancelPreplan?.();
       state.cpuGeneration = (state.cpuGeneration || 0) + 1;
       state.cpuClient?.cancel?.();
-      (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
     });
     defineSessionMethod(state, 'syncShownScores', sc => {
       if (Array.isArray(state.shownScores) && Array.isArray(sc)) {
@@ -4711,7 +4710,6 @@
       fn('cancelPreplan')?.();
       state.cpuGeneration++;
       state.cpuClient?.cancel?.();
-      (state.cpuClient?.releaseIdle || state.cpuClient?.dispose)?.call(state.cpuClient);
       state.draft = [...(state.roster || [])];
       state.phase = 'over';
       state.drag = null;
