@@ -1365,6 +1365,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .game-popover {
   position: fixed; inset: auto; margin: 0; padding: .375rem; max-width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); overflow: auto;
   border: .0625rem solid var(--border); border-radius: .875rem; background: var(--elevated); color: var(--text); box-shadow: var(--panel-shadow);
+  pointer-events: auto;
 }
 .game-tip {
   position: fixed; inset: auto; margin: 0; max-width: min(15rem, calc(100vw - 1rem)); padding: .3125rem .625rem .375rem; pointer-events: none;
