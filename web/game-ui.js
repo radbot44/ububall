@@ -1,5 +1,5 @@
 'use strict';
-// Game-styled UI shared by every screen: Tabler icons, dropdowns anchored to the control that
+// Game-styled UI shared by every screen: Ubu house-style icons, dropdowns anchored to the control that
 // opens them (never pushing content), confirm and name dialogs, and a custom select. ububall
 // runs inside Discord Activities and as a phone app, so nothing here falls back to browser UI.
 (function(root) {
@@ -7,6 +7,8 @@
   function icon(name) {
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('fill-rule', 'evenodd');
     svg.setAttribute('aria-hidden', 'true');
     svg.classList.add('icon');
     const use = document.createElementNS(SVG_NS, 'use');
