@@ -355,6 +355,19 @@
       moreMenu.style.left = left + 'px';
       moreMenu.style.top = Math.max(margin, Math.min(top, innerHeight - margin - h)) + 'px';
     };
+    moreBtn.addEventListener('click', event => {
+      event.preventDefault();
+      if (moreMenu.matches(':popover-open')) {
+        moreMenu.hidePopover();
+        if (!moreMenu.matches(':popover-open')) moreBtn.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      moreMenu.showPopover();
+      if (moreMenu.matches(':popover-open')) {
+        moreBtn.setAttribute('aria-expanded', 'true');
+        placeFallback();
+      }
+    });
     moreMenu.addEventListener('toggle', event => {
       const open = event.newState === 'open';
       moreBtn.setAttribute('aria-expanded', String(open));

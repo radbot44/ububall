@@ -57,19 +57,24 @@
     button.popoverTargetElement = popover; button.popoverTargetAction = 'toggle';
     button.setAttribute('aria-haspopup', haspopup);
     button.addEventListener('click', event => {
-      if (popover.matches(':popover-open') && popover.anchor && popover.anchor !== button) {
-        event.preventDefault();
-        popover.anchor.setAttribute('aria-expanded', 'false');
-        popover.anchor = button;
-        popover._align = align;
-        prepare?.();
-        button.setAttribute('aria-expanded', 'true');
-        place(popover, button, align);
+      event.preventDefault();
+      const wasOpen = popover.matches(':popover-open');
+      if (wasOpen && popover.anchor === button) {
+        popover.hidePopover();
+        if (!popover.matches(':popover-open')) button.setAttribute('aria-expanded', 'false');
         return;
+      }
+      if (wasOpen && popover.anchor && popover.anchor !== button) {
+        popover.anchor.setAttribute('aria-expanded', 'false');
       }
       popover.anchor = button;
       popover._align = align;
-      if (!popover.matches(':popover-open')) prepare?.();
+      prepare?.();
+      if (!wasOpen) popover.showPopover();
+      if (popover.matches(':popover-open')) {
+        button.setAttribute('aria-expanded', 'true');
+        place(popover, button, align);
+      }
     });
     if (!popover.dataset.placed) {
       popover.dataset.placed = '1';
