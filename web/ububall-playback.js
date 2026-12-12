@@ -2954,7 +2954,7 @@
       foulBoxEl.hidden = true;
       foulBoxEl.setAttribute('role', 'dialog');
       foulBoxEl.setAttribute('aria-labelledby', 'foul-info-title');
-      foulBoxEl.innerHTML = '<h3 id="foul-info-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z M12 9v4 M12 17h.01"/></svg><span></span></h3>' +
+      foulBoxEl.innerHTML = '<h3 id="foul-info-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.22 5.4 A2.05 2.05 0 0 1 13.78 5.4 L20.34 16.83 A2.05 2.05 0 0 1 18.56 19.9 H5.44 A2.05 2.05 0 0 1 3.66 16.83 Z M13.18 13.4 V8.7 A1.18 1.18 0 0 0 10.82 8.7 V13.4 A1.18 1.18 0 0 0 13.18 13.4 Z M12 18.1 A1.25 1.25 0 1 0 10.75 16.85 A1.25 1.25 0 0 0 12 18.1 Z"/></svg><span></span></h3>' +
         '<div></div><button type="button">Got it</button>';
       getStageArea().append(foulBoxEl);
       state.foulBox = foulBoxEl;
