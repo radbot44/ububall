@@ -309,7 +309,7 @@
           if (job.cancelled || (data?.id !== undefined && data.id !== job.id)) return;
           // The match as it sims: its replay grows a turn at a time, and a watched match opens on its first.
           if (data.live) job.live = data.live;
-          else if (data.turn) { job.live?.turns.push(data.turn); if (job.watch && !job.shown) openLive(job); }
+          else if (data.turn) { job.live?.turns.push(data.turn); refreshOpenTeamCard(job.at); if (job.watch && !job.shown) openLive(job); }
           else void finished(job, data, true);
         };
         lead.onerror = lead.onmessageerror = () => void finished(job, { error: 'Worker failed' }, false);
@@ -359,6 +359,7 @@
           T.record(t, job.at, { scores: data.result.scores, winner: data.result.winner, how: job.how, replay });
         }
         fresh.add(key(job.at));
+        refreshOpenTeamCard(job.at);
         await save();
         if (!T.pending(t).length || T.pending(t).every(at => at.human)) await advance(); else { pump(); render(); }
       } finally {
@@ -428,16 +429,18 @@
       await advance();
     }
     // Watched CPU matches run on the regular Match loop (with move reveals, instant goal replays, and summary),
-    // pausing any background sim while on the rink and picking back up where left off if re-opened.
-    function watch(at) {
+    // either dropping in live at the turn reached so far or starting fresh from Turn 1 ("From start").
+    function watch(at, { mode = 'live' } = {}) {
       if (!current || current.rounds[at.round]?.[at.index]?.result) return;
       const k = key(at), job = running.get(k);
+      const liveReplay = mode === 'live' && job?.live?.turns?.length ? structuredClone(job.live) : null;
       if (job) {
         running.delete(k);
         softStopJob(job);
       }
+      if (mode === 'start') hooks.dropMatch?.(current, at);
       watching = k;
-      hooks.startMatch(current, at, T.matchSetup(current, at), { watched: true });
+      hooks.startMatch(current, at, T.matchSetup(current, at), { watched: true, fromStart: mode === 'start', liveReplay });
     }
 
     async function openReplay(id) {
@@ -527,8 +530,15 @@
       if (!pop) { pop = node('div', { id: 't-team-pop', className: 't-team-pop' }); document.body.append(pop); }
       return pop;
     };
+    function refreshOpenTeamCard(at = null) {
+      const pop = typeof document === 'object' ? document?.getElementById?.('t-team-pop') : null;
+      if (!current || pop?._team == null || !pop.matches?.(':popover-open')) return;
+      if (at && !current.rounds[at.round]?.[at.index]?.teams?.includes(pop._team)) return;
+      fillTeamCard(current, pop._team);
+    }
     function fillTeamCard(t, team) {
       const info = teamOf(t, team), pop = teamCardPop();
+      pop._team = t === current ? team : null;
       const games = [];
       for (let r = 0; r < t.rounds.length; r++) {
         const index = t.rounds[r].findIndex(m => m.teams.includes(team));
@@ -546,8 +556,23 @@
           const human = other !== null && (info.control === 'human' || teamOf(t, other).control === 'human');
           // Setup's preview has nothing to watch or play yet.
           const live = t === current, job = live ? running.get(key(at)) : null;
-          if (live && other !== null && !human && T.currentRound(t) === r) row.append(...(job ? [node('em', { textContent: 'Simming' })] : []), node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at); } }));
-          else if (live && other !== null && human) row.append(node('em', { textContent: 'Up next' }));
+          if (live && other !== null && !human && T.currentRound(t) === r) {
+            const liveTurn = job?.live?.turns?.length ? job.live.turns.length + 1 : 0;
+            const pausedTurn = hooks.pausedMatchTurn?.(t, at) || 0;
+            const atTurn = Math.max(liveTurn, pausedTurn);
+            if (atTurn >= 2) {
+              row.dataset.inProgress = '';
+              row.append(
+                node('em', { textContent: `${job ? 'Simming · ' : ''}Turn ${atTurn}` }),
+                node('div', { className: 't-pop-actions' },
+                  node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch live', onclick: () => { pop.hidePopover(); watch(at, { mode: 'live' }); } }),
+                  node('button', { type: 'button', className: 't-pop-watch t-pop-watch-alt', textContent: 'From start', onclick: () => { pop.hidePopover(); watch(at, { mode: 'start' }); } })));
+            } else {
+              row.append(node('span', { className: 't-pop-inline' },
+                ...(job ? [node('em', { textContent: 'Simming' })] : []),
+                node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at, { mode: 'live' }); } })));
+            }
+          } else if (live && other !== null && human) row.append(node('em', { textContent: 'Up next' }));
         }
         games.push(row);
       }

@@ -2995,13 +2995,18 @@ body[data-tournament][data-shot="home"] .play-home > :not(.tournament-panel) { d
 .t-pop-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); font-size: 1.0625rem; }
 .t-pop-head small { color: var(--muted); font-size: .75rem; }
 .t-team-pop ul { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
-.t-team-pop li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: .5rem; padding: .375rem .5rem; border-radius: .625rem; background: var(--elevated); font-size: .8125rem; }
+.t-team-pop li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .5rem; padding: .375rem .5rem; border-radius: .625rem; background: var(--elevated); font-size: .8125rem; }
 .t-team-pop li small { grid-column: 1 / -1; color: var(--muted); font-size: .6875rem; text-transform: uppercase; letter-spacing: .06em; }
 .t-team-pop li[data-outcome="lose"] span { color: var(--muted); }
 .t-team-pop li em { color: var(--muted); font-style: normal; font-size: .75rem; }
 .t-pop-play { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border-radius: .5rem; }
 .t-pop-play .icon { width: .875rem; height: .875rem; }
+.t-pop-inline { display: inline-flex; align-items: center; gap: .375rem; }
+.t-pop-actions { grid-column: 1 / -1; display: flex; gap: .375rem; margin-top: .125rem; }
+.t-pop-actions .t-pop-watch { flex: 1; }
 .t-pop-watch { min-height: 1.75rem; padding: 0 .625rem; border-radius: .5rem; background: #5aa7ff; color: #0b1a2c; font-weight: 700; font-size: .75rem; }
+.t-pop-watch-alt { border: .0625rem solid rgb(255 255 255 / .16); background: rgb(255 255 255 / .07); color: var(--text); }
+.t-pop-watch-alt:hover { background: rgb(255 255 255 / .14); }
 body[data-tournament][data-shot="home"] .tournament-panel { display: flex; flex-direction: column; gap: .75rem; padding: 1rem; border-radius: 1.25rem; background: var(--card); box-shadow: var(--panel-shadow); }
 body[data-tournament] .arena-layout { pointer-events: auto; }
 /* The scoreboard belongs to the last match on the ice, not to the bracket over it. */

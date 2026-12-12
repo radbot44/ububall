@@ -3109,6 +3109,11 @@
       return { left: (rink.left - f.x) / f.w, top: (rink.top - f.y) / f.h, width: width / f.w, height: height / f.h, rx: rink.corner / width, ry: rink.corner / height };
     },
     startMatch: startTournamentMatch,
+    pausedMatchTurn(t, at) {
+      const left = state.tournamentMatch;
+      if (!left || left.done || left.id !== t.id || left.at.round !== at.round || left.at.index !== at.index || !matchInProgress()) return 0;
+      return (state.turn || 1) + (state.phase === 'goal' ? 1 : 0);
+    },
     dropMatch(t, at) {
       const left = state.tournamentMatch;
       if (!left || left.id !== t.id || left.at.round !== at.round || left.at.index !== at.index) return;
@@ -3150,13 +3155,22 @@
   $('trophies-close').onclick = () => $('trophies-dialog').close();
   // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain, including
   // watched CPU-vs-CPU matches) play it on the regular Match loop. The result goes back to the bracket when it ends.
-  function startTournamentMatch(t, at, setup, { watched = false } = {}) {
-    // Left for the bracket partway through: Play or Watch picks it up where it was.
+  function startTournamentMatch(t, at, setup, { watched = false, fromStart = false, liveReplay = null } = {}) {
+    // Left for the bracket partway through: Play or Watch live picks it up where it was unless From start was
+    // chosen or a Real-mode background worker has already advanced past the paused turn.
     const left = state.tournamentMatch;
     if (left && !left.done && left.id === t.id && left.at.round === at.round && left.at.index === at.index && matchInProgress()) {
-      left.watched = Boolean(watched || left.watched);
-      enterMatch();
-      return;
+      const pausedTurn = (state.turn || 1) + (state.phase === 'goal' ? 1 : 0);
+      const liveTurn = !fromStart && liveReplay?.turns?.length ? liveReplay.turns.length + 1 : 0;
+      if (!fromStart && liveTurn <= pausedTurn) {
+        left.watched = Boolean(watched || left.watched);
+        enterMatch();
+        return;
+      }
+      left.done = true;
+      finishCpuMatch();
+      state.tournamentMatch = null;
+      leaveMixed();
     }
     clearReplayViewer();
     stopDemo();
@@ -3177,7 +3191,13 @@
     state.cpuRules = ububallMatch.builtInId(t.rules) ? null : t.rules;
     state.cpuLevel = t.brain;
     state.tournamentMatch = { id: t.id, at, watched: Boolean(watched || !humans), recording: null, onEnd: endTournamentMatch };
-    newMatch(true, entries(setup.teams[0], 0), { opponents: entries(setup.teams[1], 1), rules: t.rules, side: 0, seed: setup.seed });
+    newMatch(true, entries(setup.teams[0], 0), {
+      opponents: entries(setup.teams[1], 1),
+      rules: t.rules,
+      side: 0,
+      seed: setup.seed,
+      liveReplay: fromStart ? null : liveReplay
+    });
     enterMatch();
   }
   // The match's end reaches the bracket once, with its replay (kept with the tournament, not in the replay list).

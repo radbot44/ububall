@@ -2683,7 +2683,9 @@
     }
 
     // A rematch passes the finished match's rules and side; otherwise they come from the match settings.
-    function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null, rules = null, side: keepSide = null, seed = null } = {}) {
+    // `liveReplay` drops a watched tournament match directly onto the regular Match loop at the turn reached
+    // so far in a Real-mode background worker, preserving exact engine state, tally, and prior replay turns.
+    function newMatch(playJingle = false, team = state.draft, { standby = false, opponents = null, rules = null, side: keepSide = null, seed = null, liveReplay = null } = {}) {
       const ububallReplay = getReplayMod();
       fn('clearReplayViewer')();
       state.authoritativeBodies = null;
@@ -2719,6 +2721,7 @@
       if (!state.demo) fn('showTeamLabels')();
       fn('buildTeam')();
       state.scores = [0, 0]; state.turn = 1; state.selected = plannerIndices(state)[0] ?? 0; state.phase = 'plan'; state.elapsed = state.accumulator = 0; state.drag = null;
+      if (Array.isArray(state.shownScores)) { state.shownScores[0] = 0; state.shownScores[1] = 0; }
       const active = !state.demo && !standby;
       if (active) {
         state.recording = ububallReplay.create({
@@ -2727,15 +2730,94 @@
           ubus: state.fieldView.bodies.slice(0, L.skaters).map((b, i) => ({ dna: state.fieldView.entries[i].dna, super: b.equippedSuper?.id ?? null }))
         });
       }
+      let preloadedPlans = null;
+      if (active && Array.isArray(liveReplay?.turns) && liveReplay.turns.length) {
+        const baseP = deps.P ?? state.P ?? root.ububallPhysics;
+        const P = matchPhysics(baseP, state.fieldView.rules);
+        const ububallMatch = getMatch();
+        const entries = state.fieldView.entries || [];
+        const skaters = Array.from({ length: L.skaters }, (_, i) => {
+          const entry = entries[i];
+          return {
+            stats: state.stats[i],
+            supers: entry?.model?.supers,
+            rating: entry?.model?.rating,
+            superId: entry?.model ? (entry.equippedSuper || resolveEquippedSuper(P, entry, i)).id : null,
+            personality: entry?.model?.personality || null
+          };
+        });
+        let simState = {
+          version: ububallMatch.VERSION,
+          rules: state.fieldView.rules,
+          bodies: state.simBodies,
+          stats: state.stats,
+          scores: [0, 0],
+          turn: 1,
+          fouls: state.fouls,
+          clock: 0,
+          overtime: null,
+          roundTurns: 0,
+          play: state.play,
+          tally: state.tally
+        };
+        let applied = 0;
+        for (let idx = 0; idx < liveReplay.turns.length; idx++) {
+          const pt = liveReplay.turns[idx];
+          if (!Array.isArray(pt?.plans) || pt.plans.length !== L.skaters) break;
+          const next = ububallMatch.advanceTurnState(baseP, simState, pt.plans, skaters);
+          if (!next) {
+            // The final turn in `liveReplay` ends the match: stop right before it and pre-load its plans so
+            // the viewer sees the match-winning launch and goal play out live on the rink.
+            preloadedPlans = ububallMatch.validatePlans(pt.plans.map(p => ({ ...p })), L.skaters);
+            break;
+          }
+          simState = next;
+          applied = idx + 1;
+        }
+        state.simBodies = stripPresentation(simState.bodies);
+        fn('syncViewBodies')(state.simBodies, 0);
+        const viewBodies = state.fieldView.bodies || [];
+        viewBodies.slice(0, L.skaters).forEach(b => {
+          b.superArm = false;
+          state.dirtyMeters?.add(b);
+        });
+        state.scores = [...simState.scores];
+        if (Array.isArray(state.shownScores)) {
+          state.shownScores[0] = state.scores[0];
+          state.shownScores[1] = state.scores[1];
+        }
+        state.turn = simState.turn;
+        state.fouls = simState.fouls;
+        state.play = simState.play;
+        state.tally = simState.tally;
+        state.roundTurns = simState.roundTurns || 0;
+        state.matchTicks = simState.clock || 0;
+        state.matchOvertime = simState.overtime ?? null;
+        state.recording.turns = structuredClone(liveReplay.turns.slice(0, applied));
+      }
       if (standby) {
         fn('dirtyPrediction')();
         state.plans = Array.from({ length: L.skaters }, (_, i) => fn('idlePlan')(i));
         fn('sync')();
+      } else if (preloadedPlans) {
+        fn('cancelAutoIdleTurn')?.();
+        fn('cancelAutoCpuTurn')?.();
+        fn('cancelPreplan')?.();
+        fn('dirtyPrediction')();
+        fn('startPlanClock')();
+        state.cpuGeneration = (state.cpuGeneration || 0) + 1;
+        state.plans = preloadedPlans;
+        state.cpuDone = true;
+        state.cpuReady = Promise.resolve();
+        fn('sync')();
+        if (isCpuSpectateState(state)) fn('scheduleAutoCpuTurn')?.(260);
       } else {
         fn('resetPlans')();
       }
       if (active) saveActiveMatch();
-      fn('say')(isCpuSpectateState(state) ? `${teamLabel(state, 0)} vs ${teamLabel(state, 1)} · CPU planning…` : 'Drag from an ubu toward your target to aim. Drag its arrowhead to adjust power and direction.');
+      fn('say')(isCpuSpectateState(state)
+        ? `${teamLabel(state, 0)} vs ${teamLabel(state, 1)} · ${state.turn > 1 || preloadedPlans ? `Live · Turn ${state.turn}` : 'CPU planning…'}`
+        : 'Drag from an ubu toward your target to aim. Drag its arrowhead to adjust power and direction.');
       fn('draw')();
       if (playJingle) fn('gameAudio')()?.playGameStart?.();
     }
