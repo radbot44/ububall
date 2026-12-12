@@ -26,7 +26,7 @@
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="ubu-archetype.js" defer></script>
-  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
+  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
@@ -150,6 +150,7 @@
       <div id="home-lineup" class="home-lineup"></div>
       <div id="home-pack" class="starter-pack" hidden><button class="candy-pack" type="button" aria-label="Open your Bonus Pack"><canvas aria-hidden="true"></canvas></button></div>
     </div>
+    <section id="tournament-panel" class="tournament-panel" aria-label="Tournament"></section>
     <button id="replays-open" type="button">Replays</button>
     <aside class="mint-entry" aria-label="Ubu Mint">
       <div class="mint-entry-content">
@@ -267,6 +268,7 @@ SOFTWARE.
             <canvas id="rink" width="1000" height="600" aria-label="Playing field. Drag from an ubu to aim its launch; tap the selected ubu to guard."></canvas>
             <div id="skaters" aria-hidden="true"></div>
           </div>
+          <section id="tournament-bracket" class="tournament-bracket" aria-label="Tournament bracket"></section>
           <div id="mint-world" class="mint-world" hidden>
             <canvas id="mint-lights" class="mint-lights" aria-hidden="true"></canvas>
             <div id="bonus-pack" class="starter-pack mint-center-pack" hidden><button class="candy-pack" type="button" aria-label="Open your Bonus Pack"><canvas aria-hidden="true"></canvas></button></div>
@@ -520,11 +522,16 @@ SOFTWARE.
     <p id="summary-mvp"></p>
     <p id="summary-rematch-status" class="summary-rematch-status" role="status"></p>
     <div class="summary-actions">
+      <button id="summary-bracket" class="primary" type="button" hidden>Back to bracket</button>
       <button id="summary-rematch" class="primary" type="button">Rematch</button>
       <button id="summary-play-again" type="button">New match</button>
       <button id="summary-leave" type="button">Leave match</button>
       <button id="summary-stats" type="button">Stats</button>
     </div>
+  </dialog>
+  <dialog id="trophies-dialog" class="export-dialog trophies-dialog" aria-labelledby="trophies-title">
+    <div class="trophies-head"><h2 id="trophies-title">Trophies</h2><button id="trophies-close" class="icon-button" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
+    <div id="trophies-list" class="trophies-list"></div>
   </dialog>
   <dialog id="stats-dialog" class="stats-dialog" aria-labelledby="stats-title">
     <div class="stats-heading">
@@ -576,6 +583,8 @@ SOFTWARE.
     <section class="sheet-step mode-step" aria-labelledby="roster-title">
       <h2 id="roster-title" class="mode-logo"><img src="assets/ububall-logo.svg" alt="ububall"><span class="visually-hidden">: choose a mode</span></h2>
       <div class="board">
+        <div id="board-kind" class="board-kind" role="group" aria-label="What to play"><button id="kind-match" type="button" aria-pressed="true">Match</button><button id="kind-tournament" type="button" aria-pressed="false">Tournament</button></div>
+        <div id="tournament-setup" class="tournament-setup" hidden></div>
         <div id="board-heads" class="board-heads"></div>
         <div id="board-cols" class="board-cols"></div>
       </div>
@@ -635,6 +644,7 @@ SOFTWARE.
     <div id="board-menu" class="board-menu"></div>
     <footer class="team-sheet-foot">
       <button id="room-invite" type="button" hidden>Copy invite</button>
+      <button id="tournament-trophies" type="button" hidden>Trophies</button>
       <button id="sheet-start" class="primary" type="button" hidden>
         <span id="sheet-start-label">Start 3v3</span>
       </button>

@@ -1,5 +1,5 @@
 'use strict';
-importScripts('ubu.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-cpu.js');
+importScripts('ubu.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-cpu.js', 'ububall-replay.js', 'ububall-sim.js');
 
 // Keep individual models cached so a worker can plan for either mode.
 const weightFiles = new Map();
@@ -30,8 +30,22 @@ async function loadNeuralModel(rules) {
   return null;
 }
 
+// A whole CPU-vs-CPU match for a tournament's Real mode (shared/ububall-sim.js): `match` is the
+// tournament's matchSetup; answers with the result and the match's .ububall replay file.
+async function runMatch({ rules, teams, cpu, seed, names }) {
+  rules = ububallMatch.checkRules(rules);
+  const found = cpu.includes('ballistic') ? await loadNeuralModel(rules) : null;
+  const planners = cpu.map(level => level === 'ballistic' && found ? { level, nnModel: found.model } : level === 'ballistic' ? 'god' : level);
+  const result = ububallSim.play({ rules, teams, cpu: planners, seed, record: { names } });
+  return { result: { scores: result.scores, winner: result.winner, turns: result.turns, capped: result.capped }, file: await ububallReplay.write(result.replay) };
+}
+
 self.onmessage = async ({ data }) => {
   try {
+    if (data.match) {
+      self.postMessage(await runMatch(data.match));
+      return;
+    }
     if (data.checkNeuralWeights) {
       const found = data.rules ? await loadNeuralModel(ububallMatch.checkRules(data.rules)) : null;
       self.postMessage({ hasNeuralWeights: Boolean(found), model: found?.file ?? null });

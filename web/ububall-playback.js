@@ -53,6 +53,8 @@
   // A side's scoreboard name: You for the only human here, CPU, or the player's (or the side's) own name.
   function teamLabel(state, team) {
     const p = (state.players || []).find(q => q.team === team);
+    // A tournament match shows its teams' names (docs/tournaments.md).
+    if (state.tournamentMatch && p?.name) return p.name;
     if (p?.kind === 'cpu') return 'CPU';
     if (p?.kind === 'human' && state.players.filter(q => q.kind === 'human').length === 1) return 'You';
     return p?.name || (team ? 'Amethyst' : 'Saffron');
@@ -1290,6 +1292,11 @@
       $('summary-play-again').hidden = Boolean(s);
       if (s) fn('updateRematch')(s);
       else $('summary-rematch-status').textContent = '';
+      // A tournament match goes back to its bracket instead of a rematch or a new match.
+      const tournament = Boolean(state.tournamentMatch) && !s;
+      if ($('summary-bracket')) $('summary-bracket').hidden = !tournament;
+      if (!s) $('summary-rematch').hidden = tournament;
+      if (tournament) $('summary-play-again').hidden = true;
       summary.showModal();
     }
 
@@ -2027,6 +2034,8 @@
       r.turns = r.turns.filter(t => t.ticks);
       if (!r.turns.length) return state.lastSaved;
       state.lastCompletedReplay = r;
+      // A tournament match's replay is kept with its tournament (docs/tournaments.md), not in the replay list.
+      if (state.tournamentMatch) { if (r.final) state.tournamentMatch.recording = r; return state.lastSaved; }
       const store = deps.replayStore ?? state.replayStore;
       state.lastSaved = ububallReplay.write(r).then(file => store.add(libraryEntry(r, file, true)))
         .catch(error => { console.warn('Replay not saved.', error); return null; });
@@ -2389,6 +2398,8 @@
           saveRecording();
         }
         clearActiveMatch();
+        // A tournament match's result goes to its bracket now, however the match is left afterwards.
+        void state.tournamentMatch?.onEnd?.();
       }
       const viewBodies = state.fieldView.bodies || [];
       viewBodies.slice(0, L.skaters).forEach(b => state.dirtyMeters?.add(b));

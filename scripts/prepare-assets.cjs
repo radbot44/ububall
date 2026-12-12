@@ -12,13 +12,13 @@ mkdirSync(targetAssets, { recursive: true });
 
 // Explicit public files only; repository contents and secrets are never an asset root.
 const webFiles = [
-  'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall.js', 'ububall-webgl.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-stats.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js',
+  'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall.js', 'ububall-webgl.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-stats.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js', 'ububall-tournament-store.js', 'ububall-tournament-ui.js',
   'index.html', 'platform.js', 'app.js', 'site.css', 'site.js', 'site-header.js', 'pack-scene.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html',
   'favicon.svg', 'favicon.ico', 'apple-touch-icon.png'
 ];
 const sharedFiles = [
-  'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js'
+  'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js', 'ububall-sim.js', 'ububall-tournament.js', 'ububall-team-words.js'
 ];
 const optionalAssets = ['ububall-net-standard.bin', 'ububall-net-pulse.bin', 'ububall-net.bin', 'ububall-net-custom.bin']
   .filter(name => existsSync(join(root, 'web', 'assets', name)));

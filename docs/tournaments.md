@@ -2,7 +2,9 @@
 
 Local, single-device knockout tournaments in the spirit of a party game's bracket mode: pick a size, add your teams, fill the rest with CPU teams and play through to a champion. It is arcade, not a sporting simulation. Setup stays short, results land fast and the bracket is the show.
 
-**Status:** owner-approved design (2026-12-11), not yet implemented.
+**Status:** owner-approved design (2026-12-11). First draft of the screens built for review (`web/ububall-tournament-ui.js`, wired in `web/ububall.js`). Not yet in the draft:
+- a team size choice: tournaments play three a side unless Custom rules set a size;
+- watching a CPU match live: **Watch** plays it on the real engine in the background, then opens it in the replay viewer.
 
 Nothing here is online. A tournament runs on one device, with any number of people passing it around. Nothing is saved to the account yet.
 
@@ -46,6 +48,11 @@ Nothing here is online. A tournament runs on one device, with any number of peop
 20. **Seeding.** Every entry, human or CPU, is seeded by team strength; human entries are not kept apart, so they can meet in any round.
 21. **Several at once.** Any number of tournaments can be in progress on a device, up to a cap of 20 (a 21st asks to delete one).
 22. **No abandoned tournaments.** A tournament is in progress until it has a champion, or deleted. Deleting removes it and its replays completely; nothing of it is kept. Finished tournaments can be deleted the same way.
+23. **Setup layout.** Tournament side of the New match board: your teams listed on the left (generated name, tap to rename; saved team; played by You, Friend or CPU), the tournament's settings on the right (size, Brain, Brawn, CPU matches), the rule cards, **Trophies** and **Start** in the strip below; the rink between shows the bracket Start will begin (decision 25). A team short of the team size is filled with generated ubus at the tournament's Brawn.
+24. **Hand-over by team.** Human teams are played on this device; the hand-over screen says "Pass to *team name*". Players have no names of their own.
+25. **Bracket on the ice** (owner, 2026-12-11, replacing round columns). Two halves meet in the middle: the first half of the draw runs down from the top edge, the second up from the bottom, each finalist stands between its half's semifinalists, and the champion takes the middle row with the trophy. A team is only its ubus, stacked upright, with no names, seeds or scores in the bracket. A winner moves inward to its next slot, leaving a lit dot and a lit line (orange for your teams); a loser stays, greyed, where it lost. Your teams are outlined orange and your next match glows. Hovering a team shows its name; tapping one opens its card: name, seed, placement and every game with scores, replays and **Watch** for an undecided CPU match. On wide screens the bracket lies on the ice itself, clear of skaters (they scatter off as for Ubu Mint), within the ice's round corners, with the trophy on the centre-ice logo; it is sized to the ice in pixels and never overflows or scrolls. After the first round, rounds step inward by part of a stack rather than a whole row, since no two of them share a column. A 64-team bracket shows its ubus at about 26 px at 1920×1080, 16 px at 1440×860 and 12 px at 1280×720. The bracket is always on the rink, above it, on every screen; the page never grows to make room for it (owner, 2026-12-11). A phone's ice is too small for a whole bracket, so there it keeps ubus of about 20 px and scrolls on the ice, opening on your next match. While a tournament is set up, the rink shows the bracket Start will begin: the CPU teams are rolled, named and seeded as you choose, kept while you change other settings (Brain, mode, your teams) and rolled afresh for the next tournament. The last match's scoreboard hides while the bracket shows.
+26. **Between matches.** After each match the camera returns to the bracket, the round's other results land one by one with an upset callout, and the next match card offers **Play** and **Sim it**. Any undecided CPU match can be tapped to **Watch** it live. In Real mode, matches still simming show a spinner and **Finish instantly** stays in view.
+27. **Ubus with names.** Wherever a team name shows (setup, bracket, match cards, champion, Trophies), its ubus show beside it, so teams are memorable.
 
 ## How it works
 
@@ -120,11 +127,12 @@ The source is `real_ubumfa_words.txt` (2,836 six-letter words), kept private in 
 
 ### Storage
 
-IndexedDB on the device, alongside the existing `ububall` replay store:
+**Implemented** in `web/ububall-tournament-store.js`: its own IndexedDB database, `ububall-tournaments`, so the replay library and its 25-replay pruning never touch it.
 
-- one record per tournament in progress (up to 20), rewritten after each result;
-- one record per finished tournament (decision 11), with its replay ids;
-- tournament replays tagged so the normal list's 25-replay pruning skips them.
+- `tournaments`: one record per tournament, in progress or finished, rewritten after each result (`put`). `add` refuses a 21st tournament in progress (`error.code` `'full'`).
+- `replays`: the `.ububall` file of every real-engine match, indexed by tournament. `remove` deletes a tournament and all its replays in one transaction (decision 22).
+
+A tournament record (`create` in `shared/ububall-tournament.js`) is plain JSON, about 55 KB for 64 teams: format and physics version, rules (with Draw made sudden death), Brain, Brawn, CPU match mode, seed, every team (name, control, ubus, strength, seed number) and every round's matches (teams, match seed, result: scores, winner, how it was decided, replay id). `currentRound`, `pending`, `matchSetup`, `record`, `quickRound`, `quickToEnd`, `alive`, `humansAlive` and `placement` run it; the bracket pairs seeds 1 v N, 2 v N−1 and so on, placed so the top seeds meet last.
 
 A small **Trophies** view (decision 18) lists finished tournaments (newest first, with placement, size and champion) and opens a tournament's final bracket, from which any real-engine match's replay can be watched.
 

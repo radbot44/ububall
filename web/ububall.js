@@ -1858,6 +1858,7 @@
       return;
     }
     if (state.phase === 'over') {
+      if (state.tournamentMatch) { $('summary-bracket').click(); return; }
       openSetup('mode'); return;
     }
     gameAudio()?.getAudioContext();
@@ -2248,8 +2249,10 @@
       if (!sp) return;
       if (mine && onTeamStep && side === (state.setupSide ? 1 : 0)) { out.push(slotView(entry, place, classic, locked, fixed)); return; }
       const name = owner && !mine ? owner.name : !mine ? 'CPU' : board.friendSide() === side ? 'Friend' : 'You';
+      // Who plays an ubu is only worth saying on a pickup side, where people and the CPU share it (or in a room).
+      const mixed = owner || new Set(board.lineup(side).map(s => s.kind)).size > 1;
       const token = node('button', { type: 'button', className: 'board-token' }, entry?.model ? ubuRender.spriteImg(entry.model, 'board-token-art', 128) : kind === 'foe' ? node('i', { className: 'board-token-art' }) : '',
-        node('span', { textContent: name }));
+        ...(mixed ? [node('span', { textContent: name })] : []));
       token.dataset.kind = kind; token.dataset.side = String(side);
       token.setAttribute('aria-label', owner && !mine ? name : `${name}: change this slot`);
       token.style.setProperty('--x', ((sp.x - f.x) / f.w) * 100 + '%');
@@ -2900,9 +2903,20 @@
   // Custom edits on top of the Classic, Pulse and Blitz rules turned on beside it.
   const CPU_LEVELS = [{ value: 'easy', label: 'Easy' }, { value: 'medium', label: 'Medium' }, { value: 'hard', label: 'Hard' },
     { value: 'insane', label: 'Insane' }, { value: 'god', label: 'Ububall God' }, { value: 'ballistic', label: 'Ballistic' }];
-  // The ubus a CPU slot could field: one for every slot, so a slot keeps its ubu as others change.
-  let boardPool = null;
-  const boardCpuEntry = i => (boardPool ||= starterEntries('cpu', 'CPU ubu', ububallRules.MAX_TEAM_SIZE * 2))[i];
+  // The ubus a CPU slot could field: one for every slot, so a slot keeps its ubu as others change. Each side's
+  // come from its Brawn (shared/ububall-tournament.js), drawn again when that changes.
+  const boardPools = [null, null];
+  let boardRolls = 0;
+  function brawnEntries(side) {
+    const roll = ++boardRolls;
+    return ububallTournament.brawnTeam(ububallRules.MAX_TEAM_SIZE, board.brawn(side)).map((dna, n) =>
+      ({ model: ubu.decode(ubu.fromCode(dna)), dna, label: 'CPU ubu', key: `cpu-${side}-${n}-${roll}` }));
+  }
+  const boardCpuEntry = i => {
+    const side = i < ububallRules.MAX_TEAM_SIZE ? 0 : 1;
+    return (boardPools[side] ||= brawnEntries(side))[i % ububallRules.MAX_TEAM_SIZE];
+  };
+  const BRAWN_LEVELS = Object.entries(ububallTournament.BRAWN).map(([value, b]) => ({ value, label: b.label }));
   // The ubus of a side's You slots, in order. The side being chosen is the draft itself.
   const sideDraft = side => side === (state.setupSide ? 1 : 0) ? state.draft : (state.setupDrafts[side] ||= []);
   // An ubu for a new You slot that neither side is using: a guest's next given ubu, the player's favorite, or a temporary one.
@@ -2969,6 +2983,8 @@
     },
     superOf: (entry, i) => setupClassic() ? null : resolveEquippedSuper(entry, i),
     levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
+    brawns: () => BRAWN_LEVELS,
+    brawnChanged: side => { boardPools[side] = null; },
     pick: pickFor,
     humanChanged(side, place, added) {
       const list = sideDraft(side);
@@ -2992,6 +3008,115 @@
       void checkBallistic(chosenRules());
     }
   } });
+  // ---- Tournaments (docs/tournaments.md): the Tournament side of this board, the bracket on the ice and its matches. ----
+  let setupGame = localStorage.getItem('ububall-setup-game') === 'tournament' ? 'tournament' : 'match';
+  const tournamentSetup = () => setupGame === 'tournament' && state.setupFor === 'cpu' && !board.inRoom();
+  // A tournament's rules: the rule cards' modes, three a side unless Custom sets a size of its own.
+  function tournamentRules() {
+    if (customOn()) {
+      const rules = rulesEditor.rules(), counts = rules ? ububallMatch.rosterLayout(rules).counts : null;
+      return rules && counts[0] !== counts[1] ? ububallRules.withRoster(rules, counts[0], counts[0]) : rules;
+    }
+    return ububallRules.sized(chosenMode(), { left: 3, right: 3, size: ububallRules.rinkSizeFor(3), goals: board.goals() });
+  }
+  // Teams a tournament entry can bring: your team now, then your saved teams.
+  async function tournamentSources() {
+    const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, super: entry.equippedSuper?.id ?? null }));
+    const out = [{ id: 'current', label: 'Your team', team: entryTeam(state.roster) }];
+    if (signedIn() && await loadTeams()) {
+      try { await ubuList.load(); } catch {}
+      (state.savedTeams?.teams || []).forEach((saved, n) => out.push({ id: `saved-${n}-${saved.name}`, label: saved.name || `Team ${n + 1}`, team: entryTeam(restoreTeam(saved.slots).team) }));
+    }
+    return out.filter(source => source.team.length);
+  }
+  const tournaments = ububallTournamentUi.create({ $, node, gameUi, T: ububallTournament, store: ububallTournamentStore, R: ububallReplay, ubu, Rules: ububallRules, hooks: {
+    sprite: (model, size) => ubuRender.spriteImg(model, 't-art', size),
+    levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
+    teamSize: () => tournamentRules() ? ububallMatch.rosterLayout(tournamentRules()).counts[0] : 3,
+    rules: tournamentRules,
+    sources: tournamentSources,
+    openSetup: () => openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, state.roster),
+    showBracket(on) {
+      if (on) {
+        if (sheetOpen()) closeSheet();
+        $('roster-slots').replaceChildren();
+        stopDemo();
+        if (matchInProgress() && !state.tournamentMatch) finishCpuMatch();
+        if (state.shot !== 'home') exitMatchMode();
+        document.body.dataset.tournament = '';
+        // The bracket is drawn on clear ice: the last match's skaters scatter off first.
+        castTo(true);
+      } else {
+        delete document.body.dataset.tournament;
+        castTo(false);
+        startDemo();
+      }
+    },
+    // Where the ice sits in the rink's box, as fractions of it, with its corner radius.
+    ice() {
+      const rink = ububallMatch.physics(P, state.fieldView.rules).rink, f = rink.frame;
+      const width = rink.right - rink.left, height = rink.bottom - rink.top;
+      return { left: (rink.left - f.x) / f.w, top: (rink.top - f.y) / f.h, width: width / f.w, height: height / f.h, rx: rink.corner / width, ry: rink.corner / height };
+    },
+    startMatch: startTournamentMatch,
+    watch: (replay, file) => watchReplay(replay, file)
+  } });
+  function setSetupGame(kind) {
+    setupGame = kind;
+    try { localStorage.setItem('ububall-setup-game', kind); } catch {}
+    const on = tournamentSetup();
+    $('kind-match').setAttribute('aria-pressed', String(!on));
+    $('kind-tournament').setAttribute('aria-pressed', String(on));
+    $('roster-dialog').dataset.game = on ? 'tournament' : 'match';
+    $('tournament-setup').hidden = !on;
+    $('tournament-trophies').hidden = !on;
+    if (on) void tournaments.openSetup();
+    startLabel();
+  }
+  $('kind-match').onclick = () => setSetupGame('match');
+  $('kind-tournament').onclick = () => setSetupGame('tournament');
+  $('tournament-trophies').onclick = () => tournaments.openTrophies();
+  $('trophies-close').onclick = () => $('trophies-dialog').close();
+  // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain) play it, the
+  // hand-over naming the team. The result goes back to the bracket when the match ends.
+  function startTournamentMatch(t, at, setup) {
+    clearReplayViewer();
+    stopDemo();
+    $('roster-slots').replaceChildren();
+    const entries = (team, side) => team.map((u, n) => {
+      const model = ubu.decode(ubu.fromCode(u.dna));
+      const entry = { model, dna: u.dna, key: `tournament-${side}-${n}`, label: 'Tournament ubu' };
+      return u.super != null && model.supers.some(s => s % 8 === u.super) ? { ...entry, equippedSuper: resolveEquippedSuper({ model, equippedSuper: P.SUPERS[u.super] }) } : entry;
+    });
+    const players = [0, 1].map(team => setup.human[team]
+      ? { id: team ? 'amethyst' : 'saffron', kind: 'human', team, name: setup.names[team] }
+      : { id: `cpu${team}`, kind: 'cpu', team, level: setup.cpu[team], name: setup.names[team] });
+    const humans = setup.human.filter(Boolean).length;
+    state.hotseat = humans === 2;
+    state.hotseatNames = [...setup.names];
+    state.mixed = { players, home: [...(state.mixed?.home ?? state.roster)] };
+    state.cpuMode = ububallMatch.builtInId(t.rules) || 'standard';
+    state.cpuRules = ububallMatch.builtInId(t.rules) ? null : t.rules;
+    state.cpuLevel = t.brain;
+    state.tournamentMatch = { id: t.id, at, recording: null, onEnd: endTournamentMatch };
+    newMatch(true, entries(setup.teams[0], 0), { opponents: entries(setup.teams[1], 1), rules: t.rules, side: 0 });
+    enterMatch();
+  }
+  // The match's end reaches the bracket once, with its replay (kept with the tournament, not in the replay list).
+  async function endTournamentMatch() {
+    const tm = state.tournamentMatch;
+    if (!tm || tm.done) return;
+    tm.done = true;
+    const winner = state.scores[0] === state.scores[1] ? null : state.scores[0] > state.scores[1] ? 0 : 1;
+    if (winner !== null) await tournaments.matchEnded(tm.id, tm.at, { scores: [...state.scores], winner }, tm.recording);
+  }
+  $('summary-bracket').onclick = async () => {
+    await endTournamentMatch();
+    closeSummary();
+    state.tournamentMatch = null;
+    leaveMixed();
+    await tournaments.back();
+  };
   // The rink keeps clear of the rules strip as Custom grows it.
   new ResizeObserver(() => {
     const height = document.querySelector('.rules-panel').offsetHeight;
@@ -3021,6 +3146,8 @@
   };
   function startLabel() {
     if (!boardSetup()) return;
+    // A rule change can change the teams' size, their seeding or the rink: the bracket on the ice follows.
+    if (tournamentSetup()) { $('sheet-start-label').textContent = 'Start tournament'; tournaments.preview(); return; }
     const room = board.inRoom() ? state.roomView : null;
     const canStart = !room || (room.hostSeat === room.seat && [0, 1].every(side => room.sides.some((s, i) => s === side && room.connected[i])));
     // Whoever isn't here when the match starts doesn't play.
@@ -3201,6 +3328,7 @@
       syncBoardDrafts();
       matchSavedTeams();
       board.open(level);
+      setSetupGame(setupGame);
       if (signedIn()) void Promise.all([loadTeams(), ubuList.load()]).then(() => { if (boardSetup() && sheetOpen()) { matchSavedTeams(); board.render(); } }).catch(() => {});
     }
     $('roster-scroll').scrollTop = 0;
@@ -3497,6 +3625,12 @@
   async function startFromSetup(button) {
     if (button.disabled) return;
     if (board.inRoom()) { await roomRequest('start', {}); return; }
+    if (tournamentSetup()) {
+      if (matchInProgress() && !await confirmCpuEnd(true)) return;
+      button.disabled = true;
+      try { await tournaments.start(); } finally { button.disabled = false; }
+      return;
+    }
     const mode = chosenMode(), rules = chosenRules();
     if (!rules) return;
     syncDraftSize(desiredTeamSize());
@@ -3561,6 +3695,7 @@
   }
   // After a mixed match, the player's own team is theirs again.
   function leaveMixed() {
+    if (!matchInProgress()) state.tournamentMatch = null;
     if (!state.mixed || matchInProgress()) return;
     if (state.mixed.home.length) state.roster = state.mixed.home;
     state.draft = [...state.roster];
@@ -3696,6 +3831,7 @@
   async function runQuickPlay() {
     if (state.online?.active || matchInProgress()) { cancelQuickPlay(); enterMatch(); return; }
     leaveMixed();
+    if (await tournaments.resume()) return;
     if (quickPlayInFlight) return;
     const button = $('home-play'), retryBtn = $('quick-play-retry');
     const attempt = ++quickPlayAttempt;
@@ -3994,7 +4130,7 @@
     showMode(state.fieldView.rules);
   }
   function startDemo() {
-    if (state.demo || !isHomeShot() || matchInProgress() || state.online?.active) return;
+    if (state.demo || !isHomeShot() || matchInProgress() || state.online?.active || 'tournament' in document.body.dataset) return;
     state.demo = true; document.body.classList.add('demo-match'); setPortrait(false);
     newDemoGame(); updateHome();
     void demoLoop(++state.demoRun);

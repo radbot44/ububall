@@ -112,8 +112,15 @@
     const confirmBtn = el('button', { type: 'submit', className: danger ? 'game-dialog-danger' : 'primary', textContent: confirmLabel });
     const cancelBtn = showCancel ? el('button', { type: 'button', className: 'quiet', textContent: cancelLabel }) : null;
     const actions = el('div', { className: 'game-dialog-actions' }, ...(cancelBtn ? [cancelBtn] : []), confirmBtn);
+    // `input.random` (a function giving a new value) adds a button that fills the field with one.
+    const shuffle = field && input.random ? el('button', { type: 'button', className: 'game-dialog-random', title: 'Random' }, icon('arrows-shuffle')) : null;
+    if (shuffle) {
+      shuffle.setAttribute('aria-label', 'Random');
+      shuffle.onclick = () => { field.value = input.random(); field.focus(); field.select(); };
+    }
+    const fieldRow = shuffle ? el('div', { className: 'game-dialog-field' }, field, shuffle) : field;
     const form = el('form', { method: 'dialog' }, el('h2', { textContent: title }), ...(safeMsg ? [el('p', { textContent: safeMsg })] : []),
-      ...(field ? [field] : []), actions);
+      ...(fieldRow ? [fieldRow] : []), actions);
     dlg.replaceChildren(form);
     dlg.setAttribute('aria-label', title);
     return new Promise(resolve => {

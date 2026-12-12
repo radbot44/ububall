@@ -1,0 +1,556 @@
+'use strict';
+// Local tournaments' screens (docs/tournaments.md): the Tournament side of the New match board, the bracket on
+// the ice with its panel beside the rink, background Real sims, and Trophies. The bracket itself is
+// shared/ububall-tournament.js; records and replays live in web/ububall-tournament-store.js.
+(function(root) {
+  const SETUP_KEY = 'ububall-tournament-setup', ACTIVE_KEY = 'ububall-tournament-active';
+  const MODES = [{ value: 'instant', label: 'Instant' }, { value: 'real', label: 'Real' }];
+  const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
+  function create({ $, node, gameUi, T, store, R, ubu, Rules, hooks }) {
+    // ---- Setup: the player's teams and the tournament's settings, remembered on this device. ----
+    let setup = { size: 16, brain: 'medium', brawn: 'random', mode: 'instant', entries: [] };
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETUP_KEY));
+      if (T.SIZES.includes(saved?.size)) setup.size = saved.size;
+      if (typeof saved?.brain === 'string') setup.brain = saved.brain;
+      if (T.BRAWN[saved?.brawn]) setup.brawn = saved.brawn;
+      if (T.MODES.includes(saved?.mode)) setup.mode = saved.mode;
+      if (Array.isArray(saved?.entries)) setup.entries = saved.entries.filter(e => typeof e?.name === 'string' && typeof e?.source === 'string' && ['human', 'cpu'].includes(e.control));
+    } catch {}
+    const remember = () => { try { localStorage.setItem(SETUP_KEY, JSON.stringify(setup)); } catch {} };
+    // Where an entry's ubus come from: the player's current team, a saved team, or a random team at the
+    // tournament's Brawn. `sources` is [{ id, label, team: [{ dna, super, model }] }], from the page.
+    let sources = [{ id: 'random', label: 'Random team', team: [] }];
+    const sourceOf = entry => sources.find(s => s.id === entry.source) ?? sources[0];
+    const models = new Map();
+    const modelOf = dna => { if (!models.has(dna)) models.set(dna, ubu.decode(ubu.fromCode(dna))); return models.get(dna); };
+    // A row of small ubus: a team is remembered by them as much as by its name.
+    const lineup = (dnas, size = 'small') => node('span', { className: `t-ubus t-ubus-${size}` },
+      ...dnas.map(dna => hooks.sprite(modelOf(dna), size === 'large' ? 160 : size === 'medium' ? 72 : 48)));
+    function addEntry() {
+      const taken = setup.entries.map(e => e.name);
+      setup.entries.push({ name: T.teamNames(1, randomSeed(), taken)[0], source: sources.find(s => s.id !== 'random')?.id ?? 'random', control: 'human' });
+      remember(); renderSetup();
+    }
+    async function rename(entry) {
+      const taken = () => setup.entries.filter(e => e !== entry).map(e => e.name);
+      const name = await gameUi.ask({ title: 'Team name', input: { value: entry.name, maxLength: 40, label: 'Team name', random: () => T.teamNames(1, randomSeed(), taken())[0] } });
+      if (name?.trim()) { entry.name = name.trim(); remember(); renderSetup(); }
+    }
+    function stepper(label, list, value, set) {
+      const at = Math.max(0, list.findIndex(l => l.value === value));
+      const button = (icon, by, aria) => Object.assign(node('button', { type: 'button', disabled: !list[at + by], onclick: () => set(list[at + by].value) }, gameUi.icon(icon)), { ariaLabel: aria });
+      return node('div', { className: 'board-level' }, node('small', { className: 'board-level-name', textContent: label }),
+        button('chevron-left', -1, `Less ${label}`), node('span', { textContent: list[at].label }), button('chevron-right', 1, `More ${label}`));
+    }
+    function choices(label, list, value, set) {
+      return node('div', { className: 't-choice' }, node('small', { className: 'board-level-name', textContent: label }),
+        node('div', { className: 't-choice-row' }, ...list.map(item => {
+          const b = node('button', { type: 'button', textContent: item.label, onclick: () => set(item.value) });
+          b.setAttribute('aria-pressed', String(item.value === value));
+          return b;
+        })));
+    }
+    function entryRow(entry, n) {
+      const source = sourceOf(entry), size = hooks.teamSize();
+      const dnas = source.team.slice(0, size).map(u => u.dna);
+      const at = sources.indexOf(source);
+      const turn = by => { entry.source = sources[(at + by + sources.length) % sources.length].id; remember(); renderSetup(); };
+      const control = node('button', { type: 'button', className: 't-control', textContent: entry.control === 'human' ? 'You' : 'CPU',
+        onclick: () => { entry.control = entry.control === 'human' ? 'cpu' : 'human'; remember(); renderSetup(); } });
+      control.ariaLabel = `Played by ${entry.control === 'human' ? 'a person' : 'the CPU'}; change`;
+      const row = node('div', { className: 't-entry' },
+        dnas.length ? lineup(dnas) : node('span', { className: 't-ubus t-ubus-small t-ubus-random', textContent: '?' }),
+        node('div', { className: 't-entry-text' },
+          Object.assign(node('button', { type: 'button', className: 't-name', textContent: entry.name, onclick: () => rename(entry) }), { ariaLabel: `Rename ${entry.name}` }),
+          node('div', { className: 't-source' },
+            Object.assign(node('button', { type: 'button', onclick: () => turn(-1) }, gameUi.icon('chevron-left')), { ariaLabel: 'Previous team' }),
+            node('span', { textContent: source.label + (dnas.length && dnas.length < size ? ` + ${size - dnas.length} CPU` : '') }),
+            Object.assign(node('button', { type: 'button', onclick: () => turn(1) }, gameUi.icon('chevron-right')), { ariaLabel: 'Next team' }))),
+        control,
+        Object.assign(node('button', { type: 'button', className: 't-remove', onclick: () => { setup.entries.splice(n, 1); remember(); renderSetup(); } }, gameUi.icon('x')), { ariaLabel: `Remove ${entry.name}` }));
+      row.dataset.control = entry.control;
+      return row;
+    }
+    function renderSetup() {
+      const box = $('tournament-setup');
+      if (!box) return;
+      const set = key => value => { setup[key] = value; remember(); renderSetup(); };
+      box.replaceChildren(
+        node('div', { className: 't-entries' },
+          node('div', { className: 'board-title' }, node('strong', { textContent: 'Your teams' }), node('small', { textContent: `${setup.entries.length} of ${setup.size}` })),
+          ...setup.entries.map(entryRow),
+          setup.entries.length < setup.size ? node('button', { type: 'button', className: 'board-add', onclick: addEntry }, gameUi.icon('plus'), node('span', { textContent: 'Add a team' })) : '',
+          node('p', { className: 't-hint', textContent: `CPU teams fill the other ${setup.size - setup.entries.length} places.` })),
+        node('div', { className: 't-settings' },
+          node('div', { className: 'board-title' }, node('strong', { textContent: 'Tournament' })),
+          choices('Teams', T.SIZES.map(n => ({ value: n, label: String(n) })), setup.size, value => { setup.size = value; setup.entries.length = Math.min(setup.entries.length, value); remember(); renderSetup(); }),
+          stepper('Brain', hooks.levels(), setup.brain, set('brain')),
+          stepper('Brawn', Object.entries(T.BRAWN).map(([value, b]) => ({ value, label: b.label })), setup.brawn, set('brawn')),
+          choices('CPU matches', MODES, setup.mode, set('mode'))));
+      preview();
+    }
+    async function openSetup() {
+      try { sources = [...await hooks.sources(), { id: 'random', label: 'Random team', team: [] }]; } catch {}
+      if (!setup.entries.length) addEntry();
+      renderSetup();
+    }
+    // The setup draws the bracket it will start: generated ubus are rolled once and kept (per Brawn and team
+    // size) until the tournament starts, so changing other settings reseeds the same teams rather than new ones.
+    let rolls = new Map(), previewSeed = randomSeed();
+    function rolled(key, count) {
+      const k = `${setup.brawn}|${count}|${key}`;
+      if (!rolls.has(k)) rolls.set(k, T.brawnTeam(count, setup.brawn));
+      return rolls.get(k);
+    }
+    function draw() {
+      const rules = hooks.rules();
+      if (!rules) return null;
+      const size = Rules.rosterLayout(rules).counts[0];
+      const entries = setup.entries.map((entry, n) => {
+        const source = sourceOf(entry);
+        const own = source.team.slice(0, size).map(u => ({ dna: u.dna, super: u.super ?? null }));
+        const fill = own.length < size ? rolled(`entry-${n}`, size - own.length).map(dna => ({ dna, super: null, filled: true })) : [];
+        return { name: entry.name, control: entry.control, team: [...own, ...fill] };
+      });
+      const cpu = Array.from({ length: setup.size - entries.length }, (_, n) => rolled(`cpu-${n}`, size));
+      return T.create({ size: setup.size, rules, entries, brain: setup.brain, brawn: setup.brawn, mode: setup.mode, seed: previewSeed, cpu });
+    }
+    let previewQueued = false;
+    function preview() {
+      if (previewQueued) return;
+      previewQueued = true;
+      requestAnimationFrame(() => {
+        previewQueued = false;
+        if (current) return;
+        let t = null;
+        try { t = draw(); } catch {}
+        renderBracket(t);
+      });
+    }
+    async function start() {
+      let t;
+      try {
+        t = draw();
+        if (!t) return;
+        await store.add(t);
+      } catch (error) {
+        await gameUi.confirm({ title: 'Tournament not started', message: error.message, confirmLabel: error.code === 'full' ? 'Open Trophies' : 'OK', cancelLabel: 'Close' })
+          .then(open => { if (open && error.code === 'full') void openTrophies(); });
+        return;
+      }
+      // The next tournament gets fresh teams and names.
+      rolls = new Map(); previewSeed = randomSeed();
+      const taken = [];
+      for (const entry of setup.entries) { entry.name = T.teamNames(1, randomSeed(), taken)[0]; taken.push(entry.name); }
+      remember();
+      await show(t);
+    }
+
+    // ---- A tournament on screen: the bracket on the ice and its panel beside the rink. ----
+    let current = null, keepWatching = false, fresh = new Set(), finishing = false;
+    const key = at => `${at.round}-${at.index}`;
+    const roundName = (t, r) => {
+      const left = t.rounds.length - r;
+      return left === 1 ? 'Final' : left === 2 ? 'Semifinals' : left === 3 ? 'Quarterfinals' : `Round of ${2 ** left}`;
+    };
+    const teamOf = (t, i) => t.teams[i];
+    const hadHumans = t => t.teams.some(team => team.control === 'human');
+    async function save() { if (current) { current.updated = Date.now(); await store.put(current); } }
+    async function show(t) {
+      stopReal();
+      current = t; keepWatching = !hadHumans(t); fresh = new Set();
+      focusKey = '';
+      try { localStorage.setItem(ACTIVE_KEY, String(t.id)); } catch {}
+      hooks.showBracket(true);
+      await advance();
+    }
+    function leave() {
+      stopReal();
+      current = null;
+      try { localStorage.removeItem(ACTIVE_KEY); } catch {}
+      hooks.showBracket(false);
+    }
+    // Decides what can be decided now: an Instant round's CPU matches at once, a Real round's in the background.
+    async function advance({ step = false } = {}) {
+      const t = current;
+      if (!t) return;
+      // With your teams in, each round starts by itself; after that (or with none), one round per tap.
+      if (t.champion === null && (T.humansAlive(t).length || step)) {
+        if (t.mode === 'instant') {
+          const before = new Set(T.pending(t).map(key));
+          T.quickRound(t);
+          for (const k of before) if (!T.pending(t).some(at => key(at) === k)) fresh.add(k);
+          if (before.size) await save();
+        } else startReal();
+      }
+      render();
+    }
+
+    // Real mode: whole CPU matches in workers (web/ububall-cpu-worker.js, shared/ububall-sim.js), a few at a time.
+    const running = new Map();
+    const workerCount = () => matchMedia('(pointer: coarse)').matches ? 1 : Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
+    function startReal() {
+      for (const at of T.pending(current)) if (!at.human) queue(at, 'real');
+    }
+    function queue(at, how, watch = false) {
+      const k = key(at);
+      const job = running.get(k) ?? { at, how, watch, tournament: current.id, worker: null };
+      if (watch) { job.watch = true; job.how = 'watched'; }
+      running.set(k, job);
+      pump();
+      return job;
+    }
+    function pump() {
+      const busy = [...running.values()].filter(j => j.worker).length;
+      const waiting = [...running.values()].filter(j => !j.worker).sort((a, b) => Number(b.watch) - Number(a.watch));
+      for (const job of waiting.slice(0, Math.max(0, workerCount() - busy))) {
+        job.worker = new Worker('ububall-cpu-worker.js');
+        job.worker.onmessage = ({ data }) => finished(job, data);
+        job.worker.onerror = () => finished(job, { error: 'Worker failed' });
+        job.worker.postMessage({ match: T.matchSetup(current, job.at) });
+      }
+    }
+    async function finished(job, data) {
+      job.worker?.terminate();
+      running.delete(key(job.at));
+      const t = current;
+      if (!t || t.id !== job.tournament) return;
+      if (data.error || !data.result || data.result.capped) {
+        T.quick(t, job.at);
+      } else {
+        const replay = await store.addReplay(t.id, data.file);
+        T.record(t, job.at, { scores: data.result.scores, winner: data.result.winner, how: job.how, replay });
+      }
+      fresh.add(key(job.at));
+      await save();
+      if (job.watch && data.file) {
+        try { hooks.watch(await R.read(data.file), data.file); } catch {}
+      }
+      if (!T.pending(t).length || T.pending(t).every(at => at.human)) await advance(); else { pump(); render(); }
+    }
+    function stopReal() {
+      for (const job of running.values()) job.worker?.terminate();
+      running.clear();
+    }
+    async function finishInstantly() {
+      if (!current) return;
+      const left = [...running.values()].filter(job => !job.watch).map(job => job.at);
+      for (const at of left) { running.get(key(at))?.worker?.terminate(); running.delete(key(at)); }
+      for (const at of left) if (!current.rounds[at.round][at.index].result) { T.quick(current, at); fresh.add(key(at)); }
+      await save();
+      await advance();
+    }
+    async function simToEnd() {
+      stopReal();
+      T.quickToEnd(current);
+      await save();
+      render();
+    }
+
+    // A person's match: played on the rink. The page calls back with the result when it ends.
+    function play(at) { hooks.startMatch(current, at, T.matchSetup(current, at)); }
+    async function matchEnded(tournamentId, at, { scores, winner }, recording) {
+      const t = current?.id === tournamentId ? current : await store.get(tournamentId);
+      if (!t || t.rounds[at.round][at.index].result) return;
+      let replay = null;
+      try { if (recording) replay = await store.addReplay(t.id, await R.write(recording)); } catch {}
+      T.record(t, at, { scores, winner, how: 'played', replay });
+      fresh.add(key(at));
+      if (current?.id === t.id) await save(); else { t.updated = Date.now(); await store.put(t); }
+    }
+    async function simIt(at) {
+      if (current.mode === 'real') { queue(at, 'real'); render(); return; }
+      T.quick(current, at);
+      fresh.add(key(at));
+      await save();
+      await advance();
+    }
+    async function watch(at) { queue(at, 'watched', true); render(); }
+
+    async function openReplay(id) {
+      const saved = await store.replay(id);
+      if (saved?.file) try { hooks.watch(await R.read(saved.file), saved.file); } catch (error) { await gameUi.confirm({ title: 'Replay unavailable', message: error.message, confirmLabel: 'OK', cancelLabel: 'Close' }); }
+    }
+
+    // Phones have no room on the rink for a bracket: it sits above the panel there instead.
+    const phone = matchMedia('(orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))');
+
+    // ---- The bracket: two halves that meet in the middle, each team a stack of its ubus. ----
+    // A team stands at the furthest slot it reached: a winner moves inward, a loser stays where it lost.
+    // The first half of the draw runs down from the top edge, the second up from the bottom; each
+    // finalist stands between its half's semifinalists, and the champion takes the middle row.
+    const won = (m, side) => m.result && m.result.winner === side;
+    function layout(t) {
+      const n = t.teams.length, R = t.rounds.length, nodes = [];
+      for (let h = 0; h < 2; h++) {
+        for (let k = 0; k < R; k++) {
+          const per = n >> (k + 1);
+          for (let q = 0; q < per; q++) {
+            const g = h * per + q, m = t.rounds[k][g >> 1], side = g & 1;
+            // Across, in slots of the first round (n / 2 a half): round k's slots sit 2^k apart.
+            const x = k === R - 1 ? .5 : (q + .5) * 2 ** (k + 1) / n;
+            nodes.push({ k, g, h, q, x, team: m.teams[side], at: { round: k, index: g >> 1 }, side, out: Boolean(m.result) && !won(m, side), on: won(m, side) });
+          }
+        }
+      }
+      return { n, R, cols: n / 2, nodes };
+    }
+    // Sizes the bracket to its box in pixels. Only the first round sits directly above or below the
+    // next; later rounds never share a column, so each steps in by a part of a stack, not a whole one.
+    function measure(R, s) {
+      const h = 1.8 * s + 6, gap = Math.max(8, s * .5);
+      const y = [h / 2, h / 2 + h + gap];
+      for (let k = 2; k <= R - 2; k++) y.push(y[k - 1] + h * .62);
+      y.length = R - 1;
+      const champ = 1.4 * s + 10, middle = Math.max(10, s * .6);
+      return { h, y, champ, middle, half: y[R - 2] + h / 2, total: 2 * (y[R - 2] + h / 2 + middle) + champ };
+    }
+    function fitBracket(box, tree, parts, R, cols) {
+      // On the ice, the outermost stacks stay clear of its round corners.
+      const corner = Math.min(box.clientWidth * (box._ice?.rx ?? 0), box.clientHeight * (box._ice?.ry ?? 0));
+      const padX = Math.max(6, corner * .3), padY = Math.max(6, corner * .22);
+      let W = Math.max(0, box.clientWidth - padX * 2), H = Math.max(0, box.clientHeight - padY * 2);
+      let s;
+      if (phone.matches) {
+        // A phone's ice is too small for a whole bracket: the ubus stay readable and the bracket scrolls on the ice.
+        W = Math.max(W, cols * 28);
+        s = Math.min(W / cols * .92 - 6, 22);
+        H = Math.max(H, measure(R, s).total);
+      } else {
+        let lo = 4, hi = Math.min(48, W / cols * .92 - 6);
+        if (measure(R, hi).total <= H) lo = hi;
+        else for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (measure(R, mid).total <= H) lo = mid; else hi = mid; }
+        s = lo;
+      }
+      const m = measure(R, s);
+      // Spare height spreads the rounds out rather than leaving a gap in the middle.
+      const room = H / 2 - m.champ / 2 - m.middle, spread = m.half > m.h ? Math.max(1, (room - m.h) / (m.half - m.h)) : 1;
+      const yTop = k => m.h / 2 + (m.y[Math.min(k, R - 2)] - m.h / 2) * spread;
+      const at = n => [padX + n.x * W, padY + (n.h ? H - yTop(n.k) : yTop(n.k))];
+      tree.style.width = `${W + padX * 2}px`; tree.style.height = `${H + padY * 2}px`;
+      tree.style.setProperty('--s', `${s}px`);
+      const mid = padY + H / 2;
+      for (const { n, el, path } of parts) {
+        const [x, y] = at(n);
+        if (el) { el.style.left = `${x}px`; el.style.top = `${y}px`; }
+        if (!path) continue;
+        let d;
+        if (n.k === R - 1) d = `M${x} ${y}V${mid}`;
+        else if (n.k === R - 2) d = `M${x} ${y}H${padX + W / 2}`;
+        else {
+          const [px, py] = at({ ...n, k: n.k + 1, x: (Math.floor(n.q / 2) + .5) * 2 ** (n.k + 2) / (cols * 2) });
+          d = `M${x} ${y}V${(y + py) / 2}H${px}V${py}`;
+        }
+        path.setAttribute('d', d);
+      }
+      parts.centre.style.left = `${padX + W / 2}px`; parts.centre.style.top = `${mid}px`;
+      parts.svg.setAttribute('viewBox', `0 0 ${W + padX * 2} ${H + padY * 2}`);
+    }
+    const teamCardPop = () => {
+      let pop = document.getElementById('t-team-pop');
+      if (!pop) { pop = node('div', { id: 't-team-pop', className: 't-team-pop' }); document.body.append(pop); }
+      return pop;
+    };
+    function fillTeamCard(t, team) {
+      const info = teamOf(t, team), pop = teamCardPop();
+      const games = [];
+      for (let r = 0; r < t.rounds.length; r++) {
+        const index = t.rounds[r].findIndex(m => m.teams.includes(team));
+        if (index < 0) break;
+        const m = t.rounds[r][index], side = m.teams.indexOf(team), other = m.teams[1 - side], at = { round: r, index };
+        const them = other === null ? 'to be decided' : teamOf(t, other).name;
+        const row = node('li', {}, node('small', { textContent: roundName(t, r) }));
+        if (m.result) {
+          const win = m.result.winner === side, upset = other !== null && win && info.seed > teamOf(t, other).seed;
+          row.append(node('span', { textContent: `${win ? 'Beat' : 'Lost to'} ${them} ${m.result.scores[side]}–${m.result.scores[1 - side]}${upset ? ' · Upset' : ''}` }));
+          if (m.result.replay != null) row.append(Object.assign(node('button', { type: 'button', className: 't-pop-play', onclick: () => { pop.hidePopover(); void openReplay(m.result.replay); } }, gameUi.icon('player-play')), { ariaLabel: 'Watch the replay' }));
+          row.dataset.outcome = win ? 'win' : 'lose';
+        } else {
+          row.append(node('span', { textContent: `vs ${them}` }));
+          const human = other !== null && (info.control === 'human' || teamOf(t, other).control === 'human');
+          // Setup's preview has nothing to watch or play yet.
+          const live = t === current, job = live ? running.get(key(at)) : null;
+          if (job) row.append(node('em', { textContent: job.watch ? 'Getting it ready' : 'Simming' }));
+          else if (live && other !== null && !human && T.currentRound(t) === r) row.append(node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); void watch(at); } }));
+          else if (live && other !== null && human) row.append(node('em', { textContent: 'Up next' }));
+        }
+        games.push(row);
+      }
+      const place = T.placement(t, team);
+      pop.dataset.control = info.control;
+      pop.replaceChildren(
+        node('div', { className: 't-pop-head' }, lineup(info.team.map(u => u.dna), 'medium'),
+          node('div', {}, node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed} · ${info.control === 'human' ? 'Yours' : 'CPU'}${place ? ` · ${place}` : ''}` }))),
+        node('ul', {}, ...games));
+    }
+    let focusKey = '', sizer = null;
+    function renderBracket(t = current) {
+      const box = $('tournament-bracket');
+      sizer?.disconnect(); sizer = null;
+      box.toggleAttribute('data-preview', t !== null && t !== current);
+      if (!t) { box.replaceChildren(); return; }
+      // On the rink, the bracket covers exactly the ice, round corners and all.
+      {
+        const ice = hooks.ice(); box._ice = ice;
+        box.style.setProperty('--ice-left', ice.left); box.style.setProperty('--ice-top', ice.top);
+        box.style.setProperty('--ice-width', ice.width); box.style.setProperty('--ice-height', ice.height);
+        box.style.setProperty('--ice-rx', `${ice.rx * 100}%`); box.style.setProperty('--ice-ry', `${ice.ry * 100}%`);
+      }
+      const { R, cols, nodes } = layout(t);
+      const tree = node('div', { className: 't-tree' });
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 't-lines');
+      tree.append(svg);
+      const parts = [];
+      const next = T.pending(t).find(at => at.human);
+      let focus = null;
+      for (const n of nodes) {
+        // The line from this slot to the next one in, lit once this slot's team has won it.
+        const path = document.createElementNS(svg.namespaceURI, 'path');
+        if (n.on) path.dataset.state = teamOf(t, n.team).control === 'human' ? 'mine' : 'on';
+        svg.append(path);
+        // An open slot waits as a dot; a slot its team has moved on from keeps a lit dot where its line starts.
+        if (n.team === null || n.on) {
+          const dot = node('span', { className: 't-open' });
+          if (n.on) dot.dataset.state = teamOf(t, n.team).control === 'human' ? 'mine' : 'on';
+          tree.append(dot);
+          parts.push({ n, el: dot, path });
+          continue;
+        }
+        const info = teamOf(t, n.team), m = t.rounds[n.k][n.at.index];
+        const button = node('button', { type: 'button', className: 't-node' },
+          ...info.team.map(u => hooks.sprite(modelOf(u.dna), 48)),
+          node('span', { className: 't-node-name', textContent: info.name }));
+        button.ariaLabel = `${info.name}, seed ${info.seed}`;
+        button.dataset.control = info.control;
+        button.dataset.half = String(n.h);
+        button.dataset.edge = n.x < .18 ? 'start' : n.x > .82 ? 'end' : '';
+        if (n.out) button.dataset.out = '';
+        if (running.has(key(n.at)) && !m.result) button.dataset.busy = '';
+        if (next && key(next) === key(n.at)) { button.dataset.next = ''; focus ??= button; }
+        if (n.k > 0 && fresh.has(key({ round: n.k - 1, index: n.g >> 1 })) || m.result && fresh.has(key(n.at))) button.classList.add('t-fresh');
+        gameUi.dropdown(button, teamCardPop(), { prepare: () => fillTeamCard(t, n.team) });
+        tree.append(button);
+        parts.push({ n, el: button, path });
+      }
+      // The middle row: the trophy, then the champion's ubus and name once the final is played.
+      const centre = node('div', { className: 't-centre' });
+      if (t.champion !== null) {
+        const info = teamOf(t, t.champion);
+        const champ = node('button', { type: 'button', className: 't-champ' }, gameUi.icon('trophy'), lineup(info.team.map(u => u.dna), 'medium'), node('strong', { textContent: info.name }));
+        champ.dataset.control = info.control;
+        if (fresh.size) champ.classList.add('t-fresh');
+        gameUi.dropdown(champ, teamCardPop(), { prepare: () => fillTeamCard(t, t.champion) });
+        centre.append(champ);
+      } else centre.append(node('span', { className: 't-trophy-slot' }, gameUi.icon('trophy')));
+      tree.append(centre);
+      parts.centre = centre; parts.svg = svg;
+      box.replaceChildren(tree);
+      const fit = () => fitBracket(box, tree, parts, R, cols);
+      fit();
+      let size = `${box.clientWidth}x${box.clientHeight}`;
+      sizer = new ResizeObserver(() => { const now = `${box.clientWidth}x${box.clientHeight}`; if (now !== size) { size = now; fit(); } });
+      sizer.observe(box);
+      // Where the bracket is wider than the screen (a phone), it opens on your next match.
+      const want = focus ? key(next) : '';
+      if (want !== focusKey) {
+        focusKey = want;
+        if (focus) requestAnimationFrame(() => { box.scrollLeft = focus.offsetLeft - box.clientWidth / 2; box.scrollTop = focus.offsetTop - box.clientHeight / 2; });
+      }
+    }
+    phone.addEventListener('change', () => { focusKey = ''; if (current) render(); else if ($('tournament-bracket').hasAttribute('data-preview')) preview(); });
+    function teamCard(t, team, size = 'medium') {
+      const info = teamOf(t, team);
+      return node('div', { className: 't-card-team' }, lineup(info.team.map(u => u.dna), size), node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed}` }));
+    }
+    function renderPanel() {
+      const t = current, box = $('tournament-panel');
+      if (!t) { box.replaceChildren(); return; }
+      const r = T.currentRound(t), pending = T.pending(t), next = pending.find(at => at.human);
+      const busy = [...running.values()].filter(job => !job.watch).length;
+      const mine = t.teams.map((team, i) => team.control === 'human' ? i : -1).filter(i => i >= 0);
+      const parts = [node('header', { className: 't-panel-head' },
+        node('h2', { textContent: t.champion !== null ? 'Champion' : roundName(t, r) }),
+        node('small', { textContent: `${t.size} teams · ${hooks.levels().find(l => l.value === t.brain)?.label ?? t.brain} · ${T.BRAWN[t.brawn].label} · ${t.mode === 'real' ? 'Real' : 'Instant'}` }))];
+      const actions = (...buttons) => node('div', { className: 't-actions' }, ...buttons);
+      const button = (label, onclick, primary = false) => node('button', { type: 'button', className: primary ? 'primary' : '', textContent: label, onclick });
+      if (t.champion !== null) {
+        parts.push(node('div', { className: 't-card t-champion' }, teamCard(t, t.champion, 'large'), node('p', { textContent: `${teamOf(t, t.champion).name} win the tournament!` })));
+        if (mine.length) parts.push(node('ul', { className: 't-places' }, ...mine.map(i => node('li', {}, node('strong', { textContent: teamOf(t, i).name }), ` · ${T.placement(t, i)}`))));
+        parts.push(actions(button('New tournament', () => { leave(); hooks.openSetup(); }, true), button('Trophies', openTrophies), button('Home', leave)));
+      } else if (next) {
+        const m = t.rounds[next.round][next.index], humans = m.teams.filter(team => teamOf(t, team).control === 'human');
+        parts.push(node('div', { className: 't-card' }, node('small', { textContent: 'Up next' }),
+          node('div', { className: 't-versus' }, teamCard(t, m.teams[0]), node('span', { className: 't-vs', textContent: 'vs' }), teamCard(t, m.teams[1])),
+          node('p', { className: 't-pass', textContent: humans.length > 1 ? `Both teams are played here: pass the device between ${teamOf(t, humans[0]).name} and ${teamOf(t, humans[1]).name}.` : `Pass to ${teamOf(t, humans[0]).name}.` }),
+          actions(button('Play', () => play(next), true), button('Sim it', () => simIt(next)))));
+      } else if (!T.humansAlive(t).length && hadHumans(t) && !keepWatching) {
+        parts.push(node('div', { className: 't-card' }, node('p', { textContent: 'Your teams are out.' }),
+          node('ul', { className: 't-places' }, ...mine.map(i => node('li', {}, node('strong', { textContent: teamOf(t, i).name }), ` · ${T.placement(t, i)}`))),
+          actions(button('Sim to the end', simToEnd, true), button('Keep watching', () => { keepWatching = true; void advance({ step: true }); }))));
+      } else if (busy) {
+        parts.push(node('div', { className: 't-card' }, node('p', { textContent: `Simming ${busy} match${busy > 1 ? 'es' : ''} on the real engine…` }), actions(button('Finish instantly', finishInstantly))));
+      } else if (pending.length) {
+        parts.push(node('div', { className: 't-card' }, node('p', { textContent: 'The next round is ready.' }), actions(button('Play the round', () => advance({ step: true }), true), button('Sim to the end', simToEnd))));
+      }
+      if (t.champion === null) parts.push(actions(button('Trophies', openTrophies), button('Leave', leave)));
+      box.replaceChildren(...parts);
+    }
+    function render() { renderBracket(); renderPanel(); setTimeout(() => { fresh.clear(); }, 2000); }
+
+    // ---- Trophies: every tournament on this device. ----
+    async function openTrophies() {
+      const dialog = $('trophies-dialog'), list = $('trophies-list');
+      const all = await store.all().catch(() => []);
+      list.replaceChildren(...(all.length ? all.map(t => {
+        const mine = t.teams.map((team, i) => team.control === 'human' ? i : -1).filter(i => i >= 0);
+        const champ = t.champion !== null ? t.teams[t.champion] : null;
+        const status = champ ? `${new Date(t.finished).toLocaleDateString()} · ${t.size} teams` : `In progress · ${roundName(t, T.currentRound(t))} · ${t.size} teams`;
+        const row = node('div', { className: 't-trophy' },
+          champ ? lineup(champ.team.map(u => u.dna), 'medium') : node('span', { className: 't-ubus t-ubus-medium t-ubus-random', textContent: '…' }),
+          node('div', { className: 't-trophy-text' },
+            node('strong', { textContent: champ ? `${champ.name} won` : 'Tournament in progress' }),
+            node('small', { textContent: status }),
+            ...mine.map(i => node('small', { textContent: `${t.teams[i].name}: ${T.placement(t, i) ?? 'still in'}` }))),
+          node('div', { className: 't-actions' },
+            node('button', { type: 'button', className: 'primary', textContent: 'Open', onclick: () => { dialog.close(); void show(t); } }),
+            Object.assign(node('button', { type: 'button', className: 't-remove', onclick: async () => {
+              if (!await gameUi.confirm({ title: 'Delete this tournament?', message: 'It and its replays are removed from this device for good.', confirmLabel: 'Delete', cancelLabel: 'Keep', danger: true })) return;
+              await store.remove(t.id);
+              if (current?.id === t.id) leave();
+              void openTrophies();
+            } }, gameUi.icon('trash')), { ariaLabel: 'Delete this tournament' })));
+        row.dataset.finished = String(Boolean(champ));
+        return row;
+      }) : [node('p', { className: 't-hint', textContent: 'Finished tournaments land here. Start one from New match.' })]));
+      if (!dialog.open) dialog.showModal();
+    }
+
+    // Quick play resumes the tournament on screen last, while it's still going.
+    async function resume() {
+      const id = Number(localStorage.getItem(ACTIVE_KEY));
+      if (!id) return false;
+      const t = await store.get(id).catch(() => null);
+      if (!t || t.champion !== null) { try { localStorage.removeItem(ACTIVE_KEY); } catch {} return false; }
+      await show(t);
+      return true;
+    }
+
+    // Back to the bracket after a match, with background sims still running.
+    async function back() {
+      if (!current) return resume();
+      hooks.showBracket(true);
+      await advance();
+      return true;
+    }
+
+    return {
+      openSetup, renderSetup, preview, start, show, leave, resume, back, openTrophies, matchEnded,
+      active: () => current,
+      refresh: () => (current ? advance() : null)
+    };
+  }
+  root.ububallTournamentUi = { create };
+})(globalThis);

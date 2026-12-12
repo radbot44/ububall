@@ -1401,6 +1401,10 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   width: 100%; margin: .25rem 0 1.125rem; padding: .625rem .75rem; border: .0625rem solid var(--border); border-radius: .75rem;
   background: var(--background); color: var(--text); font: 1rem var(--font-body);
 }
+.game-dialog-field { display: flex; align-items: stretch; gap: .5rem; margin: .25rem 0 1.125rem; }
+.game-dialog-field .game-dialog-input { flex: 1; min-width: 0; margin: 0; }
+.game-dialog-random { flex: none; display: grid; place-items: center; width: 2.875rem; min-height: 0; padding: 0; border-radius: .75rem; }
+.game-dialog-random .icon { width: 1.25rem; height: 1.25rem; }
 .game-dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .game-dialog-danger { background: #d9434b; color: #fff; }
 .game-dialog-danger:hover { background: #e5555c; }
