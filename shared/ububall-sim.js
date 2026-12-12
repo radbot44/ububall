@@ -41,7 +41,7 @@
   }
 
   // A side's planner: a CPU level name, a planner config ({ level, nnModel, ... }), or a function
-  // (state, team, seed, history) => plans for experiments.
+  // (state, team, seed, history) => plans (or Promise<plans> for stepAsync / playAsync).
   function planner(side) {
     if (typeof side === 'function') return side;
     const config = typeof side === 'string' ? { level: side } : { level: 'medium', ...side };
@@ -73,9 +73,7 @@
     let turns = 0;
     const over = () => state.phase === 'over' || turns >= maxTurns;
 
-    function step() {
-      if (over()) return false;
-      const moves = [0, 1].flatMap(team => plan[team](state, team, turnSeed(seed, state.turn, team), history));
+    function applyMoves(moves) {
       const entry = replay && R.addTurn(replay, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.bodies, plans: moves, clock: state.clock, overtime: state.overtime });
       history.push({ roundTurns: state.roundTurns || 0, bodies: state.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })), plans: moves });
       if (history.length > HISTORY) history.shift();
@@ -102,11 +100,28 @@
       return !over();
     }
 
+    function step() {
+      if (over()) return false;
+      const moves = [0, 1].flatMap(team => plan[team](state, team, turnSeed(seed, state.turn, team), history));
+      return applyMoves(moves);
+    }
+
+    // Plans both teams concurrently (such as across two Web Workers) from the same turn snapshot and seeds.
+    async function stepAsync() {
+      if (over()) return false;
+      const turnState = state, turnHistory = history.slice();
+      const [m0, m1] = await Promise.all([0, 1].map(team =>
+        plan[team](turnState, team, turnSeed(seed, turnState.turn, team), turnHistory)
+      ));
+      if (!Array.isArray(m0) || !Array.isArray(m1)) return false;
+      return applyMoves([...m0, ...m1]);
+    }
+
     function result() {
       return { scores: [...state.scores], winner: state.phase === 'over' ? state.winner : null, turns, capped: state.phase !== 'over', replay };
     }
 
-    return { step, result, get state() { return state; }, get done() { return over(); } };
+    return { step, stepAsync, result, get state() { return state; }, get done() { return over(); } };
   }
 
   // A whole match at once.
@@ -116,6 +131,12 @@
     return match.result();
   }
 
-  const api = { MAX_TURNS, create, play, turnSeed };
+  async function playAsync(options) {
+    const match = create(options);
+    while (await match.stepAsync());
+    return match.result();
+  }
+
+  const api = { MAX_TURNS, create, play, playAsync, turnSeed };
   if (node) module.exports = api; else root.ububallSim = api;
 })(globalThis);

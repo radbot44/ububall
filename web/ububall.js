@@ -1789,7 +1789,7 @@
       buildTeam: () => buildTeam(),
       resetPlans: keep => resetPlans(keep),
       saveRecording: () => saveRecording(),
-      saveActiveMatch: st => saveActiveMatch(st),
+      saveActiveMatch: (st, opts) => saveActiveMatch(st, opts),
       stopDemo: () => stopDemo(),
       closeSummary: () => closeSummary(),
       endGoalReplay: () => endGoalReplay(),
@@ -1891,9 +1891,7 @@
     if (state.players.some(p => p.kind === 'cpu')) {
       state.phase = 'cpu-wait'; sync();
       say('CPU is finishing its plan…');
-      await state.cpuReady;
-      if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
-      await planTeammates();
+      await Promise.all([state.cpuReady, planTeammates()]);
       if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
     }
     if ($('field-spin').contains(document.activeElement)) document.activeElement.blur();

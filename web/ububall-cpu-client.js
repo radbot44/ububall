@@ -3,70 +3,106 @@
   'use strict';
   const noop = () => {};
   const TIMEOUT_MS = 10000;
-  function createCPUClient(makeWorker = () => new Worker('ububall-cpu-worker.js')) {
-    // A single warm worker stays pooled across finished plans and soft cancellations so its scripts stay
-    // loaded, V8 JIT stays optimized, and loaded Ballistic weights stay cached. Only releaseIdle(),
-    // dispose(), a worker error, or a timeout terminates and replaces the worker.
-    let pool = null, busy = false, drainTimer = 0, nextId = 0;
-    let softCancel = noop, hardCancel = noop, disposed = false;
+  function createCPUClient(makeWorker = () => new Worker('ububall-cpu-worker.js'), { maxWorkers = 2 } = {}) {
+    // Lazily pools up to two warm workers so one-CPU games spawn only a single worker, while two-CPU
+    // matches (CPU vs CPU, mixed human+CPU vs CPU, or two mixed sides) plan both teams in parallel and
+    // keep each worker's loaded scripts, V8 JIT, and Ballistic weights warm across turns and soft cancels.
+    const cap = Math.max(1, Number.isInteger(maxWorkers) ? maxWorkers : 2);
+    const slots = [];
+    let nextId = 0, disposed = false;
 
-    const clearDrain = () => {
-      if (drainTimer) { clearTimeout(drainTimer); drainTimer = 0; }
+    const makeSlot = worker => ({
+      worker,
+      busy: false,
+      active: false,
+      team: null,
+      drainTimer: 0,
+      softCancel: noop,
+      hardCancel: noop
+    });
+    const clearDrain = slot => {
+      if (slot?.drainTimer) { clearTimeout(slot.drainTimer); slot.drainTimer = 0; }
     };
-    const dropPool = (w = pool) => {
-      clearDrain();
-      if (!w) return;
-      if (pool === w) { pool = null; busy = false; }
-      w.onmessage = w.onerror = w.onmessageerror = noop;
-      w.terminate();
+    const dropSlot = slot => {
+      if (!slot) return;
+      clearDrain(slot);
+      const idx = slots.indexOf(slot);
+      if (idx >= 0) slots.splice(idx, 1);
+      slot.busy = slot.active = false;
+      slot.team = null;
+      slot.softCancel = slot.hardCancel = noop;
+      if (slot.worker) {
+        slot.worker.onmessage = slot.worker.onerror = slot.worker.onmessageerror = noop;
+        slot.worker.terminate();
+      }
     };
-    const parkDraining = w => {
-      if (!w || w !== pool || disposed) { dropPool(w); return; }
-      clearDrain();
-      busy = true;
-      w.onmessage = () => {
-        if (pool !== w) return;
-        clearDrain();
-        busy = false;
-        w.onmessage = noop;
+    const parkDraining = slot => {
+      if (!slot?.worker || disposed || !slots.includes(slot)) { dropSlot(slot); return; }
+      clearDrain(slot);
+      slot.busy = true;
+      slot.active = false;
+      slot.team = null;
+      slot.softCancel = slot.hardCancel = noop;
+      slot.worker.onmessage = () => {
+        if (!slots.includes(slot)) return;
+        clearDrain(slot);
+        slot.busy = false;
+        slot.worker.onmessage = noop;
       };
-      w.onerror = w.onmessageerror = () => dropPool(w);
-      drainTimer = setTimeout(() => dropPool(w), TIMEOUT_MS);
+      slot.worker.onerror = slot.worker.onmessageerror = () => dropSlot(slot);
+      slot.drainTimer = setTimeout(() => dropSlot(slot), TIMEOUT_MS);
     };
 
     return {
-      cancel() { softCancel(false); },
-      releaseIdle() { hardCancel(); dropPool(); },
-      dispose() { disposed = true; hardCancel(); dropPool(); },
+      cancel(team) {
+        for (const s of [...slots]) {
+          if (!s.active) continue;
+          if (team === undefined || team === null || s.team === team) s.softCancel(false);
+        }
+      },
+      releaseIdle() {
+        for (const s of [...slots]) s.hardCancel();
+        for (const s of [...slots]) dropSlot(s);
+      },
+      dispose() {
+        disposed = true;
+        for (const s of [...slots]) s.hardCancel();
+        for (const s of [...slots]) dropSlot(s);
+      },
       // Whether a Ballistic model covers `rules` (resolved match rules).
       hasNeuralWeights(rules) {
         return new Promise(resolve => {
-          let worker, timer, done = false, fromPool = false;
+          let worker, timer, done = false, fromSlot = null;
           const finish = (available, keep = false) => {
             if (done) return;
             done = true;
             clearTimeout(timer);
-            const reuse = keep && !disposed && (fromPool ? pool === worker : (!pool && softCancel === noop));
-            if (worker) {
+            if (fromSlot) {
+              if (keep && !disposed && slots.includes(fromSlot)) {
+                fromSlot.busy = false;
+                worker.onmessage = worker.onmessageerror = noop;
+                worker.onerror = () => dropSlot(fromSlot);
+              } else {
+                dropSlot(fromSlot);
+              }
+            } else if (keep && !disposed && slots.length === 0 && worker) {
+              const slot = makeSlot(worker);
+              slots.push(slot);
               worker.onmessage = worker.onmessageerror = noop;
-              worker.onerror = reuse ? () => { if (pool === worker) dropPool(worker); } : noop;
-            }
-            if (reuse) {
-              pool = worker;
-              busy = false;
-            } else if (fromPool) {
-              dropPool(worker);
-            } else {
-              worker?.terminate();
+              worker.onerror = () => dropSlot(slot);
+            } else if (worker) {
+              worker.onmessage = worker.onerror = worker.onmessageerror = noop;
+              worker.terminate();
             }
             resolve(available);
           };
           const failed = () => finish(false, false);
           try {
-            if (pool && !busy && softCancel === noop) {
-              worker = pool;
-              fromPool = true;
-              busy = true;
+            const idleSlot = !disposed ? slots.find(s => !s.busy && !s.active) : null;
+            if (idleSlot) {
+              fromSlot = idleSlot;
+              idleSlot.busy = true;
+              worker = idleSlot.worker;
             } else {
               worker = makeWorker();
             }
@@ -78,8 +114,8 @@
         });
       },
       plan(state, config, team = 1, advance = null) {
-        softCancel(true);
         return new Promise(resolve => {
+          if (disposed) { resolve(null); return; }
           let snapshot, nextAdvance;
           try {
             snapshot = structuredClone(state);
@@ -89,39 +125,60 @@
             resolve({ error: true });
             return;
           }
+          // Supersede only an in-flight search for the same team so the opposing team can keep searching in parallel.
+          let slot = slots.find(s => s.active && s.team === team) || null;
+          if (slot) slot.softCancel(true);
+          if (!slot || !slots.includes(slot)) {
+            slot = slots.find(s => !s.busy && !s.active) ||
+              slots.find(s => !s.active && s.drainTimer !== 0) ||
+              null;
+          }
+          if (!slot && slots.length >= cap) {
+            slot = slots[0];
+            slot?.softCancel(true);
+            if (slot && !slots.includes(slot)) slot = null;
+          }
           const id = ++nextId;
-          let worker, timer, done = false;
+          let timer, done = false;
           const finish = (value, mode = 'hard') => {
             if (done) return;
             done = true;
             clearTimeout(timer);
-            softCancel = hardCancel = noop;
-            if (mode === 'keep' && !disposed && worker) {
-              pool = worker;
-              busy = false;
+            if (slot) {
+              slot.active = false;
+              slot.team = null;
+              slot.softCancel = slot.hardCancel = noop;
+            }
+            const worker = slot?.worker;
+            if (mode === 'keep' && !disposed && slot && worker && slots.includes(slot)) {
+              slot.busy = false;
               worker.onmessage = worker.onmessageerror = noop;
-              worker.onerror = () => { if (pool === worker) dropPool(worker); };
-            } else if (mode === 'soft-standby' && !disposed && worker) {
-              try { worker.postMessage({ cancel: id }); } catch { dropPool(worker); resolve(value); return; }
-              parkDraining(worker);
-            } else if (mode === 'soft-supersede' && !disposed && worker) {
-              // Keep `pool` warm for the replacement plan call about to claim it on this turn.
-              pool = worker;
-              busy = true;
+              worker.onerror = () => dropSlot(slot);
+            } else if (mode === 'soft-standby' && !disposed && slot && worker && slots.includes(slot)) {
+              try { worker.postMessage({ cancel: id }); } catch { dropSlot(slot); resolve(value); return; }
+              parkDraining(slot);
+            } else if (mode === 'soft-supersede' && !disposed && slot && worker && slots.includes(slot)) {
+              slot.busy = true;
               worker.onmessage = worker.onmessageerror = noop;
-              worker.onerror = () => { if (pool === worker) dropPool(worker); };
+              worker.onerror = () => dropSlot(slot);
             } else {
-              dropPool(worker);
+              dropSlot(slot);
             }
             resolve(value);
           };
-          softCancel = superseding => finish(null, superseding ? 'soft-supersede' : 'soft-standby');
-          hardCancel = () => finish(null, 'hard');
           const failed = () => finish({ error: true }, 'hard');
           try {
-            clearDrain();
-            worker = pool || (pool = makeWorker());
-            busy = true;
+            if (!slot) {
+              slot = makeSlot(makeWorker());
+              slots.push(slot);
+            }
+            clearDrain(slot);
+            slot.busy = true;
+            slot.active = true;
+            slot.team = team;
+            slot.softCancel = superseding => finish(null, superseding ? 'soft-supersede' : 'soft-standby');
+            slot.hardCancel = () => finish(null, 'hard');
+            const worker = slot.worker;
             worker.onmessage = ({ data }) => {
               if (data?.id !== undefined && data.id !== id) return;
               if (data?.cancelled) return;

@@ -101,7 +101,7 @@ A Charged team against a Chump team is a gap of about 2.5. Ability decides real 
 
 ### Real sim
 
-**Implemented** in `shared/ububall-sim.js`, the headless match runner (`create` for turn-by-turn play a worker can stop between turns, `play` for a whole match):
+**Implemented** in `shared/ububall-sim.js`, the headless match runner (`create` with `step` / `stepAsync` for turn-by-turn play, `play` / `playAsync` for a whole match; in the browser, `web/ububall-tournament-ui.js` pairs two warm `web/ububall-cpu-worker.js` workers over a direct `MessageChannel` so both sides plan every turn in parallel and reuse loaded Ballistic weights across matches):
 
 - Inputs: both rosters (`{ dna, super }` per ubu, as replays store them), rules, a planner per side (a Brain level or planner config), a 32-bit seed.
 - Loop: `ububall-cpu` plans for each side, `ububall-match` resolves the turn, and a goal restarts from `kickoffBodies` (meters, stuns and penalties carried), until the rules end the match. Any roster size the rules allow.

@@ -7,7 +7,12 @@
   const MODES = [{ value: 'instant', label: 'Instant' }, { value: 'real', label: 'Real' }];
   const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
-  function create({ $, node, gameUi, T, store, R, ubu, Rules, hooks }) {
+  function create({
+    $, node, gameUi, T, store, R, ubu, Rules, hooks,
+    makeWorker = () => new Worker('ububall-cpu-worker.js'),
+    makeChannel = typeof MessageChannel === 'function' ? () => new MessageChannel() : null,
+    maxWorkers = null
+  }) {
     // ---- Setup: the player's teams and the tournament's settings, remembered on this device. ----
     // Team size: ubus a side, 1 to 8 as on the setup board (Custom rules set their own instead).
     const TEAM_SIZES = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -194,33 +199,117 @@
       render();
     }
 
-    // Real mode: whole CPU matches in workers (web/ububall-cpu-worker.js, shared/ububall-sim.js), a few at a time.
-    const running = new Map();
-    const workerCount = () => matchMedia('(pointer: coarse)').matches ? 1 : Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
+    // Real mode: whole CPU matches in warm worker pairs (web/ububall-cpu-worker.js, shared/ububall-sim.js),
+    // with a lead worker and a MessageChannel-linked partner worker planning both sides in parallel every turn.
+    const running = new Map(), idleWorkers = [], liveWorkers = new Set();
+    let nextJobId = 0, finishingJobs = 0;
+    const workerBudget = () => {
+      if (Number.isInteger(maxWorkers) && maxWorkers >= 1) return maxWorkers;
+      const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      const cores = (typeof navigator === 'object' && navigator?.hardwareConcurrency) || 4;
+      if (coarse) return cores >= 4 ? 2 : 1;
+      return cores <= 2 ? 1 : Math.min(6, Math.max(2, (cores - 2) & ~1));
+    };
+    const dropTournamentWorker = w => {
+      if (!w) return;
+      if (w._drainTimer) { clearTimeout(w._drainTimer); w._drainTimer = 0; }
+      liveWorkers.delete(w);
+      const idx = idleWorkers.indexOf(w);
+      if (idx >= 0) idleWorkers.splice(idx, 1);
+      w.onmessage = w.onerror = w.onmessageerror = null;
+      w.terminate();
+    };
+    const releaseIdleWorkers = () => {
+      if (running.size || finishingJobs > 0) return;
+      if (current && current.mode === 'real' && current.champion === null) return;
+      while (idleWorkers.length) dropTournamentWorker(idleWorkers.pop());
+    };
+    const returnTournamentWorker = w => {
+      if (!w || !liveWorkers.has(w)) return;
+      if (w._drainTimer) { clearTimeout(w._drainTimer); w._drainTimer = 0; }
+      w.onmessage = null;
+      w.onerror = w.onmessageerror = () => dropTournamentWorker(w);
+      if (!idleWorkers.includes(w)) idleWorkers.push(w);
+      if (running.size) pump();
+      else releaseIdleWorkers();
+    };
+    const drainTournamentWorker = (w, jobId) => {
+      if (!w || !liveWorkers.has(w)) return;
+      if (w._drainTimer) clearTimeout(w._drainTimer);
+      w.onmessage = ({ data }) => {
+        if (data?.id === jobId && (data.cancelled || data.partnerDone || data.result || data.error)) {
+          returnTournamentWorker(w);
+        }
+      };
+      w.onerror = w.onmessageerror = () => dropTournamentWorker(w);
+      w._drainTimer = setTimeout(() => dropTournamentWorker(w), 10000);
+    };
+    const takeTournamentWorker = () => {
+      if (idleWorkers.length) return idleWorkers.pop();
+      const w = makeWorker();
+      liveWorkers.add(w);
+      return w;
+    };
+    const availableWorkerSlots = budget => idleWorkers.length + Math.max(0, budget - liveWorkers.size);
+    const softStopJob = job => {
+      job.cancelled = true;
+      const lead = job.lead, partner = job.partner;
+      job.lead = job.partner = null;
+      if (lead) {
+        try { lead.postMessage({ cancel: job.id }); drainTournamentWorker(lead, job.id); }
+        catch { dropTournamentWorker(lead); }
+      }
+      if (partner) {
+        try { partner.postMessage({ cancel: job.id }); drainTournamentWorker(partner, job.id); }
+        catch { dropTournamentWorker(partner); }
+      }
+    };
+
     function startReal() {
       for (const at of T.pending(current)) if (!at.human) queue(at, 'real');
     }
     function queue(at, how, watch = false) {
       const k = key(at);
-      const job = running.get(k) ?? { at, how, watch, tournament: current.id, worker: null };
+      const job = running.get(k) ?? { id: ++nextJobId, at, how, watch, tournament: current.id, lead: null, partner: null, cancelled: false };
       if (watch) { job.watch = true; job.how = 'watched'; }
       running.set(k, job);
       pump();
       return job;
     }
     function pump() {
-      const busy = [...running.values()].filter(j => j.worker).length;
-      const waiting = [...running.values()].filter(j => !j.worker).sort((a, b) => Number(b.watch) - Number(a.watch));
-      for (const job of waiting.slice(0, Math.max(0, workerCount() - busy))) {
-        job.worker = new Worker('ububall-cpu-worker.js');
-        job.worker.onmessage = ({ data }) => {
+      if (!current) return;
+      const budget = workerBudget(), pairSize = budget >= 2 && typeof makeChannel === 'function' ? 2 : 1;
+      const waiting = [...running.values()].filter(j => !j.lead && !j.cancelled).sort((a, b) => Number(b.watch) - Number(a.watch));
+      for (const job of waiting) {
+        if (availableWorkerSlots(budget) < pairSize) break;
+        const lead = takeTournamentWorker();
+        const partner = pairSize === 2 ? takeTournamentWorker() : null;
+        const channel = partner ? makeChannel() : null;
+        job.lead = lead;
+        job.partner = partner;
+        if (partner && channel) {
+          partner.onmessage = ({ data }) => {
+            if (data?.id !== job.id || !data.partnerDone) return;
+            if (job.partner === partner) job.partner = null;
+            returnTournamentWorker(partner);
+          };
+          partner.onerror = partner.onmessageerror = () => {
+            if (job.partner === partner) job.partner = null;
+            dropTournamentWorker(partner);
+          };
+          partner.postMessage({ id: job.id, partnerPort: channel.port2 }, [channel.port2]);
+        }
+        lead.onmessage = ({ data }) => {
+          if (job.cancelled || (data?.id !== undefined && data.id !== job.id)) return;
           // The match as it sims: its replay grows a turn at a time, and a watched match opens on its first.
           if (data.live) job.live = data.live;
           else if (data.turn) { job.live?.turns.push(data.turn); if (job.watch && !job.shown) openLive(job); }
-          else finished(job, data);
+          else void finished(job, data, true);
         };
-        job.worker.onerror = () => finished(job, { error: 'Worker failed' });
-        job.worker.postMessage({ match: T.matchSetup(current, job.at) });
+        lead.onerror = lead.onmessageerror = () => void finished(job, { error: 'Worker failed' }, false);
+        const setupPayload = T.matchSetup(current, job.at);
+        if (channel) lead.postMessage({ id: job.id, match: setupPayload, partnerPort: channel.port1 }, [channel.port1]);
+        else lead.postMessage({ id: job.id, match: setupPayload });
       }
     }
     // The watched match on the rink (decision 26): it plays as it sims, from the turn it has reached.
@@ -231,37 +320,70 @@
       watching = key(job.at);
       hooks.watchLive(job.live);
     }
-    async function finished(job, data) {
-      job.worker?.terminate();
+    async function finished(job, data, keepLead = true) {
+      if (job.cancelled) return;
+      job.cancelled = true;
       running.delete(key(job.at));
-      // A live view plays on to the end of what was simmed, then returns to the bracket.
-      if (job.live) {
-        if (data.result && !data.result.capped) job.live.final = { scores: data.result.scores, winner: data.result.winner };
-        job.live.done = true;
+      finishingJobs++;
+      try {
+        const lead = job.lead, partner = job.partner;
+        job.lead = job.partner = null;
+        if (partner) {
+          if (!keepLead) {
+            try { partner.postMessage({ cancel: job.id }); } catch {}
+          }
+          drainTournamentWorker(partner, job.id);
+        }
+        if (lead) {
+          if (keepLead) returnTournamentWorker(lead);
+          else dropTournamentWorker(lead);
+        }
+        // A live view plays on to the end of what was simmed, then returns to the bracket.
+        if (job.live) {
+          if (data.result && !data.result.capped) job.live.final = { scores: data.result.scores, winner: data.result.winner };
+          job.live.done = true;
+        }
+        const t = current;
+        if (!t || t.id !== job.tournament) return;
+        if (data.error || !data.result || data.result.capped) {
+          T.quick(t, job.at);
+        } else {
+          const replay = await store.addReplay(t.id, data.file);
+          T.record(t, job.at, { scores: data.result.scores, winner: data.result.winner, how: job.how, replay });
+        }
+        fresh.add(key(job.at));
+        await save();
+        if (!T.pending(t).length || T.pending(t).every(at => at.human)) await advance(); else { pump(); render(); }
+      } finally {
+        finishingJobs--;
+        releaseIdleWorkers();
       }
-      const t = current;
-      if (!t || t.id !== job.tournament) return;
-      if (data.error || !data.result || data.result.capped) {
-        T.quick(t, job.at);
-      } else {
-        const replay = await store.addReplay(t.id, data.file);
-        T.record(t, job.at, { scores: data.result.scores, winner: data.result.winner, how: job.how, replay });
-      }
-      fresh.add(key(job.at));
-      await save();
-      if (!T.pending(t).length || T.pending(t).every(at => at.human)) await advance(); else { pump(); render(); }
     }
     function stopReal() {
-      for (const job of running.values()) { job.worker?.terminate(); if (job.live) job.live.done = true; }
+      for (const job of running.values()) {
+        job.cancelled = true;
+        job.lead = job.partner = null;
+        if (job.live) job.live.done = true;
+      }
       running.clear();
+      for (const w of [...liveWorkers]) dropTournamentWorker(w);
     }
     async function finishInstantly() {
       if (!current) return;
-      const left = [...running.values()].filter(job => !job.watch).map(job => job.at);
-      for (const at of left) { running.get(key(at))?.worker?.terminate(); running.delete(key(at)); }
-      for (const at of left) if (!current.rounds[at.round][at.index].result) { T.quick(current, at); fresh.add(key(at)); }
-      await save();
-      await advance();
+      finishingJobs++;
+      try {
+        const left = [...running.values()].filter(job => !job.watch);
+        for (const job of left) {
+          running.delete(key(job.at));
+          softStopJob(job);
+        }
+        for (const { at } of left) if (!current.rounds[at.round][at.index].result) { T.quick(current, at); fresh.add(key(at)); }
+        await save();
+        await advance();
+      } finally {
+        finishingJobs--;
+        releaseIdleWorkers();
+      }
     }
     async function simToEnd() {
       stopReal();
@@ -591,5 +713,5 @@
       refresh: () => (current ? advance() : null)
     };
   }
-  root.ububallTournamentUi = { create };
+  if (typeof module === 'object' && module.exports) module.exports = { create }; else root.ububallTournamentUi = { create };
 })(globalThis);

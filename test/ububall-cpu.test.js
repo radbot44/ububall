@@ -238,3 +238,98 @@ test('a CPU sharing a side with people keeps their locked moves', () => {
   assert.equal(JSON.stringify(plans[1]), JSON.stringify(locked));
   assert.equal(plans.length, 3);
 });
+test('two-worker CPU client plans both sides concurrently with per-team soft-cancel isolation, and ububallSim.playAsync matches play bit-for-bit', async () => {
+  const ububallSim = require('../shared/ububall-sim.js');
+  const ububallReplay = require('../shared/ububall-replay.js');
+  const Rules = require('../shared/ububall-rules.js');
+  const ubu = require('../shared/ubu.js');
+
+  const workers = [];
+  const client = createClient(() => {
+    const worker = {
+      messages: [],
+      postMessage(data) { this.data = data; this.messages.push(data); },
+      terminate() { this.terminated = true; }
+    };
+    workers.push(worker);
+    return worker;
+  });
+
+  const state = S.initialState(12);
+  // Concurrent Team 0 + Team 1 planning spawns 2 workers and keeps them isolated.
+  const pTeam0 = client.plan(state, { level: 'hard' }, 0);
+  const pTeam1 = client.plan(state, { level: 'hard' }, 1);
+  assert.equal(workers.length, 2, 'second worker lazily spawned for concurrent two-team planning');
+  assert.equal(workers[0].data.team, 0);
+  assert.equal(workers[1].data.team, 1);
+  const id0 = workers[0].data.id, id1 = workers[1].data.id;
+
+  // Per-team soft cancel(0) cancels only Team 0 while Team 1 continues uninterrupted.
+  client.cancel(0);
+  assert.equal(await pTeam0, null);
+  assert.deepEqual(workers[0].data, { cancel: id0 });
+  assert.equal(workers[0].terminated, undefined);
+  assert.equal(workers[1].terminated, undefined);
+
+  workers[1].onmessage({ data: { id: id1, result: { plans: ['team1-ok'] } } });
+  assert.deepEqual(await pTeam1, { plans: ['team1-ok'] });
+  workers[0].onmessage({ data: { id: id0, cancelled: true } });
+
+  // Next concurrent turn reuses both warm workers with zero extra spawns.
+  const next0 = client.plan(state, { level: 'easy' }, 0);
+  const next1 = client.plan(state, { level: 'easy' }, 1);
+  assert.equal(workers.length, 2, 'both warm workers reused on subsequent parallel turn');
+  workers[0].onmessage({ data: { id: workers[0].data.id, result: { plans: ['t2-0'] } } });
+  workers[1].onmessage({ data: { id: workers[1].data.id, result: { plans: ['t2-1'] } } });
+  assert.deepEqual(await Promise.all([next0, next1]), [{ plans: ['t2-0'] }, { plans: ['t2-1'] }]);
+
+  client.releaseIdle();
+  assert.equal(workers[0].terminated, true);
+  assert.equal(workers[1].terminated, true);
+
+  // ububallSim.playAsync runs Team 0 and Team 1 concurrently every turn and matches synchronous play() bit-for-bit.
+  const base = Rules.builtIn('standard');
+  const fastRules = M.checkRules({
+    ...base,
+    settings: { ...base.settings, victory: { ...base.settings.victory, goals: 1 } }
+  });
+  const team0 = Array.from({ length: 3 }, () => ({ dna: ubu.toCode(ubu.randomDNA()), super: null }));
+  const team1 = Array.from({ length: 3 }, () => ({ dna: ubu.toCode(ubu.randomDNA()), super: null }));
+
+  const syncMatch = ububallSim.play({
+    rules: fastRules,
+    teams: [team0, team1],
+    cpu: [{ level: 'medium', candidates: 8 }, { level: 'medium', candidates: 8 }],
+    seed: 0x2468ace0,
+    record: { names: ['Alpha', 'Beta'] }
+  });
+
+  let concurrentTurns = 0, inFlight = 0;
+  const asyncPlanner = async (st, tm, sd, hist) => {
+    inFlight++;
+    if (inFlight === 2) concurrentTurns++;
+    await new Promise(r => setImmediate(r));
+    const res = C.plan(st, tm, { level: 'medium', candidates: 8, seed: sd, ...(hist.length ? { history: hist } : {}) });
+    inFlight--;
+    return res.plans;
+  };
+  const asyncMatch = await ububallSim.playAsync({
+    rules: fastRules,
+    teams: [team0, team1],
+    cpu: [asyncPlanner, asyncPlanner],
+    seed: 0x2468ace0,
+    record: { names: ['Alpha', 'Beta'] }
+  });
+
+  assert.equal(concurrentTurns, syncMatch.turns, 'both teams planned concurrently on every turn');
+  assert.deepEqual(asyncMatch.scores, syncMatch.scores);
+  assert.equal(asyncMatch.winner, syncMatch.winner);
+  assert.equal(asyncMatch.turns, syncMatch.turns);
+  const syncParsed = await ububallReplay.read(await ububallReplay.write(syncMatch.replay));
+  const asyncParsed = await ububallReplay.read(await ububallReplay.write(asyncMatch.replay));
+  assert.deepEqual(
+    { ...asyncParsed, recorded: null },
+    { ...syncParsed, recorded: null },
+    'parallel two-worker match produces identical .ububall replay contents'
+  );
+});

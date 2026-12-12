@@ -589,3 +589,162 @@ test('CPU worker routes specialist and custom weights by rules and falls back cl
   assert.deepEqual(liveRequests, [standard], 'Ballistic weights fetched once and retained across cancel');
   liveClient.dispose();
 });
+test('paired two-worker MessageChannel Real-mode Ballistic match matches single-thread play, caches weights on both workers, and soft-cancels', async () => {
+  const ububallSim = require('../shared/ububall-sim.js');
+  const ububallReplay = require('../shared/ububall-replay.js');
+  const ubu = require('../shared/ubu.js');
+  const custom = 'ububall-net-custom.bin';
+  const v3Buf = buildSyntheticUbnnBuffer(32, P.VERSION, 91, { format: 3, capabilities: C.NN_CAPS.all });
+  const v3Model = C.parseWeights(v3Buf);
+
+  const base = customRules({ counts: [1, 1] });
+  const rules1v1 = M.checkRules({
+    ...base,
+    settings: { ...base.settings, victory: { ...base.settings.victory, goals: 1 } }
+  });
+  const teams = [
+    [{ dna: ubu.toCode(await ubu.fromText('pair-left-0')), super: null }],
+    [{ dna: ubu.toCode(await ubu.fromText('pair-right-0')), super: null }]
+  ];
+
+  function spawnVmWorker(label) {
+    const fetches = [];
+    let planCalls = 0;
+    const listeners = new Set();
+    const handle = {
+      fetches,
+      getPlanCalls: () => planCalls,
+      onReply(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+      postMessage(msg) { void workerSelf.onmessage({ data: msg }); }
+    };
+    const workerSelf = {
+      postMessage(reply) {
+        queueMicrotask(() => { for (const fn of [...listeners]) fn(reply); });
+      }
+    };
+    const src = fs.readFileSync(path.resolve(__dirname, '../web/ububall-cpu-worker.js'), 'utf8');
+    vm.runInNewContext(src, {
+      self: workerSelf,
+      importScripts() {},
+      ububallPhysics: P,
+      ububallMatch: M,
+      ububallSim,
+      ububallReplay,
+      ububallCPU: {
+        ...C,
+        async planAsync(st, tm, cfg) {
+          planCalls++;
+          return C.planAsync(st, tm, cfg);
+        }
+      },
+      async fetch(url) {
+        const name = url.replace(/^assets\//, '');
+        fetches.push(`${label}:${name}`);
+        return { ok: name === custom, async arrayBuffer() { return v3Buf; } };
+      }
+    });
+    return handle;
+  }
+
+  const lead = spawnVmWorker('lead');
+  const partner = spawnVmWorker('partner');
+
+  async function runPairedMatch(jobId, seed) {
+    const ch = new MessageChannel();
+    let liveMsg = null, turnMsgs = 0, finalMsg = null, partnerDone = false;
+    return new Promise(resolve => {
+      const checkDone = () => {
+        if (finalMsg && partnerDone) {
+          offLead();
+          offPartner();
+          resolve({ liveMsg, turnMsgs, finalMsg });
+        }
+      };
+      const offPartner = partner.onReply(msg => {
+        if (msg?.id === jobId && msg.partnerDone) { partnerDone = true; checkDone(); }
+      });
+      const offLead = lead.onReply(msg => {
+        if (msg?.id !== jobId) return;
+        if (msg.live) liveMsg = msg.live;
+        else if (msg.turn) turnMsgs++;
+        else { finalMsg = msg; checkDone(); }
+      });
+      partner.postMessage({ id: jobId, partnerPort: ch.port2 });
+      lead.postMessage({
+        id: jobId,
+        partnerPort: ch.port1,
+        match: {
+          rules: rules1v1,
+          teams,
+          names: ['Saffron', 'Amethyst'],
+          seed,
+          cpu: [
+            { level: 'ballistic', candidates: 4, counterBudget: 0, lookaheadTop: 0 },
+            { level: 'ballistic', candidates: 4, counterBudget: 0, lookaheadTop: 0 }
+          ]
+        }
+      });
+    });
+  }
+
+  // Match 1: verify parallel execution across both workers and bit-exact parity with single-thread ububallSim.play.
+  const m1 = await runPairedMatch(101, 0x13579bdf);
+  const expected1 = ububallSim.play({
+    rules: rules1v1,
+    teams,
+    names: ['Saffron', 'Amethyst'],
+    seed: 0x13579bdf,
+    record: { names: ['Saffron', 'Amethyst'] },
+    cpu: [
+      { level: 'ballistic', nnModel: v3Model, candidates: 4, counterBudget: 0, lookaheadTop: 0 },
+      { level: 'ballistic', nnModel: v3Model, candidates: 4, counterBudget: 0, lookaheadTop: 0 }
+    ]
+  });
+  assert.ok(m1.liveMsg);
+  assert.equal(m1.turnMsgs, expected1.turns);
+  assert.deepEqual(m1.finalMsg.result.scores, expected1.scores);
+  assert.equal(m1.finalMsg.result.winner, expected1.winner);
+  assert.equal(lead.getPlanCalls(), expected1.turns, 'lead worker planned Team 0 on every turn');
+  assert.equal(partner.getPlanCalls(), expected1.turns, 'partner worker planned Team 1 on every turn');
+  const pairedReplay = await ububallReplay.read(m1.finalMsg.file);
+  const expectedReplay = await ububallReplay.read(await ububallReplay.write(expected1.replay));
+  assert.deepEqual({ ...pairedReplay, recorded: null }, { ...expectedReplay, recorded: null });
+
+  // Match 2 on the same warm pair: weights stay cached in both workers with zero extra fetches.
+  const m2 = await runPairedMatch(102, 0x77771111);
+  assert.ok(m2.finalMsg.result);
+  assert.deepEqual(lead.fetches, [`lead:${custom}`], 'lead fetched Ballistic weights only once across matches');
+  assert.deepEqual(partner.fetches, [`partner:${custom}`], 'partner fetched Ballistic weights only once across matches');
+
+  // Mid-match soft cancel aborts both workers cleanly and keeps them reusable.
+  const chCancel = new MessageChannel();
+  let leadCancelled = false, partnerReleased = false;
+  const cancelDone = new Promise(resolve => {
+    const check = () => {
+      if (leadCancelled && partnerReleased) { offL(); offP(); resolve(); }
+    };
+    const offP = partner.onReply(msg => { if (msg?.id === 103 && msg.partnerDone) { partnerReleased = true; check(); } });
+    const offL = lead.onReply(msg => { if (msg?.id === 103 && msg.cancelled) { leadCancelled = true; check(); } });
+  });
+  partner.postMessage({ id: 103, partnerPort: chCancel.port2 });
+  lead.postMessage({
+    id: 103,
+    partnerPort: chCancel.port1,
+    match: {
+      rules: Rules.builtIn('standard'),
+      teams: [
+        Array.from({ length: 3 }, () => ({ dna: teams[0][0].dna, super: null })),
+        Array.from({ length: 3 }, () => ({ dna: teams[1][0].dna, super: null }))
+      ],
+      names: ['A', 'B'],
+      seed: 99,
+      cpu: ['god', 'god']
+    }
+  });
+  await new Promise(r => setTimeout(r, 12));
+  lead.postMessage({ cancel: 103 });
+  partner.postMessage({ cancel: 103 });
+  await cancelDone;
+  assert.equal(leadCancelled, true);
+  assert.equal(partnerReleased, true);
+});

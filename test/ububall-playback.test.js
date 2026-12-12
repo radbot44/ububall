@@ -417,31 +417,31 @@ test('mixed-team CPU teammate pre-planning debounces edits, soft-cancels stale d
 
   const mixedOneSide = ububallPlayback.boardPlayers({ places: [[0], []], levels: ['hard', 'hard'] });
 
-  // 1. Solo opponent runs uninterrupted even if human edits while solo is still searching; initial pre-plan runs after solo finishes.
+  // 1. Solo opponent and mixed teammate run concurrently across two workers without interrupting each other.
   const h1 = makeMixedHarness({ players: mixedOneSide, manualWorker: true });
   const ref1 = makeMixedHarness({ players: mixedOneSide, enablePreplan: false });
   h1.planner.prepareCPU();
   await Promise.resolve();
-  assert.equal(h1.jobs.length, 1, 'solo opponent starts immediately');
+  assert.equal(h1.jobs.length, 1, 'solo opponent starts immediately on worker 1');
   assert.equal(h1.jobs[0].team, 1);
 
-  // Human edits slot 0 while solo opponent (team 1) is still searching: must NOT cancel solo opponent!
+  // Human edits slot 0 while solo opponent (team 1) is still searching: teammate pre-plan runs concurrently on worker 2!
   h1.state.plans[0] = { angle: 0.32, power: 0.85, spin: -0.4, guard: false, superArm: false };
   h1.state.saveActiveMatch();
   assert.equal(h1.getStats().softCancels, 0, 'active solo opponent search is never interrupted by human aiming');
-  assert.equal(h1.timers.size, 0, 'teammate timer waits until solo opponent finishes');
-
-  // Solo opponent finishes -> initial teammate pre-plan is scheduled automatically.
-  h1.jobs[0].complete();
-  await h1.state.cpuReady;
-  assert.equal(h1.state.cpuDone, true);
-  assert.equal(h1.timers.size, 1, 'teammate pre-plan scheduled once solo settles');
+  assert.equal(h1.timers.size, 1, 'teammate pre-plan schedules immediately without waiting for solo opponent');
   const baselineMatePlans = structuredClone(h1.state.plans.slice(1, 3));
   h1.flushTimers();
-  assert.equal(h1.jobs.length, 2, 'teammate pre-plan dispatched around current human move');
+  assert.equal(h1.jobs.length, 2, 'teammate pre-plan dispatched concurrently on second worker while solo still runs');
+  assert.equal(h1.getStats().workersCreated, 2, 'two workers active in parallel');
   assert.equal(h1.jobs[1].team, 0);
+
+  // Both concurrent workers finish cleanly while keeping speculative teammate plans private before launch.
   h1.jobs[1].complete();
+  h1.jobs[0].complete();
+  await h1.state.cpuReady;
   await new Promise(r => setImmediate(r));
+  assert.equal(h1.state.cpuDone, true);
   assert.deepEqual(h1.state.plans.slice(1, 3), baselineMatePlans, 'speculative teammate plans stay private before launch');
 
   const countBeforeLaunch1 = h1.jobs.length;
@@ -461,6 +461,7 @@ test('mixed-team CPU teammate pre-planning debounces edits, soft-cancels stale d
   await Promise.resolve();
   h2.jobs[0].complete();
   await h2.state.cpuReady;
+  h2.timers.clear();
 
   // Two rapid edits before debounce fires coalesce into one search.
   h2.state.plans[0] = { angle: 0.15, power: 0.6, spin: 0.1, guard: false, superArm: false };
@@ -581,4 +582,285 @@ test('mixed-team CPU teammate pre-planning debounces edits, soft-cancels stale d
   await refHot.planner.planTeammates();
   assert.deepEqual(hHot.state.plans.slice(1, 3), refHot.state.plans.slice(1, 3), 'Team 0 hot-seat pre-plan matches fresh launch bit-for-bit');
   assert.deepEqual(hHot.state.plans.slice(4, 6), refHot.state.plans.slice(4, 6), 'Team 1 hot-seat pre-plan matches fresh launch bit-for-bit');
+});
+test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode pairs two warm workers across rounds with clean release', async () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const ububallSim = require('../shared/ububall-sim.js');
+  const ububallTournament = require('../shared/ububall-tournament.js');
+  const ububallTournamentUi = require('../web/ububall-tournament-ui.js');
+
+  // Part A: Two-CPU rink match (`solo` has both Team 0 and Team 1) plans and pre-plans both sides in parallel.
+  const rules = ububallRules.builtIn('standard');
+  const entries = await Promise.all(Array.from({ length: 6 }, async (_, i) => {
+    const dna = await ubu.fromText(`two-cpu-${i}`);
+    const model = ubu.decode(dna);
+    return { model, dna: ubu.toCode(dna), equippedSuper: ububallPlayback.resolveEquippedSuper(P, { model }, i) };
+  }));
+  const skaters = entries.map(e => ({
+    stats: e.model.stats,
+    supers: e.model.supers,
+    rating: e.model.rating,
+    superId: e.equippedSuper.id,
+    personality: e.model.personality
+  }));
+
+  let twoCpuWorkers = 0;
+  const activeJobs = [];
+  const cpuClient = createCPUClient(() => {
+    twoCpuWorkers++;
+    return {
+      postMessage(data) {
+        if (data?.cancel !== undefined) return;
+        const job = {
+          data,
+          complete: () => {
+            const target = data.advance
+              ? ububallMatch.advanceTurnState(P, data.state, data.advance.plans, data.advance.skaters)
+              : data.state;
+            const result = ububallCPU.plan(target, data.team, { ...data.config, candidates: 4, counterBudget: 0, lookaheadTop: 0 });
+            this.onmessage?.({ data: { id: data.id, result } });
+          }
+        };
+        activeJobs.push(job);
+      },
+      terminate() { this.terminated = true; }
+    };
+  });
+
+  const bodies = ububallMatch.kickoffBodies(P, rules, skaters, null);
+  skaters.forEach((s, i) => { bodies[i].personality = s.personality; });
+  const state = ububallPlayback.createMatchSession({
+    cpuClient,
+    cpuLevel: 'hard',
+    cpuMatchSeed: 0x10203040,
+    P,
+    ububallMatch,
+    ububallCPU,
+    fieldView: { mode: 'standard', rules, entries, bodies: structuredClone(bodies) },
+    simBodies: bodies,
+    stats: skaters.map(s => ({ ...s.stats })),
+    scores: [0, 0],
+    turn: 1,
+    roundTurns: 0,
+    matchTicks: 0,
+    matchOvertime: null,
+    fouls: ububallMatch.newFouls(),
+    play: ububallMatch.newPlay(null, 6),
+    plans: ububallMatch.idlePlans(6),
+    saveActiveMatch() {}
+  });
+  ububallPlayback.setPlayers(state, ububallPlayback.boardPlayers({ places: [[], []], levels: ['hard', 'hard'] }), 3, 6);
+  const planner = ububallPlayback.createCpuTurnPlanner({ state, P, ububallMatch, ububallCPU });
+
+  planner.prepareCPU();
+  await Promise.resolve();
+  assert.equal(activeJobs.length, 2, 'prepareCPU dispatches both solo CPU teams simultaneously');
+  assert.equal(twoCpuWorkers, 2, 'two workers spawned for two-CPU match');
+  assert.deepEqual(activeJobs.map(j => j.data.team).sort(), [0, 1]);
+  activeJobs.splice(0).forEach(j => j.complete());
+  await state.cpuReady;
+  assert.equal(state.cpuDone, true);
+
+  planner.preplanNextTurn(ububallMatch.validatePlans(state.plans, 6));
+  await Promise.resolve();
+  assert.equal(activeJobs.length, 2, 'preplanNextTurn fast-forwards and searches both CPU teams in parallel');
+  assert.equal(twoCpuWorkers, 2, 'reuses the same two warm workers during playback pre-plan');
+  activeJobs.splice(0).forEach(j => j.complete());
+  await new Promise(r => setImmediate(r));
+  cpuClient.dispose();
+
+  // Part B: Tournament Real-mode pairs 2 warm workers via MessageChannel across a full 8-team bracket (7 matches).
+  const base1v1 = ububallMatch.checkRules({
+    ...rules,
+    settings: {
+      ...rules.settings,
+      roster: { left: { count: 1, formation: null }, right: { count: 1, formation: null } },
+      victory: { ...rules.settings.victory, goals: 1, tiebreak: 'sudden-death' }
+    }
+  });
+  const savedTournaments = new Map();
+  const savedReplays = new Map();
+  let nextReplayId = 1;
+  const memStore = {
+    all: async () => [...savedTournaments.values()],
+    get: async id => structuredClone(savedTournaments.get(id) || null),
+    add: async t => { t.id = 1; savedTournaments.set(1, structuredClone(t)); return 1; },
+    put: async t => { savedTournaments.set(t.id, structuredClone(t)); },
+    remove: async id => { savedTournaments.delete(id); },
+    addReplay: async (tid, file) => { const id = nextReplayId++; savedReplays.set(id, { tournament: tid, file }); return id; },
+    replay: async id => savedReplays.get(id)
+  };
+
+  function makeStubEl() {
+    return {
+      dataset: {},
+      style: { setProperty() {} },
+      classList: { add() {}, remove() {}, toggle() {} },
+      clientWidth: 800,
+      clientHeight: 480,
+      offsetLeft: 0,
+      offsetTop: 0,
+      scrollLeft: 0,
+      scrollTop: 0,
+      children: [],
+      replaceChildren(...nodes) { this.children = nodes; },
+      append(...nodes) { this.children.push(...nodes); },
+      setAttribute() {},
+      removeAttribute() {},
+      toggleAttribute() {},
+      hasAttribute: () => false,
+      getBoundingClientRect: () => ({ width: 800, height: 480 }),
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+      hidePopover() {}
+    };
+  }
+  function findButton(root, label) {
+    if (!root || typeof root !== 'object') return null;
+    if (root.tag === 'button' && root.textContent === label) return root;
+    for (const child of root.children || []) {
+      const hit = findButton(child, label);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const els = new Map();
+  const $ = id => { if (!els.has(id)) els.set(id, makeStubEl()); return els.get(id); };
+  const node = (tag, props = {}, ...kids) => Object.assign(makeStubEl(), { tag, ...props, children: kids });
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevLocalStorage = globalThis.localStorage;
+  const prevDocument = globalThis.document;
+  const prevResizeObserver = globalThis.ResizeObserver;
+  const prevRAF = globalThis.requestAnimationFrame;
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.document = {
+    body: makeStubEl(),
+    getElementById: () => null,
+    createElementNS: (ns, tag) => Object.assign(makeStubEl(), { namespaceURI: ns, tag })
+  };
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
+
+  try {
+    const workerSrc = fs.readFileSync(path.resolve(__dirname, '../web/ububall-cpu-worker.js'), 'utf8');
+    let spawnedTournamentWorkers = 0, terminatedTournamentWorkers = 0;
+    const makeTournamentWorker = () => {
+      spawnedTournamentWorkers++;
+      const handle = {
+        terminated: false,
+        postMessage(msg) { void workerSelf.onmessage({ data: msg }); },
+        terminate() {
+          if (!this.terminated) {
+            this.terminated = true;
+            terminatedTournamentWorkers++;
+          }
+        }
+      };
+      const workerSelf = {
+        postMessage(reply) { queueMicrotask(() => { if (!handle.terminated) handle.onmessage?.({ data: reply }); }); }
+      };
+      vm.runInNewContext(workerSrc, {
+        self: workerSelf,
+        importScripts() {},
+        ububallPhysics: P,
+        ububallMatch,
+        ububallSim,
+        ububallReplay,
+        ububallCPU: {
+          ...ububallCPU,
+          async planAsync(st, tm, cfg) {
+            return ububallCPU.planAsync(st, tm, { ...cfg, candidates: 3, counterBudget: 0, lookaheadTop: 0 });
+          }
+        },
+        async fetch() { return { ok: false, async arrayBuffer() { return null; } }; }
+      });
+      return handle;
+    };
+
+    const ui = ububallTournamentUi.create({
+      $,
+      node,
+      gameUi: { icon: () => makeStubEl(), dropdown() {}, confirm: async () => true, ask: async () => null },
+      T: ububallTournament,
+      store: memStore,
+      R: ububallReplay,
+      ubu,
+      Rules: ububallRules,
+      makeWorker: makeTournamentWorker,
+      maxWorkers: 2,
+      hooks: {
+        ice: () => ({ left: 0.05, top: 0.05, width: 0.9, height: 0.9, rx: 0.1, ry: 0.1 }),
+        sprite: () => makeStubEl(),
+        teamSize: () => 1,
+        teamSizeChanged() {},
+        custom: () => true,
+        levels: () => [{ value: 'easy', label: 'Easy' }],
+        rules: () => base1v1,
+        sources: async () => [],
+        showBracket() {},
+        openSetup() {},
+        startMatch() {},
+        dropMatch() {},
+        watchLive() {},
+        watch() {}
+      }
+    });
+
+    const t = ububallTournament.create({
+      size: 8,
+      rules: base1v1,
+      entries: [],
+      brain: 'easy',
+      brawn: 'random',
+      mode: 'real',
+      seed: 0x424242
+    });
+    await memStore.add(t);
+    await ui.show(t);
+
+    // Advance all 3 rounds (4 QF -> 2 SF -> 1 Final = 7 matches) using only the 2 pooled workers!
+    for (let round = 0; round < 3; round++) {
+      const playRoundBtn = findButton($('tournament-panel'), 'Play the round');
+      assert.ok(playRoundBtn, `expected 'Play the round' button on round ${round}`);
+      await playRoundBtn.onclick();
+      const deadline = Date.now() + 8000;
+      while (ububallTournament.currentRound(ui.active()) === round && ui.active().champion === null) {
+        if (Date.now() > deadline) throw new Error(`Timed out waiting for round ${round}`);
+        await new Promise(r => setTimeout(r, 10));
+      }
+    }
+
+    assert.notEqual(ui.active().champion, null, 'all 7 Real-mode matches finished to a champion');
+    assert.equal(savedReplays.size, 7, 'every Real-mode match recorded a valid .ububall replay');
+    assert.equal(spawnedTournamentWorkers, 2, 'single warm 2-worker pair reused across all 7 matches');
+    assert.equal(terminatedTournamentWorkers, spawnedTournamentWorkers, 'all tournament workers released cleanly when idle');
+
+    // Verify match 0-0 matches single-thread ububallSim.play bit-for-bit.
+    const m00Setup = ububallTournament.matchSetup(t, { round: 0, index: 0 });
+    const ref00 = ububallSim.play({
+      rules: m00Setup.rules,
+      teams: m00Setup.teams,
+      cpu: [
+        { level: 'easy', candidates: 3, counterBudget: 0, lookaheadTop: 0 },
+        { level: 'easy', candidates: 3, counterBudget: 0, lookaheadTop: 0 }
+      ],
+      seed: m00Setup.seed,
+      record: { names: m00Setup.names }
+    });
+    assert.deepEqual(ui.active().rounds[0][0].result.scores, ref00.scores);
+    assert.equal(ui.active().rounds[0][0].result.winner, ref00.winner);
+    const stored00 = await ububallReplay.read((await memStore.replay(ui.active().rounds[0][0].result.replay)).file);
+    const ref00Parsed = await ububallReplay.read(await ububallReplay.write(ref00.replay));
+    assert.deepEqual({ ...stored00, recorded: null }, { ...ref00Parsed, recorded: null });
+    ui.leave();
+  } finally {
+    globalThis.matchMedia = prevMatchMedia;
+    globalThis.localStorage = prevLocalStorage;
+    globalThis.document = prevDocument;
+    globalThis.ResizeObserver = prevResizeObserver;
+    globalThis.requestAnimationFrame = prevRAF;
+  }
 });
