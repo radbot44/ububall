@@ -2098,6 +2098,11 @@ body[data-shot="replay"] .stadium-actions > :not(.replay-bar), body[data-shot="r
 .replay-mark.card { top: .125rem; width: .375rem; height: .5625rem; margin-left: -.1875rem; border: 0; border-radius: .0625rem; background: #ffd166; pointer-events: none; }
 .replay-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; }
 .replay-controls .icon-button { color: var(--text); }
+/* A tournament match watched live as it sims: no scrubbing, only Skip and Back to bracket. */
+#replay-skip { display: none; }
+body[data-live-watch] #replay-skip { display: inline-flex; align-items: center; gap: .25rem; }
+#replay-skip .icon { width: 1rem; height: 1rem; }
+body[data-live-watch] .replay-track, body[data-live-watch] .replay-controls > :not(#replay-skip, #replay-exit) { display: none; }
 .replay-rules-changes table { width: 100%; border-collapse: collapse; margin-block: .5rem 1rem; font-size: .875rem; }
 .replay-rules-changes caption { text-align: left; font-weight: 700; margin-bottom: .25rem; }
 .replay-rules-changes :is(th, td) { text-align: left; padding: .375rem; border-bottom: 1px solid var(--border); }

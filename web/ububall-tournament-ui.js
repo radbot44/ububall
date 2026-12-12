@@ -155,7 +155,7 @@
     }
 
     // ---- A tournament on screen: the bracket on the ice and its panel beside the rink. ----
-    let current = null, keepWatching = false, fresh = new Set(), finishing = false;
+    let current = null, keepWatching = false, fresh = new Set(), finishing = false, watching = null;
     const key = at => `${at.round}-${at.index}`;
     const roundName = (t, r) => {
       const left = t.rounds.length - r;
@@ -166,7 +166,7 @@
     async function save() { if (current) { current.updated = Date.now(); await store.put(current); } }
     async function show(t) {
       stopReal();
-      current = t; keepWatching = !hadHumans(t); fresh = new Set();
+      current = t; keepWatching = !hadHumans(t); fresh = new Set(); watching = null;
       focusKey = '';
       try { localStorage.setItem(ACTIVE_KEY, String(t.id)); } catch {}
       hooks.showBracket(true);
@@ -213,14 +213,32 @@
       const waiting = [...running.values()].filter(j => !j.worker).sort((a, b) => Number(b.watch) - Number(a.watch));
       for (const job of waiting.slice(0, Math.max(0, workerCount() - busy))) {
         job.worker = new Worker('ububall-cpu-worker.js');
-        job.worker.onmessage = ({ data }) => finished(job, data);
+        job.worker.onmessage = ({ data }) => {
+          // The match as it sims: its replay grows a turn at a time, and a watched match opens on its first.
+          if (data.live) job.live = data.live;
+          else if (data.turn) { job.live?.turns.push(data.turn); if (job.watch && !job.shown) openLive(job); }
+          else finished(job, data);
+        };
         job.worker.onerror = () => finished(job, { error: 'Worker failed' });
         job.worker.postMessage({ match: T.matchSetup(current, job.at) });
       }
     }
+    // The watched match on the rink (decision 26): it plays as it sims, from the turn it has reached.
+    // Results that land meanwhile wait for the bracket.
+    function openLive(job) {
+      if (!job.live?.turns.length || !current) return;
+      job.shown = true;
+      watching = key(job.at);
+      hooks.watchLive(job.live);
+    }
     async function finished(job, data) {
       job.worker?.terminate();
       running.delete(key(job.at));
+      // A live view plays on to the end of what was simmed, then returns to the bracket.
+      if (job.live) {
+        if (data.result && !data.result.capped) job.live.final = { scores: data.result.scores, winner: data.result.winner };
+        job.live.done = true;
+      }
       const t = current;
       if (!t || t.id !== job.tournament) return;
       if (data.error || !data.result || data.result.capped) {
@@ -231,13 +249,10 @@
       }
       fresh.add(key(job.at));
       await save();
-      if (job.watch && data.file) {
-        try { hooks.watch(await R.read(data.file), data.file); } catch {}
-      }
       if (!T.pending(t).length || T.pending(t).every(at => at.human)) await advance(); else { pump(); render(); }
     }
     function stopReal() {
-      for (const job of running.values()) job.worker?.terminate();
+      for (const job of running.values()) { job.worker?.terminate(); if (job.live) job.live.done = true; }
       running.clear();
     }
     async function finishInstantly() {
@@ -275,7 +290,12 @@
       await save();
       await advance();
     }
-    async function watch(at) { queue(at, 'watched', true); render(); }
+    // Watching again picks the match up at the turn it has reached.
+    function watch(at) {
+      const job = queue(at, 'watched', true);
+      job.shown = false;
+      if (job.live?.turns.length) openLive(job); else render();
+    }
 
     async function openReplay(id) {
       const saved = await store.replay(id);
@@ -384,7 +404,7 @@
           // Setup's preview has nothing to watch or play yet.
           const live = t === current, job = live ? running.get(key(at)) : null;
           if (job) row.append(node('em', { textContent: job.watch ? 'Getting it ready' : 'Simming' }));
-          else if (live && other !== null && !human && T.currentRound(t) === r) row.append(node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); void watch(at); } }));
+          else if (live && other !== null && !human && T.currentRound(t) === r) row.append(node('button', { type: 'button', className: 't-pop-watch', textContent: 'Watch', onclick: () => { pop.hidePopover(); watch(at); } }));
           else if (live && other !== null && human) row.append(node('em', { textContent: 'Up next' }));
         }
         games.push(row);
@@ -509,7 +529,8 @@
       if (t.champion === null) parts.push(actions(button('Trophies', openTrophies), button('Leave', leave)));
       box.replaceChildren(...parts);
     }
-    function render() { renderBracket(); renderPanel(); setTimeout(() => { fresh.clear(); }, 2000); }
+    // While a match is watched live the bracket waits, so its new results land when it is back.
+    function render() { if (watching) return; renderBracket(); renderPanel(); setTimeout(() => { fresh.clear(); }, 2000); }
 
     // ---- Trophies: every tournament on this device. ----
     async function openTrophies() {
@@ -551,6 +572,7 @@
 
     // Back to the bracket after a match, with background sims still running.
     async function back() {
+      watching = null;
       if (!current) return resume();
       hooks.showBracket(true);
       await advance();

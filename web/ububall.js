@@ -978,7 +978,7 @@
     updateClock();
     const planning = state.phase === 'plan';
     const isGoal = state.phase === 'goal';
-    $('phase').textContent = state.phase === 'replay' ? 'Replay' : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' : state.phase === 'tour' ? 'Lesson' :
+    $('phase').textContent = state.phase === 'replay' ? (state.theater?.live ? 'Live' : 'Replay') : state.phase === 'over' ? 'Final' : planning ? 'Plan' : isGoal ? 'Goal' : state.phase === 'cpu-wait' ? 'CPU' : state.phase === 'handoff' ? 'Pass' : state.phase === 'reveal' ? 'Reveal' : state.phase === 'tour' ? 'Lesson' :
       state.phase === 'waiting' ? state.onlineDisconnected ? 'Rejoining' : state.online?.state?.connected.includes(false) ? 'Offline' : 'Waiting' : 'In play';
     $('turn-label').textContent = state.turn;
     const planningPlayer = planning || state.phase === 'handoff' ? hotseatPlanner() : null;
@@ -1800,7 +1800,7 @@
   });
   theaterController.bindEvents();
   const {
-    isExporting, cancelExport, watchReplay, clearReplayViewer, endReplay,
+    isExporting, cancelExport, watchReplay, skipLive, clearReplayViewer, endReplay,
     seekReplay, advanceReplay, updateReplayBar, playFromHere
   } = theaterController;
   const statsController = createStatsController({
@@ -3075,8 +3075,19 @@
       state.tournamentMatch = null;
       leaveMixed();
     },
-    watch: (replay, file) => watchReplay(replay, file)
+    watch: (replay, file) => watchReplay(replay, file),
+    watchLive: replay => watchReplay(replay, null, { live: true, onEnd: leaveLiveWatch })
   } });
+  // A match watched live (decision 26) returns to the bracket when it ends or on Back; it keeps simming.
+  async function leaveLiveWatch() {
+    if (!state.theater?.live) return;
+    exitMatchMode();
+    if (history.state?.match) await new Promise(resolve => { addEventListener('popstate', resolve, { once: true }); setTimeout(resolve, 600); history.back(); });
+    await tournaments.back();
+  }
+  const exitReplay = $('replay-exit').onclick;
+  $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : exitReplay?.(event);
+  $('replay-skip').onclick = () => skipLive();
   function setSetupGame(kind) {
     setupGame = kind;
     try { localStorage.setItem('ububall-setup-game', kind); } catch {}

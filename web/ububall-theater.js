@@ -510,7 +510,10 @@
         }
         return false;
       }
+      // A live match waits here for its next turn to sim, and once it has none left, is over.
+      if (th.live && th.index + 1 >= th.replay.turns.length && !th.replay.done) { th.steps = 0; return false; }
       if (th.index + 1 >= th.replay.turns.length) {
+        if (th.live && !th.ended) { th.ended = true; setTimeout(() => th.onLiveEnd?.(), 0); }
         stopFanfare();
         if (typeof quench === 'function') quench();
         th.paused = true; th.steps = 0;
@@ -634,6 +637,10 @@
     function advanceReplay(delta, th = currentReplay()) {
       delta = Math.min(1 / 15, Math.max(0, delta));
       return withPlaybackContext(th, () => {
+        if (th.live) {
+          if (th.starts.length !== th.replay.turns.length) Object.assign(th, ububallReplay.timeline(th.replay));
+          if (th.skipping && th.replay.done) { th.skipping = false; skipLive(th); }
+        }
         if (!th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
           runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
             if (th.tick >= th.replay.turns[th.index].ticks) return endReplayTurn(th) ? 'continue' : 'stop';
@@ -648,7 +655,21 @@
       });
     }
 
-    function watchReplay(replay, file) {
+    // A live match's end: the last few seconds, with the winning goal and the winner called. Until it has
+    // simmed to the end, it skips there when it does.
+    function skipLive(th = getTheater()) {
+      if (!th?.live || th.ended) return;
+      if (!th.replay.done) { th.skipping = true; return; }
+      Object.assign(th, ububallReplay.timeline(th.replay));
+      const last = th.replay.turns.length - 1;
+      th.paused = false;
+      seekReplay(Math.max(th.starts[last], th.total - 3 / P.DT), th);
+    }
+
+    // `live`: a match still simming (web/ububall-tournament-ui.js) whose replay grows a turn at a time and
+    // sets `done` (and `final`) when it ends. It opens at the turn it has reached, has no scrubbing, and
+    // calls `onEnd` when it has played out.
+    function watchReplay(replay, file, { live = false, onEnd = null } = {}) {
       saveRecording(); stopDemo(); closeSummary(); endGoalReplay(); stopFanfare(); gameAudio()?.stop?.();
       bumpCpuGeneration(); videoLogo();
       const fieldView = getFieldView();
@@ -671,9 +692,19 @@
       fieldView.bodies = kickoff(true);
       const session = createReplaySession(replay, { file, speed: Number($('replay-speed').value), anonymous: Boolean(replay.anonymous) });
       session.bodies = fieldView.bodies;
+      if (live) Object.assign(session, { live: true, onLiveEnd: onEnd, paused: false, speed: 1 });
+      // A live match keeps only Skip and Back (web/ububall.css).
+      document.body.toggleAttribute('data-live-watch', live);
+      $('replay-exit').textContent = live ? 'Back to bracket' : 'Exit replay';
       setTheater(session);
       onWatchReplayLoaded?.({ stats: nextStats });
       buildTeam();
+      if (live) {
+        say(`Live · ${names[0]} vs ${names[1]}`);
+        $('replay-marks').replaceChildren();
+        enterMatch('replay'); seekReplay(session.starts.at(-1), session);
+        return;
+      }
       say(`Replay · ${names[0]} vs ${names[1]} · ${new Date(replay.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`);
       replayMarks(); enterMatch('replay'); seekReplay(0, session);
     }
@@ -682,6 +713,8 @@
       if (!getTheater()) return false;
       if ($('replay-rules-dialog')?.open) $('replay-rules-dialog').close();
       setTheater(null);
+      document.body.removeAttribute('data-live-watch');
+      $('replay-exit').textContent = 'Exit replay';
       if (toMatch && getShot() === 'replay') {
         setShot('match');
       }
@@ -1496,6 +1529,7 @@
       updateReplayBar,
       replayMarks,
       watchReplay,
+      skipLive,
       clearReplayViewer,
       endReplay,
       composeFrame,

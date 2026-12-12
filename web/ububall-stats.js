@@ -1126,7 +1126,7 @@
       $('replay-exit').onclick = () => { exitMatchMode(); if (history.state?.match) history.back(); };
       // Space plays and pauses and the arrows step by turn, unless a control has focus.
       document.addEventListener('keydown', event => {
-        if (!getTheater() || getShot() !== 'replay' || getCameraMove() || document.querySelector('dialog[open]') || event.target.closest?.('button, input, select, textarea')) return;
+        if (!getTheater() || getTheater().live || getShot() !== 'replay' || getCameraMove() || document.querySelector('dialog[open]') || event.target.closest?.('button, input, select, textarea')) return;
         const button = { ' ': 'replay-play', ArrowLeft: 'replay-prev', ArrowRight: 'replay-next' }[event.key];
         if (button) { event.preventDefault(); $(button).click(); }
       });

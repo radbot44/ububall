@@ -31,12 +31,21 @@ async function loadNeuralModel(rules) {
 }
 
 // A whole CPU-vs-CPU match for a tournament's Real mode (shared/ububall-sim.js): `match` is the
-// tournament's matchSetup; answers with the result and the match's .ububall replay file.
+// tournament's matchSetup; answers with the result and the match's .ububall replay file. On the way it
+// posts { live } (the replay with no turns yet), then each { turn } as it resolves, so the match can be
+// watched on the rink while it sims.
 async function runMatch({ rules, teams, cpu, seed, names }) {
   rules = ububallMatch.checkRules(rules);
   const found = cpu.includes('ballistic') ? await loadNeuralModel(rules) : null;
   const planners = cpu.map(level => level === 'ballistic' && found ? { level, nnModel: found.model } : level === 'ballistic' ? 'god' : level);
-  const result = ububallSim.play({ rules, teams, cpu: planners, seed, record: { names } });
+  const match = ububallSim.create({ rules, teams, cpu: planners, seed, record: { names } });
+  const replay = match.result().replay;
+  self.postMessage({ live: { ...replay, turns: [] } });
+  while (!match.done) {
+    match.step();
+    self.postMessage({ turn: replay.turns.at(-1) });
+  }
+  const result = match.result();
   return { result: { scores: result.scores, winner: result.winner, turns: result.turns, capped: result.capped }, file: await ububallReplay.write(result.replay) };
 }
 
