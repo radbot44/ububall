@@ -4505,15 +4505,16 @@
     }
 
     function openPause() {
-      const inReplay = Boolean(state.theater);
+      const inReplay = Boolean(state.theater), live = Boolean(state.theater?.live);
       const pm = $('pause-menu');
       if (!pm) return;
-      $('pause-title').textContent = inReplay ? 'Replay' : state.online?.spectating ? 'Watching' : state.online?.active ? state.online.state.matchKind === 'online' ? 'Online match' : 'Friend match' : state.hotseat ? 'Hot-seat match' : 'CPU match';
-      $('pause-resume').textContent = inReplay ? 'Resume replay' : state.online?.spectating ? 'Resume watching' : state.online?.active || state.hotseat ? 'Resume match' : 'Resume CPU match';
+      // A tournament match watched live (docs/tournaments.md, decision 26) leaves for its bracket.
+      $('pause-title').textContent = live ? 'Live match' : inReplay ? 'Replay' : state.online?.spectating ? 'Watching' : state.online?.active ? state.online.state.matchKind === 'online' ? 'Online match' : 'Friend match' : state.hotseat ? 'Hot-seat match' : 'CPU match';
+      $('pause-resume').textContent = live ? 'Resume watching' : inReplay ? 'Resume replay' : state.online?.spectating ? 'Resume watching' : state.online?.active || state.hotseat ? 'Resume match' : 'Resume CPU match';
       $('pause-end-match').hidden = inReplay || state.online?.spectating || !(state.online?.active || matchInProgress());
-      $('pause-leave').textContent = inReplay ? 'Exit replay' : state.inDiscord ? 'Back to lobby' : 'Back to home';
+      $('pause-leave').textContent = live ? 'Back to bracket' : inReplay ? 'Exit replay' : state.inDiscord ? 'Back to lobby' : 'Back to home';
       $('pause-restart').disabled = Boolean($('new-match')?.disabled);
-      $('pause-restart').hidden = Boolean(state.online?.active);
+      $('pause-restart').hidden = Boolean(state.online?.active) || live;
       if (state.inDiscord) {
         pm.classList.add('has-activity-lobby');
         const pl = $('pause-lobby');

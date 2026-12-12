@@ -3826,6 +3826,7 @@
   $('pause-resume').onclick = () => $('pause-menu').close();
   // Leaving a tournament match goes back to its bracket, even after a reload closed the bracket.
   async function leaveMatchMenu(button, end) {
+    if (state.theater?.live) { $('pause-menu').close(); return leaveLiveWatch(); }
     const tournament = Boolean(state.tournamentMatch);
     await leaveForHome(button, end);
     if (tournament && state.shot === 'home') await tournaments.back();
