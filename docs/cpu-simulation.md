@@ -16,7 +16,7 @@ On Hard and above, the counter-search (`findCounter`) tests ball-path intercepti
 
 CPU search calls `resolveTurn` with `effects: false`, which skips presentation-only work (hit-stop look-aheads and the replay's starting snapshot) without changing any rule. In `fastSearch: true`, `cloneFastSkater` and `cloneFastBall` pre-populate a uniform body shape across all turns so V8 monomorphic caches stay intact after Turn 0 dynamic state transitions.
 
-A side shared with people passes `fixed`: their locked moves by team slot, null for the CPU's own. Every candidate plays those moves as they are, so the search only chooses the rest, and it runs at launch rather than at the start of the turn. Opposing CPUs never receive `fixed` and still plan without seeing anyone's moves.
+A side shared with people passes `fixed`: their locked moves by team slot, null for the CPU's own. Every candidate plays those moves as they are, so the search only chooses the rest. Once opposing CPUs finish planning the turn, the worker pre-plans shared sides in the background after human move edits settle (holding those plans private and soft-cancelling superseded drafts), and launch adopts a matching plan or finishes the search around the final locked moves. Opposing CPUs never receive `fixed` and still plan without seeing anyone's moves.
 
 ## Difficulty presets
 

@@ -293,3 +293,292 @@ test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU 
   assert.equal(matchEnd.getCalls(), 1);
   assert.equal(matchEnd.getSearches(), 0, 'match-ending goal skips unnecessary CPU search');
 });
+test('mixed-team CPU teammate pre-planning debounces edits, soft-cancels stale drafts, preserves hot-seat sides, and matches fresh launch planning', async () => {
+  const rules = ububallRules.builtIn('standard');
+  const entries = await Promise.all(Array.from({ length: 6 }, async (_, i) => {
+    const dna = await ubu.fromText(`mate-preplan-${i}`);
+    const model = ubu.decode(dna);
+    return { model, dna: ubu.toCode(dna), equippedSuper: ububallPlayback.resolveEquippedSuper(P, { model }, i) };
+  }));
+  const skaters = entries.map((entry, i) => ({
+    stats: entry.model.stats,
+    supers: entry.model.supers,
+    rating: entry.model.rating,
+    superId: entry.equippedSuper.id,
+    personality: entry.model.personality
+  }));
+
+  function makeMixedHarness({ players, manualWorker = false, enablePreplan = true } = {}) {
+    let workersCreated = 0, workersTerminated = 0, softCancels = 0;
+    const jobs = [];
+    let nextTimerId = 1;
+    const timers = new Map();
+    const fakeSetTimeout = (cb, delay) => {
+      const id = nextTimerId++;
+      timers.set(id, { cb, delay });
+      return id;
+    };
+    const fakeClearTimeout = id => { timers.delete(id); };
+    const flushTimers = () => {
+      const pending = [...timers.entries()];
+      timers.clear();
+      for (const [, t] of pending) t.cb();
+    };
+
+    const cpuClient = createCPUClient(() => {
+      workersCreated++;
+      return {
+        terminated: false,
+        postMessage(data) {
+          if (data && typeof data.cancel === 'number') {
+            softCancels++;
+            const idx = jobs.findIndex(j => j.id === data.cancel && !j.settled);
+            if (idx >= 0) {
+              const cancelledJob = jobs[idx];
+              cancelledJob.settled = true;
+              queueMicrotask(() => this.onmessage?.({ data: { id: cancelledJob.id, cancelled: true } }));
+            }
+            return;
+          }
+          const job = {
+            id: data.id,
+            team: data.team ?? 1,
+            fixed: data.config?.fixed ?? null,
+            settled: false,
+            complete: () => {
+              if (job.settled) return;
+              job.settled = true;
+              const result = ububallCPU.plan(data.state, data.team ?? 1, {
+                ...data.config,
+                candidates: 6,
+                counterBudget: 0,
+                lookaheadTop: 0
+              });
+              this.onmessage?.({ data: { id: data.id, result } });
+            }
+          };
+          jobs.push(job);
+          if (!manualWorker) queueMicrotask(() => job.complete());
+        },
+        terminate() {
+          this.terminated = true;
+          workersTerminated++;
+        }
+      };
+    });
+
+    const bodies = ububallMatch.kickoffBodies(P, rules, skaters, null);
+    skaters.forEach((s, i) => {
+      bodies[i].personality = s.personality;
+      bodies[i].meter = 100;
+    });
+    const state = ububallPlayback.createMatchSession({
+      cpuClient,
+      cpuLevel: 'hard',
+      cpuMatchSeed: 0x51515151,
+      P,
+      ububallMatch,
+      ububallCPU,
+      fieldView: { mode: 'standard', rules, entries, bodies: structuredClone(bodies) },
+      simBodies: bodies,
+      stats: skaters.map(s => ({ ...s.stats })),
+      scores: [0, 0],
+      turn: 1,
+      roundTurns: 0,
+      matchTicks: 0,
+      matchOvertime: null,
+      fouls: ububallMatch.newFouls(),
+      play: ububallMatch.newPlay(null, 6),
+      plans: ububallMatch.idlePlans(6),
+      saveActiveMatch() {
+        if (enablePreplan) state.scheduleTeammatePreplan?.();
+      }
+    });
+    ububallPlayback.setPlayers(state, players, 3, 6);
+    const planner = ububallPlayback.createCpuTurnPlanner({
+      state,
+      P,
+      ububallMatch,
+      ububallCPU,
+      setTimeout: fakeSetTimeout,
+      clearTimeout: fakeClearTimeout
+    });
+    state.cancelPreplan = () => planner.cancelPreplan();
+    if (enablePreplan) state.scheduleTeammatePreplan = delay => planner.scheduleTeammatePreplan(delay);
+    return {
+      state,
+      planner,
+      jobs,
+      timers,
+      flushTimers,
+      getStats: () => ({ workersCreated, workersTerminated, softCancels, jobCount: jobs.length })
+    };
+  }
+
+  const mixedOneSide = ububallPlayback.boardPlayers({ places: [[0], []], levels: ['hard', 'hard'] });
+
+  // 1. Solo opponent runs uninterrupted even if human edits while solo is still searching; initial pre-plan runs after solo finishes.
+  const h1 = makeMixedHarness({ players: mixedOneSide, manualWorker: true });
+  const ref1 = makeMixedHarness({ players: mixedOneSide, enablePreplan: false });
+  h1.planner.prepareCPU();
+  await Promise.resolve();
+  assert.equal(h1.jobs.length, 1, 'solo opponent starts immediately');
+  assert.equal(h1.jobs[0].team, 1);
+
+  // Human edits slot 0 while solo opponent (team 1) is still searching: must NOT cancel solo opponent!
+  h1.state.plans[0] = { angle: 0.32, power: 0.85, spin: -0.4, guard: false, superArm: false };
+  h1.state.saveActiveMatch();
+  assert.equal(h1.getStats().softCancels, 0, 'active solo opponent search is never interrupted by human aiming');
+  assert.equal(h1.timers.size, 0, 'teammate timer waits until solo opponent finishes');
+
+  // Solo opponent finishes -> initial teammate pre-plan is scheduled automatically.
+  h1.jobs[0].complete();
+  await h1.state.cpuReady;
+  assert.equal(h1.state.cpuDone, true);
+  assert.equal(h1.timers.size, 1, 'teammate pre-plan scheduled once solo settles');
+  const baselineMatePlans = structuredClone(h1.state.plans.slice(1, 3));
+  h1.flushTimers();
+  assert.equal(h1.jobs.length, 2, 'teammate pre-plan dispatched around current human move');
+  assert.equal(h1.jobs[1].team, 0);
+  h1.jobs[1].complete();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(h1.state.plans.slice(1, 3), baselineMatePlans, 'speculative teammate plans stay private before launch');
+
+  const countBeforeLaunch1 = h1.jobs.length;
+  await h1.planner.planTeammates();
+  assert.equal(h1.jobs.length, countBeforeLaunch1, 'launch adopts pre-planned teammate moves with zero extra worker calls');
+
+  ref1.planner.prepareCPU();
+  await ref1.state.cpuReady;
+  ref1.state.plans[0] = { angle: 0.32, power: 0.85, spin: -0.4, guard: false, superArm: false };
+  await ref1.planner.planTeammates();
+  assert.deepEqual(h1.state.plans.slice(0, 3), ref1.state.plans.slice(0, 3), 'pre-planned teammate moves match fresh launch planning bit-for-bit');
+
+  // 2. Rapid debounced edits + Super arming + mid-flight soft cancellation without terminating warm worker.
+  const h2 = makeMixedHarness({ players: mixedOneSide, manualWorker: true });
+  const ref2 = makeMixedHarness({ players: mixedOneSide, enablePreplan: false });
+  h2.planner.prepareCPU();
+  await Promise.resolve();
+  h2.jobs[0].complete();
+  await h2.state.cpuReady;
+
+  // Two rapid edits before debounce fires coalesce into one search.
+  h2.state.plans[0] = { angle: 0.15, power: 0.6, spin: 0.1, guard: false, superArm: false };
+  h2.state.saveActiveMatch();
+  h2.state.plans[0] = { angle: -0.22, power: 0.9, spin: 0.5, guard: false, superArm: false };
+  h2.state.saveActiveMatch();
+  assert.equal(h2.jobs.length, 1, 'debounce coalesces rapid edits before dispatching');
+  h2.flushTimers();
+  assert.equal(h2.jobs.length, 2, 'single speculative search dispatched after debounce');
+
+  // Human arms Super while that speculative search is mid-flight -> soft-cancels warm worker immediately.
+  h2.state.fieldView.bodies[0].superArm = true;
+  h2.state.saveActiveMatch();
+  assert.equal(h2.getStats().softCancels, 1, 'stale in-flight teammate pre-plan soft-cancelled');
+  assert.equal(h2.getStats().workersTerminated, 0, 'warm worker kept alive across soft cancellation');
+  await new Promise(r => setImmediate(r));
+
+  h2.flushTimers();
+  assert.equal(h2.jobs.length, 3, 'updated speculative search runs on the same warm worker');
+  assert.equal(h2.getStats().workersCreated, 1, 'single worker reused throughout');
+  assert.equal(h2.jobs[2].fixed[0].superArm, true, 'armed Super included in fixed move');
+  h2.jobs[2].complete();
+  await new Promise(r => setImmediate(r));
+
+  await h2.planner.planTeammates();
+  assert.equal(h2.jobs.length, 3, 'launch adopts Super-armed teammate pre-plan in zero extra calls');
+
+  ref2.planner.prepareCPU();
+  await ref2.state.cpuReady;
+  ref2.state.plans[0] = { angle: -0.22, power: 0.9, spin: 0.5, guard: false, superArm: false };
+  ref2.state.fieldView.bodies[0].superArm = true;
+  await ref2.planner.planTeammates();
+  assert.deepEqual(h2.state.plans.slice(1, 3), ref2.state.plans.slice(1, 3), 'Super-armed pre-plan matches fresh launch planning bit-for-bit');
+
+  // 3. In-flight exact-match adoption at Launch vs last-millisecond edit right before Launch.
+  const hInflight = makeMixedHarness({ players: mixedOneSide, manualWorker: true });
+  hInflight.planner.prepareCPU();
+  await Promise.resolve();
+  hInflight.jobs[0].complete();
+  await hInflight.state.cpuReady;
+  hInflight.state.plans[0] = { angle: 0.44, power: 0.77, spin: 0, guard: false, superArm: false };
+  hInflight.state.saveActiveMatch();
+  hInflight.flushTimers();
+  assert.equal(hInflight.jobs.length, 2, 'teammate pre-plan is in-flight when user clicks Launch');
+  const launchPromise = hInflight.planner.planTeammates();
+  await Promise.resolve();
+  assert.equal(hInflight.jobs.length, 2, 'launch awaits matching in-flight pre-plan instead of restarting');
+  hInflight.jobs[1].complete();
+  await launchPromise;
+  assert.equal(hInflight.jobs.length, 2);
+
+  const hMiss = makeMixedHarness({ players: mixedOneSide });
+  const refMiss = makeMixedHarness({ players: mixedOneSide, enablePreplan: false });
+  hMiss.planner.prepareCPU();
+  await hMiss.state.cpuReady;
+  hMiss.flushTimers();
+  await new Promise(r => setImmediate(r));
+  // Last-millisecond tweak right before Launch (timer still pending, not flushed):
+  hMiss.state.plans[0] = { angle: -0.51, power: 0.95, spin: -0.8, guard: false, superArm: false };
+  hMiss.state.saveActiveMatch();
+  await hMiss.planner.planTeammates();
+
+  refMiss.planner.prepareCPU();
+  await refMiss.state.cpuReady;
+  refMiss.state.plans[0] = { angle: -0.51, power: 0.95, spin: -0.8, guard: false, superArm: false };
+  await refMiss.planner.planTeammates();
+  assert.deepEqual(hMiss.state.plans.slice(1, 3), refMiss.state.plans.slice(1, 3), 'last-millisecond edit falls back to authoritative launch search');
+
+  // 4. Two-human hot-seat mixed play preserves Team 0's locked pre-plan while Human 2 aims Team 1.
+  const hotseatMixed = ububallPlayback.boardPlayers({
+    places: [[0], [0]],
+    levels: ['hard', 'hard'],
+    names: ['Saffron', 'Amethyst']
+  });
+  const hHot = makeMixedHarness({ players: hotseatMixed });
+  const refHot = makeMixedHarness({ players: hotseatMixed, enablePreplan: false });
+  hHot.state.hotseat = true;
+  refHot.state.hotseat = true;
+  hHot.planner.prepareCPU();
+  assert.equal(hHot.state.cpuDone, true, 'both CPUs share sides with humans so solo is empty');
+
+  // Saffron aims slot 0 with Super, then locks in -> moves superArm to state.plans[0] and enters handoff.
+  hHot.state.plans[0] = { angle: 0.18, power: 0.88, spin: 0.3, guard: false, superArm: false };
+  hHot.state.fieldView.bodies[0].superArm = true;
+  // Simulate lockIn() + beginHandoff('amethyst')
+  hHot.state.plans[0] = { ...hHot.state.plans[0], superArm: true };
+  hHot.state.fieldView.bodies[0].superArm = false;
+  hHot.state.locked = ['saffron'];
+  hHot.state.planner = 'amethyst';
+  hHot.state.phase = 'handoff';
+  hHot.state.saveActiveMatch();
+  hHot.flushTimers();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  const afterHandoffJobs = hHot.jobs.length;
+  assert.equal(afterHandoffJobs, 2, 'both mixed teams pre-planned during handoff');
+
+  // Amethyst exits handoff and aims slot 3 on Team 1: Team 0 must NOT be re-searched!
+  hHot.state.phase = 'plan';
+  hHot.state.plans[3] = { angle: Math.PI - 0.25, power: 0.92, spin: -0.2, guard: false, superArm: false };
+  hHot.state.fieldView.bodies[3].superArm = true;
+  hHot.state.saveActiveMatch();
+  hHot.flushTimers();
+  await new Promise(r => setImmediate(r));
+  assert.equal(hHot.jobs.length, afterHandoffJobs + 1, 'only Team 1 is re-planned when Amethyst edits Team 1');
+  assert.equal(hHot.jobs.at(-1).team, 1);
+
+  const beforeHotLaunch = hHot.jobs.length;
+  await hHot.planner.planTeammates();
+  assert.equal(hHot.jobs.length, beforeHotLaunch, 'launch adopts both hot-seat mixed teams in zero extra worker calls');
+
+  refHot.planner.prepareCPU();
+  refHot.state.plans[0] = { angle: 0.18, power: 0.88, spin: 0.3, guard: false, superArm: true };
+  refHot.state.locked = ['saffron'];
+  refHot.state.planner = 'amethyst';
+  refHot.state.plans[3] = { angle: Math.PI - 0.25, power: 0.92, spin: -0.2, guard: false, superArm: false };
+  refHot.state.fieldView.bodies[3].superArm = true;
+  await refHot.planner.planTeammates();
+  assert.deepEqual(hHot.state.plans.slice(1, 3), refHot.state.plans.slice(1, 3), 'Team 0 hot-seat pre-plan matches fresh launch bit-for-bit');
+  assert.deepEqual(hHot.state.plans.slice(4, 6), refHot.state.plans.slice(4, 6), 'Team 1 hot-seat pre-plan matches fresh launch bit-for-bit');
+});

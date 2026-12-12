@@ -1305,8 +1305,25 @@
 
   function createCpuTurnPlanner(deps = {}) {
     const { state, fn } = makeLookup(deps);
-    let preplan = null;
-    const cancelPreplan = () => { preplan = null; };
+    const MATE_PREPLAN_DEBOUNCE_MS = 120;
+    const setTimer = deps.setTimeout ?? root.setTimeout ?? setTimeout;
+    const clearTimer = deps.clearTimeout ?? root.clearTimeout ?? clearTimeout;
+    let preplan = null, mateTimer = 0, activeMateEntry = null, mateRerun = false, launchingGeneration = -1;
+    const matePreplans = new Map();
+    const clearMateTimer = () => {
+      if (mateTimer) { clearTimer(mateTimer); mateTimer = 0; }
+    };
+    const cancelTeammatePreplan = () => {
+      clearMateTimer();
+      mateRerun = false;
+      for (const entry of matePreplans.values()) entry.cancelled = true;
+      matePreplans.clear();
+      activeMateEntry = null;
+    };
+    const cancelPreplan = () => {
+      preplan = null;
+      cancelTeammatePreplan();
+    };
 
     // Plans every CPU player's ubus into state.plans: a quick baseline at once (or `initialPlans`, a full
     // saved plan list), then the search's plans when they arrive. state.cpuReady settles when all have.
@@ -1484,25 +1501,174 @@
       startPreplan(nextTurn, snapshot, config, null);
     }
 
-    // Called at launch, once every person has locked: CPU teammates search with those moves in place.
-    function planTeammates() {
-      const L = layoutOf(state.fieldView.rules), generation = state.cpuGeneration, mates = cpuPlayers().filter(hasHumanTeammate);
-      if (!mates.length || !state.cpuClient?.plan) return Promise.resolve();
+    const inPlanPhase = () => state.phase === 'plan' || state.phase === 'handoff';
+    const isDragging = () => state.drag != null || state.spinDrag != null;
+    const lockedMove = i => {
+      if ((state.players || []).find(p => p.id === state.control?.[i])?.kind !== 'human') return null;
+      const plan = state.plans?.[i];
+      if (!plan) return null;
+      const { angle, power, spin = 0, guard = false, superArm = false } = plan;
+      return { angle, power, spin, guard, superArm: Boolean(superArm || (ownsUbu(state, i) && state.fieldView?.bodies?.[i]?.superArm)) };
+    };
+    const teamFixedMoves = (team, L) => {
+      const start = team ? L.counts[0] : 0;
+      return Array.from({ length: L.counts[team] }, (_, k) => lockedMove(start + k));
+    };
+    const numKey = n => Object.is(n, -0) ? '-0' : String(n);
+    const fixedKeyOf = fixed => fixed.map(m => m
+      ? `${numKey(m.angle)},${numKey(m.power)},${numKey(m.spin)},${m.guard ? 1 : 0},${m.superArm ? 1 : 0}`
+      : '_').join(';');
+    const matchesMateEntry = (entry, generation, effectiveLevel, fixedKey) => Boolean(
+      entry && !entry.cancelled &&
+      entry.generation === generation &&
+      entry.turn === state.turn &&
+      entry.matchSeed === state.cpuMatchSeed &&
+      entry.rules === state.fieldView?.rules &&
+      entry.level === effectiveLevel &&
+      entry.fixedKey === fixedKey
+    );
+
+    function pruneStaleMatePreplans(mates, L, generation) {
+      const activeTeams = new Set(mates.map(m => m.team));
+      for (const [team, entry] of matePreplans) {
+        if (!activeTeams.has(team)) {
+          entry.cancelled = true;
+          matePreplans.delete(team);
+          if (activeMateEntry === entry && state.cpuDone) {
+            activeMateEntry = null;
+            state.cpuClient?.cancel?.();
+          }
+        }
+      }
+      const baseLevel = activeLevel();
+      let needsWork = false;
+      for (const { team, level } of mates) {
+        const effectiveLevel = level || baseLevel;
+        const fixedKey = fixedKeyOf(teamFixedMoves(team, L));
+        const existing = matePreplans.get(team);
+        if (existing && !matchesMateEntry(existing, generation, effectiveLevel, fixedKey)) {
+          existing.cancelled = true;
+          matePreplans.delete(team);
+          if (activeMateEntry === existing && state.cpuDone) {
+            activeMateEntry = null;
+            state.cpuClient?.cancel?.();
+          }
+        }
+        if (!matePreplans.has(team)) needsWork = true;
+      }
+      return needsWork;
+    }
+
+    function runMatePreplans() {
+      if (state.online?.active || state.demo || state.tourTurn || state.theater || !inPlanPhase() ||
+          launchingGeneration === state.cpuGeneration || !state.cpuDone || isDragging() || !state.cpuClient?.plan) return;
+      if (activeMateEntry) { mateRerun = true; return; }
+      const mates = cpuPlayers().filter(hasHumanTeammate);
+      if (!mates.length) return;
+      const L = layoutOf(state.fieldView.rules), generation = state.cpuGeneration;
+      if (!pruneStaleMatePreplans(mates, L, generation)) return;
+      const baseLevel = activeLevel();
+      let nextTarget = null;
+      for (const mate of mates) {
+        const effectiveLevel = mate.level || baseLevel;
+        const fixed = teamFixedMoves(mate.team, L);
+        const fixedKey = fixedKeyOf(fixed);
+        if (!matchesMateEntry(matePreplans.get(mate.team), generation, effectiveLevel, fixedKey)) {
+          nextTarget = { ...mate, effectiveLevel, fixed, fixedKey };
+          break;
+        }
+      }
+      if (!nextTarget) return;
       const { snapshot, config } = searchInput();
-      const lockedMove = i => {
-        if ((state.players || []).find(p => p.id === state.control?.[i])?.kind !== 'human') return null;
-        const { angle, power, spin = 0, guard = false, superArm = false } = state.plans[i];
-        return { angle, power, spin, guard, superArm: Boolean(superArm || (ownsUbu(state, i) && state.fieldView.bodies[i]?.superArm)) };
+      const entry = {
+        team: nextTarget.team,
+        generation,
+        turn: state.turn,
+        matchSeed: state.cpuMatchSeed,
+        rules: state.fieldView.rules,
+        level: nextTarget.effectiveLevel,
+        fixedKey: nextTarget.fixedKey,
+        plans: null,
+        cancelled: false,
+        done: false,
+        promise: null
       };
-      return mates.reduce((ready, { team, level, indices }) => ready.then(() => {
-        if (generation !== state.cpuGeneration) return;
-        const start = team ? L.counts[0] : 0, fixed = Array.from({ length: L.counts[team] }, (_, k) => lockedMove(start + k));
-        return state.cpuClient.plan(snapshot, { ...config, ...(level ? { level } : {}), fixed }, team).then(result => {
-          if (generation !== state.cpuGeneration || !result) return;
-          if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
-          for (const i of indices) state.plans[i] = result.plans[i - start];
-        });
-      }), Promise.resolve());
+      matePreplans.set(entry.team, entry);
+      activeMateEntry = entry;
+      entry.promise = state.cpuClient.plan(
+        snapshot,
+        { ...config, ...(nextTarget.level ? { level: nextTarget.level } : {}), fixed: nextTarget.fixed },
+        entry.team
+      ).then(result => {
+        if (entry.cancelled || generation !== state.cpuGeneration || state.online?.active || !result || result.error) {
+          entry.cancelled = true;
+          if (matePreplans.get(entry.team) === entry) matePreplans.delete(entry.team);
+          return;
+        }
+        entry.plans = result.plans;
+      }).finally(() => {
+        entry.done = true;
+        const wasActive = activeMateEntry === entry;
+        if (wasActive) activeMateEntry = null;
+        const rerun = mateRerun;
+        if (wasActive) mateRerun = false;
+        if (!activeMateEntry && launchingGeneration !== state.cpuGeneration && inPlanPhase() && state.cpuDone && !mateTimer) {
+          if (rerun || cpuPlayers().filter(hasHumanTeammate).length > 1) runMatePreplans();
+        }
+      });
+    }
+
+    // Speculatively pre-plans CPU teammates on mixed human-CPU sides after human edits settle, keeping results
+    // private in `matePreplans` until `planTeammates()` adopts or refreshes them at launch.
+    function scheduleTeammatePreplan(delayMs = MATE_PREPLAN_DEBOUNCE_MS) {
+      if (state.online?.active || state.demo || state.tourTurn || state.theater || !inPlanPhase() ||
+          launchingGeneration === state.cpuGeneration || !state.cpuClient?.plan) return;
+      const mates = cpuPlayers().filter(hasHumanTeammate);
+      if (!mates.length) { cancelTeammatePreplan(); return; }
+      clearMateTimer();
+      const L = layoutOf(state.fieldView.rules);
+      const needsWork = pruneStaleMatePreplans(mates, L, state.cpuGeneration);
+      if (!needsWork || !state.cpuDone || isDragging()) return;
+      const wait = Math.max(0, Number(delayMs ?? MATE_PREPLAN_DEBOUNCE_MS) || 0);
+      mateTimer = setTimer(() => {
+        mateTimer = 0;
+        runMatePreplans();
+      }, wait);
+    }
+
+    // Called at launch, once every person has locked: CPU teammates adopt a matching pre-plan or search now.
+    function planTeammates() {
+      clearMateTimer();
+      mateRerun = false;
+      const L = layoutOf(state.fieldView.rules), generation = state.cpuGeneration, mates = cpuPlayers().filter(hasHumanTeammate);
+      if (!mates.length || !state.cpuClient?.plan) {
+        cancelTeammatePreplan();
+        return Promise.resolve();
+      }
+      launchingGeneration = generation;
+      const { snapshot, config } = searchInput();
+      const baseLevel = config.level;
+      return mates.reduce((ready, { team, level, indices }) => ready.then(async () => {
+        if (generation !== state.cpuGeneration || state.online?.active) return;
+        const start = team ? L.counts[0] : 0, fixed = teamFixedMoves(team, L);
+        const fixedKey = fixedKeyOf(fixed), effectiveLevel = level || baseLevel;
+        const cached = matePreplans.get(team);
+        if (matchesMateEntry(cached, generation, effectiveLevel, fixedKey)) {
+          if (!cached.done && cached.promise) await cached.promise;
+          if (generation !== state.cpuGeneration || state.online?.active) return;
+          if (!cached.cancelled && cached.plans) {
+            for (const i of indices) state.plans[i] = cached.plans[i - start];
+            return;
+          }
+        }
+        const result = await state.cpuClient.plan(snapshot, { ...config, ...(level ? { level } : {}), fixed }, team);
+        if (generation !== state.cpuGeneration || state.online?.active || !result) return;
+        if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
+        for (const i of indices) state.plans[i] = result.plans[i - start];
+      }), Promise.resolve()).finally(() => {
+        if (launchingGeneration === generation) launchingGeneration = -1;
+        if (generation === state.cpuGeneration) cancelTeammatePreplan();
+      });
     }
     function prepareCPU(initialPlans = null) {
       const ububallCPU = deps.ububallCPU ?? state.ububallCPU ?? root.ububallCPU;
@@ -1511,6 +1677,7 @@
       state.cpuDone = false;
       const candidatePreplan = preplan;
       preplan = null;
+      cancelTeammatePreplan();
       if (state.online?.active) { state.cpuClient?.cancel?.(); return; }
       const L = layoutOf(state.fieldView.rules);
       const worldCpu = ububallCPU.forRules ? ububallCPU.forRules(state.fieldView.rules) : ububallCPU;
@@ -1528,6 +1695,7 @@
         state.cpuClient?.cancel?.();
         state.cpuDone = true;
         state.cpuReady = Promise.resolve();
+        scheduleTeammatePreplan(0);
         return;
       }
       const canAdopt = !restored && candidatePreplan && !candidatePreplan.cancelled && !candidatePreplan.ended &&
@@ -1548,6 +1716,7 @@
           applyPreplan();
           if (candidatePreplan.searched === solo.length) state.cpuDone = true;
           state.cpuReady = Promise.resolve();
+          if (state.cpuDone) scheduleTeammatePreplan(0);
           return;
         }
         candidatePreplan.adoptedGeneration = generation;
@@ -1558,6 +1727,7 @@
           if (candidatePreplan.searched < solo.length) return;
           state.cpuDone = true;
           if (state.phase === 'plan') fn('saveActiveMatch')();
+          scheduleTeammatePreplan(0);
         });
         return;
       }
@@ -1578,10 +1748,11 @@
         if (generation !== state.cpuGeneration || searched < solo.length || state.online?.active) return;
         state.cpuDone = true;
         if (state.phase === 'plan') fn('saveActiveMatch')();
+        scheduleTeammatePreplan(0);
       });
     }
 
-    return { prepareCPU, planTeammates, preplanNextTurn, preplanKickoff, cancelPreplan };
+    return { prepareCPU, planTeammates, preplanNextTurn, preplanKickoff, scheduleTeammatePreplan, cancelPreplan };
   }
 
   function positionSpinControl(deps = {}) {
@@ -2259,6 +2430,7 @@
     function saveActiveMatch(launchState = null) {
       const P = getP(), ububallMatch = getMatch(), ububallReplay = getReplayMod();
       fn('cancelScheduledSave')();
+      if (!launchState && (state.phase === 'plan' || state.phase === 'handoff')) fn('scheduleTeammatePreplan')?.();
       if (state.inDiscord) return;
       if (state.demo || state.online?.active || state.phase === 'over' || !state.recording) {
         clearActiveMatch();
@@ -2466,6 +2638,7 @@
           if (saved.cpuDone && fullPlans) {
             state.cpuDone = true;
             state.cpuReady = Promise.resolve();
+            fn('scheduleTeammatePreplan')?.(0);
           } else {
             fn('prepareCPU')(fullPlans);
           }
