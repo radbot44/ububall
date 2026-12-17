@@ -3321,7 +3321,7 @@
         state.postGoal = null; state.onlinePhase = ''; state.scoringPlayer = null; state.onlinePlanFouls = null;
         state.onlineHeld = ''; fn('adoptRoomState')(null);
         doc?.body?.classList?.remove?.('online-match');
-        $('online-open-label').textContent = 'Play online';
+        $('online-open-label').textContent = 'Online';
         $('online-open-note').hidden = false;
         $('new-match').disabled = false; $('online-forfeit').hidden = true;
         $('online-rematch').hidden = true; $('launch').hidden = false; fn('closeSummary')();
@@ -4874,13 +4874,11 @@
       const active = state.online?.active || matchInProgress();
       const ububallMatch = getMatch();
       const playLbl = $('home-play-label');
-      if (playLbl) playLbl.textContent = state.online?.active ? 'Back to online match' : active ? 'Resume match' : 'Quick play';
+      if (playLbl) playLbl.textContent = state.online?.active ? 'Online match' : active ? 'Resume match' : 'Quick play';
       const endMatchBtn = $('home-end-match');
       if (endMatchBtn) endMatchBtn.hidden = !active || Boolean(state.online?.spectating);
       const qSetup = $('quick-play-setup');
       if (qSetup) qSetup.hidden = Boolean(active);
-      const qSignIn = $('quick-play-signin');
-      if (qSignIn) qSignIn.hidden = Boolean(active || fn('signedIn')());
       const { mode, level, team } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
       // The home team panel wears the colour of the side last played against the CPU.
       const homeTeam = $('home-team');
@@ -4890,6 +4888,7 @@
         qSetup.textContent = [state.lastCpuSetup?.rules ? ububallMatch.rulesName(state.lastCpuSetup.rules) : ububallMatch.modeName(mode), levelLabel,
           team ? 'Last team' : fn('signedIn')() ? 'Your team' : 'Guest team'].join(' · ');
       }
+      state.refreshLobby?.();
     }
 
     function enterMatch(next = 'match') {

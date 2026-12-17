@@ -3098,6 +3098,7 @@
       } else {
         delete document.body.dataset.tournament;
         castTo(false);
+        if (lobby.shown === 'tournament') { lobby.shown = 'quick'; refreshLobby(); }
         startDemo();
       }
     },
@@ -3255,6 +3256,8 @@
     const fitBad = rules && state.setupFor === 'cpu' ? setupRosterProblems(rules, state.draft).length > 0 : false;
     $('mode-summary').textContent = rules && !fitBad ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
     board.renderRules();
+    // Standard or Pulse: the board's big switch is the Pulse rule's own checkbox.
+    for (const b of $('play-style').children) b.setAttribute('aria-pressed', String((b.dataset.style === 'pulse') === $('rule-pulse').checked));
     $('sheet-next').disabled = !rules || fitBad;
     $('sheet-start').disabled = !rules || fitBad;
     startLabel();
@@ -3396,6 +3399,10 @@
     if (state.setupFor === 'cpu') { board.render(); void checkBallistic(chosenRules()); }
     if (board.inRoom()) roomRules({ size: state.roomView.rink.size, goals: state.roomView.rink.goals });
   });
+  for (const b of $('play-style').children) b.onclick = () => {
+    const box = $('rule-pulse'), on = b.dataset.style === 'pulse';
+    if (box.checked !== on && !box.disabled) { box.checked = on; box.dispatchEvent(new Event('change')); }
+  };
   // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
   function openSetup(step, purpose = 'cpu', mode = state.cpuRules || !state.lastCpuSetup?.rules ? state.cpuMode : state.lastCpuSetup.mode, level = state.cpuLevel,
     team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null) {
@@ -3933,7 +3940,7 @@
       await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
     } finally { button.disabled = false; }
   }
-  $('pause-restart').onclick = $('home-new-match').onclick = openNewMatch;
+  $('pause-restart').onclick = openNewMatch;
   let quickPlayInFlight = false, quickPlayAttempt = 0;
   function setQuickPlayStatus(text = '', { retry = false } = {}) {
     const bar = $('quick-play-status-bar'), status = $('quick-play-status'), retryBtn = $('quick-play-retry');
@@ -4250,7 +4257,8 @@
   }
   function newDemoGame(team = state.roster) {
     state.demoLevels = Math.random() < .5 ? ['hard', 'medium'] : ['medium', 'hard'];
-    demoGame++; hideFinger(); newMatch(false, team);
+    // With Pulse picked on the lobby, the demo plays Pulse.
+    demoGame++; hideFinger(); newMatch(false, team, state.demoPulse ? { rules: ububallRules.builtIn('pulse') } : {});
     $('home-label').textContent = 'Saffron'; $('opponent-label').textContent = 'Amethyst';
     showMode(state.fieldView.rules);
   }
@@ -4262,7 +4270,7 @@
   }
   function stopDemo() {
     if (!state.demo) return;
-    state.demo = false; state.demoRun++; demoClient.cancel(); demoClient.dispose?.(); hideFinger();
+    state.demo = false; state.demoRun++; demoClient.cancel(); demoClient.releaseIdle?.(); hideFinger();
     document.body.classList.remove('demo-match');
     showTeamLabels();
   }
@@ -4542,6 +4550,109 @@
     }
   });
   $('tour-open').onclick = () => tourUi.openMenu();
+  // ---- The lobby (docs/rink-stage.md, decision 16). Each bar starts what it names. Hovering or focusing one shows
+  // it: the bar lights, the banner under the rink describes it and, once the pointer rests, the rink answers:
+  // the demo plays Pulse, or the skaters scatter for the bracket. ----
+  const tagsOf = text => text.split(' · ').filter(Boolean);
+  const LOBBY = {
+    quick: { icon: 'player-play', kicker: 'Jump straight in', title: 'Quick play', desc: 'Straight onto the ice with your last setup.',
+      tags: () => tagsOf($('quick-play-setup').textContent) },
+    resume: { icon: 'player-play', kicker: 'In progress', title: 'Resume match', desc: 'Pick up your match where you left off.',
+      tags: () => [`${$('home-label').textContent} ${$('home-score').textContent} – ${$('away-score').textContent} ${$('opponent-label').textContent}`, `Turn ${$('turn-label').textContent}`] },
+    end: { icon: 'x', kicker: 'Done with it?', title: 'End match', desc: 'Ends the match in progress.', tags: () => [] },
+    pulse: { icon: 'activity', kicker: 'Nothing stops', title: 'Pulse', desc: 'Every turn lasts one second, and everything keeps moving into the next.',
+      tags: () => ['1-second turns', 'Momentum carries'] },
+    match: { icon: 'arrows-left-right', kicker: 'Your rules', title: 'Match', desc: 'Pick sides, teams, CPU levels and the rink.',
+      tags: () => ['CPU or a friend', '1 to 8 a side'] },
+    tournament: { icon: 'trophy', kicker: 'Knockout', title: 'Tournament', desc: 'Your team in a bracket. Play your way to the trophy.',
+      tags: () => lobby.tournament ? ['In progress', lobby.tournament.round] : ['8 to 64 teams', 'Instant or real CPU matches'] },
+    online: { icon: 'world', kicker: 'Play anyone', title: 'Online', desc: 'Open a room for friends, or find a 1v1 match.',
+      tags: () => ['Invite link', '1v1 matchmaking'] },
+    replays: { icon: 'movie', kicker: 'Watch it again', title: 'Replays', desc: 'Your latest matches, kept automatically.',
+      tags: () => ['Last 25 kept', 'Pin favorites'] },
+    tour: { icon: 'help', kicker: 'New here?', title: 'Tour', desc: 'Short lessons on the rink: aiming, spin, supers and more.',
+      tags: () => ['Learn by playing', 'Bonus Pack at the end'] }
+  };
+  const lobby = { shown: 'quick', tournament: null, timer: 0 };
+  const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
+  // The banner, in the colour of the bar it describes.
+  function fillLobbyInfo(kind) {
+    const key = kind === 'quick' && lobbyActive() ? 'resume' : kind, info = LOBBY[key], box = $('lobby-info');
+    if (box.dataset.kind !== kind) {
+      box.dataset.kind = kind;
+      box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');
+    }
+    $('lobby-info-icon').setAttribute('href', `#icon-${info.icon}`);
+    $('lobby-kicker').textContent = info.kicker;
+    $('lobby-title').textContent = kind === 'quick' ? $('home-play-label').textContent : info.title;
+    $('lobby-desc').textContent = info.desc;
+    $('lobby-tags').replaceChildren(...info.tags().map(text => node('li', { textContent: text })));
+  }
+  function refreshLobby() {
+    document.body.dataset.lobby = lobby.shown;
+    for (const bar of $('lobby-menu').querySelectorAll('[data-lobby]')) bar.toggleAttribute('data-shown', bar.dataset.lobby === lobby.shown);
+    $('lobby-tournament-sub').textContent = lobby.tournament ? `In progress · ${lobby.tournament.round}` : '8 to 64 teams';
+    fillLobbyInfo(lobby.shown);
+  }
+  state.refreshLobby = refreshLobby;
+  // What the rink shows for a bar. The demo swaps to a Pulse game (or back out of it); the bracket clears the ice.
+  async function showLobbyRink(prev, next) {
+    if (prev === 'tournament' && next !== 'tournament') { tournaments.unpeek(); castTo(false); }
+    if (next === 'tournament' && prev !== 'tournament') {
+      stopDemo();
+      castTo(true);
+      lobby.tournament = await tournaments.peek();
+      refreshLobby();
+      return;
+    }
+    const wantPulse = next === 'pulse';
+    if (Boolean(state.demoPulse) !== wantPulse) {
+      state.demoPulse = wantPulse;
+      if (state.demo) newDemoGame();
+    }
+    if (prev === 'tournament') startDemo();
+  }
+  // The banner follows at once; the rink waits for the pointer to rest, so sweeping across the bars doesn't churn it.
+  function showLobby(kind, delay) {
+    clearTimeout(lobby.timer);
+    const banner = kind;
+    if (kind === 'end') kind = 'quick';
+    lobby.timer = setTimeout(() => {
+      if (state.shot !== 'home' || 'tournament' in document.body.dataset || kind === lobby.shown) return;
+      const prev = lobby.shown;
+      lobby.shown = kind;
+      refreshLobby();
+      void showLobbyRink(prev, kind);
+    }, delay);
+    if (state.shot === 'home') fillLobbyInfo(banner);
+  }
+  const menu = $('lobby-menu');
+  for (const bar of menu.querySelectorAll('[data-lobby]')) {
+    bar.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showLobby(bar.dataset.lobby, 220); });
+    bar.addEventListener('focus', () => { if (bar.matches(':focus-visible')) showLobby(bar.dataset.lobby, 220); });
+  }
+  menu.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') showLobby('quick', 450); });
+  menu.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) showLobby('quick', 450); });
+  // New match, opened on the board's Match or Tournament side; Pulse turns its rule on.
+  async function openLobbySetup(event, game, pulse) {
+    clearTimeout(lobby.timer);
+    if (lobby.shown === 'tournament') tournaments.unpeek();
+    const prev = lobby.shown;
+    lobby.shown = 'quick';
+    refreshLobby();
+    if (state.demoPulse) { state.demoPulse = false; if (state.demo) newDemoGame(); }
+    if (game === 'tournament' && lobby.tournament) { await tournaments.resume(); return; }
+    if (prev === 'tournament') { castTo(false); startDemo(); }
+    await openNewMatch(event);
+    if (!sheetOpen()) return;
+    setSetupGame(game);
+    const box = $('rule-pulse');
+    if (pulse !== null && box.checked !== pulse) { box.checked = pulse; box.dispatchEvent(new Event('change')); }
+  }
+  $('lobby-pulse').onclick = event => openLobbySetup(event, 'match', true);
+  $('home-new-match').onclick = event => openLobbySetup(event, 'match', null);
+  $('lobby-tournament').onclick = event => openLobbySetup(event, 'tournament', null);
+  refreshLobby();
   $('first-turn-tour').onclick = () => { closeFirstTurnGuide(true); void tourUi.begin(); };
   $('match-help-tour').onclick = () => { $('match-help').close(); tourUi.openMenu(); };
   async function demoLoop(run) {
@@ -4571,7 +4682,9 @@
     const game = demoGame, t = state.turn, current = () => game === demoGame && state.phase === 'plan' && state.turn === t;
     const planning = demoClient.plan({ version: ububallMatch.VERSION, rules: state.fieldView.rules, bodies: state.simBodies, stats: state.stats, scores: state.scores, turn: state.turn, fouls: state.fouls, clock: state.matchTicks, roundTurns: state.roundTurns, play: ububallMatch.newPlay(state.play, matchLayout().skaters) },
       { level: state.demoLevels[0], seed: state.turn }, 0);
-    await planBanner; await demoWait(run, 600);
+    // Pulse keeps moving: after its first turn, no Launch! call and short pauses.
+    const quick = pulseMode() && state.roundTurns > 0;
+    await planBanner; await demoWait(run, quick ? 150 : 600);
     const result = await planning;
     if (run !== state.demoRun) throw DEMO_STOP;
     if (!result || result.error || !current()) return;
@@ -4579,10 +4692,12 @@
       await demoAim(run, i, result.plans[i], current);
       if (!current()) return;
     }
-    await demoWait(run, 500);
+    await demoWait(run, quick ? 100 : 500);
     if (!current()) return;
-    await banner('Launch!', 900, 'launch');
-    await demoWait(run, 400);
+    if (!quick) {
+      await banner('Launch!', 900, 'launch');
+      await demoWait(run, 400);
+    }
     if (current()) $('launch').click();
   }
   // Standalone reloads can resume a CPU match on Play. Discord starts at the Activity bench.

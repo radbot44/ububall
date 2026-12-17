@@ -973,8 +973,8 @@
           // Tour stops: the card on a real screen, with rings around what it's about (`spots`, CSS selectors).
           {
             id: 'modes-board', kind: 'stop', title: 'New match',
-            text: 'New match sets up a game against the CPU. Turn [[classic]], [[pulse]] and [[blitz]] on to mix them, or leave them all off for Standard. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. [[add]] puts more ubus on a side, and [[easier]] [[harder]] under the CPU team set how hard it plays.',
-            stop: { screen: 'play', board: true, spots: ['.mode-options', '#rules-setup'] }
+            text: 'New match sets up a game against the CPU. Pick Standard or [[pulse]], then turn [[classic]] and [[blitz]] on to mix them in, or leave them off. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. [[add]] puts more ubus on a side, and [[easier]] [[harder]] under the CPU team set how hard it plays.',
+            stop: { screen: 'play', board: true, spots: ['#play-style', '.mode-options', '#rules-setup'] }
           },
           {
             id: 'modes-custom', kind: 'stop', title: 'Custom rules',

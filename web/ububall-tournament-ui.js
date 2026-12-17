@@ -737,6 +737,25 @@
       return true;
     }
 
+    // The lobby's look at Tournament, drawn on the ice without opening it: the tournament still going, or the
+    // one the setup would start. Returns the one going, with its round, or null.
+    let peeked = false;
+    async function peek() {
+      if (current) return null;
+      peeked = true;
+      const id = Number(localStorage.getItem(ACTIVE_KEY));
+      const t = id ? await store.get(id).catch(() => null) : null;
+      if (!peeked || current) return null;
+      if (t && t.champion === null) { renderBracket(t); return { round: roundName(t, T.currentRound(t)) }; }
+      await openSetup();
+      return null;
+    }
+    function unpeek() {
+      if (!peeked) return;
+      peeked = false;
+      if (!current) renderBracket(null);
+    }
+
     // Back to the bracket after a match, with background sims still running.
     async function back() {
       const wasWatching = watching;
@@ -760,7 +779,7 @@
       openSetup, renderSetup, preview, start, simIt,
       teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
-      drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded,
+      drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded, peek, unpeek,
       active: () => current,
       refresh: () => (current ? advance() : null)
     };
