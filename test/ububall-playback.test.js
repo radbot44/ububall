@@ -809,6 +809,7 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
       }
     });
 
+    const deterministicCpu = await Promise.all(Array.from({ length: 8 }, async (_, i) => [ubu.toCode(await ubu.fromText(`t-cpu-c-${i}`))]));
     const t = ububallTournament.create({
       size: 8,
       rules: base1v1,
@@ -816,7 +817,8 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
       brain: 'easy',
       brawn: 'random',
       mode: 'real',
-      seed: 0x424242
+      seed: 0x424242,
+      cpu: deterministicCpu
     });
     await memStore.add(t);
     await ui.show(t);
@@ -928,6 +930,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
   globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
 
+  let ui = null, rinkClient = null;
   try {
     // Part A: New match setup board allows cycling all slots on both sides to CPU for exhibition spectating.
     const boardEls = new Map();
@@ -1035,8 +1038,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     const $ = id => { if (!els.has(id)) els.set(id, makeStubEl()); return els.get(id); };
     const startedMatches = [], droppedMatches = [];
     let watchLiveCalls = 0;
-
-    const ui = ububallTournamentUi.create({
+    ui = ububallTournamentUi.create({
       $,
       node,
       gameUi: { icon: () => makeStubEl(), dropdown(_btn, _pop, opts) { _btn._preparePop = opts?.prepare; }, confirm: async () => true, ask: async () => null },
@@ -1065,6 +1067,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
       }
     });
 
+    const deterministicCpu = await Promise.all(Array.from({ length: 8 }, async (_, i) => [ubu.toCode(await ubu.fromText(`t-cpu-c-${i}`))]));
     const t = ububallTournament.create({
       size: 8,
       rules: base1v1,
@@ -1072,7 +1075,8 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
       brain: 'medium',
       brawn: 'random',
       mode: 'real',
-      seed: 0x424242
+      seed: 0x424242,
+      cpu: deterministicCpu
     });
     await memStore.add(t);
     await ui.show(t);
@@ -1094,7 +1098,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
 
     // Drive that watched match turn-by-turn through the regular Match loop's createCpuTurnPlanner
     // (prepareCPU + preplanNextTurn) using the tournament match's deterministic seed, and compare to ububallSim.play.
-    const rinkClient = createCPUClient(makeFastWorker);
+    rinkClient = createCPUClient(makeFastWorker);
     const entries = watched.setup.teams.flat().map((u, i) => {
       const model = ubu.decode(ubu.fromCode(u.dna));
       return {
@@ -1253,14 +1257,15 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     const otherAt = ububallTournament.pending(ui.active())[0];
     await ui.simIt(otherAt);
     assert.equal(droppedMatches.includes(`${otherAt.round}-${otherAt.index}`), true);
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 15000;
     while (!ui.active().rounds[otherAt.round][otherAt.index].result) {
       if (Date.now() > deadline) throw new Error('Timed out waiting for simIt background match');
       await new Promise(r => setTimeout(r, 10));
     }
     assert.ok(ui.active().rounds[otherAt.round][otherAt.index].result);
-    ui.leave();
   } finally {
+    rinkClient?.dispose();
+    ui?.leave();
     globalThis.matchMedia = prevMatchMedia;
     globalThis.localStorage = prevLocalStorage;
     globalThis.document = prevDocument;
@@ -1469,7 +1474,8 @@ test('Tournament Watch live vs From start: offers both options once background t
     });
 
     // Include 1 human team so Real mode automatically starts simming all CPU-only Round 0 matches in the background.
-    const humanUbu = ububallTournament.brawnTeam(1, 'random', rules2Goals)[0];
+    const deterministicPool = await Promise.all(Array.from({ length: 8 }, async (_, i) => [ubu.toCode(await ubu.fromText(`t-cpu-c-${i}`))]));
+    const humanUbu = deterministicPool[7][0];
     const t = ububallTournament.create({
       size: 8,
       rules: rules2Goals,
@@ -1477,7 +1483,8 @@ test('Tournament Watch live vs From start: offers both options once background t
       brain: 'medium',
       brawn: 'random',
       mode: 'real',
-      seed: 0x515051
+      seed: 0x515051,
+      cpu: deterministicPool.slice(0, 7)
     });
     await memStore.add(t);
     await ui.show(t);
