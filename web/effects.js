@@ -1965,10 +1965,10 @@
     {
       id: 'material-reveals',
       title: '10. Material Reveals',
-      summary: 'Choose a part to replay its first appearance in a pack.',
+      summary: 'Choose a part to preview the card animation and its first pack reveal sound.',
       items: finishes.map(([key, title, visual]) => ({
         id: 'reveal-' + key, title, visual,
-        when: 'Ubu Mint · First pack reveal',
+        when: 'Ubu Mint and Collection · Every card opening',
         variants: key === 'kintsugi' ? [...revealParts, { id: 'combo', label: 'Body + Lava pupils' }] : revealParts,
         duration: 1.85,
         playSound: (ctx, part) => ctx.audio()?.playPack('reveal', {

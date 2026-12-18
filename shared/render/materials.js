@@ -143,7 +143,7 @@ function sparkleStarPath(x, y, r) {
 }
 
 function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth } = {}, revealPart) {
-  // First-open effects follow the actual paths, including nested eye and tile transforms.
+  // Card reveals follow the actual paths, including nested eye and tile transforms.
   function trace(node) { revealPart?.paths.push(node); return node; }
   const isUbu = cx === 180 && cy === 180;
   // Ubu faces clip strictly inside r=176 around (180, 180) at every rotation angle; keep full
@@ -188,7 +188,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     }
     defs.append(field);
     function sample(target, [x, y], scale, origin = '') {
-      // The first-open lights need the same crop as the underlying material.
+      // The reveal lights need the same crop as the underlying material.
       if (revealPart) revealPart.samples.push({ x, y, scale });
       target.append(svgNode('use', { href: '#' + getAttr(field, 'id'),
         transform: `${origin}scale(${scale}) translate(${-x} ${-y})` }));

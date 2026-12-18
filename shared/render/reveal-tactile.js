@@ -1,4 +1,4 @@
-/* First-open movements of grain, pile and cloth. Coordinates are in local radii of 100. */
+/* Card animations for grain, pile and cloth. Coordinates are in local radii of 100. */
 'use strict';
 const { makeRng, getCarbonData } = require('./generators.js');
 

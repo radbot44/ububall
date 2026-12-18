@@ -614,7 +614,10 @@
       const layer = document.createElement('i'); layer.className = 'coin-edge';
       layer.style.setProperty('--depth', ((i + .5) / COIN_LAYERS - .5).toFixed(3)); ubuArt.append(layer);
     }
-    const reveal = firstOpen && isMaterialItem(item) && ubuRender.reveal(item.model, card, cardEffects);
+    // Replay the finish whenever a card opens. The pack jingle and score callouts
+    // still belong to the first discovery.
+    const materialUbu = isMaterialItem(item);
+    const reveal = materialUbu && ubuRender.reveal(item.model, card, cardEffects);
     ubuArt.append(reveal?.svg || ubuRender(item.model, 'oomark', card, cardEffects), ubuRender.back(item.model, cardEffects));
     if (reveal) {
       // The coin arrives while the finish lights up. Never hold a swipe for the animation.
@@ -715,7 +718,6 @@
     const targets = [[statFlip, flipStats], [art, dance]];
     const abilityRes = item.ability || (window.ability && item.model ? ability.scoreAbility(item.model) : null);
     const chargedUbu = Boolean(abilityRes && (window.ability?.isCharged ? ability.isCharged(abilityRes) : abilityRes.percentile >= 90));
-    const materialUbu = isMaterialItem(item);
     card.classList.toggle('is-charged-ubu', chargedUbu);
     card.classList.toggle('is-material-ubu', materialUbu);
     if (firstOpen && (chargedUbu || materialUbu)) card.classList.add('is-first-open');
@@ -915,8 +917,7 @@
     const item = pack.items[index];
     const last = index === pack.items.length - 1;
     $('reveal-progress').textContent = `${index + 1} / ${pack.items.length}`;
-    // Add the revealed ubu to the collection first so heart buttons recognize ownership immediately,
-    // then render the background before the visible card so the visible card owns shared lighting.
+    // Add the revealed ubu to the collection first so heart buttons recognize ownership immediately.
     showMintedItem(item);
     display(item.text, item.result, false);
     syncStageUbuStates(index);
@@ -1451,7 +1452,8 @@
     $('download').hidden = false;
     window.ubuAudio?.stop();
     renderViewerVoice(model.voice);
-    setViewerView(viewerView);
+    // Pack navigation also updates current, but only the visible stage needs a card.
+    if (openModal || $('viewer').open) setViewerView(viewerView);
 
     $('viewer-fav').hidden = true;
     syncFavoriteButtons();
