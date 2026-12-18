@@ -324,7 +324,8 @@ function getCrystallineData() {
       const ptsStr = `${fmt(tri[0][0])},${fmt(tri[0][1])} ${fmt(tri[1][0])},${fmt(tri[1][1])} ${fmt(tri[2][0])},${fmt(tri[2][1])}`;
       const pathStr = `M${fmt(tri[0][0])} ${fmt(tri[0][1])}L${fmt(tri[1][0])} ${fmt(tri[1][1])}L${fmt(tri[2][0])} ${fmt(tri[2][1])}Z`;
       const inUbu = ptsHitUbu(tri, 194);
-      facets.push({ ptsStr, fill: isWhite ? '#fff' : '#000', opacity: +opacity.toFixed(3), light, inUbu });
+      facets.push({ ptsStr, fill: isWhite ? '#fff' : '#000', opacity: +opacity.toFixed(3), light, inUbu,
+        cx: (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cy: (tri[0][1] + tri[1][1] + tri[2][1]) / 3 });
       const bIdx = Math.min(BUCKETS - 1, Math.floor((opacity - .08) / (.47 / BUCKETS)));
       if (isWhite) { whiteCard[bIdx] += pathStr; if (inUbu) whiteUbu[bIdx] += pathStr; }
       else { blackCard[bIdx] += pathStr; if (inUbu) blackUbu[bIdx] += pathStr; }
@@ -346,6 +347,7 @@ function getMosaicData(isUbu = false) {
     const roll = makeRng();
     const make = () => ({ tiles: '', topBevels: '', bottomBevels: '', whiteShades: ['', '', '', ''], blackShades: ['', '', '', ''] });
     const ubuSet = make(), cardSet = make();
+    ubuSet.pieces = [];
     for (let row = -10; row < 28; row++) for (let col = -10; col < 28; col++) {
       const x = col * 20 + (row % 2) * 8, y = row * 20;
       const x0 = x + 1 + roll(), y0 = y + 1 + roll();
@@ -362,6 +364,7 @@ function getMosaicData(isUbu = false) {
       cardSet.tiles += poly; cardSet.topBevels += topB; cardSet.bottomBevels += botB;
       if (isWhite) cardSet.whiteShades[bucket] += poly; else cardSet.blackShades[bucket] += poly;
       if (hitsUbuDisc(x, y, x + 19, y + 19, 194)) {
+        ubuSet.pieces.push({ x: x + 10, y: y + 10, poly, isWhite, bucket });
         ubuSet.tiles += poly; ubuSet.topBevels += topB; ubuSet.bottomBevels += botB;
         if (isWhite) ubuSet.whiteShades[bucket] += poly; else ubuSet.blackShades[bucket] += poly;
       }
@@ -381,6 +384,7 @@ function getCrackleData(isUbu = false) {
     }
     const make = () => ({ dCells: '', shades: ['', '', '', ''], chips0: '', chips1: '' });
     const ubuSet = make(), cardSet = make();
+    ubuSet.junctions = [];
     for (const seed of seeds) {
       const cell = clipVoronoiCell(seed, seeds);
       const rough = [], roughNum = [];
@@ -392,6 +396,7 @@ function getCrackleData(isUbu = false) {
           const rx = +(x + 3.5 * Math.sin(y / 7 + x / 19) + .9 * Math.sin(y * 1.7 + x)).toFixed(1);
           const ry = +(y + 3.5 * Math.sin(x / 8 - y / 23) + .9 * Math.sin(x * 1.5 - y)).toFixed(1);
           roughNum.push([rx, ry]);
+          if (j === 0) ubuSet.junctions.push([rx, ry]);
           rough.push(fmt(rx) + ',' + fmt(ry));
         }
       }
@@ -774,6 +779,7 @@ function getQuartzData(isUbu = false) {
     const roll = makeRng();
     const make = () => ({ dBody: '', dFace1: '', dFace2: '', dFlank: '', dOutlines: '', dFractures: '', crystalTips: [] });
     const ubuSet = make(), cardSet = make();
+    ubuSet.prisms = [];
     for (let i = 0; i < 85; i++) {
       const cx = -160 + roll() * 680, cy = -160 + roll() * 680, w = 10 + roll() * 20, h = 32 + roll() * 85;
       const angle = (-45 + roll() * 90) * Math.PI / 180;
@@ -797,6 +803,7 @@ function getQuartzData(isUbu = false) {
       const frac = -h * .5 + roll() * h * .7;
       const f0 = tf(-w * .8, frac), f1p = tf(w * .1, frac - w * .3), f2p = tf(w * .8, frac + w * .2);
       const fracD = 'M' + f0[0] + ' ' + f0[1] + 'L' + f1p[0] + ' ' + f1p[1] + 'L' + f2p[0] + ' ' + f2p[1];
+      if (inUbu) ubuSet.prisms.push({ cx, cy, h, base: pBot, tip, f1, f2, flank, outl });
       for (const set of inUbu ? [cardSet, ubuSet] : [cardSet]) {
         set.dBody += body; set.dFace1 += f1; set.dFace2 += f2; set.dFlank += flank;
         set.dOutlines += outl; set.dFractures += fracD;

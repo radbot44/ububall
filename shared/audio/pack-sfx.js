@@ -253,11 +253,145 @@ function playChargedJingle(ctx, dest, start) {
   }
 }
 
+// Short accents over the pack's two opening notes, in the same order as the visual reveals.
+function materialAccent(ctx, master, t, key, level) {
+  const tone = (delay, length, from, to, pan = 0) =>
+    blip(ctx, master, t + delay, length, from, to, level, pan);
+  const noise = (delay, length, freq, to, q) =>
+    noiseGrain(ctx, master, t + delay, length, { freq, to, q, level: level * 1.4 });
+  if (key === 'kintsugi') {
+    noise(0, .045, 3900, 1300, 1.3);
+    tone(.09, .39, 1568, 1568);
+    tone(.13, .31, 2349, 2351, .22);
+  } else if (key === 'starfield') {
+    [1046, 1568, 2093, 2637].forEach((f, i) => tone(i * .078, .29, f, f * 1.008, i * .35 - .52));
+  } else if (key === 'lava') {
+    tone(0, .45, 135, 46);
+    noise(.02, .49, 460, 109, .8);
+    noise(.19, .25, 4100, 1900, 1);
+  } else if (key === 'circuitry') {
+    [659, 988, 1318, 1976].forEach((f, i) => tone(i * .061, .054, f, f * 1.18, i % 2 ? .3 : -.3));
+  } else if (key === 'frosted') {
+    noise(0, .43, 3700, 9400, 3);
+    [3136, 3951, 4699].forEach((f, i) => tone(i * .092, .16, f, f * .97, .34 - i * .34));
+  } else if (key === 'metallic') {
+    noise(0, .35, 1250, 8100, 4);
+    tone(.2, .35, 1980, 1976, .18);
+    tone(.2, .14, 4150, 4140, .24);
+  } else if (key === 'glossy') {
+    tone(.02, .38, 523, 1046, -.14);
+    tone(.23, .23, 1568, 1568, .14);
+  } else if (key === 'iridescent') {
+    tone(0, .56, 659, 1318, -.4);
+    tone(.06, .53, 1568, 784, .4);
+  } else if (key === 'holographic') {
+    [1046, 1318, 1568, 2093, 2637].forEach((f, i) => tone(.08 + i * .043, .105, f, f * 1.06, i * .33 - .66));
+  } else if (key === 'pearlescent') {
+    tone(0, .58, 523, 523, -.15);
+    tone(.14, .46, 784, 785, .15);
+    tone(.27, .33, 1046, 1046);
+  } else if (key === 'opalescent') {
+    [784, 1318, 1046, 1976, 1568].forEach((f, i) => tone(i * .084, .2, f * .95, f, i % 2 ? .36 : -.36));
+  } else if (key === 'lacquered') {
+    noise(0, .16, 2300, 9100, 2);
+    noise(.18, .14, 3400, 11200, 2);
+  } else if (key === 'damascus') {
+    [0, .1, .2].forEach((delay, i) => noise(delay, .2, 620 + 320 * i, 3300 + 900 * i, 5));
+    tone(.4, .23, 2637, 2637);
+  } else if (key === 'hammered-metal') {
+    noise(0, .054, 4400, 400, 1);
+    tone(0, .12, 215, 68);
+    tone(.012, .48, 1175, 1165);
+    tone(.014, .29, 2960, 2940);
+  } else if (key === 'crystalline') {
+    [1318, 1568, 1976, 2637, 3136].forEach((f, i) => tone(i * .064, .14, f, f, i * .23 - .46));
+    tone(.4, .24, 3951, 3951);
+  } else if (key === 'marble') {
+    noise(0, .4, 680, 3400, 3);
+    tone(.07, .39, 392, 784, -.18);
+    tone(.28, .29, 1175, 1175, .18);
+  } else if (key === 'granite') {
+    for (let i = 0; i < 8; i++) noise(i * .039, .035, 1600 + (i * 1901) % 4000, 720, 3);
+    tone(.29, .13, 2637, 2637, -.36);
+    tone(.42, .14, 3136, 3136, .36);
+  } else if (key === 'sandstone') {
+    noise(0, .55, 880, 5300, .65);
+    noise(.15, .4, 6500, 1100, 1.4);
+  } else if (key === 'terrazzo') {
+    [784, 1046, 1318, 1568].forEach((f, i) => {
+      const at = .26 + i * .064;
+      noise(at, .042, 3800, 580, 2);
+      tone(at, .09, f, f * .92, i * .25 - .38);
+    });
+  } else if (key === 'obsidian') {
+    tone(0, .28, 165, 55);
+    noise(.16, .12, 2100, 9000, 4);
+    tone(.21, .36, 3136, 3108);
+    tone(.22, .18, 4699, 4685, .25);
+  } else if (key === 'quartz') {
+    [1046, 1568, 2093].forEach((f, i) => tone(.08 * i, .32, .78 * f, f, .35 * (i - 1)));
+    tone(.34, .31, 3136, 3136);
+  } else if (key === 'woodgrain') {
+    noise(0, .053, 1480, 240, 1.6);
+    tone(0, .093, 392, 228);
+    tone(.013, .075, 784, 704);
+    noise(.1, .41, 2100, 530, 1.1);
+  } else if (key === 'velvet') {
+    noise(0, .38, 460, 2000, .75);
+    noise(.19, .36, 1650, 330, .95);
+  } else if (key === 'satin') {
+    noise(.02, .45, 2400, 8100, 1.7);
+    tone(.085, .48, 659, 988, .2);
+  } else if (key === 'plush') {
+    tone(0, .12, 220, 95);
+    noise(.13, .23, 1200, 260, .6);
+    tone(.15, .2, 294, 627);
+  } else if (key === 'leather' || key === 'denim') {
+    const leather = key === 'leather';
+    if (leather) {
+      tone(0, .19, 147, 66);
+      noise(0, .21, 730, 260, 1.8);
+    } else {
+      noise(0, .19, 3200, 1400, 2);
+      noise(.08, .18, 1100, 3700, 2);
+    }
+    for (let i = 0; i < 6; i++) {
+      const at = (leather ? .08 : .21) + i * (leather ? .078 : .06);
+      noise(at, .03, leather ? 1450 : 3100, 610, 3);
+      tone(at, .026, i % 2 ? 450 : 580, 205, (i - 2.5) * .13);
+    }
+  } else if (key === 'carbon-fiber') {
+    noise(0, .19, 3700, 480, 5);
+    noise(.09, .21, 4600, 510, 4);
+    tone(.29, .06, 428, 112);
+    noise(.31, .25, 1450, 8800, 3);
+  } else if (key === 'bubbled') {
+    tone(.01, .18, 360, 710);
+    tone(.39, .076, 640, 1920, -.32);
+    tone(.53, .066, 825, 2475, .32);
+  } else if (key === 'crackle') {
+    [0, .044, .12, .14, .23, .26, .29, .38].forEach((at, i) => noise(at, .038, 8200 - 530 * i, 1200, 2));
+    tone(.28, .24, 2800, 2760);
+  } else if (key === 'mosaic') {
+    for (let i = 0; i < 10; i++) {
+      const at = i * .044;
+      noise(at, .033, 2100 + 170 * i, 640, 4);
+      tone(at, .046, 587 + i * 76, 440 + i * 55, i * .1 - .45);
+    }
+  } else if (key === 'liquid') {
+    tone(.075, .135, 356, 1396);
+    noise(.094, .24, 4200, 680, .8);
+    tone(.22, .115, 740, 1760, -.31);
+    tone(.29, .096, 988, 2093, .31);
+  }
+}
+
 function playPack(kind, options = {}) {
   const ctx = options.ctx || getAudioContext();
   if (!ctx) return;
   const hasJingle = kind === 'charge' || Boolean(options.charged || options.material);
-  const hold = kind === 'scamper' || hasJingle ? 0.74 : 0.44;
+  const textures = kind === 'reveal' ? options.textures : null;
+  const hold = textures?.length ? .9 + .16 * (textures.length - 1) : kind === 'scamper' || hasJingle ? .74 : .44;
   const master = createMasterChain(ctx, null, hold);
   if (!sharedChains.has(ctx) && hasJingle) {
     master.frequency.setValueAtTime(16000, ctx.currentTime);
@@ -284,7 +418,10 @@ function playPack(kind, options = {}) {
     blip(ctx, master, now + 0.055, 0.16, 780, 1320, 0.2);
     noiseGrain(ctx, master, now, 0.04, { freq: 4200, to: 2400, level: 0.12 });
     if (options.charged) playChargedJingle(ctx, master, now + 0.075);
-    if (options.material) {
+    if (textures?.length) {
+      const level = (options.charged ? .066 : .095) / Math.sqrt(textures.length);
+      textures.forEach((key, i) => materialAccent(ctx, master, now + .16 + i * .16, key, level));
+    } else if (options.material) {
       [[1568, 2093, -0.25], [1976, 2637, 0.2], [2349, 3136, 0]].forEach(([f0, f1, pan], idx) => {
         const t = now + 0.075 + idx * 0.05;
         blip(ctx, master, t, 0.13, f0, f1, 0.13 - idx * 0.02, pan);

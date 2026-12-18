@@ -19,6 +19,11 @@
   <main id="effects-app" class="effects-shell">
     <aside class="effects-stage-column" aria-label="Live rink stage">
       <div class="effects-stage-card">
+        <div id="reveal-picker" hidden>
+          <strong>Pack reveal</strong>
+          <select id="reveal-finish" aria-label="Pack material"></select>
+          <select id="reveal-part" aria-label="Material placement"></select>
+        </div>
         <div class="scoreboard" data-size="small">
           <div class="bug-main">
             <div class="bug-left">
@@ -56,6 +61,7 @@
               <canvas id="fx-mint-lights" class="mint-lights"></canvas>
               <div id="fx-mint-packs"></div>
               <div id="fx-mint-ubus" class="mint-ubus"></div>
+              <div id="fx-material-reveal"></div>
             </div>
             <section id="tournament-bracket" class="tournament-bracket" aria-label="Tournament bracket" hidden></section>
           </div>
@@ -164,7 +170,7 @@
         <div class="catalog-heading">
           <div>
             <h1>Effects Demo</h1>
-            <p class="catalog-subtitle">Live testbench for Ububall's spin crown and zero-detent tick, launch reveals, launch skate push-offs, sweet-spot vs. toe-poke contacts, board spin-bite chirps, weight-class bumps, tape-to-tape catches, Guard flex, Pulse carves, supers, goal fireworks, charged &amp; material pack jingles, and stage choreography.</p>
+            <p class="catalog-subtitle">Preview match effects, sounds and stage choreography. Try all 32 <a href="?reveal=leather">material reveals</a> on the body, eyes, iris, pupil and mouth.</p>
           </div>
           <input id="effect-search" class="catalog-search" type="search" placeholder="Filter effects, supers, or sounds..." aria-label="Filter effects or sounds">
         </div>

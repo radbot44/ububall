@@ -143,6 +143,21 @@ body.effects-page {
 }
 
 #fx-mint-packs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#fx-material-reveal:not(:empty) {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: radial-gradient(ellipse at center, #304562db, #0a101cef 74%);
+}
+#fx-material-reveal > svg { width: 78cqmin; height: 78cqmin; overflow: visible; }
+.catalog-subtitle a { color: #ffbe88; }
+#reveal-picker:not([hidden]) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#reveal-picker strong { margin-right: auto; font-size: 15px; }
+#reveal-picker select {
+  color: #f2efe9; font: inherit; font-size: 13px; background: #20232a;
+  border: 1px solid #424853; border-radius: 8px; padding: 8px;
+}
+.effects-stage-card:has(#reveal-picker:not([hidden])) :is(.scoreboard, .effects-meters, .picker-grid, .voice-bar, #btn-launch-plan, .stage-telemetry) {
+  display: none;
+}
 .fx-pack-preview {
   position: absolute; top: 50%; width: 46%; aspect-ratio: 1.4;
   translate: -50% -50%; transition: left .3s ease-out, width .3s ease-out;
@@ -642,7 +657,7 @@ body.effects-page {
 
 @media (max-width: 1080px) {
   .effects-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .effects-stage-column {
     position: static;
@@ -652,10 +667,17 @@ body.effects-page {
   }
   .effects-stage-area {
     max-height: 45dvh;
-    width: auto;
+    width: min(100%, 75dvh);
     max-width: 100%;
     margin: 0 auto;
   }
+}
+@media (max-width: 540px) {
+  .effects-shell { width: calc(100% - 16px); margin-top: 8px; }
+  #reveal-picker strong { width: 100%; }
+  #reveal-picker select { flex: 1; min-width: 0; }
+  .color-pair { flex-wrap: wrap; }
+  .effect-cards { grid-template-columns: minmax(0, 1fr); }
 }
 
 .effect-when code,

@@ -4,6 +4,7 @@ const {
   ubuMod, NS, roles, DESIGNED, fmt, fmt2, getAttr, tagOf, parseHexRgb, EDGE_FINISHES
 } = require('./generators.js');
 const { createMaterialPainter } = require('./materials.js');
+const { createMaterialReveal } = require('./reveal.js');
 
 function createUbuRenderer(rawEnv = globalThis) {
   const env = rawEnv === globalThis ? globalThis : new Proxy(rawEnv, { get: (t, k) => k in t ? t[k] : globalThis[k] });
@@ -64,7 +65,7 @@ function enamelCoat(defs, face, prefix, effects) {
     svgNode('circle', { cx: 180, cy: 180, r: 175.5, fill: 'none', stroke: '#000', 'stroke-opacity': .28, 'stroke-width': 1 }));
   if (effects) effects.push((x, y) => coat.setAttribute('gradientTransform', `translate(${x * 25} ${y * 25})`));
 }
-function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false) {
+function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false, reveal = null) {
   const effects = className === 'oomark' || enamel ? (extraEffects || []) : null;
   const prefix = 'ubu-' + (++serial);
   const svg = svgNode('svg', { class: className, viewBox: '0 0 360 360', role: 'img', 'aria-label': `${m.parts.fullName}, Ubuquity ${m.grade}` });
@@ -106,8 +107,9 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
     const designed = DESIGNED.has(attribute.texture);
     const detail = role === 'irises' || role === 'pupils' ? { circles: shapes[role] }
       : role === 'mouth' ? { mouth: m.mouth } : undefined;
+    const revealPart = reveal?.part(role);
     const fill = designed
-      ? material(defs, attribute, prefix + '-' + role + '-texture', effects, detail)
+      ? material(defs, attribute, prefix + '-' + role + '-texture', effects, detail, revealPart)
       : (matteFill ||= material(defs, { texture: 'matte', angle: 0 }, prefix + '-matte', effects));
     const fillBox = shapeBounds(shapes[role], 2);
     face.append(svgNode('rect', { ...fillBox, fill, 'clip-path': `url(#${clipId})` }));
@@ -121,8 +123,9 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
           contours.push(svgNode('polygon', { points: ubuMod.eyePolygon(eye).map(([x, y]) => `${cx+x},${cy+y}`).join(' ') }));
         }
       }
-      materialEdge(defs, face, shapes[role], attribute, prefix + '-' + role + '-edge', effects, contours);
+      materialEdge(defs, face, shapes[role], attribute, prefix + '-' + role + '-edge', effects, contours, revealPart);
     }
+    reveal?.layer(role, shapes[role], clipId, face);
   }
   if (enamel) {
     enamelCoat(defs, face, prefix, effects);
@@ -130,6 +133,7 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
     return svg;
   }
   tokenEdge(defs, face, prefix, m, effects);
+  reveal?.finish(svg, defs, prefix);
   if (effects) attachLighting(svg, effects, surface || svg);
   return svg;
 }
@@ -658,6 +662,13 @@ function renderSpriteImg(m, className = 'ubu-tile-svg', size = 256) {
   }
   return image;
 }
+  renderSVG.reveal = (m, surface, effects) => {
+    const reveal = createMaterialReveal(m, svgNode);
+    if (!reveal) return null;
+    // The workbench owns its clock, so paused frames also hold the idle glints still.
+    const svg = renderSVG(m, surface ? 'oomark' : 'reveal-preview', surface, effects, false, reveal);
+    return { svg, frame: reveal.frame, textures: reveal.textures };
+  };
   renderSVG.token = (m, surface = null, effects = null) => renderSVG(m, 'enamel-token', surface, effects, true);
   renderSVG.tokenBack = renderTokenBack;
   renderSVG.back = renderBack;

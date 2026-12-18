@@ -614,7 +614,21 @@
       const layer = document.createElement('i'); layer.className = 'coin-edge';
       layer.style.setProperty('--depth', ((i + .5) / COIN_LAYERS - .5).toFixed(3)); ubuArt.append(layer);
     }
-    ubuArt.append(ubuRender(item.model, 'oomark', card, cardEffects), ubuRender.back(item.model, cardEffects));
+    const reveal = firstOpen && isMaterialItem(item) && ubuRender.reveal(item.model, card, cardEffects);
+    ubuArt.append(reveal?.svg || ubuRender(item.model, 'oomark', card, cardEffects), ubuRender.back(item.model, cardEffects));
+    if (reveal) {
+      // The coin arrives while the finish lights up. Never hold a swipe for the animation.
+      const start = performance.now();
+      const paint = now => {
+        if (!card.isConnected || card.closest('.panning') || motionOff()) {
+          reveal.frame(Infinity);
+          return;
+        }
+        if (reveal.frame((now - start) / 1000)) requestAnimationFrame(paint);
+      };
+      if (motionOff()) reveal.frame(Infinity);
+      else requestAnimationFrame(paint);
+    }
     art.append(ubuArt);
     let lastDance = -1, dancing = null;
     const dance = () => {
@@ -706,7 +720,9 @@
     card.classList.toggle('is-material-ubu', materialUbu);
     if (firstOpen && (chargedUbu || materialUbu)) card.classList.add('is-first-open');
     if (chargedUbu) art.append(createPackScene.makeElectricArcs('card-art-charge-fx'));
-    if (materialUbu) art.append(makeMaterialSparkles('card-art-material-fx', 4));
+    if (materialUbu && !reveal) art.append(makeMaterialSparkles('card-art-material-fx', 4));
+    if (reveal) card.classList.add('has-material-reveal');
+    if (firstOpen) sound('playPack', 'reveal', { charged: chargedUbu, material: materialUbu, textures: reveal?.textures });
     let abilityEl = null;
     if (abilityRes) {
       abilityEl = document.createElement('div'); abilityEl.className = 'card-ability';
@@ -905,7 +921,6 @@
     display(item.text, item.result, false);
     syncStageUbuStates(index);
     updateRevealLights(index);
-    if (newlyRevealed) sound('playPack', 'reveal', { charged: isChargedItem(item), material: isMaterialItem(item) });
     const cardStage = $('card-stage');
     cardStage.classList.remove('panning');
     cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed }));

@@ -142,7 +142,9 @@ function sparkleStarPath(x, y, r) {
   return `M${fmt(x - r)} ${fmt(y)}l${fmt2(r * .8)} ${fmt2(-r * .2)}l${fmt2(r * .2)} ${fmt2(-r)}l${fmt2(r * .2)} ${fmt2(r)}l${fmt2(r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .2)} ${fmt2(r)}l${fmt2(-r * .2)} ${fmt2(-r)}Z`;
 }
 
-function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth } = {}) {
+function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth } = {}, revealPart) {
+  // First-open effects follow the actual paths, including nested eye and tile transforms.
+  function trace(node) { revealPart?.paths.push(node); return node; }
   const isUbu = cx === 180 && cy === 180;
   // Ubu faces clip strictly inside r=176 around (180, 180) at every rotation angle; keep full
   // 720x720 bounds only for landscape card stripes (cx=240, cy=160).
@@ -186,6 +188,8 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     }
     defs.append(field);
     function sample(target, [x, y], scale, origin = '') {
+      // The first-open lights need the same crop as the underlying material.
+      if (revealPart) revealPart.samples.push({ x, y, scale });
       target.append(svgNode('use', { href: '#' + getAttr(field, 'id'),
         transform: `${origin}scale(${scale}) translate(${-x} ${-y})` }));
     }
@@ -358,6 +362,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     bands.append(svgNode('feFuncA', { type: 'linear', slope: circles ? .57 : .42 }));
     etch.append(bands); defs.append(etch);
     const steel = svgNode('rect', { id: id + '-steel', ...box, filter: `url(#${id}-etch)` });
+    if (revealPart) revealPart.detailId = id + '-steel';
     if (circles) detailSamples(steel, [125, 157], [211, 188], [180, 180], .83);
     else pattern.append(steel);
     lighting('steel-flat', [[0, '#fff', .08], [.5, '#fff', .02], [1, '#000', .08]], true);
@@ -451,7 +456,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     const data = getFrostedData(isUbu);
     frost.append(
       svgNode('path', { d: data.branchesWhite, fill: 'none', stroke: '#275e88', transform: 'translate(.75 .75)', 'stroke-width': 1.1, opacity: .12 + brightness * .36 }),
-      svgNode('path', { d: data.branchesWhite, fill: 'none', stroke: '#ecfcff', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: .53 }),
+      trace(svgNode('path', { d: data.branchesWhite, fill: 'none', stroke: '#ecfcff', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: .53 })),
       svgNode('path', { d: data.branchesBlue, fill: 'none', stroke: '#507a9f', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: .4 }),
       svgNode('path', { d: data.diamonds, fill: '#e6faff', opacity: .25 })
     );
@@ -468,7 +473,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
           const crystal = svgNode('g', { transform: `translate(${x} ${y}) rotate(${angle}) scale(${scale})` });
           crystal.append(
             svgNode('path', { d: data.crystal, fill: 'none', stroke: '#1c5079', 'stroke-width': 2.6, opacity: .48, transform: 'translate(.8 1)' }),
-            svgNode('path', { d: data.crystal, fill: 'none', stroke: '#f3feff', 'stroke-width': 1.65, opacity: .78 }),
+            trace(svgNode('path', { d: data.crystal, fill: 'none', stroke: '#f3feff', 'stroke-width': 1.65, opacity: .78 })),
             svgNode('path', { d: data.tips, fill: 'none', stroke: '#defbff', 'stroke-width': .85, opacity: .82 })
           );
           eye.append(crystal);
@@ -483,6 +488,11 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     // One stain for both the broad bands and the fine grain. No lit edges along the fibers.
     const ink = dark ? '#dab58a' : '#290e05';
     function wood(target, { bands, fibers, knots }) {
+      if (revealPart) {
+        revealPart.ink = ink;
+        (revealPart.knots ||= []).push(knots);
+        if (circles) revealPart.samples.push({ x: 0, y: 0, scale: 1 });
+      }
       target.append(
         svgNode('path', { d: bands, fill: ink, opacity: circles ? .64 : .32 }),
         svgNode('path', { d: fibers, fill: 'none', stroke: ink, 'stroke-width': circles ? 1.7 : 1, opacity: circles ? .38 : .18 })
@@ -530,6 +540,10 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     const colors = ['#fff', '#100f19', '#ffe0b0', '#536477'];
     // Chips in the central 17 units and the exposed annulus survive their respective clips.
     function chips(target, paths) {
+      if (revealPart) {
+        (revealPart.chips ||= []).push({ paths, colors });
+        if (circles) revealPart.samples.push({ x: 0, y: 0, scale: 1 });
+      }
       paths.forEach((d, i) => target.append(svgNode('path', { d, fill: colors[i], opacity: circles ? .87 : .62 })));
     }
     if (circles) paintEyes((eye, side) => chips(eye, side ? [
@@ -558,6 +572,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       glaze.append(svgNode('path', { d, fill, opacity: circles ? opacity * 1.7 : opacity }));
     });
     const key = id + '-cells';
+    if (revealPart) revealPart.cells = key;
     defs.append(svgNode('path', { id: key, d: data.dCells, fill: 'none', 'stroke-linejoin': 'round' }));
     glaze.append(
       svgNode('use', { href: '#' + key, stroke: '#e4fcff', opacity: dark ? .85 : .64,
@@ -583,6 +598,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
         'stroke-linecap': 'round', opacity: i === 0 ? .13 : i === 1 ? .09 : .17 }));
     });
     const fleece = svgNode('rect', { id: id + '-fleece', ...box, fill: `url(#${id}-tufts)`, opacity: circles ? 1 : .64 });
+    if (revealPart) revealPart.tufts = id + '-tufts';
     detailSamples(fleece, [110, 121], [160, 141], [180, 180], 1.54);
   } else if (attribute.texture === 'opalescent') {
     const roll = makeRng();
@@ -864,6 +880,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       for (const d of getHammeredDentPaths()) target.append(svgNode('path', { d, fill: dentFill }));
     });
     const dents = svgNode('rect', { id: id + '-hammering', ...box, fill: `url(#${id}-dents)` });
+    if (revealPart) revealPart.detailId = id + '-hammering';
     detailSamples(dents, [117, 104], [74, 123], [175, 180], 1.22);
   } else if (attribute.texture === 'kintsugi') {
     lighting('kintsugi-glaze', [[0, '#fff', .12], [.5, '#fff', .02], [1, '#000', .2]], true);
@@ -880,7 +897,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       defs.append(svgNode('path', { id: key, d, fill: 'none', 'stroke-linejoin': 'round' }));
       target.append(
         svgNode('use', { href: '#' + key, stroke: '#341d10', 'stroke-width': circles ? 13 : mouth ? 10 : 6 }),
-        svgNode('use', { href: '#' + key, stroke: `url(#${id}-gold)`, 'stroke-width': circles ? 8 : mouth ? 6 : 3.8 })
+        trace(svgNode('use', { href: '#' + key, stroke: `url(#${id}-gold)`, 'stroke-width': circles ? 8 : mouth ? 6 : 3.8 }))
       );
     }
     if (circles) {
@@ -928,6 +945,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     );
     defs.append(carbon);
     const weave = `url(#${id}-twill)`;
+    if (revealPart && circles) revealPart.samples.push({ x: 2, y: 3, scale: .8 }, { x: -15, y: -4, scale: .8 });
     if (circles) {
       // Offset by one strand bundle so opposite checks catch the light in each eye.
       paintEyes((eye, side) => eye.append(svgNode('rect', { x: -60, y: -60, width: 120, height: 120,
@@ -953,6 +971,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     );
     defs.append(twill);
     const denim = `url(#${id}-denim)`;
+    if (revealPart && circles) revealPart.samples.push({ x: 0, y: 0, scale: 1 }, { x: -7, y: -5, scale: 1 });
     if (circles) {
       // Half a rib apart so parallel threads fall at different heights in each eye.
       paintEyes((eye, side) => eye.append(svgNode('rect', { x: -48, y: -48, width: 96, height: 96,
@@ -980,14 +999,20 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       film.setAttribute('fx', `${37 + x * 14}%`);
       film.setAttribute('fy', `${31 + y * 14}%`);
     });
-    function bubble(target, x, y, r) {
+    if (revealPart) {
+      revealPart.lens = id + '-lens';
+      revealPart.bubbles = [[], []];
+      if (circles) revealPart.samples.push({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0, scale: 1 });
+    }
+    function bubble(target, x, y, r, side = 0) {
+      revealPart?.bubbles[side].push({ x, y, r });
       target.append(svgNode('use', { href: `#${id}-lens`, transform: `translate(${x} ${y}) scale(${r})`, opacity: circles ? 1 : .78 }));
     }
     if (circles) {
       paintEyes((eye, side, r) => {
         const cluster = side ? [[.18, -.15, .83], [-.56, .45, .4], [.24, .79, .19]]
           : [[-.12, .09, .94], [.64, -.52, .3]];
-        for (const [x, y, size] of cluster) bubble(eye, x * r, y * r, size * r);
+        for (const [x, y, size] of cluster) bubble(eye, x * r, y * r, size * r, side);
       });
     } else {
       for (const { x, y, r } of getBubbledData(isUbu).bubbles) bubble(pattern, x, y, r);
@@ -1007,7 +1032,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       defs.append(svgNode('path', { id: platesId, d: data.platesAll }));
       rock.append(
         svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#f45b0b', 'stroke-width': circles ? 7 : 5, 'stroke-opacity': .95, 'stroke-linejoin': 'round' }),
-        svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#ffc34e', 'stroke-width': circles ? 3 : 1.25, 'stroke-opacity': .8, 'stroke-linejoin': 'round' })
+        trace(svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#ffc34e', 'stroke-width': circles ? 3 : 1.25, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }))
       );
     }
     for (const p of data.meltPockets) {
@@ -1030,22 +1055,22 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
         const pads = side ? [[-12,3],[-2,22],[6,-13]] : [[3,-5],[0,12],[-7,20],[10,-20]];
         eye.append(
           svgNode('path', { d: tracks, fill: 'none', stroke: '#171a19', 'stroke-width': 5, opacity: .85 }),
-          svgNode('path', { d: tracks, fill: 'none', stroke: '#f2ce82', 'stroke-width': 2.6 }),
+          trace(svgNode('path', { d: tracks, fill: 'none', stroke: '#f2ce82', 'stroke-width': 2.6 })),
           svgNode('path', { d: side ? 'M7 -9H25V20H7Z' : 'M-26 -11H-11V16H-26Z',
             fill: '#161b1e', stroke: '#b9beb8', 'stroke-width': 1.2 }),
           svgNode('path', { d: side ? 'M3 -4H7M3 3H7M3 10H7M3 17H7M25 -4H30M25 3H30M25 10H30M25 17H30'
             : 'M-11 -5H-6M-11 2H-6M-11 9H-6M-26 -5H-31M-26 2H-31M-26 9H-31', stroke: '#e3e4d6', 'stroke-width': 3.4 })
         );
-        for (const [cx, cy] of pads) eye.append(svgNode('circle', { cx, cy, r: 3.1, fill: '#191916', stroke: '#ffe2a0', 'stroke-width': 2.2 }));
+        for (const [cx, cy] of pads) eye.append(trace(svgNode('circle', { cx, cy, r: 3.1, fill: '#191916', stroke: '#ffe2a0', 'stroke-width': 2.2 })));
       });
     } else {
       const board = svgNode('pattern', { id: id + '-board', patternUnits: 'userSpaceOnUse', width: 360, height: 360 });
       const data = getCircuitryData();
       board.append(
         svgNode('path', { d: data.dTraceBacking, fill: 'none', stroke: '#111513', 'stroke-width': 2.3, opacity: .68 }),
-        svgNode('path', { d: data.dTraceGold, fill: 'none', stroke: '#d6b574', 'stroke-width': 1.15, opacity: .88 }),
-        svgNode('path', { d: data.dTraceSilver, fill: 'none', stroke: '#cdd2cf', 'stroke-width': 1.15, opacity: .88 }),
-        svgNode('path', { d: data.dVias, fill: '#171b18', stroke: '#dbbc80', 'stroke-width': 1 }),
+        trace(svgNode('path', { d: data.dTraceGold, fill: 'none', stroke: '#d6b574', 'stroke-width': 1.15, opacity: .88 })),
+        trace(svgNode('path', { d: data.dTraceSilver, fill: 'none', stroke: '#cdd2cf', 'stroke-width': 1.15, opacity: .88 })),
+        trace(svgNode('path', { d: data.dVias, fill: '#171b18', stroke: '#dbbc80', 'stroke-width': 1 })),
         svgNode('path', { d: data.dChips, fill: '#1a1c1c', stroke: '#888b80', 'stroke-width': .55 }),
         svgNode('path', { d: data.dChipPins, stroke: '#b1ae99', 'stroke-width': 1.2 }),
         svgNode('path', { d: data.dMarkings, stroke: '#c7c7b4', 'stroke-width': .5, opacity: .35 }),
@@ -1270,6 +1295,7 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
           defs.append(clip);
           const seam = svgNode('g', { 'clip-path': `url(#${key}-clip)`, opacity: plush ? .72 : .65 });
           appendStitches(seam, seamContours, plush, leather, scaledMark, strokeScale);
+          options?.stitches?.push(seam);
           face.append(seam);
         }
         continue;
@@ -1292,6 +1318,7 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
         }
       } else {
         appendStitches(seam, seamContours, plush, leather, scaledMark, strokeScale);
+        options?.stitches?.push(seam);
       }
       face.append(seam);
     }

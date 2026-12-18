@@ -32,6 +32,44 @@
     { id: 'HOME WINS!', label: 'HOME WINS!' }
   ];
 
+  const finishes = [
+    ['kintsugi', 'Kintsugi', 'Gold runs through dark fractures with a porcelain click and a ringing chime.'],
+    ['starfield', 'Starfield', 'Stars flare in sequence as a comet sweeps past to four rising notes.'],
+    ['lava', 'Lava', 'Fissures flare under the crust. Embers rise with a low rumble and a hiss.'],
+    ['circuitry', 'Circuitry', 'Green pulses race along the printed traces to short electronic chirps.'],
+    ['frosted', 'Frosted', 'Ice branches grow across the surface with a crystalline shimmer.'],
+    ['metallic', 'Metallic', 'A silver flash catches the brush marks with a scrape and a bright ping.'],
+    ['glossy', 'Glossy', 'A soft studio light slides over the curve as a clear tone glides up.'],
+    ['iridescent', 'Iridescent', 'Waves of colour roll out like oil on water as two notes glide past each other.'],
+    ['holographic', 'Holographic', 'A rainbow beam splits into three streaks with a quick run of chirps.'],
+    ['pearlescent', 'Pearlescent', 'A warm glow blooms inside. A crescent sweeps around the rim to three soft chimes.'],
+    ['opalescent', 'Opalescent', 'Pockets of colour flare beneath the surface to a scattering of soft notes.'],
+    ['lacquered', 'Lacquered', 'Two sharp reflections whip across the polish with a pair of quick swishes.'],
+    ['damascus', 'Damascus', 'Light follows the etched steel in waves, ending in a silver glint and a ping.'],
+    ['hammered-metal', 'Hammered Metal', 'A hammer strike rings out as a ripple lights up the dimples.'],
+    ['crystalline', 'Crystalline', 'Facets light up in a cascade of rising chimes. One last facet flashes bright.'],
+    ['marble', 'Marble', 'Warm light branches through the veins as a low note rises into a chime.'],
+    ['granite', 'Granite', 'Mineral grains settle with a dry crackle. A few glint to two high notes.'],
+    ['sandstone', 'Sandstone', 'A soft gust carries loose sand away to uncover the layers beneath.'],
+    ['terrazzo', 'Terrazzo', 'Stone chips lift and hover, then click into place in four quick beats.'],
+    ['obsidian', 'Obsidian', 'Dark glass forms with a low hum. A sharp ring follows a flash along its curved edges.'],
+    ['quartz', 'Quartz', 'Translucent prisms grow to rising notes. Their tips catch the light with a high chime.'],
+    ['woodgrain', 'Woodgrain', 'A wooden knock gives way to a dry brushing sound as stain spreads through the grain.'],
+    ['velvet', 'Velvet', 'A soft brushing sound follows a lighter patch as the fibres change direction.'],
+    ['satin', 'Satin', 'A ribbon of light rolls across a silken fold with a rising tone and a swish.'],
+    ['plush', 'Plush', 'The pile compresses and springs back with a soft puff, scattering loose fibres.'],
+    ['leather', 'Leather', 'A thumbprint sinks in and rebounds as the edge stitches tighten with soft taps.'],
+    ['denim', 'Denim', 'Diagonal threads weave together with a rustle and a quick run of stitching.'],
+    ['carbon-fiber', 'Carbon Fiber', 'Bundles slide in at right angles and lock with a click. Light sweeps across the weave.'],
+    ['bubbled', 'Bubbled', 'Bubbles swell at different speeds. Two float up and pop.'],
+    ['crackle', 'Crackle', 'A tiny fracture branches across the glaze with a flash and a series of sharp snaps.'],
+    ['mosaic', 'Mosaic', 'Glazed tiles flip into colour in a wave of ceramic clicks.'],
+    ['liquid', 'Liquid', 'A falling drop lands with a plop, sending up a splash and three rings of ripples.']
+  ];
+  const revealParts = [
+    { id: 'background', label: 'Body' }, { id: 'eyes', label: 'Eyes' }, { id: 'irises', label: 'Iris' },
+    { id: 'pupils', label: 'Pupil' }, { id: 'mouth', label: 'Mouth' }
+  ];
   const EFFECT_GROUPS = [
     {
       id: 'start',
@@ -1923,6 +1961,24 @@
           }
         }
       ]
+    },
+    {
+      id: 'material-reveals',
+      title: '10. Material Reveals',
+      summary: 'Choose a part to replay its first appearance in a pack.',
+      items: finishes.map(([key, title, visual]) => ({
+        id: 'reveal-' + key, title, visual,
+        when: 'Ubu Mint · First pack reveal',
+        variants: key === 'kintsugi' ? [...revealParts, { id: 'combo', label: 'Body + Lava pupils' }] : revealParts,
+        duration: 1.85,
+        playSound: (ctx, part) => ctx.audio()?.playPack('reveal', {
+          material: true, textures: part === 'combo' ? [key, 'lava'] : [key]
+        }),
+        run(ctx, part = 'background') {
+          ctx.resetStage();
+          ctx.runMaterialReveal(key, part);
+        }
+      }))
     }
   ];
 
@@ -2011,6 +2067,7 @@
     let mintTargetSpots = [];
     let previewWrapper = 'cookie';
     let packPreviews = [];
+    let materialPreview = null;
 
     // Sandbox control state
     let paused = false;
@@ -2305,6 +2362,10 @@
       mintSpots = [];
       mintTargetSpots = [];
       packPreviews = [];
+      materialPreview = null;
+      $('fx-material-reveal').replaceChildren();
+      $('reveal-picker').hidden = true;
+      $('btn-replay').textContent = 'Play scenario';
       $('fx-mint-packs').replaceChildren();
       const fxMint = $('fx-mint');
       if (fxMint) fxMint.hidden = true;
@@ -2544,6 +2605,42 @@
       }
     }
 
+    function runMaterialReveal(key, part) {
+      stageChoreoActive = true;
+      view.castHidden = true;
+      rinkWrap.classList.add('cast-away');
+      const host = $('fx-material-reveal');
+      const base = view.entries[0].baseModel;
+      const attributes = structuredClone(base.attributes);
+      const palette = { background: '#225f72', eyes: '#fff9ec', irises: '#46c6d8', pupils: '#161724', mouth: '#ff8068' };
+      const colours = {
+        kintsugi: '#24475d', starfield: '#46259b', lava: '#383449', circuitry: '#126554', frosted: '#4784bc',
+        metallic: '#597696', glossy: '#b41d49', iridescent: '#2a387e', holographic: '#493398', pearlescent: '#cb809e',
+        opalescent: '#3c407a', lacquered: '#b81528', damascus: '#304864', 'hammered-metal': '#b16b2e', crystalline: '#6742b2',
+        marble: '#195853', granite: '#686982', sandstone: '#b87542', terrazzo: '#cf795f', obsidian: '#352978',
+        quartz: '#35729a', woodgrain: '#c3834b', velvet: '#8a184b', satin: '#6c51b2', plush: '#cf6181',
+        leather: '#9d492c', denim: '#285aaa', 'carbon-fiber': '#3e526c', bubbled: '#17779c',
+        crackle: '#248d82', mosaic: '#c65335', liquid: '#0869ac'
+      };
+      for (const role of Object.keys(attributes)) {
+        const texture = part === 'combo' && role === 'pupils' ? 'lava' : role === (part === 'combo' ? 'background' : part) ? key : null;
+        Object.assign(attributes[role], { texture, angle: texture === 'denim' ? 0 : 45, hex: colours[texture] || palette[role] });
+      }
+      const preview = ubuRender.reveal({ ...base, dna: null, attributes });
+      $('fx-mint').hidden = false;
+      host.append(preview.svg);
+      materialPreview = preview;
+      if (isReduced()) preview.frame(Infinity);
+      if (navigator.userActivation?.hasBeenActive) activeAudio()?.playPack('reveal', { material: true, textures: preview.textures });
+      $('reveal-picker').hidden = false;
+      $('reveal-finish').value = key;
+      $('reveal-part').replaceChildren(...activeDemo.variants.map(v => new Option(v.label, v.id)));
+      $('reveal-part').value = part;
+      $('btn-replay').textContent = 'Replay reveal';
+      if (matchMedia('(max-width: 1080px)').matches && $('reveal-picker').getBoundingClientRect().top < 0)
+        $('reveal-picker').scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+
     function runStageMint(variant = 'scamper-5') {
       stageChoreoActive = true;
       runStageCast('scatter');
@@ -2681,6 +2778,7 @@
         if (castState.away ? castState.t < 1 : castState.t > 0) applyCastPose(castState.t);
         else finishCastIfDone();
       }
+      if (materialPreview && !materialPreview.frame(isReduced() ? Infinity : elapsed)) materialPreview = null;
       for (const pack of packPreviews) {
         if (pack.box.hidden) continue;
         const openTime = Math.max(0, elapsed - pack.opensAt) * 1000;
@@ -3003,6 +3101,7 @@
       runStageCast,
       runStageLineup,
       runStageMint,
+      runMaterialReveal,
       runStageBracket,
       after: (sec, fn) => timedCallbacks.push({ at: sec, fn }),
       setPlanDriver: fn => { planDriver = typeof fn === 'function' ? fn : null; },
@@ -3048,7 +3147,13 @@
         pill.type = 'button';
         pill.className = 'group-pill';
         pill.textContent = `${group.title} (${group.items.length})`;
-        pill.onclick = () => doc.getElementById(`group-${group.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        pill.onclick = () => {
+          if (section.hidden) {
+            $('effect-search').value = '';
+            $('effect-search').dispatchEvent(new Event('input'));
+          }
+          section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
         jumps.append(pill);
 
         const section = doc.createElement('section');
@@ -3381,6 +3486,7 @@
     $('btn-reduced').onclick = e => {
       forceReducedMotion = !forceReducedMotion;
       e.currentTarget.setAttribute('aria-pressed', String(forceReducedMotion));
+      if (isReduced() && materialPreview) materialPreview.frame(Infinity);
       draw();
     };
     $('btn-mute').onclick = e => {
@@ -3500,9 +3606,21 @@
 
     populatePickers();
     renderCatalog();
+    for (const [key, title] of finishes) $('reveal-finish').add(new Option(title, key));
+    $('reveal-finish').onchange = $('reveal-part').onchange = () => {
+      const card = doc.querySelector('[data-effect-id="reveal-' + $('reveal-finish').value + '"]');
+      (card.querySelector('[data-variant="' + $('reveal-part').value + '"]') || card.querySelector('[data-variant]')).click();
+    };
     rebuildSprites();
     resetStage({ phase: 'plan', mode: 'standard' });
     updateTelemetry();
+    const revealKey = new URLSearchParams(root.location.search).get('reveal');
+    const revealItem = EFFECT_GROUPS.find(group => group.id === 'material-reveals').items.find(item => item.id === 'reveal-' + revealKey);
+    if (revealItem) {
+      $('effect-search').value = 'Material Reveals';
+      $('effect-search').dispatchEvent(new Event('input'));
+      runDemo(revealItem);
+    }
 
     root.addEventListener?.('pagehide', () => presenter.dispose(), { once: true });
     return { workbenchCtx, runDemo, presenter };

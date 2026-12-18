@@ -1650,7 +1650,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   background: radial-gradient(circle, #e6f5ffaa 0%, #0066ff88 38%, #0066ff00 72%);
   animation: card-ubu-burst 1.75s cubic-bezier(.18, .88, .3, 1) both;
 }
-.trading-card.is-first-open.is-material-ubu .card-art::after {
+.trading-card.is-first-open.is-material-ubu:not(.has-material-reveal) .card-art::after {
   content: ''; position: absolute; inset: -14%; border-radius: 50%; z-index: 0; pointer-events: none;
   background: radial-gradient(circle, #fff8e3aa 0%, #ffc7786e 36%, #ffa3c742 54%, #ffa3c700 74%);
   animation: card-ubu-burst 1.85s cubic-bezier(.18, .88, .3, 1) .08s both;

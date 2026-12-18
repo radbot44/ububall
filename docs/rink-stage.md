@@ -39,7 +39,11 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
   geometry.
 - `web/effects.html` (`EFFECT_GROUPS` in `web/effects.js`) includes **`9. Stage & Mint`** covering
   `castTo` scatter & return, Choose Team `skateLineup` arrival & departure, and Ubu Mint spotlight
-  reveal & scamper alongside all `playPack` sound effects.
+  reveal & scamper. **`10. Material Reveals`** plays the same first-open animation and sound
+  as the Mint for all 32 materials. Open
+  `/effects?reveal=kintsugi` to compare placement on the body, eyes, irises, pupils and mouth.
+  A single reveal runs for 920 ms, with each additional distinct supported finish starting
+  160 ms later. Swiping never waits on an effect. Reduced motion shows the finished artwork.
 
 ## Decisions (owner, 2026-11-11)
 
