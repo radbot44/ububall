@@ -65,7 +65,7 @@ function enamelCoat(defs, face, prefix, effects) {
     svgNode('circle', { cx: 180, cy: 180, r: 175.5, fill: 'none', stroke: '#000', 'stroke-opacity': .28, 'stroke-width': 1 }));
   if (effects) effects.push((x, y) => coat.setAttribute('gradientTransform', `translate(${x * 25} ${y * 25})`));
 }
-function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false, reveal = null) {
+function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false, reveal = null, impact = false) {
   const effects = className === 'oomark' || enamel ? (extraEffects || []) : null;
   const prefix = 'ubu-' + (++serial);
   const svg = svgNode('svg', { class: className, viewBox: '0 0 360 360', role: 'img', 'aria-label': `${m.parts.fullName}, Ubuquity ${m.grade}` });
@@ -75,6 +75,9 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
   bounds.append(svgNode('circle', { cx: 180, cy: 180, r: 176 })); defs.append(bounds);
   const face = svgNode('g', { 'clip-path': `url(#${prefix}-bounds)` });
   svg.append(title, defs, face);
+  // Rink sheet: blank eyes and impact materials above, the bare body
+  // and movable iris, smile and frown layers below. Share the paint servers.
+  if (impact) svg.setAttribute('viewBox', '0 0 720 720');
   const metal = enamel ? enamelMetal(defs, prefix, m.grade, effects) : null;
   if (enamel) enamelBody(svg, face, metal);
   const eyePositions = [[120.55, 145.5, m.eyes.left], [239.44, 145.5, m.eyes.right]];
@@ -91,15 +94,29 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
   const shapes = {
     background: [svgNode('circle', { cx: 180, cy: 180, r: 176 })],
     eyes: eyeShapes,
-    irises: eyePositions.map(([x, y, eye]) => svgNode('circle', { cx: x + eye.dx, cy: y + eye.dy, r: 30.7126 })),
-    pupils: eyePositions.map(([x, y, eye]) => svgNode('circle', { cx: x + eye.dx, cy: y + eye.dy, r: 17 })),
+    irises: eyePositions.map(([x, y, eye]) => svgNode('circle', impact
+      ? { cx: x, cy: y, r: 54 }
+      : { cx: x + eye.dx, cy: y + eye.dy, r: 30.7126 })),
+    pupils: eyePositions.map(([x, y, eye]) => svgNode('circle', impact
+      ? { cx: x, cy: y, r: 54 }
+      : { cx: x + eye.dx, cy: y + eye.dy, r: 17 })),
     mouth: [svgNode('path', { d: ubuMod.mouthPath(m.mouth) })]
   };
   let matteFill;
   for (const role of roles) {
+    let target = face;
+    if (impact && (role === 'pupils' || role === 'irises')) {
+      const row = role === 'irises' ? 360 : 0;
+      target = svgNode('g', { transform: `translate(360 ${row - impact.pupilOffset})` });
+      svg.append(target);
+    }
+    if (impact && role === 'mouth') {
+      target = svgNode('g', { transform: 'translate(360 0)', 'clip-path': `url(#${prefix}-bounds)` });
+      svg.append(target);
+    }
     const attribute = m.attributes[role];
     const layer = svgNode('g', { fill: attribute.hex });
-    layer.append(...shapes[role]); face.append(layer);
+    layer.append(...shapes[role]); target.append(layer);
     const clipId = prefix + '-' + role + '-clip';
     const clip = svgNode('clipPath', { id: clipId, clipPathUnits: 'userSpaceOnUse' });
     for (const shape of shapes[role]) clip.append(shape.cloneNode(true));
@@ -112,10 +129,41 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
       ? material(defs, attribute, prefix + '-' + role + '-texture', effects, detail, revealPart)
       : (matteFill ||= material(defs, { texture: 'matte', angle: 0 }, prefix + '-matte', effects));
     const fillBox = shapeBounds(shapes[role], 2);
-    face.append(svgNode('rect', { ...fillBox, fill, 'clip-path': `url(#${clipId})` }));
+    target.append(svgNode('rect', { ...fillBox, fill, 'clip-path': `url(#${clipId})` }));
+    if (impact && role === 'background') {
+      // The animated upper lids expose the same body texture at the same coordinates.
+      const body = svgNode('g', { transform: 'translate(0 360)', 'clip-path': `url(#${clipId})` });
+      body.append(svgNode('rect', { ...fillBox, fill: attribute.hex }), svgNode('rect', { ...fillBox, fill }));
+      svg.append(body);
+    }
+    if (impact && role === 'mouth') {
+      // Reuse the same anchored pattern before cutting holes. A copy of the
+      // finished lips would leave gaps when the opening changes shape.
+      const { x, y, width, height } = m.mouth;
+      const sample = svgNode('g', { transform: `translate(${impact.mouthX - x} ${impact.mouthY - y})` });
+      const area = { x: x - width / 2 - 3, y: y - height / 2 - 3, width: width + 6, height: height + 6 };
+      sample.append(svgNode('rect', { ...area, fill: attribute.hex }), svgNode('rect', { ...area, fill }));
+      svg.append(sample);
+      for (const smile of [true, false]) {
+        // A dormant corner still has its own curvature bits. Change just
+        // the active pair, leaving both central cuts and the anchor intact.
+        const corners = [!smile, !smile, smile, smile];
+        const curved = corners.map((active, i) => active &&
+          (m.dna ? ubuMod.read(m.dna, 342 + 2 * i, 2) === 3 : m.mouth.curved?.[i]));
+        const d = ubuMod.mouthPath({ ...m.mouth, corners, curved });
+        const id = prefix + (smile ? '-smile' : '-frown');
+        const cy = smile ? impact.smileY : impact.frownY;
+        const lips = svgNode('g', { transform: `translate(360 ${cy - y})` });
+        const shape = svgNode('path', { d });
+        lips.setAttribute('fill', attribute.hex);
+        lips.append(shape, svgNode('path', { d, fill }));
+        if (designed) materialEdge(defs, lips, [shape], attribute, id, effects);
+        svg.append(lips);
+      }
+    }
     if (enamel) {
       if (role !== 'background') enamelDivider(defs, face, shapes[role], prefix + '-divider-' + role, metal);
-    } else if (designed) {
+    } else if (designed && !(impact && (role === 'pupils' || role === 'irises'))) {
       const contours = [...shapes[role]];
       if (role === 'eyes' && ['denim','leather','plush'].includes(attribute.texture)) {
         for (const [cx, cy, eye] of eyePositions) if (eye.planes.length) {
@@ -123,7 +171,7 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
           contours.push(svgNode('polygon', { points: ubuMod.eyePolygon(eye).map(([x, y]) => `${cx+x},${cy+y}`).join(' ') }));
         }
       }
-      materialEdge(defs, face, shapes[role], attribute, prefix + '-' + role + '-edge', effects, contours, revealPart);
+      materialEdge(defs, target, shapes[role], attribute, prefix + '-' + role + '-edge', effects, contours, revealPart);
     }
     reveal?.layer(role, shapes[role], clipId, face);
   }
@@ -668,6 +716,12 @@ function renderSpriteImg(m, className = 'ubu-tile-svg', size = 256) {
     // The workbench owns its clock, so paused frames also hold the idle glints still.
     const svg = renderSVG(m, surface ? 'oomark' : 'reveal-preview', surface, effects, false, reveal);
     return { svg, frame: reveal.frame, textures: reveal.textures };
+  };
+  renderSVG.impactLayers = m => {
+    // The two pupil discs end at y=109.5. Even the tallest mouth sample
+    // fits between them and y=200, above the highest possible resting lips.
+    const layout = { pupilOffset: 90, mouthX: 540, mouthY: 155, restingTop: 200, smileY: 540, frownY: 660 };
+    return { svg: renderSVG(m, 'ubu-impact', null, null, false, null, layout), layout };
   };
   renderSVG.token = (m, surface = null, effects = null) => renderSVG(m, 'enamel-token', surface, effects, true);
   renderSVG.tokenBack = renderTokenBack;

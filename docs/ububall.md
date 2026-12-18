@@ -390,6 +390,33 @@ MVP scoring: 3 per goal, 2 per assist or save, 1 per big or Iron save, and 0.5 p
 
 These are the feedback rules tied to match events. Screen layout and navigation are in [rink-stage.md](rink-stage.md).
 
+**Play faces.** Preview the six expressions at `/effects?play=assist`. The material picker changes the featured ubu's mouth finish.
+
+| Play | Expression | Duration |
+| --- | --- | ---: |
+| Shot | Angled lids, gaze along the outgoing ball velocity | 250 ms |
+| Goal | Happy closed eyes and a smile | 1,500 ms |
+| Assist | Wink toward the scorer and a smile | 1,200 ms |
+| Super activation | Pulsing iris rings and small pupils | 450 ms |
+| Credited save | Relaxed lids and a smile | 600 ms |
+| Shot saved | Raised inner lids, downward gaze and a frown | 650 ms |
+
+The shot face follows a strike, Snap, wrist shot or a driving touch that sends the ball away at 180 px/s or faster. Soft carries, traps and guards are excluded. A super reacts once when activated. A save pairs the defender with the opposing team's last toucher. Friendly traps and own goals receive no save or goal celebration. Recoil plays first and pauses a play face, except that goals and assists appear immediately.
+
+Smiles activate the lower two mouth corners and frowns the upper two. Each uses the original straight or curved cut for that corner, including normally inactive corners. Both keep the mouth position, size, notch, opening and material. Shots and supers keep the resting mouth. All faces are temporary and respect reduced motion.
+
+**Impact faces.** Each ubu reacts to its own recoil. Skater collisions use each body's normal knockback, ball contacts use the contact impulse divided by the skater's mass, and boards, posts and nets use the change in velocity perpendicular to the surface. Contacts below 60 px/s closing speed and recoil below 280 px/s leave the face alone.
+
+| Minimum recoil (px/s) | Expression | Duration |
+| ---: | --- | ---: |
+| 280 | Blink, original mouth | 115 ms |
+| 450 | Blink, small O | 175 ms |
+| 650 | Blink, big O | 235 ms |
+| 900 | Blink, wobbling peanut mouth | 330 ms |
+| 1,300 | Counter-rotating spiral eyes, wobbling peanut mouth | 500 ms |
+
+During a blink, a line replaces each iris and pupil. Blink lines and spirals use each pupil's own material. The O and peanut mouths keep the ubu's mouth material, straight or curved corner cuts, lip notch and horizontal opening. Both peanut lobes squash and stretch in sync around a centered waist. The opening scales with the full mouth width. Only a stronger stage interrupts a reaction. Hit-stop freezes the expression, and reduced motion disables it. The face has no effect on daze, stun or play. Preview each stage at `/effects?impact=peanut`.
+
 **Callouts:** "Save!" or "Save..." over a saver, "Assist", "Big save!" on an Iron Save (with a metallic steam hiss and steam ring), "Trap!" on a friendly or self trap, and "Spin strike!" on a Spin strike. A Spin strike also gets a twirling sound, swirl-blade shockwaves and a twirl vortex over the striker, on top of the point-blank strike's impact ring and bullwhip sound.
 
 **Hit-stop** (`HIT_STOP`, `BIG_SHOT`), with a slight rink shake. The longest that applies is used:

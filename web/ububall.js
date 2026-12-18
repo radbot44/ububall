@@ -231,7 +231,7 @@
   const {
     GOAL_WORDS, callText, MATERIAL_STYLES: materialStyles, GOAL_CALL_SECONDS, GUARD_SHIELD,
     createMaterialEmitters, createEffectsState, setMeterFill, mountSkaterSprites,
-    impulseGeometry: calcImpulseGeometry, createRinkPresenter
+    impulseGeometry: calcImpulseGeometry, createRinkPresenter, startPresentedTurn
   } = ububallPresentation;
   const {
     PRESENTATION_KEYS, stripPresentation, onlineOrder, viewIndex, applySeatTransform,
@@ -1948,7 +1948,7 @@
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
     if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
     saveActiveMatch({ bodies: state.simBodies, turnPlans });
-    ububallMatch.physics(P, state.fieldView.rules).startTurn(state.simBodies, turnPlans, liveFx.super, liveFx.launch);
+    startPresentedTurn(ububallMatch.physics(P, state.fieldView.rules), state.simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(state.simBodies, 0);
     state.elapsed = state.accumulator = 0; state.phase = 'play'; sync(); say('Turn in motion…');
     if (!state.demo && state.shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
@@ -4449,7 +4449,7 @@
       const view = state.fieldView.bodies;
       state.postGoal = { ticks: 0, sim: structuredClone(state.simBodies), seat: 0 };
       P.stop(state.simBodies);
-      celebrate(goal, ububallMatch.ballOf(view), call.label, call.own ? null : view[call.scorer] || null);
+      celebrate(goal, ububallMatch.ballOf(view), call.label, call.own ? null : view[call.scorer] || null, view[call.assist]);
     }
     if (turn?.step.fouls && !turn.lead && goal === null) announceFouls();
     sync(); draw();
@@ -4817,7 +4817,7 @@
             { angle: Math.PI, power: 0.45, spin: 0, guard: false, superArm: false }
           ];
           state.play = ububallMatch.newPlay(); state.tally = ububallMatch.newTally(); state.fouls = ububallMatch.newFouls();
-          P.startTurn(state.simBodies, turnPlans, liveFx.super);
+          startPresentedTurn(P, state.simBodies, turnPlans, liveFx.super);
           syncViewBodies(state.simBodies, 0);
           state.elapsed = state.accumulator = 0; state.phase = 'play';
           sync(); draw();
@@ -4842,7 +4842,7 @@
             { angle: Math.PI - 0.02, power: 1.0, spin: -0.85, guard: true, superArm: false }
           ];
           state.play = ububallMatch.newPlay(); state.tally = ububallMatch.newTally(); state.fouls = ububallMatch.newFouls();
-          P.startTurn(state.simBodies, turnPlans, liveFx.super);
+          startPresentedTurn(P, state.simBodies, turnPlans, liveFx.super);
           const ball = state.simBodies[6];
           ball.onFire = true; ball.fireTicks = 600; ball.pace = 3; ball.strikerTeam = 0;
           ball.vx = 680; ball.vy = 190; ball.omega = 20;

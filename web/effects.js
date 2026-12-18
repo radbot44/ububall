@@ -1,7 +1,7 @@
 'use strict';
 (function (root) {
   const {
-    GOAL_WORDS, callText, MATERIAL_STYLES, SUPER_AURA_THEMES, GOAL_CALL_SECONDS,
+    GOAL_WORDS, callText, MATERIAL_STYLES, SUPER_AURA_THEMES, GOAL_CALL_SECONDS, IMPACT_FACES, PLAY_FACES, startPresentedTurn,
     createMaterialEmitters, createEffectsState, setMeterFill, mountSkaterSprites,
     impulseGeometry, createRinkPresenter
   } = typeof require === 'function' ? require('./ububall-presentation.js') : root.ububallPresentation;
@@ -788,6 +788,47 @@
       title: '4. Shots, Impacts & Ball Heat',
       summary: 'Ordinary shot tactility, Reach sweet-spot vs. toe-poke, Tape-to-Tape catches, weight-class bumps, board spin-bite chirps, Strikes, Snaps, and Fireballs.',
       items: [
+        {
+          id: 'play-faces',
+          title: 'Play faces',
+          when: 'A shot, goal, assist, super launch or save.',
+          visual: 'Watch the gaze follow a shot, the scorer beam, the passer wink and the super rings pulse. A save gives the defender a smile and the shooter a frown. Try different mouth materials at quarter speed.',
+          variants: [
+            ['shoot', 'Shot'], ['goal', 'Goal'], ['assist', 'Assist'], ['super', 'Super'], ['save', 'Save'], ['denied', 'Shot saved']
+          ].map(([id, label]) => ({ id, label: label + ' · ' + PLAY_FACES[id] * 1000 + ' ms' })),
+          duration: 1.9,
+          run(ctx, variant) {
+            ctx.resetStage({ phase: 'plan' });
+            ctx.place(0, 435, 300);
+            ctx.place(6, 535, 300);
+            ctx.presenter.playFace(ctx.bodies[0], variant, 1, 0);
+          }
+        },
+        {
+          id: 'impact-faces',
+          title: 'Impact faces',
+          when: 'Each ubu reacts to its own recoil from another skater, the ball, boards, posts or net.',
+          visual: 'Blink lines and spirals use the pupil material. Harder hits open the mouth into an O, then a peanut with both sides wobbling in sync. The mouth keeps its finish, corner cuts, notch and opening. Only the hardest hits spin the eyes. Try 0.25x to see the recovery.',
+          variants: [
+            ['light', 'Light', 118], ['blink', 'Blink', 220], ['small-o', 'Small O', 320],
+            ['big-o', 'Big O', 435], ['peanut', 'Peanut', 575], ['spirals', 'Spirals', 745]
+          ].map(([id, name, speed], i) => ({
+            id, speed, label: name + ' · ' + (i ? IMPACT_FACES[i].min + '+' : 'below ' + IMPACT_FACES[1].min) + ' px/s'
+          })),
+          duration: 1.25,
+          run(ctx, variant) {
+            ctx.resetStage({ phase: 'play' });
+            ctx.place(6, 500, 110);
+            // Equal neutral skaters meet 185 ms into the run, after ice friction.
+            const { speed } = this.variants.find(v => v.id === variant) || this.variants[0];
+            for (const i of [0, 3]) {
+              const b = ctx.bodies[i], sign = i === 0 ? 1 : -1;
+              ctx.P.applyStats(b);
+              const travel = .185 * (speed - .5 * b.friction * .185);
+              ctx.place(i, 500 - sign * (b.radius + travel), 300, { vx: sign * speed });
+            }
+          }
+        },
         {
           id: 'ordinary-shot-tactility',
           title: 'Ordinary Shot Lab: Clean Strike, Glancing Graze, Braced Save & 6-Skater Scrum',
@@ -2204,9 +2245,13 @@
         const color = Number($(index ? 'trail-second' : 'trail-first').value);
         const [name, hex] = ubu.PALETTE[color];
         Object.assign(clonedAttrs[$('trail-part').value], { texture: materialKey, color, name, hex });
+      } else if (index === 0 && (activeDemo?.id === 'play-faces' || activeDemo?.id === 'impact-faces')) {
+        clonedAttrs.mouth.texture = materialKey || null;
       } else clonedAttrs.background.texture = materialKey || null;
-      // Setting dna: null ensures ubuRender.sprite hashes the updated material attributes.
-      entry.model = { ...base, dna: null, attributes: clonedAttrs };
+      // The sprite key includes material overrides. Keep the DNA for the
+      // dormant corner styles used by the temporary smiles and frowns.
+      if (entry.model.dna === base.dna && JSON.stringify(entry.model.attributes) === JSON.stringify(clonedAttrs)) return;
+      entry.model = { ...base, attributes: clonedAttrs };
       fx.materialEmitters = createMaterialEmitters(view.entries, MATERIAL_STYLES);
       if (skaters[index]) {
         const single = doc.createElement('div');
@@ -2258,6 +2303,7 @@
     }
 
     function creditSave(body, own, iron = false) {
+      if (!own) presenter.saveFaces(body, view.bodies[play.lastTouch[1 - body.team]] || null);
       if (iron && body) body.ironGuard = true;
       presenter.popup(body, iron ? (own ? 'Trap!' : 'Big save!') : own ? 'Save...' : 'Save!');
       if (iron) {
@@ -3016,7 +3062,7 @@
       phase = 'play';
       elapsed = 0;
       accumulator = 0;
-      P.startTurn(view.bodies, plans, liveFx.super, liveFx.launch);
+      startPresentedTurn(P, view.bodies, plans, liveFx.super, liveFx.launch);
       syncMeters();
       syncScorebug();
       scheduleLoop();
@@ -3041,7 +3087,7 @@
         presenter.popup(view.bodies[assistIdx], 'Assist');
       }
 
-      presenter.celebrate(goalTeam, ball, label, label === 'OWN GOAL' || label.endsWith('WINS!') ? null : scoringPlayer);
+      presenter.celebrate(goalTeam, ball, label, label === 'OWN GOAL' || label.endsWith('WINS!') ? null : scoringPlayer, view.bodies[assistIdx]);
       const tabCall = label.replace(/!$/, '').toLowerCase();
       bugTab(scoringPlayer && !label.endsWith('WINS!') ? `${tabCall} · ${scoringPlayer.name}` : tabCall, { team: goalTeam, colour: true });
       if (scoringPlayer?.voice) presenter.loopFanfare(scoringPlayer.voice);
@@ -3076,7 +3122,7 @@
         acc: 0,
         scored: false
       };
-      P.startTurn(view.bodies, segPlans, liveFx.super);
+      startPresentedTurn(P, view.bodies, segPlans, liveFx.super);
       syncScorebug();
     }
 
@@ -3431,7 +3477,8 @@
       matSelect.onchange = () => {
         selectedMaterial = matSelect.value || null;
         setSkaterMaterial(0, selectedMaterial);
-        if (activeDemo?.id === 'material-particles') runDemo(activeDemo, 'selected');
+        if (activeDemo?.id === 'play-faces' || activeDemo?.id === 'impact-faces') runDemo(activeDemo, activeVariant);
+        else if (activeDemo?.id === 'material-particles') runDemo(activeDemo, 'selected');
         else draw();
       };
 
@@ -3666,7 +3713,7 @@
 
     function needsContinuousFrames() {
       if (paused || doc.hidden) return false;
-      if (autoLoop && activeDemo) return true;
+      if ((autoLoop && activeDemo) || fx.impactFaces.length || fx.playFaces.length) return true;
       if (phase !== 'plan' || postGoal || goalReplay || timedCallbacks.length || castState || stageChoreoActive) return true;
       if (planDriver || (presenter.pruneGuardSetTimes ? presenter.pruneGuardSetTimes() : Boolean(fx.guardSetTimes?.size)) || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp) return true;
       if (fx.kickoffGlow > 0 || fx.fireWarp || fx.koWarp || fx.particles.length || fx.shockwaves.length || fx.skids.length || fx.burns.length || fx.pings?.length || fx.popups?.length) return true;
@@ -3768,7 +3815,15 @@
     const params = new URLSearchParams(root.location.search);
     const revealKey = params.get('reveal'), trailKey = params.get('trail');
     const revealItem = EFFECT_GROUPS.find(group => group.id === 'material-reveals').items.find(item => item.id === 'reveal-' + revealKey);
-    if (revealItem) {
+    if (params.has('play') || params.has('impact')) {
+      const group = params.has('play') ? 'play' : 'impact';
+      $('effect-search').value = group + ' faces';
+      $('effect-search').dispatchEvent(new Event('input'));
+      const variants = doc.querySelectorAll('[data-effect-id="' + group + '-faces"] [data-variant]');
+      const chosen = Array.from(variants).find(btn => btn.dataset.variant === params.get(group));
+      $('btn-loop').click();
+      (chosen || variants[0]).click();
+    } else if (revealItem) {
       $('effect-search').value = 'Material Reveals';
       $('effect-search').dispatchEvent(new Event('input'));
       runDemo(revealItem);

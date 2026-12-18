@@ -115,6 +115,9 @@
       guardFlexes: [],
       launchNicks: [],
       ubuRecoils: [],
+      impactFaces: [],
+      playFaces: [],
+      lastTouch: [null, null],
       wallSmudges: [],
       tapeCatches: [],
       guardSetTimes: new Map(),
@@ -657,6 +660,274 @@
     if (fill.classList.contains?.('full') !== isFull) fill.classList.toggle('full', isFull);
   }
 
+  // One sheet per roster model, shared by live play and video export.
+  const impactSheets = new WeakMap();
+  const FACE_SIZE = 192;
+  function prepareImpactSheet(model, render, doc) {
+    if (!model || !render?.impactLayers || !doc || typeof Image === 'undefined') return;
+    if (impactSheets.has(model)) return impactSheets.get(model).ready;
+    const sheet = {};
+    impactSheets.set(model, sheet);
+    sheet.ready = (async () => {
+      const { svg, layout } = render.impactLayers(model);
+      sheet.layout = layout;
+      svg.setAttribute('width', 2 * FACE_SIZE);
+      svg.setAttribute('height', 2 * FACE_SIZE);
+      const image = new Image();
+      const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+      try {
+        image.src = url;
+        await image.decode();
+        const canvas = doc.createElement('canvas');
+        canvas.width = canvas.height = 2 * FACE_SIZE;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        // Map the right-hand pupil samples back over both original eyes.
+        const scale = 360 / FACE_SIZE;
+        sheet.pupils = ctx.createPattern(canvas, 'no-repeat');
+        sheet.pupils.setTransform(new DOMMatrix([scale, 0, 0, scale, -360, layout.pupilOffset]));
+        sheet.canvas = canvas;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    })().catch(() => {}); // Keep the normal sprite if a material fails to rasterize.
+    return sheet.ready;
+  }
+
+  // Recoil in rink px/s, per skater. A pileup can upgrade a face, never
+  // downgrade it or keep restarting its hold. Life follows the effects clock.
+  const IMPACT_FACES = [
+    { min: 0, hold: 0 },
+    { min: 280, hold: .115 },
+    { min: 450, hold: .175 },
+    { min: 650, hold: .235 },
+    { min: 900, hold: .330 },
+    { min: 1300, hold: .500 }
+  ];
+  function reactToImpact(fx, body, recoil) {
+    let stage = 0;
+    while (stage + 1 < IMPACT_FACES.length && recoil >= IMPACT_FACES[stage + 1].min) stage++;
+    if (!stage) return;
+    let hit = fx.impactFaces.find(h => h.body === body);
+    if (hit && hit.stage >= stage) return;
+    if (!hit) {
+      hit = { body };
+      fx.impactFaces.push(hit);
+    }
+    hit.stage = stage;
+    hit.life = IMPACT_FACES[stage].hold;
+  }
+
+  // Only two identical, untextured colors need help separating.
+  function matteOutline(part, base) {
+    if (part.texture || base.texture || part.hex !== base.hex) return null;
+    const rgb = parseInt(base.hex.slice(1), 16);
+    return .299 * (rgb >> 16) + .587 * ((rgb >> 8) & 255) + .114 * (rgb & 255) < 128 ? '#f8f6f2' : '#292e38';
+  }
+
+  // Trace the outside of one lobe, top to bottom. Rotate the left half
+  // through 180° so the same curves run back up, with BL and TL swapped in.
+  function impactLobe(c, m, side, x, rx, ry) {
+    c.save();
+    c.scale(side, side);
+    c.translate(x, 0);
+    const first = side > 0 ? 1 : 2, last = side > 0 ? 3 : 0;
+    // Use the resting mouth's one-third cut and square-corner control
+    // point, applied to the local oval so the center stays clear.
+    const cut = Math.min(2 * rx, 2 * ry) / 3;
+    if (!m.corners[first]) c.ellipse(0, 0, rx, ry, 0, -Math.PI / 2, 0);
+    else {
+      c.lineTo(rx - cut, -ry);
+      if (m.curved[first]) c.quadraticCurveTo(rx, -ry, rx, cut - ry);
+      else c.lineTo(rx, cut - ry);
+      c.lineTo(rx, 0);
+    }
+    if (!m.corners[last]) c.ellipse(0, 0, rx, ry, 0, 0, Math.PI / 2);
+    else {
+      c.lineTo(rx, ry - cut);
+      if (m.curved[last]) c.quadraticCurveTo(rx, ry, rx - cut, ry);
+      else c.lineTo(rx - cut, ry);
+      c.lineTo(0, ry);
+    }
+    c.restore();
+  }
+
+  function paintImpactMouth(c, sheet, model, stage, t) {
+    const m = model.mouth, { mouth, background } = model.attributes;
+    const peanut = stage >= 4;
+    const ry = peanut ? 45 : stage === 2 ? 26 : 43, rx = peanut ? 40 : ry * .9;
+    const halfWidth = peanut ? 67 + rx : rx;
+    // Both lobes squash together while the waist flexes around the center.
+    const wobble = peanut ? Math.sin(12 * Math.PI * t) * Math.exp(-3.3 * t) : 0;
+    const height = peanut ? 43 - 11 * wobble : 2 * ry, top = -height / 2;
+    c.save();
+    c.translate(180, peanut ? 268 : 262);
+    if (peanut) c.scale(.96 - .05 * wobble, .95 + .10 * wobble);
+    c.beginPath();
+    c.moveTo(0, top);
+    for (const side of [1, -1]) {
+      if (peanut) c.bezierCurveTo(side * 28, side * top, side * 36, -side * ry, side * 67, -side * ry);
+      impactLobe(c, m, side, peanut ? 67 : 0, rx, ry);
+      if (peanut) c.bezierCurveTo(side * 36, side * ry, side * 28, -side * top, 0, -side * top);
+    }
+    c.closePath();
+    // Clip holes out of the paint, including when the opening spans the
+    // whole width. The original material underneath must show through.
+    c.clip();
+    let holes;
+    if (m.lipNotch || m.horizontalCut) {
+      holes = new Path2D();
+      if (m.lipNotch) {
+        const d = Math.min(height / 4, halfWidth / 3);
+        holes.moveTo(-d, top);
+        if (m.notchCurved) holes.quadraticCurveTo(0, top + d, d, top);
+        else { holes.lineTo(0, top + d); holes.lineTo(d, top); }
+        holes.lineTo(d, top - d); holes.lineTo(-d, top - d); holes.closePath();
+      }
+      if (m.horizontalCut) {
+        const half = m.openingRatio >= 1 ? halfWidth + 5 : halfWidth * m.openingRatio;
+        holes.rect(-half, -height / 8, 2 * half, height / 4);
+      }
+      holes.rect(-180, -180, 360, 360);
+      c.clip(holes, 'evenodd');
+    }
+    // Fit the original material, including off-center highlights, to the
+    // entire silhouette. The notch and opening expose the body underneath.
+    const px = FACE_SIZE / 360, { mouthX, mouthY } = sheet.layout;
+    c.drawImage(sheet.canvas, (mouthX - m.width / 2) * px, (mouthY - m.height / 2) * px,
+      m.width * px, m.height * px, -halfWidth, -ry, 2 * halfWidth, 2 * ry);
+    const outline = matteOutline(mouth, background);
+    if (outline) {
+      c.strokeStyle = outline; c.lineWidth = 8; c.stroke();
+      if (holes) { c.lineWidth = 6; c.stroke(holes); }
+    }
+    c.restore();
+  }
+
+  const PLAY_FACES = Object.freeze({ shoot: .25, goal: 1.5, assist: 1.2, super: .45, save: .6, denied: .65 });
+  const celebrates = play => play.kind === 'goal' || play.kind === 'assist';
+
+  // Physics only emits launch sounds for some supers. Observe activation
+  // itself so a quiet super also gets a face, once, even on a stationary ubu.
+  function startPresentedTurn(P, bodies, plans, onSuper, onLaunch) {
+    if (!onSuper) return P.startTurn(bodies, plans, null, onLaunch);
+    const before = bodies.map(b => b.superActive);
+    P.startTurn(bodies, plans, onSuper, onLaunch);
+    bodies.forEach((b, i) => {
+      if (b.superActive && !before[i]) onSuper(b.superActive, 'activate', b);
+    });
+  }
+
+  function paintPlayFace(c, sheet, model, play, t) {
+    const { kind, dx, dy } = play, px = FACE_SIZE / 360;
+    const { canvas, layout } = sheet;
+    const aim = kind === 'shoot', sad = kind === 'denied', power = kind === 'super';
+    const lid = aim ? 27 : sad ? 24 : kind === 'save' ? 22 : 0;
+    const slope = aim ? .46 : sad ? -.46 : 0;
+    if (lid) {
+      // Cover the tops of the eyes with the body texture at the original
+      // coordinates. Any inherited eyelids still bound the visible eye.
+      const y = 145.5 - lid * Math.hypot(1, slope);
+      c.save(); c.beginPath();
+      c.moveTo(52, 76); c.lineTo(308, 76);
+      c.lineTo(308, y - 68.56 * slope); c.lineTo(180, y + 59.445 * slope);
+      c.lineTo(52, y - 68.55 * slope); c.closePath(); c.clip();
+      c.drawImage(canvas, 0, FACE_SIZE, FACE_SIZE, FACE_SIZE, 0, 0, 360, 360);
+      c.restore();
+    }
+    for (const side of [-1, 1]) {
+      const cx = 179.995 + side * 59.445, cy = 145.5;
+      if (kind === 'goal' || (kind === 'assist' && side * dx < 0)) {
+        c.beginPath();
+        if (kind === 'goal') {
+          c.moveTo(cx - 34, cy + 10); c.quadraticCurveTo(cx, cy - 33, cx + 34, cy + 10);
+        } else {
+          c.moveTo(cx - 33, cy + side * 3); c.lineTo(cx + 33, cy - side * 3);
+        }
+        const outline = matteOutline(model.attributes.pupils, model.attributes.eyes);
+        if (outline) { c.lineWidth = 22; c.strokeStyle = outline; c.stroke(); }
+        c.lineWidth = 15; c.strokeStyle = sheet.pupils; c.stroke();
+        continue;
+      }
+      const eye = side < 0 ? model.eyes.left : model.eyes.right;
+      let x = aim ? 16 * dx : sad ? -side * 6 : kind === 'assist' ? 22 * dx : 0;
+      let y = aim ? 13 + dy * 7 : sad ? 21 : kind === 'save' ? 14 : kind === 'assist' ? -4 : 0;
+      let room = 66.05;
+      for (const p of eye.planes) {
+        room = Math.min(room, p.distance);
+        const projection = p.nx * x + p.ny * y;
+        if (projection > p.distance - 30.7126 && projection > 0) {
+          const scale = Math.max(0, p.distance - 30.7126) / projection;
+          x *= scale; y *= scale;
+        }
+      }
+      if (lid) room = Math.min(room, lid + (y + side * slope * x) / Math.hypot(1, slope));
+      // Sample each eye independently, including the super's pulsing ring.
+      const disc = (row, radius) => c.drawImage(canvas,
+        (360 + cx - 54) * px, (row + cy - layout.pupilOffset - 54) * px,
+        108 * px, 108 * px, cx + x - radius, cy + y - radius, 2 * radius, 2 * radius);
+      if (power) {
+        const r = Math.min(room, 54 + 4 * Math.sin(t * 4 * Math.PI / PLAY_FACES.super));
+        c.save(); c.beginPath(); c.rect(cx - r, cy - r, 2 * r, 2 * r);
+        c.arc(cx, cy, r * .88, 0, Math.PI * 2); c.clip('evenodd');
+        disc(360, r); c.restore();
+        disc(360, r * .78); disc(0, r * .19);
+      } else {
+        const r = Math.min(30.7126, room);
+        disc(360, r); disc(0, r * 17 / 30.7126);
+      }
+    }
+    if (!aim && !power) {
+      const cy = sad ? layout.frownY : layout.smileY;
+      c.drawImage(canvas, FACE_SIZE, (cy - 45) * px, FACE_SIZE, 90 * px, 0, model.mouth.y - 45, 360, 90);
+    }
+  }
+
+  function paintImpactFace(c, sheet, model, stage, t, play) {
+    c.setTransform(FACE_SIZE / 360, 0, 0, FACE_SIZE / 360, 0, 0);
+    c.clearRect(0, 0, 360, 360);
+    c.drawImage(sheet.canvas, 0, 0, FACE_SIZE, FACE_SIZE, 0, 0, 360, 360);
+    c.lineCap = c.lineJoin = 'round';
+    if (play) {
+      paintPlayFace(c, sheet, model, play, t);
+      if (play.kind !== 'shoot' && play.kind !== 'super') return;
+    } else paintImpactEyes(c, sheet, model, stage, t);
+    if (play || stage === 1) {
+      const y = sheet.layout.restingTop, sy = y * FACE_SIZE / 360;
+      c.drawImage(sheet.canvas, FACE_SIZE, sy, FACE_SIZE, FACE_SIZE - sy, 0, y, 360, 360 - y);
+    } else paintImpactMouth(c, sheet, model, stage, t);
+  }
+
+  function paintImpactEyes(c, sheet, model, stage, t) {
+    const { eyes, pupils } = model.attributes;
+    const outline = matteOutline(pupils, eyes);
+    for (const side of [-1, 1]) {
+      const eye = side < 0 ? model.eyes.left : model.eyes.right;
+      const space = eye.planes.reduce((d, plane) => Math.min(d, plane.distance), 66.05);
+      c.lineWidth = stage === 5 ? Math.min(13, space * .30) : 16;
+      c.save();
+      c.translate(179.995 + side * 59.445, 145.5);
+      c.scale(-side, 1);
+      c.beginPath();
+      if (stage === 5) {
+        const radius = Math.min(45, space - c.lineWidth / 2 - (outline ? 3.5 : 0));
+        c.rotate(-.55 + 3.3 * (1 - Math.exp(-5 * t)));
+        for (let i = 0; i <= 72; i++) {
+          const a = i / 72 * 3.38 * Math.PI, r = 3 + (radius - 3) * i / 72;
+          c.lineTo(r * Math.cos(a), r * Math.sin(a));
+        }
+      } else {
+        c.moveTo(-33, -3); c.lineTo(33, 3);
+      }
+      // Rotate the path only. The material stays aligned to the face.
+      c.restore();
+      if (outline) {
+        c.lineWidth += 7; c.strokeStyle = outline; c.stroke(); c.lineWidth -= 7;
+      }
+      c.strokeStyle = sheet.pupils; c.stroke();
+    }
+  }
+
   function mountSkaterSprites(container, entries, ubuRender, onReady = null) {
     container.replaceChildren();
     const doc = container.ownerDocument || document;
@@ -674,6 +945,7 @@
             sprite.getContext('2d').drawImage(image, 0, 0, 256, 256);
             node.replaceChildren(sprite);
             onReady?.();
+            prepareImpactSheet(entry.model, ubuRender, doc);
           };
           image.src = url;
         });
@@ -1204,10 +1476,81 @@
       for (const entry of entries) {
         if (!entry?.model) continue;
         getOrBakeEntrySprite(entry);
+        tasks.push(prepareImpactSheet(entry.model, ubuRenderApi, doc));
         const rec = entrySpriteCache.get(entrySpriteKey(entry));
         if (rec?.promise && !rec.canvas) tasks.append ? tasks.append(rec.promise) : tasks.push(rec.promise);
       }
       if (tasks.length) await Promise.all(tasks);
+    }
+
+    function playFace(body, kind, dx = 0, dy = 0) {
+      if (!body || body.team < 0 || isReducedMotion()) return;
+      const fx = getEffects(), list = fx.playFaces;
+      const index = list.findIndex(p => p.body === body);
+      // A quick follow-up touch must not erase a save or celebration.
+      if (index >= 0 && kind === 'shoot' && list[index].kind !== 'shoot') return;
+      // Aim in the skater's local frame, including a reversed replay seat.
+      if (kind === 'shoot' || kind === 'assist') {
+        const angle = body.rotation || 0, cos = Math.cos(angle), sin = Math.sin(angle);
+        const across = dx * cos + dy * sin;
+        dy = dy * cos - dx * sin;
+        dx = kind === 'assist' ? (across < 0 ? -1 : 1) : across;
+      }
+      const entry = { body, kind, dx, dy, life: PLAY_FACES[kind] };
+      if (index >= 0) list[index] = entry;
+      else list.push(entry);
+    }
+
+    function goalFaces(scorer, assist) {
+      if (!scorer) return;
+      playFace(scorer, 'goal');
+      if (assist && assist !== scorer) playFace(assist, 'assist', scorer.x - assist.x, scorer.y - assist.y);
+    }
+
+    function saveFaces(saver, shooter = getEffects().lastTouch[1 - saver.team]) {
+      playFace(saver, 'save');
+      if (shooter && shooter.team === 1 - saver.team) playFace(shooter, 'denied');
+    }
+
+    // Reuse a single texture per skater. Blinks and O faces only need a
+    // repaint on a stage change. Pausing also freezes animated faces.
+    const faceSprites = new WeakMap();
+    function impactArt(view, fx, i) {
+      if ((!fx?.impactFaces?.length && !fx?.playFaces?.length) || isReducedMotion()) return null;
+      const body = view.bodies[i], hit = fx.impactFaces.find(h => h.body === body);
+      const play = fx.playFaces?.find(p => p.body === body);
+      if (!hit && !play) return null;
+      const model = view.entries?.[i]?.model, sheet = impactSheets.get(model);
+      if (!sheet?.canvas) return null;
+      let art = faceSprites.get(body);
+      if (!art) {
+        art = doc.createElement('canvas');
+        art.width = art.height = FACE_SIZE;
+        art._faceRev = 0;
+        faceSprites.set(body, art);
+      }
+      const active = play && (!hit || celebrates(play)) ? play : null;
+      const stage = active ? 0 : hit.stage;
+      const t = stage >= 4 ? IMPACT_FACES[stage].hold - hit.life
+        : active?.kind === 'super' ? PLAY_FACES.super - active.life : 0;
+      if (art._sheet !== sheet || art._stage !== stage || art._age !== t || art._play !== active) {
+        paintImpactFace(art.getContext('2d'), sheet, model, stage, t, active);
+        art._sheet = sheet; art._stage = stage; art._age = t; art._play = active;
+        art._faceRev++;
+      }
+      return art;
+    }
+
+    function syncImpactNode(node, art) {
+      if ((node._impactArt ?? null) === art) return;
+      node._impactArt?.remove();
+      node._impactArt = art;
+      if (node.firstChild) node.firstChild.style.visibility = art ? 'hidden' : '';
+      if (art) {
+        art.style.position = 'absolute';
+        art.style.inset = '0';
+        node.append(art);
+      }
     }
 
     function getStampCanvas(key, lw, lh, pxScale, paintFn) {
@@ -1917,6 +2260,9 @@
       if (fx.guardFlexes) fx.guardFlexes.length = 0;
       if (fx.launchNicks) fx.launchNicks.length = 0;
       if (fx.ubuRecoils) fx.ubuRecoils.length = 0;
+      fx.impactFaces.length = 0;
+      fx.playFaces.length = 0;
+      fx.lastTouch.fill(null);
       if (fx.wallSmudges) fx.wallSmudges.length = 0;
       if (fx.tapeCatches) fx.tapeCatches.length = 0;
       if (fx.guardSetTimes) fx.guardSetTimes.clear();
@@ -1996,10 +2342,11 @@
       fanfareLoop = null;
     }
 
-    function celebrate(team, ball, label = 'GOAL', scorer = null) {
+    function celebrate(team, ball, label = 'GOAL', scorer = null, assist = null) {
       const fx = getEffects(), view = getView();
       fx.goalCall = { team, label, scorer: scorer ? view.bodies.indexOf(scorer) : -1, name: scorer?.name || '', t: 0 };
       if (isReducedMotion()) return;
+      goalFaces(scorer, assist);
       burst(ball.x, ball.y, team, 1, true);
       fx.goalSweep = { team, p: 0 };
       const netSide = team ? 0 : 1;
@@ -2085,9 +2432,18 @@
         }
       }
       for (let i = fieldFx.burns.length - 1; i >= 0; i--) if (fieldFx.burns[i].age >= BURN_LIFE) fieldFx.burns.splice(i, 1);
-      for (const list of [fieldFx.ripples, fieldFx.pings, fieldFx.contactMarks, fieldFx.guardFlexes, fieldFx.launchNicks, fieldFx.ubuRecoils, fieldFx.wallSmudges, fieldFx.tapeCatches]) {
-        if (!list) continue;
-        for (let i = list.length - 1; i >= 0; i--) if ((list[i].life -= dt) <= 0) list.splice(i, 1);
+      for (const list of [fieldFx.ripples, fieldFx.pings, fieldFx.contactMarks, fieldFx.guardFlexes, fieldFx.launchNicks, fieldFx.ubuRecoils, fieldFx.playFaces, fieldFx.impactFaces, fieldFx.wallSmudges, fieldFx.tapeCatches]) {
+        if (!list?.length) continue;
+        // Exports and tour figures advance particles during hit-stop. Keep
+        // faces with the skater. A silent seek reconstructs simulation time.
+        const plays = list === fieldFx.playFaces;
+        if ((plays || list === fieldFx.impactFaces) && fieldFx.hitStopUntil && s?.videoClock == null && clockNow() < fieldFx.hitStopUntil) continue;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const item = list[i];
+          // A block can cause both recoil and a save on the same tick.
+          if (plays && !celebrates(item) && fieldFx.impactFaces.some(h => h.body === item.body)) continue;
+          if ((item.life -= dt) <= 0) list.splice(i, 1);
+        }
       }
       if (fieldFx.ballTapWarp && (fieldFx.ballTapWarp.life -= dt) <= 0) fieldFx.ballTapWarp = null;
       const threat = moving ? goalThreat() : null;
@@ -4305,6 +4661,22 @@
       const distance = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const ballObj = isBall ? (a.team === -1 ? a : b) : null;
       const skaterObj = isBall ? (a.team !== -1 ? a : b) : null;
+      if (isBall && !plow && speed >= 15) {
+        fx.lastTouch[skaterObj.team] = skaterObj;
+        const pace = Math.hypot(ballObj.vx, ballObj.vy);
+        const drive = ((ballObj.x - skaterObj.x) * skaterObj.vx + (ballObj.y - skaterObj.y) * skaterObj.vy) / distance;
+        if (!iron && !skaterObj.guarding && !isSelfTrap && !softCarry && !cradleW && pace > 0 &&
+            (isStrike || isSnap || isWristSnap || (drive > 10 && pace >= 180))) {
+          playFace(skaterObj, 'shoot', ballObj.vx / pace, ballObj.vy / pace);
+        }
+      }
+      if (speed >= 60 && !isReducedMotion()) {
+        if (isBall) reactToImpact(fx, skaterObj, impulse / skaterObj.mass);
+        else {
+          reactToImpact(fx, a, rawKnockA);
+          reactToImpact(fx, b, rawKnockB);
+        }
+      }
       // Place ball contact mark on the exact struck edge of the ball (even on extended-Reach poke touches)
       const x = isBall
         ? ballObj.x + (skaterObj.x - ballObj.x) * ballObj.radius / distance
@@ -4874,6 +5246,9 @@
     function handleWall(body, velocity, wallType, nx, ny, rimmed = false, spinBite = 0, counterScuff = 0) {
       if (velocity < 20 && !rimmed) return;
       const fx = getEffects(), view = getView();
+      if (body.team >= 0 && velocity >= 60 && !isReducedMotion()) {
+        reactToImpact(fx, body, velocity - body.vx * nx - body.vy * ny);
+      }
       const cx = body.x + nx * body.radius, cy = body.y + ny * body.radius;
       const tangent = Math.atan2(ny, nx) + Math.PI / 2;
       const now = clockNow();
@@ -5083,6 +5458,7 @@
     }
 
     function handleSuper(key, stage, body, target = null) {
+      if (stage === 'activate') { playFace(body, 'super'); return; }
       const fx = getEffects(), view = getView();
       if (key === 'cannonball' && stage === 'impact') fx.lastCannonImpact = clockNow();
       if (key === 'stalwart' && stage === 'impact') {
@@ -5429,14 +5805,14 @@
             const reachR = Math.max(b.radius, b.reach || b.radius, 18) * bodyScale;
             const teamCol = b.team === 0 ? home : away;
             if (!b.carded) gpu.strokeCircle(px, py, reachR + 2, teamCol, 4, 1);
-            const art = resolveSkaterArt(i);
+            const art = impactArt(view, fx, i) || resolveSkaterArt(i);
             const alpha = b.carded ? 0.3 : 1;
             const sz = br * 2;
             if (art) {
               gpu.pushTransform();
               gpu.translate(px, py);
               gpu.rotate(b.rotation - Math.PI / 2);
-              gpu.drawTexture(null, art, -sz / 2, -sz / 2, sz, sz, alpha);
+              gpu.drawTexture(null, art, -sz / 2, -sz / 2, sz, sz, alpha, 0, art._faceRev);
               gpu.popTransform();
             } else {
               gpu.fillCircle(px, py, br, view.entries?.[i]?.model?.attributes?.background?.hex || teamCol, alpha);
@@ -6180,7 +6556,7 @@
 
         // Render rasterized character sprite inside the GPU scene (coiled/wound in plan; recoiling/following-through in play)
         if (!bench?.flags.noDomSkaters) {
-          const art = resolveSkaterArt(i);
+          const art = impactArt(view, fx, i) || resolveSkaterArt(i);
           const opacity = b.carded ? 0.3 : b.superActive === 'ghost' ? 0.45 : 1;
           const stunAmt = (b.stunned || b.stunnedNext) && !b.carded ? 1 : 0;
           const rot = b.rotation + (view.portrait ? Math.PI / 2 : 0) + (coil ? coil.twist : 0);
@@ -6200,7 +6576,7 @@
           }
           if (art) {
             gpu.rotate(rot);
-            gpu.drawTexture(null, art, -sz / 2, -sz / 2, sz, sz, opacity, stunAmt);
+            gpu.drawTexture(null, art, -sz / 2, -sz / 2, sz, sz, opacity, stunAmt, art._faceRev);
           } else {
             gpu.fillCircle(0, 0, b.radius, view.entries?.[i]?.model?.attributes?.background?.hex || teamCol, opacity);
           }
@@ -7244,6 +7620,7 @@
               view.ctx.stroke();
             }
             if (!skaters[i]) return;
+            syncImpactNode(skaters[i], impactArt(view, fx, i));
             const style = skaters[i].style;
             const wPct = (br / 3) + '%';
             const rot = b.rotation - Math.PI / 2;
@@ -7652,6 +8029,7 @@
         if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulse(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         else if (deps.getTeamPlans?.()?.[i]) drawImpulse(b, deps.getTeamPlans()[i], b.team === 0 ? home : away);
         if (view.field || !skaters[i] || bench?.flags.noDomSkaters) return;
+        syncImpactNode(skaters[i], impactArt(view, fx, i));
         const style = skaters[i].style, f = shownRink().frame;
         const wPct = b.radius * 200 / f.w + '%';
         const opacity = b.carded ? '0.3' : b.superActive === 'ghost' ? '0.45' : '1';
@@ -8075,6 +8453,8 @@
       drawPortraitRinkSurface: (g, length = 1000, viewTop = 0, viewSpan = null, colors = getThemeColors()) => drawPortraitRinkSurface(g, baseP, ububallMatch, colors, rinkLogo, length, viewTop, viewSpan),
       drawScene,
       ensureEntrySprites,
+      impactArt,
+      playFace, goalFaces, saveFaces,
       releaseViewGpu,
       getRendererInfo: (v = getView()) => {
         const g = v?._webgl;
@@ -8101,6 +8481,9 @@
 
   const api = {
     GOAL_WORDS,
+    IMPACT_FACES,
+    PLAY_FACES,
+    startPresentedTurn,
     callText,
     MATERIAL_STYLES,
     SUPER_AURA_THEMES,

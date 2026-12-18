@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
 
-  const SEEK_EFFECTS = .4;
+  const SEEK_EFFECTS = 1.2; // A saved shot can follow half a second of recoil.
   const VIDEO = Object.freeze({
     width: 1920, height: 1080, fps: 60, bitrate: 4.5e6, keySeconds: 2, hold: 1, bug: 78,
     field: { x: 0, y: 78 - 42 * 1.92, width: 1920, height: 1152 }
@@ -126,7 +126,7 @@
     const updatePopups = deps.updatePopups ?? (pres ? (dt, popups) => pres.updatePopups(dt, popups) : act.updatePopups);
     const updateEffects = deps.updateEffects ?? (pres ? (dt, fx) => pres.updateEffects(dt, fx) : act.updateEffects);
     const clearEffects = deps.clearEffects ?? (pres ? () => pres.clearEffects() : act.clearEffects);
-    const celebrate = deps.celebrate ?? (pres ? (team, ball, label, scorer) => pres.celebrate(team, ball, label, scorer) : act.celebrate);
+    const celebrate = deps.celebrate ?? (pres ? (...args) => pres.celebrate(...args) : act.celebrate);
     const loopFanfare = deps.loopFanfare ?? (pres ? voice => pres.loopFanfare(voice) : act.loopFanfare);
     const stopFanfare = deps.stopFanfare ?? (pres ? () => pres.stopFanfare() : act.stopFanfare);
     const quench = deps.quench ?? (pres ? () => pres.quench() : act.quench);
@@ -376,7 +376,12 @@
         if (!th.exporting) {
           onLoadReplayTurnState?.({ scores: th.scores, turn: th.turn, plans: th.plans, guide: th.guide });
         }
-        P.startTurn(th.sim, t.plans, fx ? replayFx.super : null, fx ? replayFx.launch : null);
+        replayFx.seedTouch?.(th.sim);
+        // A seek rebuilds the face without replaying launch audio or particles.
+        const onSuper = fx ? replayFx.super : (key, stage, body) => {
+          if (stage === 'activate') replayFx.super?.(key, stage, body);
+        };
+        presGlobal.startPresentedTurn(P, th.sim, t.plans, onSuper, fx ? replayFx.launch : null);
         updateReplayFouls(th);
       });
     }
@@ -386,7 +391,7 @@
         const P = th.physics;
         const sim = th.sim, replayFx = getReplayFx();
         if (fx) P.step(sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super);
-        else P.step(sim, P.DT);
+        else P.step(sim, P.DT, replayFx.trackTouch);
         ububallMatch.lapseFouls(P, sim, th.fouls);
         th.tick++;
         if (fx) replayEvents(th.replay.turns[th.index], th.tick, sim);
@@ -437,11 +442,13 @@
         at = Math.max(0, Math.min(th.total, Math.round(at)));
         let k = turnIndex ?? 0;
         if (turnIndex === null) while (k + 1 < turns.length && th.starts[k + 1] <= at) k++;
-        loadReplayTurn(k, false, th);
         const target = Math.min(at - th.starts[k], turns[k].ticks), span = Math.min(target, Math.round(SEEK_EFFECTS / P.DT));
+        stopFanfare(); clearEffects();
+        loadReplayTurn(k, false, th);
+        syncReplay(th);
         while (th.tick < target - span) stepReplay(false, th);
         th.holdUntil = 0; th.steps = 0;
-        stopFanfare(); clearEffects(); syncReplay(th);
+        syncReplay(th);
         // The last moment before `at` plays with its effects, silently, so the field shows its motion trails,
         // contact effects and spin as they were then.
         if (span) {
@@ -486,13 +493,11 @@
         const scorer = t.goal.scorer === null ? null : fieldView.bodies[viewIndex(t.goal.scorer, th.seat, th.layout)];
         th.scores[team]++;
         if (!th.exporting) sync();
-        celebrate(team, ububallMatch.ballOf(fieldView.bodies), t.goal.label, scorer);
+        const assist = t.goal.assist == null ? null : fieldView.bodies[viewIndex(t.goal.assist, th.seat, th.layout)];
+        celebrate(team, ububallMatch.ballOf(fieldView.bodies), t.goal.label, scorer, assist);
         if (typeof loopFanfare === 'function' && scorer?.voice) loopFanfare(scorer.voice);
         if (typeof lightNet === 'function' && (t.goal.fireball || (typeof ballOnFire === 'function' && ballOnFire()))) lightNet(team);
-        if (!th.exporting && typeof popup === 'function' && t.goal.assist !== null && t.goal.assist !== undefined) {
-          const assistUbu = fieldView.bodies[viewIndex(t.goal.assist, th.seat, th.layout)];
-          if (assistUbu) popup(assistUbu, 'Assist');
-        }
+        if (!th.exporting && assist && typeof popup === 'function') popup(assist, 'Assist');
         if (!th.exporting) goalTab(team, t.goal.label, scorer?.name || null);
         return false;
       }
@@ -743,7 +748,8 @@
       const viewLeft = th?.layout ? (th.seat ? th.layout.counts[1] : th.layout.counts[0]) : 3;
       view.slice(0, skaterCount).forEach((b, i) => {
         const entry = th?.entries?.[i], liveEntry = fieldView.entries?.[i];
-        const sprite = (!th || !entry || liveEntry?.dna === entry.dna) ? skaters?.[i]?.firstChild : null;
+        const sprite = pres?.impactArt?.(th || fieldView, th?.fx || getFieldEffects(), i)
+          || ((!th || !entry || liveEntry?.dna === entry.dna) ? skaters?.[i]?.firstChild : null);
         const size = 2 * b.radius * scale;
         v.save();
         v.globalAlpha = b.carded ? .3 : b.superActive === 'ghost' ? .45 : 1;

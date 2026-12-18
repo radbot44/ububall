@@ -61,7 +61,7 @@
     let leading = false, turnTicks = 0;
     const guides = { moves: Boolean(scene.moves), trails: scene.trails !== false };
     let fx = createEffectsState(teamEntries, MATERIAL_STYLES), skaters = [];
-    let phase = 'plan', elapsed = 0, acc = 0, clock = 0, hitStopUntil = 0, phaseAt = 0;
+    let phase = 'plan', elapsed = 0, acc = 0, clock = 0, phaseAt = 0;
     let play = null, tally = null, guide = null, postGoal = 0, raf = 0, stopped = false, size = { w: 0, h: 0 };
 
     const presenter = createRinkPresenter({
@@ -86,7 +86,7 @@
       isReducedMotion: reducedMotion,
       clockNow: () => clock,
       gameAudio: () => null,
-      setHitStopUntil: until => { hitStopUntil = until; },
+      setHitStopUntil: until => { fx.hitStopUntil = until; },
       onClearPostGoal: () => { postGoal = 0; },
       onAssetLoad: () => draw()
     });
@@ -116,7 +116,7 @@
       view.bodies = sim.stageBodies(rules, scene.bodies, scene.supers, scene.stats);
       view.bodies.forEach((b, i) => { if (b.team >= 0) b.name = teamEntries[i]?.label || ''; });
       play = M.newPlay(null, L.skaters); tally = M.newTally(L.skaters);
-      guide = null; postGoal = 0; elapsed = acc = 0; hitStopUntil = 0; leading = Boolean(leadPlans); turnTicks = 0;
+      guide = null; postGoal = 0; elapsed = acc = 0; leading = Boolean(leadPlans); turnTicks = 0;
       presenter.clearEffects();
       fx = createEffectsState(teamEntries, MATERIAL_STYLES);
       phase = 'plan'; phaseAt = clock;
@@ -127,7 +127,7 @@
         const start = structuredClone(view.bodies);
         guide = { turn: 1, goals: 0, seat: 0, layout: L, ticks: 0, start, paths: start.map(b => [b.x, b.y]), moves: now };
       } else guide.moves = now;
-      W.startTurn(view.bodies, now, liveFx.super, liveFx.launch);
+      root.ububallPresentation.startPresentedTurn(W, view.bodies, now, liveFx.super, liveFx.launch);
       if (!leadPlans) sim.stageMotion(view.bodies, scene.bodies); // a ball staged already moving or burning
       turnTicks = 0;
       phase = 'play'; phaseAt = clock;
@@ -150,15 +150,18 @@
       const t = M.playTick(W, view.bodies, play, liveFx, tally);
       elapsed += P.DT;
       if (guide && ++guide.ticks % 3 === 0) view.bodies.forEach((b, i) => guide.paths[i].push(b.x, b.y));
-      for (const s of t.saves) presenter.popup(view.bodies[s.index], s.iron ? (s.own ? 'Trap!' : 'Big save!') : s.own ? 'Save...' : 'Save!');
+      for (const s of t.saves) {
+        const body = view.bodies[s.index];
+        if (!s.own) presenter.saveFaces(body, view.bodies[play.lastTouch[1 - body.team]] || null);
+        presenter.popup(body, s.iron ? (s.own ? 'Trap!' : 'Big save!') : s.own ? 'Save...' : 'Save!');
+      }
       if (t.struck) presenter.popup(M.ballOf(view.bodies), 'Spin strike!');
       if (t.stop) { presenter.impact?.(t.stop, t.goal !== null ? 2 : 1); acc = 0; }
       presenter.recordTrails();
       if (t.goal === null && endLead()) return;
       if (t.goal !== null) {
-        let label = 'GOAL';
-        try { label = M.callGoal(W, view.bodies, play, tally, t.goal, false).label || label; } catch {}
-        presenter.celebrate(t.goal, M.ballOf(view.bodies), label, null);
+        const call = M.callGoal(W, view.bodies, play, tally, t.goal, false);
+        presenter.celebrate(t.goal, M.ballOf(view.bodies), call.label, view.bodies[call.scorer], view.bodies[call.assist]);
         postGoal = 1;
       } else if (W.settled(view.bodies) || elapsed / P.DT >= MAX_TICKS) {
         W.stop(view.bodies); phase = 'done'; phaseAt = clock;
@@ -189,7 +192,7 @@
       clock += dt * 1000;
       if (phase === 'plan' && clock - phaseAt > PLAN_MS) launch();
       if (phase === 'play') {
-        if (clock >= hitStopUntil) acc += dt; else acc = 0;
+        if (clock >= fx.hitStopUntil) acc += dt; else acc = 0;
         let steps = 0;
         while (acc >= P.DT && phase === 'play' && steps++ < 48) { acc -= P.DT; tick(); }
       }

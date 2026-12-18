@@ -4,6 +4,8 @@
   'use strict';
 
   const PRESENTATION_KEYS = new Set(['playerIndex', 'name', 'voice', '_lastHitSound', '_lastWallSound']);
+  const { startPresentedTurn } = typeof module === 'object' && module.exports
+    ? require('./ububall-presentation.js') : root.ububallPresentation;
   // Match rulesets (shared/ububall-rules.js), loaded before this script in the page.
   const getRules = () => (typeof module === 'object' && module.exports ? require('../shared/ububall-rules.js') : root.ububallRules);
   // The physics of a match's rules, built on any physics instance `base`; `base` itself without rules.
@@ -584,6 +586,7 @@
         applySeatTransform(cb, vb, vi, seat, mirror, L);
         vb.omega = cb.omega;
         vb.radius = cb.radius;
+        vb.mass = cb.mass;
         if (vi < L.skaters) {
           vb.reach = cb.reach;
           vb.meter = cb.meter ?? 0;
@@ -767,7 +770,7 @@
       const simFouls = viewFouls(ububallMatch, fouls, seat);
       if (targetTick - replay.currentTick > 60) {
         while (replay.currentTick < targetTick - 8) {
-          P.step(replay.simBodies, P.DT);
+          P.step(replay.simBodies, P.DT, fx.trackTouch);
           traceGuide(replay.simBodies);
           replay.currentTick++;
           ububallMatch.lapseFouls(P, replay.simBodies, simFouls);
@@ -901,6 +904,11 @@
 
     function creditSave(body, own, iron = false) {
       const P = getP(), ububallMatch = getMatch();
+      if (!own && body) {
+        const live = !state.online?.active && !state.goalReplay && !state.theater && !state.activePlayback;
+        const shooter = live ? state.play?.lastTouch?.[1 - body.team] : undefined;
+        state.presenter?.saveFaces?.(body, shooter === undefined ? undefined : state.fieldView.bodies[shooter] || null);
+      }
       if (iron && body) body.ironGuard = true;
       fn('popup')(body, iron ? (own ? 'Trap!' : 'Big save!') : own ? 'Save...' : 'Save!');
       if (iron) {
@@ -1169,7 +1177,7 @@
       const fx = state.fieldEffects || {};
       const hadEffects = fx.particles?.length || fx.fireworks?.length || fx.trails?.some?.(trail => trail.length) || fx.shockwaves?.length || fx.goalCall || fx.fireWarp || fx.koWarp ||
         fx.materialEmitters?.some(e => e.wake?.points.length || e.wake?.hits.length) ||
-        fx.ripples?.length || fx.pings?.length || fx.popups?.length || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp ||
+        fx.ripples?.length || fx.pings?.length || fx.popups?.length || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.impactFaces?.length || fx.playFaces?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp ||
         fx.kickoffGlow || fx.goalSweep || (fx.danger?.[0] > .02) || (fx.danger?.[1] > .02);
       const { simDelta, handledReplay } = stepFrameEffects({ state, actions: deps, ububallMatch, delta, active });
       if (!handledReplay) {
@@ -2182,6 +2190,23 @@
     }
 
     const replayFx = {
+      // In Pulse a shot can cross a turn boundary. A clip may begin after
+      // the strike, with the shooter's team and slot still on the ball.
+      seedTouch: sim => {
+        const ball = getMatch().ballOf(sim);
+        if (!(ball?.strikerTeam >= 0 && ball.strikerSlot >= 0)) return;
+        const skater = sim.find(b => b.team === ball.strikerTeam && b.slot === ball.strikerSlot);
+        if (skater && state.fieldEffects?.lastTouch) {
+          const team = shownSeat() ? 1 - skater.team : skater.team;
+          state.fieldEffects.lastTouch[team] = replayView(skater);
+        }
+      },
+      // Quiet catch-up and seeks can skip the shot but still show its save.
+      trackTouch: ({ a, b, speed, plow }) => {
+        if (plow || speed < 15 || (a.team === -1) === (b.team === -1)) return;
+        const body = replayView(a.team === -1 ? b : a);
+        if (body && state.fieldEffects?.lastTouch) state.fieldEffects.lastTouch[body.team] = body;
+      },
       hit: contact => {
         if (contact.spinStruck && (state.goalReplay || currentReplay())) replayTickStruck = true;
         syncReplayTick();
@@ -2214,7 +2239,8 @@
       const before = fn('trailPositions')() || [];
       const r = state.goalReplay, segment = r.segments[++r.index];
       r.sim = stripPresentation(structuredClone(segment.bodies)); r.tick = 0;
-      P.startTurn(r.sim, segment.plans, replayFx.super, replayFx.launch);
+      replayFx.seedTouch(r.sim);
+      startPresentedTurn(P, r.sim, segment.plans, replayFx.super, replayFx.launch);
       syncReplay();
       fn('clearDiscontinuousTrails')(before);
     }
@@ -2311,6 +2337,8 @@
           syncReplayTick();
           fn('recordTrails')();
           if (r.played >= r.total) {
+            const goal = r.segments[r.index].goal, bodies = state.fieldView.bodies;
+            if (goal) state.presenter?.goalFaces?.(bodies[goal.scorer], bodies[goal.assist]);
             r.doneAt = (getPerf()?.now?.() ?? 0) + ububallMatch.GOAL_REPLAY_HOLD;
             r.doneHoldMs = ububallMatch.GOAL_REPLAY_HOLD;
           }
@@ -2653,7 +2681,7 @@
           beginGuide(state.simBodies, saved.turnPlans, 0);
           fn('preplanNextTurn')?.(saved.turnPlans);
           const liveFx = deps.liveFx ?? state.liveFx;
-          P.startTurn(state.simBodies, saved.turnPlans, liveFx?.super ?? fn('handleSuper'), liveFx?.launch ?? fn('handleLaunch'));
+          startPresentedTurn(P, state.simBodies, saved.turnPlans, liveFx?.super ?? fn('handleSuper'), liveFx?.launch ?? fn('handleLaunch'));
           fn('syncViewBodies')(state.simBodies, 0);
           state.elapsed = state.accumulator = 0;
           state.phase = 'play';
@@ -2866,7 +2894,9 @@
         P.stop(state.simBodies);
         state.authoritativeBodies = structuredClone(state.simBodies);
         state.phase = outcome.ended ? 'over' : 'goal';
-        fn('celebrate')(goal, ububallMatch.ballOf(viewBodies), call.label, call.own ? null : viewBodies[call.scorer] || null);
+        const segment = state.playSegments?.at(-1);
+        if (segment) segment.goal = { scorer: call.scorer, assist: call.assist };
+        fn('celebrate')(goal, ububallMatch.ballOf(viewBodies), call.label, call.own ? null : viewBodies[call.scorer] || null, viewBodies[call.assist]);
         if (call.assist !== null) fn('popup')(viewBodies[call.assist], 'Assist');
         const scorer = viewBodies[call.scorer] || viewBodies[goal === 0 ? 0 : L.counts[0]];
         const perfNow = getPerf()?.now?.() ?? 0;
@@ -3068,7 +3098,10 @@
           const L = layoutOf(replay.simBodies);
           const viewGoal = replay.goal, mine = !state.online.spectating && replay.goal === s.seat;
           const toViewIdx = index => index == null ? null : viewIndex(index, seat, L);
-          fn('celebrate')(viewGoal, ububallMatch.ballOf(viewBodies), replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null);
+          const scorerBody = replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null;
+          const segment = state.playSegments?.at(-1);
+          if (segment) segment.goal = { scorer: scorerBody ? replay.scorer : null, assist: replay.assist };
+          fn('celebrate')(viewGoal, ububallMatch.ballOf(viewBodies), replay.label || 'GOAL', scorerBody, viewBodies[toViewIdx(replay.assist)]);
           if (fn('ballOnFire')()) fn('lightNet')(viewGoal);
           if (toViewIdx(replay.assist) !== null) fn('popup')(viewBodies[toViewIdx(replay.assist)], 'Assist');
           const viewScorerIndex = toViewIdx(replay.scorer);
@@ -3174,7 +3207,8 @@
       if (!s.spectator) recordOnlineTurn(s);
       fn('beginGuide')(replay.simBodies, replay.plans, 0);
       const rfx = deps.replayFx ?? state.replayFx;
-      P.startTurn(replay.simBodies, replay.plans, rfx?.super, rfx?.launch);
+      rfx?.seedTouch?.(replay.simBodies);
+      startPresentedTurn(P, replay.simBodies, replay.plans, rfx?.super, rfx?.launch);
     }
 
     // What the field shows: a goal celebration keeps the field; a playing replay shows its simulation;
