@@ -571,7 +571,7 @@
     svg.setAttribute('aria-label', `Fanfare in ${parsed.scale}: ${notes.map(n => n.isRest ? 'rest' : n.name).join(', ')}`);
     return svg;
   }
-  function tradingCard(item, { firstOpen = false } = {}) {
+  function tradingCard(item, { firstOpen = false, playSound = true } = {}) {
     const card = document.createElement('article');
     card.className = 'trading-card';
     card.dataset.finish = item.model.grade;
@@ -614,8 +614,7 @@
       const layer = document.createElement('i'); layer.className = 'coin-edge';
       layer.style.setProperty('--depth', ((i + .5) / COIN_LAYERS - .5).toFixed(3)); ubuArt.append(layer);
     }
-    // Replay the finish whenever a card opens. The pack jingle and score callouts
-    // still belong to the first discovery.
+    // Replay the finish and its sound on every opening. Score callouts stay first-only.
     const materialUbu = isMaterialItem(item);
     const reveal = materialUbu && ubuRender.reveal(item.model, card, cardEffects);
     ubuArt.append(reveal?.svg || ubuRender(item.model, 'oomark', card, cardEffects), ubuRender.back(item.model, cardEffects));
@@ -724,7 +723,9 @@
     if (chargedUbu) art.append(createPackScene.makeElectricArcs('card-art-charge-fx'));
     if (materialUbu && !reveal) art.append(makeMaterialSparkles('card-art-material-fx', 4));
     if (reveal) card.classList.add('has-material-reveal');
-    if (firstOpen) sound('playPack', 'reveal', { charged: chargedUbu, material: materialUbu, textures: reveal?.textures });
+    if (playSound && (firstOpen || materialUbu)) {
+      window.ubuAudio?.playPack('reveal', { charged: chargedUbu, material: materialUbu, textures: reveal?.textures });
+    }
     let abilityEl = null;
     if (abilityRes) {
       abilityEl = document.createElement('div'); abilityEl.className = 'card-ability';
@@ -924,7 +925,7 @@
     updateRevealLights(index);
     const cardStage = $('card-stage');
     cardStage.classList.remove('panning');
-    cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed }));
+    cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed, playSound: onMintShot() }));
     const fav = $('reveal-fav');
     const serialNum = item.result.certificate?.serial || '';
     if (fav) {

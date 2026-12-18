@@ -1965,7 +1965,7 @@
     {
       id: 'material-reveals',
       title: '10. Material Reveals',
-      summary: 'Choose a part to preview the card animation and its first pack reveal sound.',
+      summary: 'Choose a part to preview the animation and sound that play each time you open a material card.',
       items: finishes.map(([key, title, visual]) => ({
         id: 'reveal-' + key, title, visual,
         when: 'Ubu Mint and Collection · Every card opening',

@@ -39,10 +39,10 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
   geometry.
 - `web/effects.html` (`EFFECT_GROUPS` in `web/effects.js`) includes **`9. Stage & Mint`** covering
   `castTo` scatter & return, Choose Team `skateLineup` arrival & departure, and Ubu Mint spotlight
-  reveal & scamper. **`10. Material Reveals`** previews all 32 card animations and their
-  first pack reveal sounds. The animation replays each time a trading card opens, including
-  revisiting a pack card or browsing the collection in Card view. The pack jingle and score
-  callouts play only on first discovery. Open
+  reveal & scamper. **`10. Material Reveals`** previews all 32 card animations and sounds.
+  Each material card replays its animation and sound when opened, including when revisiting
+  a pack card or browsing the collection in Card view. Score callouts appear only on first
+  discovery. Open
   `/effects?reveal=kintsugi` to compare placement on the body, eyes, irises, pupils and mouth.
   A single reveal runs for 920 ms, with each additional distinct supported finish starting
   160 ms later. Swiping never waits on an effect. Reduced motion shows the finished artwork.
