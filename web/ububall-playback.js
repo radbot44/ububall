@@ -1168,6 +1168,7 @@
       if (!active) { state.lastTime = 0; state.accumulator = 0; postGoalState.steps = 0; }
       const fx = state.fieldEffects || {};
       const hadEffects = fx.particles?.length || fx.fireworks?.length || fx.trails?.some?.(trail => trail.length) || fx.shockwaves?.length || fx.goalCall || fx.fireWarp || fx.koWarp ||
+        fx.materialEmitters?.some(e => e.wake?.points.length || e.wake?.hits.length) ||
         fx.ripples?.length || fx.pings?.length || fx.popups?.length || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp ||
         fx.kickoffGlow || fx.goalSweep || (fx.danger?.[0] > .02) || (fx.danger?.[1] > .02);
       const { simDelta, handledReplay } = stepFrameEffects({ state, actions: deps, ububallMatch, delta, active });

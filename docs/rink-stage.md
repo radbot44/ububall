@@ -46,6 +46,22 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
   `/effects?reveal=kintsugi` to compare placement on the body, eyes, irises, pupils and mouth.
   A single reveal runs for 920 ms, with each additional distinct supported finish starting
   160 ms later. Swiping never waits on an effect. Reduced motion shows the finished artwork.
+- **`11. Material Trails`** has six mixed lineups. Open `/effects?trail=mixed` for Lava,
+  Circuitry, Liquid, Kintsugi and Starfield. Use `/effects?trail=metallic&mode=mixed` for
+  Metallic, Glossy, Iridescent, Crystalline and Pearlescent, or `/effects?trail=marble&mode=mixed`
+  for Marble, Velvet, Frosted, Terrazzo and Crackle. Open `/effects?trail=holographic&mode=mixed`
+  for Holographic, Woodgrain, Plush, Lacquered and Damascus, or `/effects?trail=opalescent&mode=mixed`
+  for Opalescent, Satin, Leather, Denim and Carbon Fiber. Open `/effects?trail=hammered-metal&mode=mixed`
+  for Hammered Metal, Granite, Sandstone, Obsidian, Bubbled and a Mosaic skater with
+  Quartz pupils. Try `/effects?trail=liquid` for a solo
+  run or `/effects?trail=liquid&mode=compare` for matching runs with the original particles
+  and the new trail. Use `/effects?trail=liquid&mode=colors` to compare two palette colors
+  on the same part with matching movement and trail shapes. The skaters use neutral stats
+  in solo and comparison runs. Each trail takes a subtle tint from the part carrying its
+  material. If that finish repeats, the tint uses the mean of those parts' RGB colors.
+  `web/ububall-material-trails.js` draws the same short paths under players and the ball
+  in WebGL and Canvas for all 32 finishes. Different finishes on one ubu share a path.
+  Reduced motion suppresses material trails and impact effects.
 
 ## Decisions (owner, 2026-11-11)
 

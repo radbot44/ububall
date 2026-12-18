@@ -93,9 +93,9 @@ body.effects-page {
 
 .effects-stage-area.is-portrait {
   aspect-ratio: 600 / 1000;
-  max-height: 62vh;
+  flex-shrink: 0;
   margin: 0 auto;
-  width: auto;
+  width: min(100%, 37.2dvh);
 }
 
 .effects-stage-area .rink-stage {
@@ -149,13 +149,17 @@ body.effects-page {
 }
 #fx-material-reveal > svg { width: 78cqmin; height: 78cqmin; overflow: visible; }
 .catalog-subtitle a { color: #ffbe88; }
-#reveal-picker:not([hidden]) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-#reveal-picker strong { margin-right: auto; font-size: 15px; }
-#reveal-picker select {
+:is(#reveal-picker, #trail-picker):not([hidden]) { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+:is(#reveal-picker, #trail-picker) strong { margin-right: auto; font-size: 15px; }
+#trail-caption { width: 100%; color: #b9c3d5; font-size: 13px; }
+#trail-colors:not([hidden]) { width: 100%; display: flex; gap: 6px; }
+#trail-picker #trail-colors select { flex: 1; min-width: 0; }
+#trail-picker #trail-colors select:not(#trail-part) { border-left: 8px solid var(--swatch); }
+:is(#reveal-picker, #trail-picker) select {
   color: #f2efe9; font: inherit; font-size: 13px; background: #20232a;
   border: 1px solid #424853; border-radius: 8px; padding: 8px;
 }
-.effects-stage-card:has(#reveal-picker:not([hidden])) :is(.scoreboard, .effects-meters, .picker-grid, .voice-bar, #btn-launch-plan, .stage-telemetry) {
+.effects-stage-card:has(:is(#reveal-picker, #trail-picker):not([hidden])) :is(.scoreboard, .effects-meters, .picker-grid, .voice-bar, #btn-launch-plan, .stage-telemetry) {
   display: none;
 }
 .fx-pack-preview {
@@ -175,6 +179,8 @@ body.effects-page {
   width: 100%;
   height: 100%;
 }
+
+.effects-stage-area.is-portrait .rink-wrap { position: absolute; }
 
 .effects-stage-area #rink,
 .effects-stage-area .field-badges {
@@ -674,8 +680,8 @@ body.effects-page {
 }
 @media (max-width: 540px) {
   .effects-shell { width: calc(100% - 16px); margin-top: 8px; }
-  #reveal-picker strong { width: 100%; }
-  #reveal-picker select { flex: 1; min-width: 0; }
+  :is(#reveal-picker, #trail-picker) strong { width: 100%; }
+  :is(#reveal-picker, #trail-picker) select { flex: 1; min-width: 0; }
   .color-pair { flex-wrap: wrap; }
   .effect-cards { grid-template-columns: minmax(0, 1fr); }
 }

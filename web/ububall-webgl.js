@@ -2290,17 +2290,19 @@ void main() {
       pushVert(x2, y2, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
     }
 
-    function fillQuad(x0, y0, x1, y1, x2, y2, x3, y3, color, alpha = 1) {
+    // Optional second color interpolates along a strip from edge 0–3 to edge 1–2.
+    function fillQuad(x0, y0, x1, y1, x2, y2, x3, y3, color, alpha = 1, endColor = null) {
       if (alpha <= 0.001 || contextLost) return;
-      const [pr, pg, pb, pa] = premul(color, alpha);
+      const start = premul(color, alpha), end = endColor ? premul(endColor, alpha) : start;
+      const [pr, pg, pb, pa] = start;
       if (pa <= 0.001 && currentBlend !== 'add') return;
       ensureSpace(6);
       pushVert(x0, y0, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x1, y1, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
+      pushVert(x1, y1, 0, 0, end[0], end[1], end[2], end[3], 0, 0, 0, 0, currentClip, 0);
       pushVert(x3, y3, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
       pushVert(x3, y3, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x1, y1, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x2, y2, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
+      pushVert(x1, y1, 0, 0, end[0], end[1], end[2], end[3], 0, 0, 0, 0, currentClip, 0);
+      pushVert(x2, y2, 0, 0, end[0], end[1], end[2], end[3], 0, 0, 0, 0, currentClip, 0);
     }
 
     function dispose(releaseContext = false) {

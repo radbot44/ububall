@@ -70,6 +70,55 @@
     { id: 'background', label: 'Body' }, { id: 'eyes', label: 'Eyes' }, { id: 'irises', label: 'Iris' },
     { id: 'pupils', label: 'Pupil' }, { id: 'mouth', label: 'Mouth' }
   ];
+  const trailFinishes = [
+    ['lava', 'Lava', 'Orange fissures cool into dark crust as embers peel away.'],
+    ['circuitry', 'Circuitry', 'Light pulses along branching green traces and jumps between terminals.'],
+    ['liquid', 'Liquid', 'A blue stream stretches into filaments that break into droplets.'],
+    ['kintsugi', 'Kintsugi', 'Gold seams join dark ceramic pieces. Flecks break away from the edges.'],
+    ['starfield', 'Starfield', 'Stars twinkle in a violet nebula. A comet crosses the constellations.'],
+    ['metallic', 'Metallic', 'Bright silver sparks skip across the ice beside two burnished skate marks.'],
+    ['glossy', 'Glossy', 'A strip of white light slides across a tapered glassy reflection.'],
+    ['iridescent', 'Iridescent', 'Bands of rainbow color shift and fold with the skater’s spin.'],
+    ['crystalline', 'Crystalline', 'Blue crystals grow along the path, then break apart into spinning shards.'],
+    ['pearlescent', 'Pearlescent', 'A strand of pink and cream pearls unwinds as smaller beads drift away.'],
+    ['marble', 'Marble', 'Cloudy white stone curls around fine slate veins that split and rejoin.'],
+    ['velvet', 'Velvet', 'Soft tufts catch the light as spin brushes the fibers in a new direction.'],
+    ['frosted', 'Frosted', 'Blue-white frost branches across the ice, then melts into tiny snowflakes.'],
+    ['terrazzo', 'Terrazzo', 'Bright stone flecks tumble loose from a pale strip of terrazzo.'],
+    ['crackle', 'Crackle', 'A flash of amber light races through a network of hairline fractures.'],
+    ['holographic', 'Holographic', 'Rainbow facets flash as the film splits into cyan and pink reflections.'],
+    ['woodgrain', 'Woodgrain', 'Warm grain lines curl around knots and shed thin splinters.'],
+    ['plush', 'Plush', 'Fluffy tufts spring apart and drift away as the skater turns.'],
+    ['lacquered', 'Lacquered', 'Light runs along a wet brushstroke as droplets fly from the edges.'],
+    ['damascus', 'Damascus', 'Ripples of silver catch the light across folded layers of dark steel.'],
+    ['opalescent', 'Opalescent', 'Flashes of pink, mint and blue drift through a milky cloud.'],
+    ['satin', 'Satin', 'A soft highlight rolls across a twisting ribbon of satin.'],
+    ['leather', 'Leather', 'Twin lines of stitching come loose along a warm leather strip.'],
+    ['denim', 'Denim', 'Diagonal blue twill unravels into curling threads.'],
+    ['carbon-fiber', 'Carbon Fiber', 'Light sweeps over woven graphite as the strips break into angular fragments.'],
+    ['hammered-metal', 'Hammered Metal', 'Light ripples across hammer marks. Impacts send out a bright ring and hot sparks.'],
+    ['granite', 'Granite', 'A speckled ridge crumbles into rough stones with glints of mica.'],
+    ['sandstone', 'Sandstone', 'Fine layers of ochre and gold drift apart in a spray of sand.'],
+    ['obsidian', 'Obsidian', 'Violet light catches the curved edges of overlapping blades of black glass.'],
+    ['bubbled', 'Bubbled', 'Bubbles swell, float clear of the ice and pop into flecks of foam.'],
+    ['mosaic', 'Mosaic', 'Rows of glazed tiles peel away from the grout and tumble loose.'],
+    ['quartz', 'Quartz', 'Clusters of rose quartz sprout along the trail and flash at the tips.']
+  ];
+  const trailSets = [
+    { label: 'Lava & Starfield', keys: ['lava', 'circuitry', 'liquid', 'kintsugi', 'starfield'] },
+    { label: 'Metallic & Pearl', keys: ['metallic', 'glossy', 'iridescent', 'crystalline', 'pearlescent'] },
+    { label: 'Marble & Crackle', keys: ['marble', 'velvet', 'frosted', 'terrazzo', 'crackle'] },
+    { label: 'Holo & Damascus', keys: ['holographic', 'woodgrain', 'plush', 'lacquered', 'damascus'] },
+    { label: 'Opal & Carbon', keys: ['opalescent', 'satin', 'leather', 'denim', 'carbon-fiber'] },
+    { label: 'Metal & Quartz', keys: ['hammered-metal', 'granite', 'sandstone', 'obsidian', 'bubbled', 'mosaic', 'quartz'] }
+  ].map(({ label, keys }) => ({
+    // The sixth skater combines two finishes. Smaller sets reuse two of the solo finishes.
+    label, bodies: [...keys.slice(0, 5), keys[5] || keys[3]], pupils: keys[6] || keys[0]
+  }));
+  const trailModes = [
+    { id: 'solo', label: 'Solo' }, { id: 'compare', label: 'Before / after' },
+    { id: 'colors', label: 'Compare colors' }, { id: 'mixed', label: 'Mixed rink' }
+  ];
   const EFFECT_GROUPS = [
     {
       id: 'start',
@@ -629,17 +678,18 @@
           id: 'material-particles',
           title: 'Rare DNA Material Trail Particles (32 Finishes)',
           when: 'Skaters with rare DNA material attributes move above 25 px/s (`MATERIAL_STYLES` emitter).',
-          visual: 'Emits `spark`, `bubble`, `shard`, `dust`, `chip`, or `streak` particles (including rainbow shimmers) matching the Material picker.',
+          visual: 'Use the Material picker to skate with a finish. See Material Trails for solo runs and comparisons.',
           variants: [
             { id: 'selected', label: 'Selected Material Picker' },
-            { id: 'all-shapes', label: 'All 6 Shapes Showcase' }
+            { id: 'all-shapes', label: 'Original 6 shapes' }
           ],
           duration: 3.0,
           run: (ctx, variant = 'selected') => {
             ctx.resetStage({ phase: 'play', mode: 'standard' });
             if (variant === 'all-shapes') {
-              const showcase = ['iridescent', 'opalescent', 'holographic', 'sandstone', 'mosaic', 'kintsugi'];
-              showcase.forEach((mat, i) => ctx.setSkaterMaterial(i, mat));
+              const showcase = ['hammered-metal', 'opalescent', 'quartz', 'sandstone', 'mosaic', 'denim'];
+              showcase.forEach((mat, i) => ctx.setSkaterMaterial(i, mat, {}));
+              ctx.fx.materialEmitters = createMaterialEmitters(ctx.entries, MATERIAL_STYLES, 'all');
             } else {
               const mat = ctx.getSelectedMaterial() || 'iridescent';
               for (let i = 0; i < 6; i++) ctx.setSkaterMaterial(i, i === 0 ? mat : (i === 3 ? 'lava' : mat));
@@ -1979,6 +2029,17 @@
           ctx.runMaterialReveal(key, part);
         }
       }))
+    },
+    {
+      id: 'material-trails',
+      title: '11. Material Trails',
+      summary: 'Try all 32 finishes, compare colors on the same part or watch six skaters share the mixed rink.',
+      items: trailFinishes.map(([key, title, visual]) => ({
+        id: 'trail-' + key, title, visual, variants: trailModes,
+        when: 'Skating · Turns and impacts',
+        duration: 2.85,
+        run: (ctx, mode) => ctx.runMaterialTrail(key, mode)
+      }))
     }
   ];
 
@@ -2130,12 +2191,20 @@
       updateVoiceReadout();
     }
 
-    function setSkaterMaterial(index, materialKey) {
+    function setSkaterMaterial(index, materialKey, preview = null) {
       const entry = view.entries[index];
       if (!entry) return;
-      const base = entry.baseModel;
+      const base = preview?.compare && index === 1 ? view.entries[0].baseModel : entry.baseModel;
       const clonedAttrs = structuredClone(base.attributes);
-      clonedAttrs.background.texture = materialKey || null;
+      if (preview) {
+        for (const attr of Object.values(clonedAttrs)) attr.texture = null;
+        if (preview.combo) clonedAttrs.pupils.texture = preview.combo;
+      }
+      if (preview?.colors && index < 2) {
+        const color = Number($(index ? 'trail-second' : 'trail-first').value);
+        const [name, hex] = ubu.PALETTE[color];
+        Object.assign(clonedAttrs[$('trail-part').value], { texture: materialKey, color, name, hex });
+      } else clonedAttrs.background.texture = materialKey || null;
       // Setting dna: null ensures ubuRender.sprite hashes the updated material attributes.
       entry.model = { ...base, dna: null, attributes: clonedAttrs };
       fx.materialEmitters = createMaterialEmitters(view.entries, MATERIAL_STYLES);
@@ -2365,6 +2434,7 @@
       materialPreview = null;
       $('fx-material-reveal').replaceChildren();
       $('reveal-picker').hidden = true;
+      $('trail-picker').hidden = true;
       $('btn-replay').textContent = 'Play scenario';
       $('fx-mint-packs').replaceChildren();
       const fxMint = $('fx-mint');
@@ -2807,7 +2877,65 @@
       }
     }
 
-    function resetStage({ phase: nextPhase = 'plan', mode = 'standard', glow = 0 } = {}) {
+    function runMaterialTrail(key, mode) {
+      const colors = mode === 'colors', compare = mode === 'compare' || colors, mixed = mode === 'mixed';
+      const lineup = trailSets.find(set => set.bodies.includes(key) || set.pupils === key);
+      const keys = mixed ? lineup.bodies : [key, compare ? key : null];
+      resetStage({ phase: 'play', trail: { keys, compare, mixed, colors, pupils: mixed && lineup.pupils } });
+      if (mixed) {
+        for (let i = 0; i < 6; i++) {
+          const dir = i < 3 ? 1 : -1, row = i % 3;
+          place(i, dir > 0 ? 148 : 852, 150 + row * 147, {
+            vx: dir * (590 - 35 * row), vy: (1 - row) * 105, omega: dir * (row === 1 ? 4 : -4)
+          });
+        }
+      } else {
+        // Keep the other skaters clear of the comparison lanes.
+        for (let i = 2; i < 6; i++) place(i, i < 4 ? 134 : 866, i % 2 ? 492 : 108);
+        if (!compare) place(1, 500, 492);
+        place(6, 500, 96);
+        const glide = { vx: 720, vy: -128, omega: 7 };
+        place(0, 145, compare ? 215 : 300, glide);
+        if (compare) {
+          place(1, 145, 439, glide);
+          // Keep the geometry identical so color is the only difference between lanes.
+          if (colors) fx.materialEmitters[1].wake.seed = fx.materialEmitters[0].wake.seed;
+          else fx.materialEmitters = createMaterialEmitters(view.entries, MATERIAL_STYLES, 0);
+        }
+      }
+      $('trail-picker').hidden = false;
+      $('trail-colors').hidden = !colors;
+      if (colors) {
+        for (const picker of [$('trail-first'), $('trail-second')])
+          picker.style.setProperty('--swatch', ubu.PALETTE[Number(picker.value)][1]);
+      }
+      $('trail-finish').hidden = mixed;
+      $('trail-finish').value = key;
+      $('trail-set').hidden = !mixed;
+      $('trail-set').value = lineup.bodies[0];
+      $('trail-mode').value = mode;
+      updateTrailCaption();
+    }
+
+    function updateTrailCaption() {
+      if (activeVariant === 'colors') {
+        const a = $('trail-first').selectedOptions[0].text, b = $('trail-second').selectedOptions[0].text;
+        $('trail-caption').textContent = view.portrait ? `${a} left · ${b} right` : `${a} above · ${b} below`;
+        return;
+      }
+      if (activeVariant === 'mixed') {
+        const [first, second] = view.portrait ? ['Bottom', 'Top'] : ['Left', 'Right'];
+        const { bodies, pupils } = trailSets[$('trail-set').selectedIndex];
+        const name = id => trailFinishes.find(([key]) => key === id)[1];
+        const names = bodies.map(name);
+        $('trail-caption').textContent = `${first} · ${names.slice(0, 3).join(', ')}. ${second} · ${names.slice(3).join(', ')} with ${name(pupils)} pupils.`;
+        return;
+      }
+      $('trail-caption').textContent = activeVariant === 'compare'
+        ? (view.portrait ? 'Original left · New right' : 'Original above · New below') : activeDemo.visual;
+    }
+
+    function resetStage({ phase: nextPhase = 'plan', mode = 'standard', glow = 0, trail = null } = {}) {
       draggingPlan = false;
       dragMoved = false;
       dragStartPt = null;
@@ -2839,13 +2967,15 @@
 
       // Restore clean materials unless overridden by scenario
       view.entries.forEach((entry, i) => {
-        setSkaterMaterial(i, i === 0 ? selectedMaterial : null);
+        if (trail) setSkaterMaterial(i, trail.keys[i], { compare: trail.compare, colors: trail.colors, combo: i === 5 && trail.pupils });
+        else setSkaterMaterial(i, i === 0 ? selectedMaterial : null);
       });
 
       const fresh = P.kickoff();
       fresh.slice(0, 6).forEach((b, i) => {
         const entry = view.entries[i];
-        stats[i] = { ...entry.model.stats };
+        // Neutral stats keep the comparison lanes aligned across random rosters.
+        stats[i] = trail && !trail.mixed ? {} : { ...entry.model.stats };
         ububallMatch.applyStats(P, b, stats[i], view.rules);
         b.name = entry.model.parts.fullName;
         b.voice = entry.model.voice;
@@ -3102,6 +3232,7 @@
       runStageLineup,
       runStageMint,
       runMaterialReveal,
+      runMaterialTrail,
       runStageBracket,
       after: (sec, fn) => timedCallbacks.push({ at: sec, fn }),
       setPlanDriver: fn => { planDriver = typeof fn === 'function' ? fn : null; },
@@ -3122,7 +3253,7 @@
       }
     };
 
-    function runDemo(item, variant = item.variants?.[0]?.id) {
+    function runDemo(item, variant = item.variants?.[0]?.id, looping = false) {
       activeDemo = item;
       activeVariant = variant;
       paused = false;
@@ -3131,6 +3262,8 @@
         el.classList.toggle('is-active', el.dataset.effectId === item.id);
       }
       item.run(workbenchCtx, variant);
+      if (!looping && !$('trail-picker').hidden && matchMedia('(max-width: 1080px)').matches && $('trail-picker').getBoundingClientRect().top < 0)
+        $('trail-picker').scrollIntoView({ block: 'start', behavior: 'instant' });
       updateTelemetry();
       scheduleLoop();
     }
@@ -3290,7 +3423,8 @@
       matSelect.append(noneOpt);
       for (const [key, [shape]] of Object.entries(MATERIAL_STYLES)) {
         const label = key.replace(/(^|-)([a-z])/g, (_, sep, ch) => (sep ? ' ' : '') + ch.toUpperCase());
-        const opt = Object.assign(doc.createElement('option'), { value: key, textContent: `${label} (${shape})` });
+        const kind = trailFinishes.some(([id]) => id === key) ? 'trail' : shape;
+        const opt = Object.assign(doc.createElement('option'), { value: key, textContent: `${label} (${kind})` });
         if (key === selectedMaterial) opt.selected = true;
         matSelect.append(opt);
       }
@@ -3496,6 +3630,7 @@
     };
     $('btn-portrait').onclick = e => {
       view.portrait = !view.portrait;
+      if (!$('trail-picker').hidden) updateTrailCaption();
       e.currentTarget.setAttribute('aria-pressed', String(view.portrait));
       presenter.dirtyPrediction();
       draw();
@@ -3591,7 +3726,7 @@
         }
 
         if (autoLoop && activeDemo && scenarioElapsed >= (activeDemo.duration || 2.8)) {
-          runDemo(activeDemo, activeVariant);
+          runDemo(activeDemo, activeVariant, true);
         }
 
         draw();
@@ -3606,6 +3741,22 @@
 
     populatePickers();
     renderCatalog();
+    for (const set of trailSets) $('trail-set').add(new Option(set.label, set.bodies[0]));
+    for (const [key, title] of trailFinishes) $('trail-finish').add(new Option(title, key));
+    for (const mode of trailModes) $('trail-mode').add(new Option(mode.label, mode.id));
+    for (const part of revealParts) $('trail-part').add(new Option(part.label, part.id));
+    for (const [i, [name]] of ubu.PALETTE.entries()) {
+      $('trail-first').add(new Option(name, i));
+      $('trail-second').add(new Option(name, i));
+    }
+    $('trail-first').value = '27';
+    $('trail-second').value = '13';
+    $('trail-colors').onchange = () => previewTrail($('trail-finish').value, 'colors');
+    function previewTrail(key, mode) {
+      doc.querySelector(`[data-effect-id="trail-${key}"] [data-variant="${mode}"]`).click();
+    }
+    $('trail-set').onchange = () => previewTrail($('trail-set').value, 'mixed');
+    $('trail-finish').onchange = $('trail-mode').onchange = () => previewTrail($('trail-finish').value, $('trail-mode').value);
     for (const [key, title] of finishes) $('reveal-finish').add(new Option(title, key));
     $('reveal-finish').onchange = $('reveal-part').onchange = () => {
       const card = doc.querySelector('[data-effect-id="reveal-' + $('reveal-finish').value + '"]');
@@ -3614,12 +3765,19 @@
     rebuildSprites();
     resetStage({ phase: 'plan', mode: 'standard' });
     updateTelemetry();
-    const revealKey = new URLSearchParams(root.location.search).get('reveal');
+    const params = new URLSearchParams(root.location.search);
+    const revealKey = params.get('reveal'), trailKey = params.get('trail');
     const revealItem = EFFECT_GROUPS.find(group => group.id === 'material-reveals').items.find(item => item.id === 'reveal-' + revealKey);
     if (revealItem) {
       $('effect-search').value = 'Material Reveals';
       $('effect-search').dispatchEvent(new Event('input'));
       runDemo(revealItem);
+    } else if (trailKey === 'mixed' || trailFinishes.some(([key]) => key === trailKey)) {
+      $('effect-search').value = 'Material Trails';
+      $('effect-search').dispatchEvent(new Event('input'));
+      $('btn-loop').click();
+      const mode = trailKey === 'mixed' ? 'mixed' : trailModes.find(m => m.id === params.get('mode'))?.id || 'solo';
+      previewTrail(trailKey === 'mixed' ? 'lava' : trailKey, mode);
     }
 
     root.addEventListener?.('pagehide', () => presenter.dispose(), { once: true });

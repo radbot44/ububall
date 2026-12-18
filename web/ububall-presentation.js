@@ -10,6 +10,7 @@
   });
   const callText = (label, name) => label === 'OWN GOAL' ? 'Own goal!' : `${GOAL_WORDS[label] || label.replace(/!$/, '')} by ${name}!`;
 
+  const materialTrails = typeof require === 'function' ? require('./ububall-material-trails.js') : root.ububallMaterialTrails;
   const MATERIAL_STYLES = Object.freeze({
     metallic: ['spark', '#e1eaff'], glossy: ['bubble', '#ffffff'], iridescent: ['spark', 'rainbow'],
     crystalline: ['shard', '#a8eaff'], pearlescent: ['bubble', '#ffe5ed'], marble: ['dust', '#e5ddd1'],
@@ -67,16 +68,18 @@
     return `rgba(${r}, ${g}, ${bl}, ${alpha})`;
   }
 
-  function createMaterialEmitters(entries, stylesMap = MATERIAL_STYLES) {
-    return (entries || []).map(entry => {
+  function createMaterialEmitters(entries, stylesMap = MATERIAL_STYLES, originalIndex = -1) {
+    return (entries || []).map((entry, index) => {
       const seen = new Set(), styles = [];
-      for (const attribute of Object.values(entry?.model?.attributes || {})) {
+      const attributes = Object.values(entry?.model?.attributes || {});
+      for (const attribute of attributes) {
         const style = stylesMap[attribute.texture];
         if (!style || seen.has(attribute.texture)) continue;
         seen.add(attribute.texture);
-        styles.push({ shape: style[0], color: style[1] || attribute.hex });
+        styles.push({ key: attribute.texture, shape: style[0], color: style[1] || attribute.hex });
       }
-      return { styles, time: 0 };
+      const wake = originalIndex === 'all' || index === originalIndex ? null : materialTrails.create([...seen], index, attributes);
+      return { styles: wake ? styles.filter(s => !wake.materials.includes(s.key)) : styles, wake, time: 0 };
     });
   }
 
@@ -1900,6 +1903,7 @@
     function clearMotionEffects(fx = getEffects()) {
       const view = getView(), rinkWrap = getRinkWrap();
       fx.trails.forEach(trail => { trail.length = 0; });
+      for (const emitter of fx.materialEmitters) materialTrails.reset(emitter.wake);
       fx.particles.length = fx.fireworks.length = fx.shockwaves.length = 0;
       fx.skids.length = fx.skidState.length = fx.burns.length = fx.ripples.length = fx.pings.length = 0;
       fx.burnState.path = null;
@@ -2058,6 +2062,7 @@
         for (const point of trail) point.life -= dt;
         while (trail.length && trail[0].life <= 0) trail.shift();
       }
+      for (const emitter of fx.materialEmitters) materialTrails.advance(emitter.wake, dt);
       updateParticles(dt, fx.particles, fx.fireworks, fx.shockwaves, f => {
         gameAudio()?.playFirework?.({
           ring: Boolean(f.ring),
@@ -2121,6 +2126,10 @@
       if (isReducedMotion()) return;
       const fx = getEffects();
       const x = body.x + nx * body.radius, y = body.y + ny * body.radius;
+      if (body.team !== -1 && velocity >= 155) {
+        const index = body.playerIndex ?? getView().bodies.indexOf(body);
+        materialTrails.impact(fx.materialEmitters[index]?.wake, x, y, Math.atan2(ny, nx), velocity);
+      }
       if (wallType === 'post') {
         const k = shownRink(), side = x < k.cx ? 0 : 1, g = k.goals[side];
         const px = side ? k.right : k.left, py = y < g.mid ? g.top : g.bottom;
@@ -3652,13 +3661,18 @@
     function clearDiscontinuousTrails(before, trails = getEffects().trails) {
       getView().bodies.forEach((b, i) => {
         const trail = trails[i] ||= [];
-        if (before[i] && (before[i].x - b.x) ** 2 + (before[i].y - b.y) ** 2 > 1) trail.length = 0;
+        if (before[i] && (before[i].x - b.x) ** 2 + (before[i].y - b.y) ** 2 > 1) {
+          trail.length = 0;
+          materialTrails.reset(getEffects().materialEmitters[i]?.wake);
+        }
       });
     }
     function recordTrails(trails = getEffects().trails) {
       if (isReducedMotion()) return;
+      const emitters = getEffects().materialEmitters;
       getView().bodies.forEach((b, i) => {
         if (b.vx * b.vx + b.vy * b.vy < 625) return;
+        materialTrails.record(emitters[i]?.wake, b);
         const trail = trails[i] ||= [], previous = trail[trail.length - 1];
         if (!previous || (b.x - previous.x) ** 2 + (b.y - previous.y) ** 2 >= 25) {
           const duration = .24;
@@ -4299,6 +4313,13 @@
         ? ballObj.y + (skaterObj.y - ballObj.y) * ballObj.radius / distance
         : a.y + (b.y - a.y) * a.radius / distance;
       const normalAngle = Math.atan2(b.y - a.y, b.x - a.x);
+      if (effSpeed >= 155 && !isReducedMotion()) {
+        for (const body of [a, b]) {
+          if (body.team === -1) continue;
+          const index = body.playerIndex ?? view.bodies.indexOf(body);
+          materialTrails.impact(fx.materialEmitters[index]?.wake, x, y, normalAngle, effSpeed);
+        }
+      }
       const tangent = normalAngle + Math.PI / 2;
       const sparkStrength = Math.min(1.35, effSpeed / 600);
       if (!isBall || graze < 0.55) {
@@ -5791,6 +5812,11 @@
       // 5. Motion trails
       if (!bench?.flags.noTrails) {
         gpu.drawTrails(fx.trails, view.bodies, home, away, ballHeat, heatColor, !reduced);
+        if (!reduced) {
+          gpu.setClip(2);
+          materialTrails.draw(fx.materialEmitters, gpu);
+          gpu.setClip(0);
+        }
       }
 
       // 6. Turn guides (scene layer) & queue guide badges for post-refraction overlay
@@ -7256,7 +7282,12 @@
         drawPrediction(home, away);
         drawPredictedGoalGlow(home, away);
       }
-      if (!bench?.flags.noTrails) drawTrails(view.ctx, fx.trails, view.bodies, home, away, ballHeat);
+      if (!bench?.flags.noTrails) {
+        drawTrails(view.ctx, fx.trails, view.bodies, home, away, ballHeat);
+        if (!isReducedMotion() && fx.materialEmitters.some(e => e.wake)) {
+          inRink(() => materialTrails.draw(fx.materialEmitters, null, view.ctx));
+        }
+      }
       drawGuides(home, away, text, playback ? playback.guide : getGuide());
       fx.shockwaves.forEach(s => {
         const progress = 1 - Math.max(0, s.life / s.duration);

@@ -19,6 +19,18 @@
   <main id="effects-app" class="effects-shell">
     <aside class="effects-stage-column" aria-label="Live rink stage">
       <div class="effects-stage-card">
+        <div id="trail-picker" hidden>
+          <strong>Material trails</strong>
+          <select id="trail-finish" aria-label="Trail material"></select>
+          <select id="trail-set" aria-label="Mixed rink lineup" hidden></select>
+          <select id="trail-mode" aria-label="Trail preview"></select>
+          <div id="trail-colors" hidden>
+            <select id="trail-part" aria-label="Part carrying the material"></select>
+            <select id="trail-first" aria-label="First skater color"></select>
+            <select id="trail-second" aria-label="Second skater color"></select>
+          </div>
+          <span id="trail-caption"></span>
+        </div>
         <div id="reveal-picker" hidden>
           <strong>Card reveal</strong>
           <select id="reveal-finish" aria-label="Card material"></select>
@@ -170,7 +182,7 @@
         <div class="catalog-heading">
           <div>
             <h1>Effects Demo</h1>
-            <p class="catalog-subtitle">Preview match effects, sounds and stage choreography. Try all 32 <a href="?reveal=leather">material reveals</a> and hear each card’s sound on opening.</p>
+            <p class="catalog-subtitle">Skate with <a href="?trail=hammered-metal&amp;mode=mixed">seven new trails</a>, <a href="?trail=quartz&amp;mode=colors">compare trail colors</a> or preview all 32 <a href="?reveal=bubbled">card reveals</a> with sound.</p>
           </div>
           <input id="effect-search" class="catalog-search" type="search" placeholder="Filter effects, supers, or sounds..." aria-label="Filter effects or sounds">
         </div>
@@ -191,6 +203,7 @@
   <script src="ububall-physics.js"></script>
   <script src="ububall-replay.js"></script>
   <script src="ububall-webgl.js"></script>
+  <script src="ububall-material-trails.js"></script>
   <script src="ububall-presentation.js"></script>
   <script src="pack-scene.js"></script>
   <script src="game-ui.js"></script>
