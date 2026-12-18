@@ -231,7 +231,7 @@ function getSatinData() {
     const d = `M0 ${fmt2(y)}q12-.65 24 0t24 0`;
     if (i % 2) white[hi] += d; else black[hi] += d;
   }
-  return (cachedSatinData = { white, black, opacities: [.018, .031] });
+  return (cachedSatinData = { white, black, opacities: [.055, .085] });
 }
 
 let cachedCarbonData = null;
@@ -255,50 +255,45 @@ function getCarbonData() {
   return (cachedCarbonData = { boxHoriz, boxVert, hWhite, hBlack, vWhite, vBlack });
 }
 
+// Trace one edge forward and the other back to close a tapered band.
+function bandPath(a, b, start, end) {
+  return 'M' + a.slice(start, end).concat(b.slice(start, end).reverse()).join('L') + 'Z';
+}
+
 let cachedMarbleData = null;
 function getMarbleData(isUbu = false) {
   if (!cachedMarbleData) {
     const roll = makeRng();
-    const make = () => ({ halos: ['', ''], cores: ['', ''], fine: '', branches: ['', ''] });
+    const make = () => ({ veins: '', branches: '' });
     const ubuSet = make(), cardSet = make();
-    for (let vein = 0; vein < 17; vein++) {
-      let x = -230 + vein * 80, dCard = `M${x} -180`, dUbu = '';
-      let minX = x, maxX = x;
-      const points = [];
-      for (let y = -120; y <= 540; y += 60) {
-        const prevX = x, prevY = y - 60;
-        const next = x + (roll() - .48) * 140;
-        const seg = `C${fmt(prevX + 28)} ${prevY + 20} ${fmt(next - 24)} ${y - 20} ${fmt(next)} ${y}`;
-        dCard += seg;
-        const sMinX = Math.min(prevX, prevX + 28, next - 24, next), sMaxX = Math.max(prevX, prevX + 28, next - 24, next);
-        if (hitsUbuDisc(sMinX, prevY, sMaxX, y, 204)) {
-          dUbu += (dUbu ? '' : `M${fmt(prevX)} ${prevY}`) + seg;
+    for (let vein = -7; vein <= 7; vein++) {
+      const edge = [], core = [];
+      const phase = roll() * Math.PI * 2;
+      let first = Infinity, last = 0;
+      for (let y = -180; y <= 540; y += 5) {
+        const x = 150 + vein * 88 + .42 * (y - 180) + 23 * Math.sin(y / 49 + phase)
+          + 8 * Math.sin(y / 17 + phase * 2) + 3 * Math.sin(y / 6 + phase) + 4 * roll();
+        const w = 4.5 + 4.2 * Math.sin(y / 29 + phase) + roll() + roll();
+        // Keep a margin around the face for the displaced edges and soft mineral haze.
+        if (hitsUbuDisc(x, y, x + w, y, 220)) {
+          first = Math.min(first, edge.length - 1);
+          last = edge.length + 2;
         }
-        if (next < minX) minX = next;
-        if (next > maxX) maxX = next;
-        points.push([next, y]); x = next;
-      }
-      const haloW = 6 + roll() * 9, coreW = 1 + roll() * 2.2;
-      const hBucket = haloW < 10.5 ? 0 : 1, cBucket = coreW < 2.1 ? 0 : 1;
-      cardSet.halos[hBucket] += dCard;
-      cardSet.cores[cBucket] += dCard;
-      cardSet.fine += dCard;
-      if (dUbu) {
-        ubuSet.halos[hBucket] += dUbu;
-        ubuSet.cores[cBucket] += dUbu;
-        ubuSet.fine += dUbu;
-      }
-      for (let i = 1; i < points.length; i += 3) {
-        const [px, py] = points[i], direction = roll() < .5 ? -1 : 1;
-        const bw = .35 + roll() * .65;
-        const bBucket = bw < .68 ? 0 : 1;
-        const bd = `M${fmt(px)} ${py}q${direction * 35} -18 ${direction * 52} -52t${direction * 48} -65`;
-        cardSet.branches[bBucket] += bd;
-        const endX = px + direction * 100;
-        if (hitsUbuDisc(Math.min(px, endX), py - 117, Math.max(px, endX), py, 198)) {
-          ubuSet.branches[bBucket] += bd;
+        edge.push(fmt(x) + ' ' + y);
+        core.push(fmt(x + w) + ' ' + y);
+        if (roll() < .064) {
+          const side = roll() < .5 ? -1 : 1;
+          let bx = x, branch = 'M' + fmt(x) + ' ' + y;
+          for (let j = 1; j <= 13; j++) {
+            bx += side * (2 + 4 * roll()) + 5 * Math.sin(j + phase);
+            branch += 'L' + fmt(bx) + ' ' + fmt(y - j * 5 + 6 * roll());
+          }
+          cardSet.branches += branch;
+          if (hitsUbuDisc(Math.min(x, bx), y - 65, Math.max(x, bx), y, 212)) ubuSet.branches += branch;
         }
       }
+      cardSet.veins += bandPath(edge, core);
+      if (last) ubuSet.veins += bandPath(edge, core, first, last);
     }
     cachedMarbleData = { ubu: ubuSet, card: cardSet };
   }
@@ -580,7 +575,21 @@ function getPlushData() {
       paths[i % 3] += 'M' + fmt(x + dx) + ' ' + fmt(y + dy) + 'q' + fmt(-r) + ' ' + fmt(-r * 1.5) + ' ' + fmt(lean) + ' ' + fmt(-r * 2) + 'q' + fmt(r) + ' ' + fmt(-r * .4) + ' ' + fmt(r * .7) + ' ' + fmt(r);
     }
   }
-  return (cachedPlushData = { paths });
+  // Larger loops break up the fine fuzz. Repeat across the tile edges.
+  let curls = '';
+  for (let row = 0; row < 10; row++) for (let col = 0; col < 10; col++) {
+    const x = (col * 9.6 + (row % 2) * 4.8 + roll() * 6) % 96, y = row * 9.6 + roll() * 7;
+    const angle = roll() * Math.PI * 2, scale = .7 + roll() * .56;
+    const c = Math.cos(angle) * scale, s = Math.sin(angle) * scale;
+    const delta = (x, y) => fmt(x * c - y * s) + ' ' + fmt(x * s + y * c);
+    const loop = 'c' + delta(-5, -3) + ' ' + delta(-2, -10) + ' ' + delta(3, -7)
+      + 'q' + delta(5, -4) + ' ' + delta(6, 2);
+    for (const dx of [-96, 0, 96]) for (const dy of [-96, 0, 96]) {
+      if (x + dx < -16 || x + dx > 112 || y + dy < -16 || y + dy > 112) continue;
+      curls += 'M' + fmt(x + dx) + ' ' + fmt(y + dy) + loop;
+    }
+  }
+  return (cachedPlushData = { paths, curls });
 }
 
 let cachedSandstoneData = null;
@@ -627,7 +636,7 @@ function getTerrazzoData(isUbu = false) {
   if (!cachedTerrazzoData) {
     const roll = makeRng();
     const chipsUbu = ['', '', '', ''], chipsCard = ['', '', '', ''];
-    for (let i = 0; i < 440; i++) {
+    for (let i = 0; i < 528; i++) {
       const cx = -180 + roll() * 720, cy = -180 + roll() * 720;
       const radius = 2 + roll() * 8, count = 3 + Math.floor(roll() * 4);
       let d = '';
@@ -650,15 +659,16 @@ let cachedLeatherData = null;
 function getLeatherData() {
   if (cachedLeatherData) return cachedLeatherData;
   const roll = makeRng();
-  const corners = Array.from({ length: 24 }, () => Array.from({ length: 24 }, () => [(roll() - .5) * 2.8, (roll() - .5) * 2.8]));
+  const cols = 12, rows = 16;
+  const corners = Array.from({ length: rows }, () => Array.from({ length: cols }, () => [(roll() - .5) * 5, (roll() - .5) * 4]));
   const corner = (x, y) => {
-    const jitter = corners[(y + 24) % 24][(x + 24) % 24];
-    return [x * 4 + jitter[0], y * 4 + jitter[1]];
+    const jitter = corners[(y + rows) % rows][(x + cols) % cols];
+    return [x * (96 / cols) + jitter[0], y * (96 / rows) + jitter[1]];
   };
   const cells = ['', '', '', ''];
   let grainGlints = '';
-  for (let row = -1; row <= 24; row++) {
-    for (let col = -1; col <= 24; col++) {
+  for (let row = -1; row <= rows; row++) {
+    for (let col = -1; col <= cols; col++) {
       const points = [corner(col, row), corner(col + 1, row), corner(col + 1, row + 1), corner(col, row + 1)];
       const center = points.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
       const inset = points.map(p => p.map((v, i) => center[i] + (v - center[i]) * .9));
@@ -676,30 +686,40 @@ let cachedWoodgrainData = null;
 function getWoodgrainData(isUbu = false) {
   if (!cachedWoodgrainData) {
     const roll = makeRng();
-    const make = () => ({ fibersDark: ['', ''], fibersLight: ['', ''] });
+    // A second knot near the rim remains visible when the eyes cover the first.
+    const knots = [[140, 180, 1], [103, 66, .7]];
+    const drift = (x, y) => 9 * Math.sin(y / 59 + x * .035) + 2 * Math.sin(y / 21 + x * .04);
+    const make = () => ({ bands: '', fibers: '', knots: knots.map(([x, y, s]) => [x + drift(x, y), y, s * 1.85]) });
     const ubuSet = make(), cardSet = make();
-    for (let fiber = -28; fiber <= 100; fiber++) {
-      const baseX = fiber * 6 + roll() * 3;
-      let dCard = '', dUbu = '', penDown = false;
-      let prevX = 0, prevY = -180;
+    for (let fiber = -50; fiber <= 140; fiber++) {
+      const baseX = fiber * 4 + roll() * 2;
+      const band = [0, 4, 11, 16].includes(Math.abs(fiber) % 21);
+      const phase = roll() * Math.PI * 2;
+      const left = [], right = [];
+      let first = Infinity, last = 0;
       for (let y = -180; y <= 540; y += 8) {
-        const distance = baseX - 140;
-        const bend = Math.sign(distance) * 26 * Math.exp(-distance * distance / 1800 - (y - 180) ** 2 / 6500);
-        const x = baseX + bend + 3 * Math.sin(y / 65 + fiber * .16) + 1.2 * Math.sin(y / 19 + fiber);
-        dCard += (y === -180 ? 'M' : 'L') + fmt(x) + ' ' + y;
-        if (y > -180) {
-          if (hitsUbuDisc(Math.min(prevX, x), prevY, Math.max(prevX, x), y, 194)) {
-            if (!penDown) { dUbu += 'M' + fmt(prevX) + ' ' + prevY; penDown = true; }
-            dUbu += 'L' + fmt(x) + ' ' + y;
-          } else {
-            penDown = false;
-          }
+        let bend = 0;
+        for (const [kx, ky, scale] of knots) {
+          const dx = (baseX - kx) / scale, dy = (y - ky) / scale;
+          bend += Math.sign(dx) * 24 * scale * Math.exp(-dx * dx / 2050 - dy * dy / 5800);
         }
-        prevX = x; prevY = y;
+        const x = baseX + bend + drift(baseX, y) + roll() * .9;
+        // Keep a spare sample at either end so clipped bands close outside the disc.
+        if (hitsUbuDisc(x - 1, y, x + 11, y)) {
+          first = Math.min(first, left.length - 1);
+          last = left.length + 2;
+        }
+        left.push(fmt(x) + ' ' + y);
+        // The darker latewood tapers along the cut, with fine fibers running through it.
+        if (band) {
+          const width = 4.6 + 2.9 * Math.sin(y / 43 + phase) + 1.5 * Math.sin(y / 17 + phase) + roll();
+          right.push(fmt(x + width) + ' ' + y);
+        }
       }
-      roll(); roll();
-      if (fiber % 4) { cardSet.fibersDark[fiber % 2] += dCard; if (dUbu) ubuSet.fibersDark[fiber % 2] += dUbu; }
-      else { cardSet.fibersLight[fiber % 2] += dCard; if (dUbu) ubuSet.fibersLight[fiber % 2] += dUbu; }
+      const group = band ? 'bands' : 'fibers';
+      const path = (start, end) => 'M' + left.slice(start, end).concat(right.slice(start, end).reverse()).join('L') + (band ? 'Z' : '');
+      cardSet[group] += path();
+      if (last) ubuSet[group] += path(first, last);
     }
     cachedWoodgrainData = { ubu: ubuSet, card: cardSet };
   }
@@ -726,17 +746,24 @@ let cachedObsidianData = null;
 function getObsidianData(isUbu = false) {
   if (!cachedObsidianData) {
     const roll = makeRng();
-    let dShellsCard = '', dLipsCard = '', dShellsUbu = '', dLipsUbu = '';
+    const card = { shells: [], lips: '', glints: '' };
+    const ubu = { shells: [], lips: '', glints: '' };
     for (let row = -1; row < 5; row++) for (let col = -1; col < 5; col++) {
       const x = col * 150 + (roll() - .5) * 80, y = row * 145 + (roll() - .5) * 70;
       const w = 75 + roll() * 90, h = 55 + roll() * 85;
       const lip = 'M' + fmt(x - w) + ' ' + fmt(y) + 'C' + fmt(x - w * .4) + ' ' + fmt(y - h * .9) + ' ' + fmt(x + w * .35) + ' ' + fmt(y - h * .6) + ' ' + fmt(x + w) + ' ' + fmt(y + h * .2);
       const d = lip + 'Q' + fmt(x + w * .4) + ' ' + fmt(y + h * .85) + ' ' + fmt(x - w * .5) + ' ' + fmt(y + h) + 'Q' + fmt(x - w * .7) + ' ' + fmt(y + h * .25) + ' ' + fmt(x - w) + ' ' + fmt(y) + 'Z';
       const inUbu = hitsUbuDisc(x - w, y - h, x + w, y + h, 194);
-      dShellsCard += d; if (inUbu) dShellsUbu += d;
-      if ((row + col) % 3 === 0) { dLipsCard += lip; if (inUbu) dLipsUbu += lip; }
+      // A tapered reflection follows the fracture and fades into the glass.
+      const glint = lip + 'C' + fmt(x + w * .35) + ' ' + fmt(y - h * .49) + ' '
+        + fmt(x - w * .4) + ' ' + fmt(y - h * .76) + ' ' + fmt(x - w) + ' ' + fmt(y) + 'Z';
+      for (const field of inUbu ? [card, ubu] : [card]) {
+        field.shells.push(d);
+        field.lips += lip;
+        if ((row + col) % 3 === 0) field.glints += glint;
+      }
     }
-    cachedObsidianData = { ubu: { dShells: dShellsUbu, dLips: dLipsUbu }, card: { dShells: dShellsCard, dLips: dLipsCard } };
+    cachedObsidianData = { ubu, card };
   }
   return isUbu ? cachedObsidianData.ubu : cachedObsidianData.card;
 }
@@ -745,7 +772,7 @@ let cachedQuartzData = null;
 function getQuartzData(isUbu = false) {
   if (!cachedQuartzData) {
     const roll = makeRng();
-    const make = () => ({ dBody: '', dFace1: '', dFace2: '', dOutlines: '', dFractures: '', crystalTips: [] });
+    const make = () => ({ dBody: '', dFace1: '', dFace2: '', dFlank: '', dOutlines: '', dFractures: '', crystalTips: [] });
     const ubuSet = make(), cardSet = make();
     for (let i = 0; i < 85; i++) {
       const cx = -160 + roll() * 680, cy = -160 + roll() * 680, w = 10 + roll() * 20, h = 32 + roll() * 85;
@@ -764,14 +791,15 @@ function getQuartzData(isUbu = false) {
       const f1 = 'M' + pTop[0] + ' ' + pTop[1] + 'L' + pF1Mid[0] + ' ' + pF1Mid[1] + 'L' + pF1Bot[0] + ' ' + pF1Bot[1] + 'L' + pML[0] + ' ' + pML[1] + 'L' + pTL[0] + ' ' + pTL[1] + 'Z';
       roll();
       const f2 = 'M' + pTop[0] + ' ' + pTop[1] + 'L' + pF1Mid[0] + ' ' + pF1Mid[1] + 'L' + pTR[0] + ' ' + pTR[1] + 'Z';
+      const flank = 'M' + [pF1Mid, pTR, pMR, pBot, pF1Bot].map(p => p.join(' ')).join('L') + 'Z';
       const pOutBot = tf(-w, h * .3);
       const outl = 'M' + pOutBot[0] + ' ' + pOutBot[1] + 'L' + pTL[0] + ' ' + pTL[1] + 'L' + pTop[0] + ' ' + pTop[1];
       const frac = -h * .5 + roll() * h * .7;
       const f0 = tf(-w * .8, frac), f1p = tf(w * .1, frac - w * .3), f2p = tf(w * .8, frac + w * .2);
       const fracD = 'M' + f0[0] + ' ' + f0[1] + 'L' + f1p[0] + ' ' + f1p[1] + 'L' + f2p[0] + ' ' + f2p[1];
-      cardSet.dBody += body; cardSet.dFace1 += f1; cardSet.dFace2 += f2; cardSet.dOutlines += outl; cardSet.dFractures += fracD;
-      if (inUbu) {
-        ubuSet.dBody += body; ubuSet.dFace1 += f1; ubuSet.dFace2 += f2; ubuSet.dOutlines += outl; ubuSet.dFractures += fracD;
+      for (const set of inUbu ? [cardSet, ubuSet] : [cardSet]) {
+        set.dBody += body; set.dFace1 += f1; set.dFace2 += f2; set.dFlank += flank;
+        set.dOutlines += outl; set.dFractures += fracD;
       }
     }
     cachedQuartzData = { ubu: ubuSet, card: cardSet };
@@ -783,6 +811,21 @@ let cachedFrostedData = null;
 function getFrostedData(isUbu = false) {
   if (!cachedFrostedData) {
     const roll = makeRng();
+    // Grow six unequal arms around a junction, with finer needles on the tips.
+    let crystal = '', tips = '';
+    for (const [i, length] of [19, 14, 22, 17, 24, 13].entries()) {
+      const angle = i * Math.PI / 3, c = Math.cos(angle), s = Math.sin(angle);
+      const point = (x, y) => fmt(x * c - y * s) + ' ' + fmt(x * s + y * c);
+      crystal += 'M0 0L' + point(length, 0);
+      for (const side of [-1, 1]) {
+        for (const fraction of [.31, .61]) {
+          const x = length * fraction, w = length * (1 - fraction) * .56;
+          crystal += 'M' + point(x, 0) + 'L' + point(x + w * .64, side * w);
+          tips += 'M' + point(x + w * .32, side * w * .5) + 'L' + point(x + w * .92, side * w * .5);
+        }
+        tips += 'M' + point(length * .8, 0) + 'L' + point(length, side * 2.6);
+      }
+    }
     let branchesWhite = '', branchesBlue = '';
     for (let i = 0; i < 46; i++) {
       const px = roll() * 120, py = roll() * 120, length = 5 + roll() * 15;
@@ -791,10 +834,14 @@ function getFrostedData(isUbu = false) {
       const tf = (x, y) => [fmt(px + x * cos - y * sin), fmt(py + x * sin + y * cos)];
       const p0 = tf(0, 0), p1 = tf(0, -length);
       let d = 'M' + p0[0] + ' ' + p0[1] + 'L' + p1[0] + ' ' + p1[1];
-      for (let j = 1; j <= 5; j++) {
-        const yb = -length * j / 6, branch = length * (1 - j / 7) * .3;
-        const b0 = tf(0, yb), b1 = tf(branch, yb - branch), b2 = tf(-branch, yb - branch);
+      for (let j = 1; j <= 4; j++) {
+        const yb = -length * j / 5, branch = length * (1 - j / 6) * .42;
+        const b0 = tf(0, yb), b1 = tf(branch, yb - branch * .64), b2 = tf(-branch, yb - branch * .64);
         d += 'M' + b0[0] + ' ' + b0[1] + 'L' + b1[0] + ' ' + b1[1] + 'M' + b0[0] + ' ' + b0[1] + 'L' + b2[0] + ' ' + b2[1];
+        if (j <= 2) for (const side of [-1, 1]) {
+          const x = side * branch * .54;
+          d += 'M' + tf(x, yb - branch * .35).join(' ') + 'L' + tf(x, yb - branch * .93).join(' ');
+        }
       }
       roll(); roll();
       if (i % 4) branchesWhite += d;
@@ -813,8 +860,8 @@ function getFrostedData(isUbu = false) {
     ]);
     const sparklesUbu = sparklesCard.filter(([x, y, r]) => Math.hypot(x - 180, y - 180) - r <= 194);
     cachedFrostedData = {
-      ubu: { branchesWhite, branchesBlue, diamonds, sparkles: sparklesUbu },
-      card: { branchesWhite, branchesBlue, diamonds, sparkles: sparklesCard }
+      ubu: { branchesWhite, branchesBlue, diamonds, crystal, tips, sparkles: sparklesUbu },
+      card: { branchesWhite, branchesBlue, diamonds, crystal, tips, sparkles: sparklesCard }
     };
   }
   return isUbu ? cachedFrostedData.ubu : cachedFrostedData.card;
@@ -824,6 +871,9 @@ let cachedDenimData = null;
 function getDenimData() {
   if (cachedDenimData) return cachedDenimData;
   const roll = makeRng();
+  // Every fourth thread crosses the warp. Join those crossings under the fine yarn.
+  let ribs = '';
+  for (let y = -6; y <= 66; y += 8) ribs += 'M-4 ' + (y + 4) + 'l40 -40';
   let weft0 = '', weft1 = '';
   let dark0 = '', dark1 = '';
   let light0 = '', light1 = '';
@@ -842,7 +892,7 @@ function getDenimData() {
       }
     }
   }
-  return (cachedDenimData = { weft0, weft1, dark0, dark1, light0, light1 });
+  return (cachedDenimData = { ribs, weft0, weft1, dark0, dark1, light0, light1 });
 }
 
 let cachedHammeredDentPaths = null;
@@ -898,11 +948,17 @@ function getStarfieldData(isUbu = false) {
       if (i % 4) { starsWhiteCard += d; if (inUbu) starsWhiteUbu += d; }
       else { starsBlueCard += d; if (inUbu) starsBlueUbu += d; }
       if (r > .65) {
-        const g = [Number(x.toFixed(1)), Number(y.toFixed(1)), Number((r * 3).toFixed(1))];
+        const g = [Number(x.toFixed(1)), Number(y.toFixed(1)), Number((r * 6).toFixed(1))];
         glintsCard.push(g);
         if (inUbu) glintsUbu.push(g);
       }
     }
+    // Fill sparse patches near the eye discs while retaining the original distant stars.
+    const central = [[99, 102, 6], [124, 89, 4], [172, 135, 7], [194, 113, 4],
+      [235, 92, 7], [273, 131, 5], [289, 155, 7], [203, 165, 4], [168, 198, 5],
+      [87, 154, 7], [99, 222, 4], [134, 237, 7], [177, 263, 6], [241, 235, 5], [269, 213, 7]];
+    glintsUbu.push(...central);
+    glintsCard.push(...central);
     cachedStarfieldData = {
       ubu: { nebulae: nebulaeUbu, dustEllipses: dustUbu, starsWhite: starsWhiteUbu, starsBlue: starsBlueUbu, glints: glintsUbu },
       card: { nebulae: nebulaeCard, dustEllipses: dustCard, starsWhite: starsWhiteCard, starsBlue: starsBlueCard, glints: glintsCard }

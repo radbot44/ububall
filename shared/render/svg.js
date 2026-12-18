@@ -104,8 +104,10 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
     for (const shape of shapes[role]) clip.append(shape.cloneNode(true));
     defs.append(clip);
     const designed = DESIGNED.has(attribute.texture);
+    const detail = role === 'irises' || role === 'pupils' ? { circles: shapes[role] }
+      : role === 'mouth' ? { mouth: m.mouth } : undefined;
     const fill = designed
-      ? material(defs, attribute, prefix + '-' + role + '-texture', effects)
+      ? material(defs, attribute, prefix + '-' + role + '-texture', effects, detail)
       : (matteFill ||= material(defs, { texture: 'matte', angle: 0 }, prefix + '-matte', effects));
     const fillBox = shapeBounds(shapes[role], 2);
     face.append(svgNode('rect', { ...fillBox, fill, 'clip-path': `url(#${clipId})` }));
@@ -446,7 +448,7 @@ function renderCardMaterials(m, effects = null) {
       layerEffects = [];
       layerEffects.idle = effects.idle;
     }
-    const fill = material(defs, { ...mat, angle: (mat.angle ?? 45) - angle }, patId, layerEffects, 240, 160);
+    const fill = material(defs, { ...mat, angle: (mat.angle ?? 45) - angle }, patId, layerEffects, { cx: 240, cy: 160 });
 
     const group = svgNode('g', {
       transform: `rotate(${angle} 240 160)`

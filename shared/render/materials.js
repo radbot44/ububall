@@ -142,7 +142,7 @@ function sparkleStarPath(x, y, r) {
   return `M${fmt(x - r)} ${fmt(y)}l${fmt2(r * .8)} ${fmt2(-r * .2)}l${fmt2(r * .2)} ${fmt2(-r)}l${fmt2(r * .2)} ${fmt2(r)}l${fmt2(r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .2)} ${fmt2(r)}l${fmt2(-r * .2)} ${fmt2(-r)}Z`;
 }
 
-function material(defs, attribute, id, effects, cx = 180, cy = 180) {
+function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth } = {}) {
   const isUbu = cx === 180 && cy === 180;
   // Ubu faces clip strictly inside r=176 around (180, 180) at every rotation angle; keep full
   // 720x720 bounds only for landscape card stripes (cx=240, cy=160).
@@ -154,33 +154,74 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
   const pattern = svgNode('pattern', { id, patternUnits: 'userSpaceOnUse', x: cx - 360, y: cy - 360,
     width: 720, height: 720, viewBox: '-180 -180 720 720', patternTransform: rotate });
   const cover = fill => { const rect = svgNode('rect', { ...box, fill }); pattern.append(rect); return rect; };
+  // Place a detail under each moving eye or the mouth in unrotated pattern space.
+  // Only the anchors are counter-rotated. The artwork still turns with the global field.
+  function detailAnchors() {
+    const angle = matAngle * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+    function anchor(x, y, r) {
+      const dx = x - cx, dy = y - cy;
+      return { x: cx + c * dx + s * dy, y: cy - s * dx + c * dy, r };
+    }
+    return mouth ? [anchor(mouth.x, mouth.y)] : circles.map(circle =>
+      anchor(+getAttr(circle, 'cx'), +getAttr(circle, 'cy'), +getAttr(circle, 'r')));
+  }
+  // Keep the two samples separate even when the gaze brings the eyes close together.
+  function paintEyes(draw) {
+    const anchors = detailAnchors();
+    const clip = svgNode('clipPath', { id: id + '-eye' });
+    clip.append(svgNode('circle', { r: anchors[0].r }));
+    defs.append(clip);
+    anchors.forEach(({ x, y, r }, side) => {
+      const eye = svgNode('g', { transform: `translate(${x} ${y})`, 'clip-path': `url(#${id}-eye)` });
+      draw(eye, side, r);
+      pattern.append(eye);
+    });
+  }
+  // Crop different parts of one continuous pattern. Each selected point lies
+  // on a large feature so neither moving eye nor a narrow mouth lands in a gap.
+  function detailSamples(field, left, right, lips, eyeScale) {
+    if (!circles && !mouth) {
+      pattern.append(field);
+      return;
+    }
+    defs.append(field);
+    function sample(target, [x, y], scale, origin = '') {
+      target.append(svgNode('use', { href: '#' + getAttr(field, 'id'),
+        transform: `${origin}scale(${scale}) translate(${-x} ${-y})` }));
+    }
+    if (circles) paintEyes((eye, side) => sample(eye, side ? right : left, eyeScale));
+    else {
+      const { x, y } = detailAnchors()[0];
+      sample(pattern, lips, .85, `translate(${x} ${y}) `);
+    }
+  }
   const rgb = parseHexRgb(attribute?.hex);
-  const dark = (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722) / 255 < .25;
+  const brightness = (rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722) / 255;
+  const dark = brightness < .25;
   function animate(effect) { if (effects) (effects.idle ||= []).push(effect); }
-  function sparkle(points, strength = 1) {
+  function sparkle(points, strength = 1, target = pattern, opacity = .3) {
     if (!effects) {
       let joined = staticSparkleCache?.get(points);
       if (joined === undefined) {
         joined = points.map(([x, y, r]) => sparkleStarPath(x, y, r)).join('');
         staticSparkleCache?.set(points, joined);
       }
-      if (joined) pattern.append(svgNode('path', { d: joined, fill: '#fff', opacity: .3, 'data-sparkle': '' }));
-      return [];
+      if (joined) target.append(svgNode('path', { d: joined, fill: '#fff', opacity, 'data-sparkle': '' }));
+      return;
     }
-    const groups = Array.from({ length: 6 }, () => svgNode('g', { fill: '#fff', opacity: .3, 'data-sparkle': '' }));
+    const groups = Array.from({ length: 6 }, () => svgNode('g', { fill: '#fff', opacity, 'data-sparkle': '' }));
     points.forEach(([x, y, r], i) => {
       groups[i % 6].append(svgNode('path', { d: sparkleStarPath(x, y, r) }));
     });
-    pattern.append(...groups);
+    target.append(...groups);
     animate((x, y, time) => groups.forEach((g, i) => {
       const twinkle = Math.max(0, Math.sin(time * (.65 + i * .09) + i * 2.1)) ** 12;
       const glint = Math.max(0, Math.sin(x * 3 + y * 2 + i * 1.7)) ** 18;
-      g.setAttribute('opacity', Math.min(1, .12 + strength * (.72 * twinkle + .55 * glint)));
+      g.setAttribute('opacity', Math.min(1, opacity - .18 + strength * (.72 * twinkle + .55 * glint)));
     }));
-    return groups;
   }
 
-  function lighting(name, stops, radial = false, attrs = {}) {
+  function lightFill(name, stops, radial, attrs, strength) {
     const key = id + '-' + name;
     const gradient = svgNode(radial ? 'radialGradient' : 'linearGradient', {
       id: key, gradientUnits: 'userSpaceOnUse',
@@ -190,7 +231,6 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
     if (effects && attribute.texture !== 'starfield') {
       const base = attrs.gradientTransform || '';
       const radians = matAngle * Math.PI / 180;
-      const strength = attribute.texture === 'matte' ? 15 : 65;
       effects.push((x, y) => {
         const dx = (x * Math.cos(radians) + y * Math.sin(radians)) * strength;
         const dy = (-x * Math.sin(radians) + y * Math.cos(radians)) * strength;
@@ -198,54 +238,128 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       });
     }
     defs.append(gradient);
-    cover(`url(#${key})`);
+    return `url(#${key})`;
+  }
+  function lighting(name, stops, radial = false, attrs = {}) {
+    cover(lightFill(name, stops, radial, attrs, attribute.texture === 'matte' ? 15 : 65));
   }
   // Fixed procedural detail never consumes DNA or the naming stream.
   if (attribute.texture === 'metallic') {
-    lighting('reflection', [[0, '#000', .58], [.12, '#fff', .18], [.27, '#000', .4],
-      [.36, '#000', .62], [.405, '#fff', .85], [.44, '#fff', .38], [.51, '#000', .18],
-      [.64, '#000', .52], [.72, '#fff', .58], [.77, '#fff', .12], [1, '#000', .4]]);
+    if (circles) {
+      // Broad highlights with a sharp leading edge survive downsampling to a few pixels.
+      const bands = [[0, '#000', .45], [.22, '#000', .84], [.27, '#fff', 1], [.35, '#fff', .82],
+        [.46, '#fff', .12], [.51, '#000', .48], [.64, '#000', .84], [.72, '#fff', .88],
+        [.8, '#fff', .43], [.91, '#000', .28], [1, '#000', .58]];
+      const reflection = lightFill('reflection', bands, false, { x1: -1.25, y1: 0, x2: 1.25, y2: 0 }, .14);
+      paintEyes((eye, side, r) => eye.append(svgNode('rect', { x: -2, y: -2, width: 4, height: 4,
+        fill: reflection, transform: `scale(${r}) translate(${side ? .17 : -.18} 0)` })));
+    } else {
+      lighting('reflection', [[0, '#000', .58], [.12, '#fff', .18], [.27, '#000', .4],
+        [.36, '#000', .62], [.405, '#fff', .85], [.44, '#fff', .38], [.51, '#000', .18],
+        [.64, '#000', .52], [.72, '#fff', .58], [.77, '#fff', .12], [1, '#000', .4]]);
+    }
     const brush = svgNode('pattern', { id: id + '-brush', patternUnits: 'userSpaceOnUse', width: 72, height: 72 });
     for (const g of getMetallicData()) {
-      brush.append(svgNode('path', { d: g.d, stroke: g.color, 'stroke-width': g.width, opacity: g.opacity }));
+      brush.append(svgNode('path', { d: g.d, stroke: g.color, 'stroke-width': g.width, opacity: circles ? g.opacity * 2 : g.opacity }));
     }
     defs.append(brush); cover(`url(#${id}-brush)`);
   } else if (attribute.texture === 'glossy') {
-    lighting('depth', [[0, '#fff', .16], [.3, '#fff', .02], [.7, '#000', .18], [1, '#000', .5]], true);
-    lighting('softbox', [[0, '#fff', 0], [.17, '#fff', 0], [.25, '#fff', .12],
-      [.30, '#fff', .58], [.34, '#fff', .7], [.38, '#fff', .25], [.46, '#fff', 0], [1, '#fff', 0]]);
-    lighting('glint', [[0, '#fff', .85], [.24, '#fff', .48], [.65, '#fff', .08], [1, '#fff', 0]], true,
-      { cx: 100, cy: 76, r: 58, gradientTransform: 'translate(0 38) scale(1 .5)' });
-    lighting('edge', [[0, '#fff', 0], [.81, '#fff', 0], [.87, '#fff', .2], [.9, '#fff', 0], [1, '#fff', 0]]);
+    if (circles || mouth) {
+      // Work in radii so the highlight reaches the exposed iris as well as a small pupil.
+      const shade = lightFill('depth', [[0, '#fff', .33], [.37, '#fff', .04], [.5, '#000', .04],
+        [.84, '#000', .54], [1, '#000', .62]], true, { cx: -.28, cy: -.48, r: 1.62 }, .14);
+      const shine = lightFill('glint', [[0, '#fff', .98], [.31, '#fff', .92], [.57, '#fff', .53],
+        [.8, '#fff', .14], [1, '#fff', 0]], true, { cx: 0, cy: 0, r: 1 }, .28);
+      function gloss(target, side, r, x = 0, y = 0) {
+        const surface = svgNode('g', { transform: `translate(${x} ${y}) scale(${r})` });
+        const reflection = mouth ? 'translate(-.22 -.12) rotate(-12) scale(.98 .34)'
+          : side ? 'translate(-.12 -.57) rotate(-9) scale(.76 .39)'
+            : 'translate(-.44 -.33) rotate(-35) scale(.65 .48)';
+        surface.append(svgNode('rect', { x: -4, y: -4, width: 8, height: 8, fill: shade, opacity: mouth ? .64 : 1 }),
+          svgNode('circle', { r: 1.4, fill: shine, transform: reflection, opacity: mouth ? .85 : 1 }));
+        target.append(surface);
+      }
+      if (circles) paintEyes(gloss);
+      else {
+        const { x, y } = detailAnchors()[0];
+        gloss(pattern, 0, Math.max(mouth.height, mouth.width * .35), x, y);
+      }
+    } else {
+      lighting('depth', [[0, '#fff', .16], [.3, '#fff', .02], [.7, '#000', .18], [1, '#000', .5]], true);
+      lighting('softbox', [[0, '#fff', 0], [.17, '#fff', 0], [.25, '#fff', .12],
+        [.30, '#fff', .58], [.34, '#fff', .7], [.38, '#fff', .25], [.46, '#fff', 0], [1, '#fff', 0]]);
+      lighting('glint', [[0, '#fff', .85], [.24, '#fff', .48], [.65, '#fff', .08], [1, '#fff', 0]], true,
+        { cx: 100, cy: 76, r: 58, gradientTransform: 'translate(0 38) scale(1 .5)' });
+      lighting('edge', [[0, '#fff', 0], [.81, '#fff', 0], [.87, '#fff', .2], [.9, '#fff', 0], [1, '#fff', 0]]);
+    }
   } else if (attribute.texture === 'iridescent') {
     lighting('oil-depth', [[0, '#fff', .12], [.45, '#000', .06], [1, '#000', .38]], true);
     // Broad thin-film color bands curve across the surface, retaining the base color beneath.
-    lighting('interference', [[0, '#8b5cff', .12], [.18, '#735dff', .48], [.3, '#ed61d3', .46],
+    const spectrum = [[0, '#8b5cff', .12], [.18, '#735dff', .48], [.3, '#ed61d3', .46],
       [.41, '#ffb66d', .35], [.5, '#e9ef92', .27], [.59, '#69edca', .43],
-      [.7, '#49cfea', .5], [.82, '#7272f5', .44], [.94, '#de68ce', .35], [1, '#905cff', .2]], true,
-      { cx: 70, cy: 70, r: 330, gradientTransform: 'translate(-20 25) skewX(-18)' });
-    lighting('oil-sheen', [[0, '#fff', 0], [.22, '#fff', 0], [.32, '#dcfaff', .12],
-      [.37, '#fff', .52], [.4, '#ffe9fa', .21], [.49, '#fff', 0], [1, '#fff', 0]]);
+      [.7, '#49cfea', .5], [.82, '#7272f5', .44], [.94, '#de68ce', .35], [1, '#905cff', .2]];
+    const sheen = [[0, '#fff', 0], [.22, '#fff', 0], [.32, '#dcfaff', .12],
+      [.37, '#fff', .52], [.4, '#ffe9fa', .21], [.49, '#fff', 0], [1, '#fff', 0]];
+    if (circles || mouth) {
+      const colours = spectrum.map(([stop, colour, opacity]) => [stop, colour, opacity * (circles ? 1.78 : 1.3)]);
+      const film = lightFill('interference', colours, true, { cx: 0, cy: 0, r: 4.6,
+        gradientTransform: 'skewX(-18)' }, .22);
+      const glint = lightFill('oil-sheen', sheen, false, { x1: -1.7, y1: 0, x2: 1.7, y2: 0 }, .25);
+      function oil(target, side, r, x = 0, y = 0) {
+        const surface = svgNode('g', { transform: `translate(${x} ${y}) scale(${r})` });
+        const bounds = { x: -5, y: -5, width: 10, height: 10 };
+        surface.append(svgNode('rect', { ...bounds, fill: film, transform: side ? 'translate(-.42 -2.36)' : 'translate(-1.26 -1.08)' }),
+          svgNode('rect', { ...bounds, fill: glint, opacity: .65, transform: side ? 'translate(.68 0)' : '' }));
+        target.append(surface);
+      }
+      if (circles) paintEyes(oil);
+      else {
+        const { x, y } = detailAnchors()[0];
+        oil(pattern, 0, Math.max(mouth.width * .36, mouth.height * .88), x, y);
+      }
+    } else {
+      lighting('interference', spectrum, true, { cx: 70, cy: 70, r: 330, gradientTransform: 'translate(-20 25) skewX(-18)' });
+      lighting('oil-sheen', sheen);
+    }
   } else if (attribute.texture === 'pearlescent') {
-    lighting('nacre-depth', [[0, '#fff', .32], [.45, '#fff', .08], [1, '#000', .22]], true);
-    lighting('nacre-color', [[0, '#d9f5ff', .12], [.25, '#fbe0ef', .3], [.46, '#fff3d7', .38],
-      [.63, '#d8f8ed', .22], [.8, '#dcdfff', .28], [1, '#fff', .05]], true,
-      { cx: 80, cy: 60, r: 355, gradientTransform: 'skewX(-12)' });
-    lighting('pearl-sheen', [[0, '#fff', 0], [.2, '#fff', .04], [.38, '#fff', .38],
-      [.5, '#fff', .16], [.7, '#fff', 0], [1, '#fff', 0]]);
+    // A warm translucent centre, a cool rim and a curved reflection in the nacre.
+    const nacre = lightFill('nacre', [[0, '#fff3cc', .47], [.4, '#ffcbcb', .34],
+      [.66, '#aab8ff', .27], [.85, '#474276', .48], [1, '#bbf9ff', .57]], true,
+      { cx: 0, cy: 0, r: 1.04 }, .065);
+    const sheen = lightFill('pearl-sheen', [[0, '#fff', .98], [.21, '#fffaf3', .86],
+      [.45, '#ffe2ee', .45], [.75, '#fff8e8', .12], [1, '#fff', 0]], true,
+      { cx: -.47, cy: -.43, r: .86 }, .22);
+    const crescent = lightFill('pearl-arc', [[0, '#fff', 0], [.7, '#baffff', 0],
+      [.88, '#baffff', .41], [.94, '#fff6e3', .86], [1, '#ffd5ea', 0]], true,
+      { cx: -.21, cy: -.28, r: 1.22 }, .09);
+    function pearl(target, side, r, x = 0, y = 0) {
+      const surface = svgNode('g', { transform: `translate(${x} ${y}) scale(${r}) rotate(${side ? 32 : 0})` });
+      const bounds = { x: -4, y: -4, width: 8, height: 8 };
+      surface.append(svgNode('rect', { ...bounds, fill: nacre }),
+        svgNode('rect', { ...bounds, fill: sheen }),
+        svgNode('rect', { ...bounds, fill: crescent, opacity: circles ? 1 : .67 }));
+      target.append(surface);
+    }
+    if (circles) paintEyes(pearl);
+    else if (mouth) {
+      const { x, y } = detailAnchors()[0];
+      pearl(pattern, 0, Math.max(mouth.width * .56, mouth.height), x, y);
+    } else pearl(pattern, 0, isUbu ? 176 : 320, cx, cy);
   } else if (attribute.texture === 'damascus') {
     // Polished etched alloys: quantized turbulent bands with steel luster.
     const etch = svgNode('filter', { id: id + '-etch', filterUnits: 'userSpaceOnUse',
       ...box, 'color-interpolation-filters': 'sRGB' });
     etch.append(svgNode('feTurbulence', { type: 'fractalNoise', baseFrequency: '.009 .023',
-      numOctaves: 4, seed: 173, result: 'folds' }),
+      numOctaves: circles ? 2 : 4, seed: 173, result: 'folds' }),
       svgNode('feColorMatrix', { type: 'matrix', values: '1 0 0 0 0  1 0 0 0 0  1 0 0 0 0  0 0 0 0 1' }));
     const bands = svgNode('feComponentTransfer');
     const levels = Array.from({ length: 48 }, (_, i) => i % 4 < 2 ? .06 : .94).join(' ');
     for (const channel of ['R', 'G', 'B']) bands.append(svgNode('feFunc' + channel, { type: 'discrete', tableValues: levels }));
-    bands.append(svgNode('feFuncA', { type: 'linear', slope: .42 }));
+    bands.append(svgNode('feFuncA', { type: 'linear', slope: circles ? .57 : .42 }));
     etch.append(bands); defs.append(etch);
-    pattern.append(svgNode('rect', { ...box, filter: `url(#${id}-etch)` }));
+    const steel = svgNode('rect', { id: id + '-steel', ...box, filter: `url(#${id}-etch)` });
+    if (circles) detailSamples(steel, [125, 157], [211, 188], [180, 180], .83);
+    else pattern.append(steel);
     lighting('steel-flat', [[0, '#fff', .08], [.5, '#fff', .02], [1, '#000', .08]], true);
     lighting('steel-polish', [[0, '#fff', 0], [.2, '#fff', .02], [.36, '#fff', .18],
       [.43, '#fff', .32], [.51, '#fff', .12], [.66, '#fff', 0], [1, '#fff', 0]]);
@@ -255,35 +369,73 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
     cloud.append(svgNode('feTurbulence', { type: 'fractalNoise', baseFrequency: '.012 .025', numOctaves: 3, seed: 41 }),
       svgNode('feColorMatrix', { type: 'saturate', values: 0 }));
     defs.append(cloud);
-    pattern.append(svgNode('rect', { ...box, filter: `url(#${id}-mineral)`, opacity: .22 }));
+    pattern.append(svgNode('rect', { ...box, filter: `url(#${id}-mineral)`, opacity: .29 }));
     const data = getMarbleData(isUbu);
-    const coreColor = dark ? '#adb3b9' : '#000', branchColor = dark ? '#b3b6bb' : '#000';
-    for (const [d, w] of [[data.halos[0], 8.2], [data.halos[1], 12.8]]) {
-      if (d) pattern.append(svgNode('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': w, opacity: .055 }));
-    }
-    for (const [d, w] of [[data.cores[0], 1.55], [data.cores[1], 2.65]]) {
-      if (d) pattern.append(svgNode('path', { d, fill: 'none', stroke: coreColor, 'stroke-width': w, opacity: .18 }));
-    }
-    if (data.fine) pattern.append(svgNode('path', { d: data.fine, fill: 'none', stroke: '#fff', 'stroke-width': .35, opacity: .15 }));
-    for (const [d, w] of [[data.branches[0], .5], [data.branches[1], .85]]) {
-      if (d) pattern.append(svgNode('path', { d, fill: 'none', stroke: branchColor, 'stroke-width': w, opacity: .18 }));
-    }
+    const grain = svgNode('filter', { id: id + '-grain', filterUnits: 'userSpaceOnUse', ...box });
+    grain.append(
+      svgNode('feTurbulence', { type: 'fractalNoise', baseFrequency: '.048 .073', numOctaves: 3, seed: 9, result: 'grain' }),
+      svgNode('feDisplacementMap', { in: 'SourceGraphic', in2: 'grain', scale: 11, xChannelSelector: 'R', yChannelSelector: 'G', result: 'stone' }),
+      svgNode('feGaussianBlur', { in: 'stone', stdDeviation: 8, result: 'haze' }),
+      svgNode('feComposite', { in: 'stone', in2: 'haze', operator: 'over' })
+    );
+    defs.append(grain);
+    const veins = svgNode('g', { id: id + '-veins', filter: `url(#${id}-grain)`, 'stroke-linejoin': 'round' });
+    const mineral = brightness > .68 ? '#352d42' : '#fff8ef';
+    veins.append(
+      svgNode('path', { d: data.branches, fill: 'none', stroke: mineral, 'stroke-width': circles ? 4.2 : 1.65, opacity: circles ? .65 : .48 }),
+      svgNode('path', { d: data.veins, fill: mineral, stroke: mineral, 'stroke-width': circles ? 2.8 : .5, opacity: circles ? .94 : dark ? .52 : .65 })
+    );
+    detailSamples(veins, [157, 180], [229, 176], [159, 200], .66);
     lighting('stone-polish', [[0, '#fff', .25], [.35, '#fff', .08], [1, '#fff', 0]], true,
       { cx: 95, cy: 70, r: 210 });
   } else if (attribute.texture === 'lacquered') {
     lighting('lacquer-depth', [[0, '#fff', .06], [.35, '#000', .08], [.7, '#000', .32], [1, '#000', .62]], true);
-    lighting('lacquer-reflection', [[0, '#fff', 0], [.23, '#fff', 0], [.275, '#fff', .12],
-      [.29, '#fff', .85], [.335, '#fff', .72], [.35, '#fff', .1], [.39, '#fff', 0], [1, '#fff', 0]]);
-    lighting('lacquer-bounce', [[0, '#fff', 0], [.68, '#fff', 0], [.77, '#fff', .18],
-      [.81, '#fff', .3], [.83, '#fff', 0], [1, '#fff', 0]]);
+    if (circles || mouth) {
+      // A crisp strip and a softer reflected edge move together across the coat.
+      const reflection = lightFill('lacquer-reflection', [[0, '#000', mouth ? .2 : .48], [.21, '#000', .08],
+        [.28, '#fff', .12], [.305, '#fff', .97], [.41, '#fff', .83], [.428, '#fff', .09],
+        [.5, '#000', .1], [.68, '#000', .5], [.77, '#fff', .06], [.82, '#fff', .43],
+        [.85, '#fff', .03], [1, '#000', mouth ? .26 : .52]], false, { x1: -1, y1: 0, x2: 1, y2: 0 }, .19);
+      function coat(target, side, r, x = 0, y = 0) {
+        const offset = side ? .42 : -.07;
+        target.append(svgNode('rect', { x: -5, y: -5, width: 10, height: 10, fill: reflection,
+          transform: `translate(${x} ${y}) scale(${r}) translate(${offset} 0)` }));
+      }
+      if (circles) paintEyes(coat);
+      else {
+        const { x, y } = detailAnchors()[0];
+        coat(pattern, 0, Math.max(mouth.height * .65, mouth.width * .21), x, y);
+      }
+    } else {
+      lighting('lacquer-reflection', [[0, '#fff', 0], [.23, '#fff', 0], [.275, '#fff', .12],
+        [.29, '#fff', .85], [.335, '#fff', .72], [.35, '#fff', .1], [.39, '#fff', 0], [1, '#fff', 0]]);
+      lighting('lacquer-bounce', [[0, '#fff', 0], [.68, '#fff', 0], [.77, '#fff', .18],
+        [.81, '#fff', .3], [.83, '#fff', 0], [1, '#fff', 0]]);
+    }
   } else if (attribute.texture === 'velvet') {
-    // Fine low-contrast nap with broad brushed patches, never glittering noise.
+    // The direction of the pile changes in soft patches. Let the base dye show
+    // through between the lit and shaded patches, with fine nap above both.
     lighting('nap-brush', [[0,'#fff',.045],[.4,'#fff',.09],[.7,'#000',.035],[1,'#fff',.02]], true,
       { cx: 80, cy: 160, r: 310, gradientTransform: 'scale(1 .8)' });
     lighting('velvet-diffuse', [[0, '#000', .08], [.5, '#000', .13], [1, '#000', .22]], true);
+    attachBakedPattern(defs, id + '-pile', 'velvet', 224, 224, target => {
+      const pile = svgNode('filter', { id: id + '-crush', x: 0, y: 0, width: '100%', height: '100%',
+        'color-interpolation-filters': 'sRGB' });
+      pile.append(
+        svgNode('feTurbulence', { type: 'fractalNoise', baseFrequency: '.026 .009', numOctaves: 4,
+          seed: 81, stitchTiles: 'stitch' }),
+        svgNode('feColorMatrix', { values: '7 0 0 0 -3  7 0 0 0 -3  7 0 0 0 -3  1 0 0 0 0' })
+      );
+      const tone = svgNode('feComponentTransfer');
+      tone.append(svgNode('feFuncA', { type: 'table', tableValues: '.7 .7 .7 .6 .42 .02 .36 .54 .6 .6 .6' }));
+      pile.append(tone);
+      target.append(pile, svgNode('rect', { width: 224, height: 224, filter: `url(#${id}-crush)` }));
+    });
+    const pile = svgNode('rect', { id: id + '-cloth', ...box, fill: `url(#${id}-pile)`, opacity: circles ? .94 : .41 });
+    detailSamples(pile, [107, 122], [165, 178], [174, 169], .43);
     const nap = svgNode('filter', { id: id + '-nap', filterUnits: 'userSpaceOnUse',
       ...box, 'color-interpolation-filters': 'sRGB' });
-    nap.append(svgNode('feTurbulence', { type: 'fractalNoise', baseFrequency: '.65 .85', numOctaves: 2, seed: 173 }),
+    nap.append(svgNode('feTurbulence', { type: 'fractalNoise', baseFrequency: '.48 .24', numOctaves: 2, seed: 173 }),
       svgNode('feColorMatrix', { type: 'saturate', values: 0 }));
     const napContrast = svgNode('feComponentTransfer');
     for (const channel of ['R', 'G', 'B']) napContrast.append(svgNode('feFunc' + channel,
@@ -291,42 +443,83 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
     napContrast.append(svgNode('feFuncA', { type: 'linear', slope: 0, intercept: 1 }));
     nap.append(napContrast);
     defs.append(nap);
-    pattern.append(svgNode('rect', { ...box, filter: `url(#${id}-nap)`, opacity: .14 }));
+    pattern.append(svgNode('rect', { ...box, filter: `url(#${id}-nap)`, opacity: .24 }));
   } else if (attribute.texture === 'frosted') {
     lighting('ice-body', [[0, '#e3faff', .42], [.45, '#c9e9fa', .2], [1, '#84accb', .1]], true);
-    const frost = svgNode('pattern', { id: id + '-frost', patternUnits: 'userSpaceOnUse', width: 120, height: 120 });
+    const frost = svgNode('pattern', { id: id + '-frost', patternUnits: 'userSpaceOnUse', width: 120, height: 120,
+      patternTransform: 'scale(1.38)' });
     const data = getFrostedData(isUbu);
     frost.append(
-      svgNode('path', { d: data.branchesWhite, fill: 'none', stroke: '#ecfcff', 'stroke-width': .6, 'stroke-linecap': 'round', opacity: .35 }),
-      svgNode('path', { d: data.branchesBlue, fill: 'none', stroke: '#648da9', 'stroke-width': .6, 'stroke-linecap': 'round', opacity: .35 }),
+      svgNode('path', { d: data.branchesWhite, fill: 'none', stroke: '#275e88', transform: 'translate(.75 .75)', 'stroke-width': 1.1, opacity: .12 + brightness * .36 }),
+      svgNode('path', { d: data.branchesWhite, fill: 'none', stroke: '#ecfcff', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: .53 }),
+      svgNode('path', { d: data.branchesBlue, fill: 'none', stroke: '#507a9f', 'stroke-width': 1, 'stroke-linecap': 'round', opacity: .4 }),
       svgNode('path', { d: data.diamonds, fill: '#e6faff', opacity: .25 })
     );
-    defs.append(frost); cover(`url(#${id}-frost)`);
+    defs.append(frost);
+    cover(`url(#${id}-frost)`).setAttribute('opacity', circles ? .62 : .9);
+    if (circles) {
+      cover(`rgba(12, 51, 87, ${.13 + brightness * .28})`);
+      // Larger ice forks cross the pupil and extend into the visible iris ring.
+      paintEyes((eye, side) => {
+        const crystals = side
+          ? [[4, -11, 23, 1.34], [-13, 20, -14, .68]]
+          : [[-12, 2, -9, 1.21], [19, -13, 10, .84]];
+        for (const [x, y, angle, scale] of crystals) {
+          const crystal = svgNode('g', { transform: `translate(${x} ${y}) rotate(${angle}) scale(${scale})` });
+          crystal.append(
+            svgNode('path', { d: data.crystal, fill: 'none', stroke: '#1c5079', 'stroke-width': 2.6, opacity: .48, transform: 'translate(.8 1)' }),
+            svgNode('path', { d: data.crystal, fill: 'none', stroke: '#f3feff', 'stroke-width': 1.65, opacity: .78 }),
+            svgNode('path', { d: data.tips, fill: 'none', stroke: '#defbff', 'stroke-width': .85, opacity: .82 })
+          );
+          eye.append(crystal);
+        }
+      });
+    }
     lighting('ice-glint', [[0, '#fff', 0], [.3, '#fff', .03], [.43, '#defaff', .3],
       [.49, '#fff', .04], [1, '#fff', 0]]);
     sparkle(data.sparkles, .85);
   } else if (attribute.texture === 'woodgrain') {
-    lighting('wood-depth', [[0, '#fff', .2], [.5, '#fff', .02], [1, '#000', .24]], true);
-    if (dark) pattern.append(svgNode('rect', { ...box, fill: '#b7a897', opacity: .075 }));
-    const data = getWoodgrainData(isUbu);
-    const darkFibers = data.fibersDark[0] + data.fibersDark[1];
-    const lightFibers = data.fibersLight[0] + data.fibersLight[1];
-    if (dark) {
-      if (darkFibers) pattern.append(svgNode('path', { d: darkFibers, fill: 'none', stroke: '#a69a8b', 'stroke-width': 1.2, opacity: .1 }));
-      if (lightFibers) pattern.append(svgNode('path', { d: lightFibers, fill: 'none', stroke: '#000', 'stroke-width': 1.2, opacity: .1 }));
-    } else {
-      if (darkFibers) pattern.append(svgNode('path', { d: darkFibers, fill: 'none', stroke: '#000', 'stroke-width': 1.2, opacity: .18 }));
-      if (lightFibers) pattern.append(svgNode('path', { d: lightFibers, fill: 'none', stroke: '#fff', 'stroke-width': 1.2, opacity: .18 }));
+    lighting('wood-depth', [[0, '#fff', .13], [.5, '#fff', .02], [1, '#000', .16]], true);
+    // One stain for both the broad bands and the fine grain. No lit edges along the fibers.
+    const ink = dark ? '#dab58a' : '#290e05';
+    function wood(target, { bands, fibers, knots }) {
+      target.append(
+        svgNode('path', { d: bands, fill: ink, opacity: circles ? .64 : .32 }),
+        svgNode('path', { d: fibers, fill: 'none', stroke: ink, 'stroke-width': circles ? 1.7 : 1, opacity: circles ? .38 : .18 })
+      );
+      for (const [x, y, scale] of knots) {
+        const knot = svgNode('g', { transform: `translate(${x} ${y}) scale(${scale})` });
+        knot.append(
+          svgNode('path', { d: 'M-1 -23C2 -13 11 -5 7 6S-1 17 2 28C-6 15 -11 4 -6 -4S1 -15 -1 -23Z M0 -11Q7 2 1 12Q-6 2 0 -11Z',
+            fill: 'none', stroke: ink, 'stroke-width': 1.3, opacity: .35 }),
+          svgNode('path', { d: 'M0 -7Q6 2 0 9Q-4 3 0 -7Z', fill: ink, opacity: .57 })
+        );
+        target.append(knot);
+      }
     }
-    for (let ring = 1; ring <= 5; ring++) pattern.append(svgNode('ellipse', {
-      cx: 140, cy: 180, rx: ring * 3, ry: ring * 9, fill: 'none', stroke: dark ? '#a69a8b' : '#000',
-      'stroke-width': .7, opacity: .23 - ring * .02 }));
-    lighting('wood-satin', [[0, '#fff', 0], [.35, '#fff', .12], [.6, '#fff', .04], [1, '#fff', 0]]);
+    if (circles) {
+      // A small knot on one side and the arch of a growth ring on the other.
+      paintEyes((eye, side) => wood(eye, side ? {
+        bands: 'M-30 33C-33 -14 -11 -16 4 -33C-7 -9 -27 1 -21 33Z M-14 33C-20 4 2 -9 6 -18C6 -7 22 4 13 33C17 10 6 1 4 -5C-5 5 -12 18 -7 33Z M13 -33C11 -5 35 0 23 33C42 -3 20 -8 13 -33Z M-2 33Q1 21 4 12Q7 18 7 33Z',
+        fibers: 'M-33 2Q-26 -23 -6 -33M-17 33C-24 -3 6 -14 7 -26C7 -7 25 3 20 33M-4 33Q-6 16 4 4Q12 14 11 33',
+        knots: []
+      } : {
+        bands: 'M-28 -33Q-19 -14 -26 4T-24 33Q-33 4 -31 -4Z M-9 -33C-4 -12 -28 -9 -12 33C-15 0 -3 -9 -9 -33Z M4 -33C-5 -1 22 -4 4 33C31 -7 7 -11 4 -33Z M13 -33Q25 -9 24 33Q35 -9 13 -33Z',
+        fibers: 'M-18 -33C-9 -14 -32 1 -18 33M8 -33C9 -8 27 -9 14 33',
+        knots: [[-3, 2, 1.1]]
+      }));
+    } else wood(pattern, getWoodgrainData(isUbu));
   } else if (attribute.texture === 'holographic') {
     lighting('foil-depth', [[0, '#fff', .18], [.3, '#000', .18], [.65, '#fff', .22], [1, '#000', .3]]);
-    lighting('diffraction', [[0, '#ff709d', .48], [.16, '#ffe66c', .55], [.32, '#84ffaf', .5],
-      [.48, '#6be9ff', .6], [.64, '#8b91ff', .55], [.8, '#ed7cff', .58], [1, '#ff709d', .48]], false,
-      { x1: 0, y1: 0, x2: 160, y2: 80, spreadMethod: 'reflect' });
+    const rainbow = [[0, '#ff709d', .48], [.16, '#ffe66c', .55], [.32, '#84ffaf', .5],
+      [.48, '#6be9ff', .6], [.64, '#8b91ff', .55], [.8, '#ed7cff', .58], [1, '#ff709d', .48]];
+    if (circles) {
+      const bands = rainbow.map(([stop, colour, opacity]) => [stop, colour, opacity * 1.55]);
+      const foil = lightFill('diffraction', bands, false,
+        { x1: -1, y1: -.5, x2: 1, y2: .5, spreadMethod: 'repeat' }, .27);
+      paintEyes((eye, side, r) => eye.append(svgNode('rect', { x: -2, y: -2, width: 4, height: 4,
+        fill: foil, transform: `scale(${r}) translate(${side ? -.45 : .25} 0)` })));
+    } else lighting('diffraction', rainbow, false, { x1: 0, y1: 0, x2: 160, y2: 80, spreadMethod: 'reflect' });
     const grooves = svgNode('pattern', { id: id + '-grooves', patternUnits: 'userSpaceOnUse', width: 4, height: 4 });
     grooves.append(svgNode('path', { d: 'M0 0h4', stroke: '#fff', 'stroke-width': .45, opacity: .18 }));
     defs.append(grooves); cover(`url(#${id}-grooves)`);
@@ -334,48 +527,85 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       [.5, '#fff', .12], [.57, '#fff', 0], [1, '#fff', 0]]);
   } else if (attribute.texture === 'terrazzo') {
     lighting('stone-matrix', [[0, '#fff', .17], [.5, '#fff', .03], [1, '#000', .18]], true);
-    const data = getTerrazzoData(isUbu);
-    const colors = ['#fff', '#000', '#ead9c5', '#a7b6b7'];
-    for (let i = 0; i < 4; i++) if (data.chips[i]) pattern.append(svgNode('path', { d: data.chips[i], fill: colors[i], opacity: .38 }));
+    const colors = ['#fff', '#100f19', '#ffe0b0', '#536477'];
+    // Chips in the central 17 units and the exposed annulus survive their respective clips.
+    function chips(target, paths) {
+      paths.forEach((d, i) => target.append(svgNode('path', { d, fill: colors[i], opacity: circles ? .87 : .62 })));
+    }
+    if (circles) paintEyes((eye, side) => chips(eye, side ? [
+      'M0 -11L11 -13L15 -5L5 3L-2 -1Z M-27 -11L-19 -17L-15 -7L-24 -2Z M-3 19L13 17L10 26L1 29Z',
+      'M-15 -4L-6 -5L1 6L-8 14L-16 5Z M-12 -27L2 -28L-3 -16L-13 -18Z M18 -19L27 -12L22 -4L17 -7Z M-23 9L-16 6L-13 20L-23 18Z',
+      'M-10 -12L-4 -15L-5 -8Z M19 2L26 -1L28 8L16 13Z M-16 23L-10 15L-6 26Z M7 -27L15 -24L10 -18Z',
+      'M5 7L14 2L10 11L4 14Z M-29 1L-21 3L-27 8Z M13 24L18 14L23 18Z M-19 -20L-15 -26L-15 -20Z'
+    ] : [
+      'M-14 -6L-6 -14L2 -8L-2 3L-12 1Z M5 -28L21 -22L15 -12L7 -15Z M-24 5L-14 13L-20 21L-29 12Z',
+      'M2 1L11 -4L16 7L6 14L-1 8Z M-21 -19L-10 -28L-5 -19L-15 -12Z M18 6L28 2L26 14L21 17Z M-9 20L6 18L3 28L-5 29Z',
+      'M-12 6L-5 6L-5 15Z M17 -9L28 -12L29 -3L21 0Z M5 27L11 15L20 21Z M-26 -16L-22 -18L-17 -10L-24 -12Z',
+      'M4 -13L11 -10L6 -4Z M-28 -11L-17 -6L-26 1Z M-13 17L-11 27L-18 23Z M-2 6L-2 14L3 13Z'
+    ]));
+    else chips(pattern, getTerrazzoData(isUbu).chips);
     lighting('aggregate-polish', [[0, '#fff', .15], [.4, '#fff', .04], [1, '#fff', 0]], true);
   } else if (attribute.texture === 'crackle') {
     lighting('glaze-depth', [[0, '#fff', .2], [.5, '#fff', .02], [1, '#000', .22]], true);
-    const data = getCrackleData(isUbu);
-    const shadeOpacities = [0.015, 0.032, 0.048, 0.065];
-    for (let i = 0; i < 4; i++) {
-      if (data.shades[i]) pattern.append(svgNode('path', { d: data.shades[i], fill: '#fff', 'fill-opacity': shadeOpacities[i] }));
-    }
-    if (data.dCells) {
-      const cellsId = `${id}-cells`;
-      defs.append(svgNode('path', { id: cellsId, d: data.dCells }));
-      pattern.append(
-        svgNode('use', { href: `#${cellsId}`, fill: 'none', stroke: '#fff', 'stroke-opacity': .2, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }),
-        svgNode('use', { href: `#${cellsId}`, fill: 'none', stroke: '#000', 'stroke-opacity': .48, 'stroke-width': 1.15, 'stroke-linejoin': 'round' })
-      );
-    }
-    if (data.chips0) pattern.append(svgNode('path', { d: data.chips0, fill: '#000', opacity: .25 }));
-    if (data.chips1) pattern.append(svgNode('path', { d: data.chips1, fill: '#fff', opacity: .25 }));
+    // The intact glaze catches the reflection. Leave the open fractures dark.
     lighting('glaze-sheen', [[0, '#fff', 0], [.3, '#fff', .04], [.42, '#fff', .25],
       [.55, '#fff', .02], [1, '#fff', 0]]);
+    const data = getCrackleData(isUbu);
+    const glaze = svgNode('g', { id: id + '-glaze' });
+    const tints = [['#051730', .13], ['#041c2a', .04], ['#c7f5ff', .07], ['#fff', .18]];
+    data.shades.forEach((d, i) => {
+      const [fill, opacity] = tints[i];
+      glaze.append(svgNode('path', { d, fill, opacity: circles ? opacity * 1.7 : opacity }));
+    });
+    const key = id + '-cells';
+    defs.append(svgNode('path', { id: key, d: data.dCells, fill: 'none', 'stroke-linejoin': 'round' }));
+    glaze.append(
+      svgNode('use', { href: '#' + key, stroke: '#e4fcff', opacity: dark ? .85 : .64,
+        'stroke-width': circles ? 15 : mouth ? 9 : 5.5 }),
+      svgNode('use', { href: '#' + key, stroke: '#020f20', opacity: dark ? .56 : .92,
+        'stroke-width': circles ? 9 : mouth ? 6 : 3.3 }),
+      svgNode('path', { d: data.chips0, fill: '#001027', opacity: .36 }),
+      svgNode('path', { d: data.chips1, fill: '#fff', opacity: .58 })
+    );
+    detailSamples(glaze, [137, 142], [205, 223], [157, 210], .58);
   } else if (attribute.texture === 'plush') {
     lighting('plush-depth', [[0, '#fff', .12], [.5, '#000', .04], [1, '#000', .25]], true);
     attachBakedPattern(defs, id + '-tufts', 'plush', 96, 96, target => {
       const data = getPlushData();
+      target.append(
+        svgNode('path', { d: data.curls, fill: 'none', stroke: '#150f16', 'stroke-width': 5,
+          'stroke-linecap': 'round', opacity: .35, transform: 'translate(.5 1.5)' }),
+        svgNode('path', { d: data.curls, fill: 'none', stroke: '#fff6ec', 'stroke-width': 3.6,
+          'stroke-linecap': 'round', opacity: .39 })
+      );
       for (let i = 0; i < 3; i++) target.append(svgNode('path', { d: data.paths[i], fill: 'none',
         stroke: i ? '#fff' : '#000', 'stroke-width': i === 2 ? .55 : 1.2,
-        'stroke-linecap': 'round', opacity: i === 0 ? .16 : i === 1 ? .12 : .2 }));
+        'stroke-linecap': 'round', opacity: i === 0 ? .13 : i === 1 ? .09 : .17 }));
     });
-    cover(`url(#${id}-tufts)`);
+    const fleece = svgNode('rect', { id: id + '-fleece', ...box, fill: `url(#${id}-tufts)`, opacity: circles ? 1 : .64 });
+    detailSamples(fleece, [110, 121], [160, 141], [180, 180], 1.54);
   } else if (attribute.texture === 'opalescent') {
     const roll = makeRng();
     lighting('opal-body', [[0, '#fff', .38], [.5, '#fff', .18], [1, '#000', .16]], true);
-    const colors = ['#73efc0', '#ffbd72', '#8da4ff', '#ed8bda', '#8ce6ff'];
-    for (let i = 0; i < 28; i++) {
-      const color = colors[i % colors.length];
-      lighting('opal-fire-' + i, [[0, color, .42], [.45, color, .28], [1, color, 0]], true,
-        { cx: -70 + roll() * 500, cy: -70 + roll() * 500, r: 25 + roll() * 50 });
+    const colors = ['#68f7bd', '#ffb45c', '#8896ff', '#ff80ca', '#66e4ff'];
+    const fire = svgNode('g', { id: id + '-fire' });
+    function flash(i, color, x, y, r) {
+      const fill = lightFill('opal-fire-' + i, [[0, color, circles ? .94 : .68],
+        [.42, color, circles ? .79 : .46], [.75, color, .18], [1, color, 0]], true,
+        { cx: x, cy: y, r: circles ? r * 1.23 : r }, circles ? 10 : 65);
+      fire.append(svgNode('rect', { ...box, fill }));
     }
-    lighting('opal-polish', [[0, '#fff', .45], [.3, '#fff', .16], [1, '#fff', 0]], true,
+    for (let i = 0; i < 28; i++) {
+      flash(i, colors[i % colors.length], -70 + roll() * 500, -70 + roll() * 500, 25 + roll() * 50);
+    }
+    flash(28, colors[0], 177, 112, 32);
+    flash(29, colors[1], 210, 189, 35);
+    flash(30, colors[2], 162, 198, 49);
+    flash(31, colors[2], 137, 93, 38);
+    flash(32, colors[1], 248, 122, 39);
+    flash(33, colors[4], 170, 35, 44);
+    detailSamples(fire, [104, 234], [180, 103], [194, 191], .31);
+    lighting('opal-polish', [[0, '#fff', .38], [.3, '#fff', .14], [1, '#fff', 0]], true,
       { cx: 105, cy: 80, r: 135 });
   } else if (attribute.texture === 'matte') {
     // Printed matte parts share one flat light field, not individual domes.
@@ -391,23 +621,25 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
   } else if (attribute.texture === 'crystalline') {
     // An irregular triangulated field avoids a visibly repeating gemstone stamp.
     const data = getCrystallineData();
+    const planes = svgNode('g', { id: id + '-planes' });
+    const contrast = circles ? 1.38 : 1;
     if (effects) {
       for (const item of data.facets) {
         if (isUbu && !item.inUbu) continue;
-        const facet = svgNode('polygon', { points: item.ptsStr, fill: item.fill, opacity: item.opacity });
-        pattern.append(facet);
+        const facet = svgNode('polygon', { points: item.ptsStr, fill: item.fill, opacity: item.opacity * contrast });
+        planes.append(facet);
         const normal = item.light * Math.PI * 2 + matAngle * Math.PI / 180;
         effects.push((x, y) => facet.setAttribute('opacity', Math.max(.025,
-          Math.min(.78, item.opacity + .22 * (x * Math.cos(normal) + y * Math.sin(normal))))));
+          Math.min(.78, item.opacity * contrast + .22 * (x * Math.cos(normal) + y * Math.sin(normal))))));
       }
       const ridges = isUbu ? data.ridgesUbu : data.ridgesCard;
-      if (ridges) pattern.append(svgNode('path', { d: ridges, fill: 'none', stroke: '#fff', 'stroke-width': .65, opacity: .38 }));
+      if (ridges) planes.append(svgNode('path', { d: ridges, fill: 'none', stroke: '#fff', 'stroke-width': .65, opacity: .38 }));
       for (let y = 3; y < 9; y++) for (let x = 3; x < 9; x++) {
         if ((x + y * 3) % 4) continue;
         const [px, py] = data.points[y][x];
         const spark = svgNode('path', { d: `M${fmt(px - 5)} ${fmt(py)}h10M${fmt(px)} ${fmt(py - 5)}v10`,
           stroke: '#fff', 'stroke-width': 1.25, 'stroke-linecap': 'round', opacity: 0 });
-        pattern.append(spark);
+        planes.append(spark);
         const phase = (x * 1.7 + y * 2.3 + matAngle * Math.PI / 180);
         effects.push((dx, dy) => {
           const alignment = Math.max(0, Math.cos(phase + dx * 3 + dy * 2));
@@ -418,20 +650,26 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       const whites = isUbu ? data.whiteUbu : data.whiteCard;
       const blacks = isUbu ? data.blackUbu : data.blackCard;
       for (let i = 0; i < data.bucketOpacities.length; i++) {
-        if (whites[i]) pattern.append(svgNode('path', { d: whites[i], fill: '#fff', opacity: data.bucketOpacities[i] }));
-        if (blacks[i]) pattern.append(svgNode('path', { d: blacks[i], fill: '#000', opacity: data.bucketOpacities[i] }));
+        if (whites[i]) planes.append(svgNode('path', { d: whites[i], fill: '#fff', opacity: data.bucketOpacities[i] * contrast }));
+        if (blacks[i]) planes.append(svgNode('path', { d: blacks[i], fill: '#000', opacity: data.bucketOpacities[i] * contrast }));
       }
       const ridges = isUbu ? data.ridgesUbu : data.ridgesCard;
-      if (ridges) pattern.append(svgNode('path', { d: ridges, fill: 'none', stroke: '#fff', 'stroke-width': .65, opacity: .38 }));
+      if (ridges) planes.append(svgNode('path', { d: ridges, fill: 'none', stroke: '#fff', 'stroke-width': .65, opacity: .38 }));
     }
+    detailSamples(planes, [196, 140], [126, 228], [178, 169], .55);
     lighting('luster', [[0, '#fff', .3], [.4, '#fff', 0], [1, '#000', .3]], true);
   } else if (attribute.texture === 'granite') {
-    attachBakedPattern(defs, id + '-minerals', 'granite', 144, 144, target => {
+    attachBakedPattern(defs, id + '-minerals', circles ? 'granite-eyes' : 'granite', 144, 144, target => {
       const data = getGraniteData();
       const colors = ['#fff', '#000', '#fff', '#000', '#e3cbbb', '#889098'];
-      data.minerals.forEach((d, i) => target.append(svgNode('path', { d, fill: colors[i], opacity: [.22, .32, .4, .17, .18, .22][i] })));
+      const opacity = circles ? [.27, .5, .56, .29, .18, .22] : [.22, .32, .4, .17, .18, .22];
+      data.minerals.forEach((d, i) => target.append(svgNode('path', { d, fill: colors[i], opacity: opacity[i] })));
     });
-    cover(`url(#${id}-minerals)`);
+    const minerals = `url(#${id}-minerals)`;
+    if (circles) {
+      const stone = svgNode('rect', { id: id + '-stone', ...box, fill: minerals });
+      detailSamples(stone, [106, 109], [174, 193], [180, 180], 1.8);
+    } else cover(minerals);
     lighting('granite-depth', [[0, '#fff', .06], [.5, '#fff', 0], [1, '#000', .13]], true);
   } else if (attribute.texture === 'satin') {
     lighting('satin-depth', [[0, '#fff', .16], [.3, '#fff', .04], [.65, '#000', .03], [1, '#000', .16]], true);
@@ -443,25 +681,49 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       if (data.white[i]) silk.append(svgNode('path', { d: data.white[i], fill: 'none', stroke: '#ffffff', 'stroke-width': 0.75, opacity: data.opacities[i] }));
     }
     defs.append(silk); cover(`url(#${id}-silk)`);
-    // Broad curved glints suggest the soft drape of satin rather than metal.
-    const silkLight = svgNode('radialGradient', { id: id + '-drape' });
-    for (const [offset, opacity] of [[0, .36], [.35, .22], [.7, .06], [1, 0]]) {
-      silkLight.append(svgNode('stop', { offset, 'stop-color': '#fff', 'stop-opacity': opacity }));
+    // Opposing curves gather the folds on one side and soften them on the other.
+    const centre = mouth && detailAnchors()[0];
+    const origin = circles ? '' : mouth ? `translate(${centre.x} ${centre.y}) scale(43)`
+      : 'translate(180 180) scale(124)';
+    const drape = svgNode('radialGradient', { id: id + '-drape', gradientUnits: 'userSpaceOnUse',
+      cx: -1.86, cy: .1, fx: -2.06, fy: -.3, r: 1.12, spreadMethod: 'repeat',
+      gradientTransform: origin + ' rotate(-8) scale(1 1.24)' });
+    for (const [offset, color, opacity] of [[0, '#160b23', .48], [.16, '#10051d', .65],
+      [.32, '#160a21', .25], [.46, '#ffffff', 0], [.61, '#fff1fc', .46], [.69, '#fffaf1', .83],
+      [.78, '#fff3fa', .38], [.9, '#ffffff', 0], [1, '#160b23', .48]]) {
+      drape.append(svgNode('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }));
     }
-    defs.append(silkLight);
-    for (const [x, y, rx, ry, angle] of [[85, 100, 65, 310, -25], [300, 285, 90, 330, 24]]) {
-      pattern.append(svgNode('ellipse', { cx: x, cy: y, rx, ry,
-        transform: `rotate(${angle} ${x} ${y})`, fill: `url(#${id}-drape)` }));
+    const fold = svgNode('radialGradient', { id: id + '-fold', href: '#' + id + '-drape',
+      cx: 1.92, cy: .1, fx: 2.17, fy: .4, r: 1.35,
+      gradientTransform: origin + ' rotate(-18) scale(1 1.1)' });
+    defs.append(drape, fold);
+    if (circles) {
+      paintEyes((eye, side, r) => {
+        const transform = `scale(${r})` + (side ? ' translate(.51 -.37)' : '');
+        for (const [name, opacity] of [['drape', 1], ['fold', .55]]) {
+          eye.append(svgNode('rect', { x: -2, y: -2, width: 4, height: 4, transform, fill: `url(#${id}-${name})`, opacity }));
+        }
+      });
+    } else {
+      cover(`url(#${id}-drape)`);
+      cover(`url(#${id}-fold)`).setAttribute('opacity', .55);
     }
     lighting('satin-sheen', [[0, '#fff', 0], [.28, '#fff', .025], [.5, '#fff', .1], [.72, '#fff', .025], [1, '#fff', 0]]);
   } else if (attribute.texture === 'sandstone') {
     const data = getSandstoneData();
-    pattern.append(
-      svgNode('path', { d: data.strataDark[0], fill: '#000', opacity: .05 }),
-      svgNode('path', { d: data.strataDark[1], fill: '#000', opacity: .09 }),
-      svgNode('path', { d: data.strataLight[0], fill: '#fff', opacity: .05 }),
-      svgNode('path', { d: data.strataLight[1], fill: '#fff', opacity: .09 })
+    const blend = svgNode('filter', { id: id + '-blend', filterUnits: 'userSpaceOnUse', ...box });
+    blend.append(svgNode('feGaussianBlur', { stdDeviation: 3.5 }));
+    defs.append(blend);
+    const beds = svgNode('g', { id: id + '-beds', filter: `url(#${id}-blend)` });
+    // Keep the grain dominant. Small circles need a stronger change of shade across each bed.
+    const soft = circles ? .21 : .1, strong = circles ? .35 : .18;
+    beds.append(
+      svgNode('path', { d: data.strataDark[0], fill: '#000', opacity: soft }),
+      svgNode('path', { d: data.strataDark[1], fill: '#000', opacity: strong }),
+      svgNode('path', { d: data.strataLight[0], fill: '#fff', opacity: soft }),
+      svgNode('path', { d: data.strataLight[1], fill: '#fff', opacity: strong })
     );
+    detailSamples(beds, [108, 164], [240, 81], [180, 176], .62);
     attachBakedPattern(defs, id + '-sand', 'sandstone', 96, 96, target => {
       data.grains.forEach((d, i) => target.append(svgNode('path', { d, fill: i % 2 ? '#fff' : '#000', opacity: i < 2 ? .28 : .13 })));
     });
@@ -490,13 +752,35 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       svgNode('feColorMatrix',{in:'clouds',type:'matrix',values:'0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 2 -.45',result:'density'}),
       svgNode('feComposite',{in:'SourceGraphic',in2:'density',operator:'in'}));
     defs.append(wisps);far.setAttribute('filter',`url(#${id}-wisps)`);
-    pattern.append(far,near,stars);const starSparkles=sparkle(data.glints,1.1);
+    pattern.append(far, near, stars);
+    // Keep a steady core under each twinkle, including on static sprites.
+    const glow = svgNode('radialGradient', { id: id + '-halo' });
+    for (const [offset, opacity] of [[0, .84], [.33, .32], [1, 0]])
+      glow.append(svgNode('stop', { offset, 'stop-color': '#85bfff', 'stop-opacity': opacity }));
+    defs.append(glow);
+    function constellation(target, points) {
+      for (const [x, y, r] of points) {
+        target.append(svgNode('circle', { cx: x, cy: y, r: r * 1.42, fill: `url(#${id}-halo)` }),
+          svgNode('circle', { cx: x, cy: y, r: r * .32, fill: '#fff' }));
+      }
+      sparkle(points, 1.1, target, .84);
+    }
+    if (circles) {
+      // One bright star inside the pupil and another outside its edge on each side.
+      paintEyes((eye, side) => constellation(eye, side
+        ? [[4, -5, 10], [-9, 6, 3.5], [19, 12, 8], [-20, -14, 5], [-7, 24, 3]]
+        : [[-6, 2, 10], [7, -8, 3], [-8, -21, 8], [21, 9, 5], [-18, 17, 3]]));
+    } else if (mouth) {
+      const { x, y } = detailAnchors()[0];
+      const cluster = svgNode('g', { transform: `translate(${x} ${y})` });
+      constellation(cluster, [[-6, -4, 9], [12, 7, 4], [-27, 12, 4], [32, -8, 6]]);
+      pattern.append(cluster);
+    } else constellation(stars, data.glints);
     if(effects)effects.push((x,y)=>{
       // Foreground dust moves most; the distant nebula remains almost fixed.
       far.setAttribute('transform',`translate(${-x*3} ${-y*3})`);
       near.setAttribute('transform',`translate(${-x*22} ${-y*22})`);
       stars.setAttribute('transform',`translate(${-x*8} ${-y*8})`);
-      for (const group of starSparkles) group.setAttribute('transform',`translate(${-x*8} ${-y*8})`);
     });
   } else if (attribute.texture === 'quartz') {
     lighting('quartz-body', [[0,'#fff',.16],[.5,'#fff',.02],[1,'#000',.18]],true);
@@ -505,94 +789,129 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       crystal.append(svgNode('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
     defs.append(crystal);
     const data = getQuartzData(isUbu);
-    if (data.dBody) pattern.append(
+    const prisms = svgNode('g', { id: id + '-prisms' });
+    // Leave a shaded flank alongside the lit facet, even on pale base colours.
+    const shade = (circles ? .32 : .09) + brightness * (circles ? .32 : .23);
+    prisms.append(
       svgNode('path', { d: data.dBody, fill: `url(#${id}-crystal)` }),
-      svgNode('path', { d: data.dFace1, fill: '#fff', opacity: .14 }),
-      svgNode('path', { d: data.dFace2, fill: '#fff', opacity: .32 }),
-      svgNode('path', { d: data.dOutlines, fill: 'none', stroke: '#e6f6ff', 'stroke-width': .65, opacity: .35 }),
+      svgNode('path', { d: data.dFace1, fill: '#fff', opacity: circles ? .38 : .2 }),
+      svgNode('path', { d: data.dFlank, fill: '#101727', opacity: shade }),
+      svgNode('path', { d: data.dFace2, fill: '#fff', opacity: circles ? .88 : .53 }),
+      svgNode('path', { d: data.dOutlines, fill: 'none', stroke: '#e6f6ff', 'stroke-width': circles ? 2 : 1, opacity: .62 }),
       svgNode('path', { d: data.dFractures, fill: 'none', stroke: '#fff', 'stroke-width': .5, opacity: .12 })
     );
-    sparkle(data.crystalTips);
+    sparkle(data.crystalTips, 1, prisms);
+    detailSamples(prisms, [184, 150], [120, 168], [180, 160], .48);
     lighting('quartz-glint',[[0,'#fff',0],[.3,'#fff',.02],[.45,'#e8faff',.2],[.6,'#fff',.02],[1,'#fff',0]]);
   } else if (attribute.texture === 'obsidian') {
     lighting('obsidian-glass', [[0, '#fff', .08], [.35, '#000', .12], [1, '#000', .55]], true);
     // Broad shell-like fracture surfaces, with glints on selected curved lips.
-    const shell = svgNode('linearGradient', { id: id+'-shell', x1: '0%', y1: '0%', x2: '75%', y2: '100%' });
-    for (const [offset,color,opacity] of [[0,'#fff',.18],[.12,'#fff',.035],[.55,'#000',.05],[1,'#000',.38]]) {
+    const shell = svgNode('linearGradient', { id: id+'-shell', x1: '25%', y1: '0%', x2: '42%', y2: '100%' });
+    for (const [offset,color,opacity] of [[0,'#060616',.74],[.22,'#060616',.46],[.58,'#000',.12],[1,'#e5f4ff',.24]]) {
       shell.append(svgNode('stop', { offset, 'stop-color':color, 'stop-opacity':opacity }));
     }
     defs.append(shell);
     const data = getObsidianData(isUbu);
-    if (data.dShells) pattern.append(svgNode('path', { d: data.dShells, fill: `url(#${id}-shell)` }));
-    if (data.dLips) pattern.append(svgNode('path', { d: data.dLips, fill: 'none', stroke: '#fff', 'stroke-width': .65, opacity: .12 }));
+    const glass = svgNode('g', { id: id + '-glass' });
+    // Shade each face in its own bounds so the shadow starts at its own lip.
+    for (const d of data.shells) glass.append(svgNode('path', { d, fill: `url(#${id}-shell)`, opacity: circles ? 1 : .65 }));
+    glass.append(
+      svgNode('path', { d: data.lips, fill: 'none', stroke: '#dcefff', 'stroke-width': circles ? 6 : 1.25, opacity: circles ? .6 : .3 }),
+      svgNode('path', { d: data.glints, fill: '#e3f5ff', stroke: '#e3f5ff', 'stroke-width': circles ? 7 : 0,
+        'stroke-linejoin': 'round', opacity: circles ? .93 : .47 })
+    );
+    // Shift the bright arc out of the pupil's shadow on the iris ring.
+    const iris = circles && +getAttr(circles[0], 'r') > 17;
+    detailSamples(glass, iris ? [259, 188] : [253, 136], iris ? [143, 146] : [169, 202], [173, 232], .235);
     lighting('obsidian-reflection', [[0,'#fff',0],[.3,'#fff',.02],[.48,'#fff',.26],[.64,'#fff',.04],[1,'#fff',0]], true,
       { cx:65, cy:35, r:310, gradientTransform:'translate(30 -15) skewX(-25)' });
   } else if (attribute.texture === 'mosaic') {
-    cover('rgba(25,23,21,0.4)');
+    cover(circles ? 'rgba(20,18,16,0.68)' : 'rgba(25,23,21,0.44)');
     const glaze = svgNode('linearGradient', { id: id + '-glaze', x1: '0%', y1: '0%', x2: '75%', y2: '100%' });
     for (const [offset, color, opacity] of [[0, '#fff', .3], [.3, '#fff', .04], [.75, '#000', .04], [1, '#000', .16]])
       glaze.append(svgNode('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }));
     defs.append(glaze);
     const data = getMosaicData(isUbu);
     const tilesId = `${id}-tiles`;
-    if (data.tiles) {
-      defs.append(svgNode('path', { id: tilesId, d: data.tiles }));
-      pattern.append(svgNode('use', { href: `#${tilesId}`, fill: attribute.hex }));
-    }
-    const shadeOpacities = [0.055, 0.09, 0.125, 0.16];
+    const tiles = svgNode('g', { id: id + '-mosaic' });
+    defs.append(svgNode('path', { id: tilesId, d: data.tiles }));
+    tiles.append(svgNode('use', { href: `#${tilesId}`, fill: attribute.hex }));
+    const shadeOpacities = circles ? [.13, .23, .34, .46] : [.06, .11, .16, .21];
     for (let i = 0; i < 4; i++) {
-      if (data.whiteShades[i]) pattern.append(svgNode('path', { d: data.whiteShades[i], fill: '#fff', opacity: shadeOpacities[i] }));
-      if (data.blackShades[i]) pattern.append(svgNode('path', { d: data.blackShades[i], fill: '#000', opacity: shadeOpacities[i] }));
+      tiles.append(svgNode('path', { d: data.whiteShades[i], fill: '#fff', opacity: shadeOpacities[i] }),
+        svgNode('path', { d: data.blackShades[i], fill: '#000', opacity: shadeOpacities[i] }));
     }
-    if (data.tiles) {
-      pattern.append(
-        svgNode('use', { href: `#${tilesId}`, fill: `url(#${id}-glaze)` }),
-        svgNode('path', { d: data.topBevels, fill: 'none', stroke: '#fff', 'stroke-width': .85, opacity: .3 }),
-        svgNode('path', { d: data.bottomBevels, fill: 'none', stroke: '#000', 'stroke-width': 1.1, opacity: .4 })
-      );
-    }
+    tiles.append(
+      svgNode('use', { href: `#${tilesId}`, fill: `url(#${id}-glaze)` }),
+      svgNode('path', { d: data.topBevels, fill: 'none', stroke: '#fff', 'stroke-width': circles ? 2 : 1.1, opacity: circles ? .62 : dark ? .45 : .35 }),
+      svgNode('path', { d: data.bottomBevels, fill: 'none', stroke: '#000', 'stroke-width': 1.1, opacity: .4 })
+    );
+    detailSamples(tiles, [136, 217], [228, 183], [180, 180], .97);
   } else if (attribute.texture === 'hammered-metal') {
     lighting('hammered-base', [[0,'#000',.25],[.25,'#fff',.08],[.48,'#fff',.3],[.7,'#000',.08],[1,'#000',.3]]);
-    attachBakedPattern(defs, id + '-dents', 'hammered-metal', 160, 160, target => {
+    const tile = circles ? 'hammered-metal-eyes' : 'hammered-metal';
+    attachBakedPattern(defs, id + '-dents', tile, 160, 160, target => {
       const dentId = id + '-dent';
       const dent = svgNode('linearGradient', { id: dentId, x1: '10%', y1: '0%', x2: '85%', y2: '100%' });
-      for (const [offset, color, opacity] of [[0, '#fff', .04], [.2, '#000', .16], [.5, '#000', .025], [.8, '#fff', .15], [1, '#fff', .025]]) {
+      const stops = circles
+        ? [[0, '#fff', .1], [.19, '#000', .56], [.48, '#000', .11], [.78, '#fff', .57], [1, '#fff', .04]]
+        : [[0, '#fff', .04], [.2, '#000', .21], [.5, '#000', .025], [.8, '#fff', .21], [1, '#fff', .025]];
+      for (const [offset, color, opacity] of stops) {
         dent.append(svgNode('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }));
       }
       target.append(dent);
       const dentFill = `url(#${dentId})`;
       for (const d of getHammeredDentPaths()) target.append(svgNode('path', { d, fill: dentFill }));
     });
-    cover(`url(#${id}-dents)`);
+    const dents = svgNode('rect', { id: id + '-hammering', ...box, fill: `url(#${id}-dents)` });
+    detailSamples(dents, [117, 104], [74, 123], [175, 180], 1.22);
   } else if (attribute.texture === 'kintsugi') {
-    lighting('kintsugi-glaze',[[0,'#fff',.12],[.5,'#fff',.02],[1,'#000',.2]],true);
-    const gold=svgNode('linearGradient',{id:id+'-gold',gradientUnits:'userSpaceOnUse',x1:0,y1:0,x2:300,y2:220,spreadMethod:'reflect'});
-    for(const [offset,color] of [[0,'#8b5619'],[.24,'#c79535'],[.45,'#f0d681'],[.49,'#fff1b6'],[.56,'#bf8525'],[1,'#6b4015']])
-      gold.append(svgNode('stop',{offset,'stop-color':color}));
+    lighting('kintsugi-glaze', [[0, '#fff', .12], [.5, '#fff', .02], [1, '#000', .2]], true);
+    const gold = svgNode('linearGradient', { id: id + '-gold', gradientUnits: 'userSpaceOnUse', x1: 0, y1: 0,
+      x2: circles ? 14 : 130, y2: circles ? 11 : 95, spreadMethod: 'reflect' });
+    for (const [offset, color] of [[0, '#ffc343'], [.24, '#e09a21'], [.45, '#ffe180'],
+      [.49, '#fff9cc'], [.64, '#f8c04f'], [1, '#c47a17']]) {
+      gold.append(svgNode('stop', { offset, 'stop-color': color }));
+    }
     defs.append(gold);
-    if(effects) effects.push((x,y)=>gold.setAttribute('gradientTransform',`translate(${x*35} ${y*35})`));
-    const data = getKintsugiData(isUbu);
-    if (data.whiteTints[0]) pattern.append(svgNode('path', { d: data.whiteTints[0], fill: '#fff', 'fill-opacity': .025 }));
-    if (data.whiteTints[1]) pattern.append(svgNode('path', { d: data.whiteTints[1], fill: '#fff', 'fill-opacity': .045 }));
-    if (data.blackTints[0]) pattern.append(svgNode('path', { d: data.blackTints[0], fill: '#000', 'fill-opacity': .025 }));
-    if (data.blackTints[1]) pattern.append(svgNode('path', { d: data.blackTints[1], fill: '#000', 'fill-opacity': .045 }));
-    if (data.dCracks) {
-      const cracksId = `${id}-cracks`;
-      defs.append(svgNode('path', { id: cracksId, d: data.dCracks }));
-      pattern.append(
-        svgNode('use', { href: `#${cracksId}`, fill: 'none', stroke: '#382511', 'stroke-width': 3.8, 'stroke-linejoin': 'round' }),
-        svgNode('use', { href: `#${cracksId}`, fill: 'none', stroke: `url(#${id}-gold)`, 'stroke-width': 2.25, 'stroke-linejoin': 'round' })
+    if (effects) effects.push((x, y) => gold.setAttribute('gradientTransform', `translate(${x * 35} ${y * 35})`));
+    function repair(target, d, side = 0) {
+      const key = id + '-cracks-' + side;
+      defs.append(svgNode('path', { id: key, d, fill: 'none', 'stroke-linejoin': 'round' }));
+      target.append(
+        svgNode('use', { href: '#' + key, stroke: '#341d10', 'stroke-width': circles ? 13 : mouth ? 10 : 6 }),
+        svgNode('use', { href: '#' + key, stroke: `url(#${id}-gold)`, 'stroke-width': circles ? 8 : mouth ? 6 : 3.8 })
       );
+    }
+    if (circles) {
+      // Each junction crosses the pupil and reaches the iris at three points.
+      paintEyes((eye, side) => repair(eye, side
+        ? 'M-34 9L-21 10L-18 5L-9 6L1 0L6 2L9 12L16 17L14 24L20 34M6 2L14 -8L13 -13L21 -20L23 -32'
+        : 'M-19 -31L-11 -21L-12 -16L-4 -12L-2 -4L-5 4L-12 7L-13 14L-24 22L-25 29M-2 -4L7 0L15 -2L22 4L26 4L35 12', side));
+    } else if (mouth) {
+      const { x, y } = detailAnchors()[0];
+      const layer = svgNode('g', { transform: `translate(${x} ${y})` });
+      repair(layer, 'M-92 -123L-61 -62L-43 -57L-31 -31L-17 -22L-17 -14L-5 -2L-11 10L-22 14L-24 28L-48 53L-52 67L-136 98M-5 -2L8 0L17 -6L33 -2L39 -5L54 7L71 10L84 23L116 34L145 32');
+      pattern.append(layer);
+    } else {
+      const data = getKintsugiData(isUbu);
+      for (const [tints, fill] of [[data.whiteTints, '#fff'], [data.blackTints, '#000']]) {
+        tints.forEach((d, i) => pattern.append(svgNode('path', { d, fill, 'fill-opacity': i ? .045 : .025 })));
+      }
+      repair(pattern, data.dCracks);
     }
   } else if (attribute.texture === 'leather') {
     lighting('leather-depth', [[0, '#fff', .08], [.4, '#000', .03], [1, '#000', .2]], true);
     attachBakedPattern(defs, id + '-grain', 'leather', 96, 96, target => {
-      target.append(svgNode('rect', { width: 96, height: 96, fill: '#000', opacity: .14 }));
+      target.append(svgNode('rect', { width: 96, height: 96, fill: '#120a08', opacity: .21 }));
       const data = getLeatherData();
-      data.cells.forEach((d, i) => target.append(svgNode('path', { d, fill: '#fff', opacity: .04 + i * .02 })));
-      target.append(svgNode('path', { d: data.grainGlints, fill: 'none', stroke: '#fff', 'stroke-width': .3, opacity: .07 }));
+      data.cells.forEach((d, i) => target.append(svgNode('path', { d, fill: '#fff3dd', 'fill-opacity': .03 + i * .075,
+        stroke: '#160b09', 'stroke-opacity': .46, 'stroke-width': .76 })));
+      target.append(svgNode('path', { d: data.grainGlints, fill: 'none', stroke: '#fff5de',
+        'stroke-width': .76, opacity: .39, transform: 'translate(.42 .5)' }));
     });
-    cover(`url(#${id}-grain)`);
+    const hide = svgNode('rect', { id: id + '-hide', ...box, fill: `url(#${id}-grain)`, opacity: circles ? 1 : .68 });
+    detailSamples(hide, [107, 122], [166, 173], [180, 180], 1.42);
     lighting('leather-sheen', [[0, '#fff', 0], [.3, '#fff', .02], [.5, '#fff', .07], [.7, '#fff', .02], [1, '#fff', 0]]);
   } else if (attribute.texture === 'carbon-fiber') {
     lighting('carbon-base', [[0, '#000', .35], [.3, '#000', .18], [.5, '#fff', .25], [1, '#000', .45]], true);
@@ -600,48 +919,78 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
     const carbon = svgNode('pattern', { id: id + '-twill', patternUnits: 'userSpaceOnUse', width: 36, height: 36 });
     const data = getCarbonData();
     carbon.append(
-      svgNode('path', { d: data.boxHoriz, fill: '#000000', 'fill-opacity': 0.38 }),
-      svgNode('path', { d: data.boxVert, fill: '#000000', 'fill-opacity': 0.58 }),
-      svgNode('path', { d: data.hWhite, stroke: '#ffffff', 'stroke-width': 0.8, opacity: 0.38 }),
+      svgNode('path', { d: data.boxHoriz, fill: circles ? '#d4edff' : '#000000', 'fill-opacity': circles ? .23 : .38 }),
+      svgNode('path', { d: data.boxVert, fill: '#000000', 'fill-opacity': circles ? .74 : .58 }),
+      svgNode('path', { d: data.hWhite, stroke: '#ffffff', 'stroke-width': circles ? 1.4 : .8, opacity: circles ? .62 : .38 }),
       svgNode('path', { d: data.hBlack, stroke: '#000000', 'stroke-width': 0.8, opacity: 0.22 }),
       svgNode('path', { d: data.vWhite, stroke: '#ffffff', 'stroke-width': 0.8, opacity: 0.18 }),
       svgNode('path', { d: data.vBlack, stroke: '#000000', 'stroke-width': 0.8, opacity: 0.14 })
     );
-    defs.append(carbon); cover(`url(#${id}-twill)`);
+    defs.append(carbon);
+    const weave = `url(#${id}-twill)`;
+    if (circles) {
+      // Offset by one strand bundle so opposite checks catch the light in each eye.
+      paintEyes((eye, side) => eye.append(svgNode('rect', { x: -60, y: -60, width: 120, height: 120,
+        fill: weave, transform: side ? 'scale(.8) translate(15 4)' : 'scale(.8) translate(-2 -3)' })));
+    } else cover(weave);
     lighting('carbon-flash-a', [[0, '#fff', 0], [.38, '#fff', 0], [.46, '#fff', .65], [.5, '#fff', .1], [1, '#fff', 0]]);
     lighting('carbon-flash-b', [[0, '#fff', 0], [.52, '#fff', 0], [.6, '#fff', .45], [.66, '#fff', .08], [1, '#fff', 0]]);
   } else if (attribute.texture === 'denim') {
-    lighting('denim-diffuse', [[0, '#fff', .06], [.5, '#000', .02], [1, '#000', .16]], true);
-    const twill = svgNode('pattern', { id: id + '-denim', patternUnits: 'userSpaceOnUse', width: 32, height: 32 });
+    lighting('denim-diffuse', [[0, '#fff', .06], [.5, '#000', .1], [1, '#000', .25]], true);
+    // Group the 3/1 twill into broad diagonal ribs. Preserve the individual threads up close.
+    const twill = svgNode('pattern', { id: id + '-denim', patternUnits: 'userSpaceOnUse', width: 32, height: 32,
+      patternTransform: circles ? 'scale(3)' : 'scale(1.5)' });
     const data = getDenimData();
     twill.append(
-      svgNode('path', { d: data.weft0, stroke: '#fff', 'stroke-width': .65, 'stroke-linecap': 'round', opacity: .16 }),
-      svgNode('path', { d: data.weft1, stroke: '#fff', 'stroke-width': .65, 'stroke-linecap': 'round', opacity: .20 }),
-      svgNode('path', { d: data.dark0, stroke: '#000', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .048 }),
-      svgNode('path', { d: data.dark1, stroke: '#000', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .075 }),
-      svgNode('path', { d: data.light0, stroke: '#fff', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .048 }),
-      svgNode('path', { d: data.light1, stroke: '#fff', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .075 })
+      svgNode('path', { d: data.ribs, stroke: '#07101e', transform: 'translate(0 3.6)', 'stroke-width': 2, opacity: circles ? .55 : .22 }),
+      svgNode('path', { d: data.ribs, stroke: '#e8efff', 'stroke-width': 1.6, opacity: circles ? .6 : .1 }),
+      svgNode('path', { d: data.weft0, stroke: '#fff', 'stroke-width': .85, 'stroke-linecap': 'round', opacity: .42 }),
+      svgNode('path', { d: data.weft1, stroke: '#fff', 'stroke-width': .95, 'stroke-linecap': 'round', opacity: .78 }),
+      svgNode('path', { d: data.dark0, stroke: '#000', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .14 }),
+      svgNode('path', { d: data.dark1, stroke: '#000', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .28 }),
+      svgNode('path', { d: data.light0, stroke: '#fff', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .08 }),
+      svgNode('path', { d: data.light1, stroke: '#fff', 'stroke-width': .8, 'stroke-linecap': 'round', opacity: .16 })
     );
-    defs.append(twill); cover(`url(#${id}-denim)`);
+    defs.append(twill);
+    const denim = `url(#${id}-denim)`;
+    if (circles) {
+      // Half a rib apart so parallel threads fall at different heights in each eye.
+      paintEyes((eye, side) => eye.append(svgNode('rect', { x: -48, y: -48, width: 96, height: 96,
+        transform: side ? 'translate(7 5)' : 'translate(0 0)', fill: denim })));
+    } else cover(denim);
   } else if (attribute.texture === 'bubbled') {
     lighting('bubble-depth', [[0,'#fff',.08],[.5,'#fff',0],[1,'#000',.18]], true);
-    const film=svgNode('radialGradient',{id:id+'-film',cx:'45%',cy:'42%',r:'58%'});
-    for(const [offset,color,opacity] of [[0,'#fff',0],[.65,'#fff',.015],[.83,'#000',.13],[.94,'#c7d8e4',.25],[1,'#000',.12]])
-      film.append(svgNode('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
-    const glint=svgNode('radialGradient',{id:id+'-glint'});
-    for(const [offset,opacity] of [[0,.8],[.35,.5],[.72,.12],[1,0]]) glint.append(svgNode('stop',{offset,'stop-color':'#fff','stop-opacity':opacity}));
-    defs.append(film,glint);
-    const reflection = svgNode('g', { id: id+'-reflection' });
-    reflection.append(svgNode('ellipse', { cx: -.3, cy: -.45, rx: .32, ry: .13, transform:'rotate(-30 -.3 -.45)', fill:`url(#${id}-glint)` }));
-    defs.append(reflection);
-    if (effects) effects.push((x,y) => {
-      reflection.setAttribute('transform', `translate(${x*.28} ${y*.28}) rotate(${x*18-y*12})`);
-      film.setAttribute('cx', `${45+x*15}%`); film.setAttribute('cy', `${42+y*15}%`);
+    const film = svgNode('radialGradient', { id: id + '-film', fx: '37%', fy: '31%' });
+    for (const [offset, color, opacity] of [[0, '#fff', .4], [.38, '#fff', .03], [.64, '#061326', .2],
+      [.79, '#000815', .66], [.9, '#94f7ff', .55], [.95, '#fff', .8], [1, '#08192b', .75]]) {
+      film.append(svgNode('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }));
+    }
+    // Share a single lens and moving reflection across the whole surface.
+    const lens = svgNode('g', { id: id + '-lens' });
+    const reflection = svgNode('g', { fill: '#fff' });
+    reflection.append(
+      svgNode('path', { d: 'M-.82 -.11Q-.7 -.93 .16 -.8Q-.38 -.62 -.47 -.2Q-.66 .05 -.82 -.11Z' }),
+      svgNode('circle', { cx: .33, cy: -.62, r: .12 }),
+      svgNode('path', { d: 'M-.12 .76Q.52 .37 .76 .04Q.73 .85 -.12 .76Z', fill: '#c3faff', opacity: .85 })
+    );
+    lens.append(svgNode('circle', { r: 1, fill: `url(#${id}-film)` }), reflection);
+    defs.append(film, lens);
+    if (effects) effects.push((x, y) => {
+      reflection.setAttribute('transform', `rotate(${x * 26 - y * 18})`);
+      film.setAttribute('fx', `${37 + x * 14}%`);
+      film.setAttribute('fy', `${31 + y * 14}%`);
     });
-    const data = getBubbledData(isUbu);
-    for (const { x, y, r } of data.bubbles) {
-      pattern.append(svgNode('circle', { cx: x, cy: y, r, fill: `url(#${id}-film)` }));
-      pattern.append(svgNode('use', { href: `#${id}-reflection`, transform: `translate(${x} ${y}) scale(${r})`, opacity: .6 }));
+    function bubble(target, x, y, r) {
+      target.append(svgNode('use', { href: `#${id}-lens`, transform: `translate(${x} ${y}) scale(${r})`, opacity: circles ? 1 : .78 }));
+    }
+    if (circles) {
+      paintEyes((eye, side, r) => {
+        const cluster = side ? [[.18, -.15, .83], [-.56, .45, .4], [.24, .79, .19]]
+          : [[-.12, .09, .94], [.64, -.52, .3]];
+        for (const [x, y, size] of cluster) bubble(eye, x * r, y * r, size * r);
+      });
+    } else {
+      for (const { x, y, r } of getBubbledData(isUbu).bubbles) bubble(pattern, x, y, r);
     }
   } else if (attribute.texture === 'lava') {
     lighting('basalt-crust', [[0, '#000', .08], [.5, '#000', .16], [1, '#000', .25]], true);
@@ -650,39 +999,61 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       heat.append(svgNode('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
     defs.append(heat);
     const data = getLavaData(isUbu);
-    if (data.platesDark) pattern.append(svgNode('path', { d: data.platesDark, fill: '#000000', 'fill-opacity': 0.22, stroke: '#9e230b', 'stroke-width': 12.5, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }));
-    if (data.platesLight) pattern.append(svgNode('path', { d: data.platesLight, fill: '#000000', 'fill-opacity': 0.12, stroke: '#9e230b', 'stroke-width': 12.5, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }));
+    const rock = svgNode('g', { id: id + '-rock' });
+    if (data.platesDark) rock.append(svgNode('path', { d: data.platesDark, fill: '#000000', 'fill-opacity': 0.22, stroke: '#9e230b', 'stroke-width': 12.5, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }));
+    if (data.platesLight) rock.append(svgNode('path', { d: data.platesLight, fill: '#000000', 'fill-opacity': 0.12, stroke: '#9e230b', 'stroke-width': 12.5, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }));
     if (data.platesAll) {
       const platesId = `${id}-plates`;
       defs.append(svgNode('path', { id: platesId, d: data.platesAll }));
-      pattern.append(
-        svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#f45b0b', 'stroke-width': 5, 'stroke-opacity': .95, 'stroke-linejoin': 'round' }),
-        svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#ffc34e', 'stroke-width': 1.25, 'stroke-opacity': .8, 'stroke-linejoin': 'round' })
+      rock.append(
+        svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#f45b0b', 'stroke-width': circles ? 7 : 5, 'stroke-opacity': .95, 'stroke-linejoin': 'round' }),
+        svgNode('use', { href: `#${platesId}`, fill: 'none', stroke: '#ffc34e', 'stroke-width': circles ? 3 : 1.25, 'stroke-opacity': .8, 'stroke-linejoin': 'round' })
       );
     }
     for (const p of data.meltPockets) {
-      pattern.append(svgNode('ellipse', { cx: p.cx, cy: p.cy, rx: p.rx, ry: p.ry, fill: `url(#${id}-heat)` }));
+      rock.append(svgNode('ellipse', { cx: p.cx, cy: p.cy, rx: p.rx, ry: p.ry, fill: `url(#${id}-heat)` }));
     }
+    // Three-way splits leave a hot seam in the centre and on the exposed iris.
+    detailSamples(rock, [164, 116], [187, 164], [152, 190], .87);
     attachBakedPattern(defs, id + '-crust', 'lava-crust', 96, 96, target => {
       data.dust.forEach((d, i) => target.append(svgNode('path', { d, fill: i ? '#000' : '#b3a09a', opacity: i ? .2 : .14 })));
     });
     cover(`url(#${id}-crust)`);
   } else if (attribute.texture === 'circuitry') {
     lighting('pcb-substrate', [[0,'#fff',.025],[.5,'#000',.04],[1,'#000',.16]], true);
-    const board = svgNode('pattern', { id: id + '-board', patternUnits: 'userSpaceOnUse', width: 360, height: 360 });
-    const data = getCircuitryData();
-    board.append(
-      svgNode('path', { d: data.dTraceBacking, fill: 'none', stroke: '#111513', 'stroke-width': 1.8, opacity: .5 }),
-      svgNode('path', { d: data.dTraceGold, fill: 'none', stroke: '#958b70', 'stroke-width': .6, opacity: .6 }),
-      svgNode('path', { d: data.dTraceSilver, fill: 'none', stroke: '#b7b9ad', 'stroke-width': .6, opacity: .6 }),
-      svgNode('path', { d: data.dVias, fill: '#171b18', stroke: '#a49b80', 'stroke-width': .5 }),
-      svgNode('path', { d: data.dChips, fill: '#1a1c1c', stroke: '#888b80', 'stroke-width': .55 }),
-      svgNode('path', { d: data.dChipPins, stroke: '#b1ae99', 'stroke-width': 1.2 }),
-      svgNode('path', { d: data.dMarkings, stroke: '#c7c7b4', 'stroke-width': .5, opacity: .35 }),
-      svgNode('path', { d: data.dSmdGold, fill: '#777469', stroke: '#c2b9a1', 'stroke-width': .4 }),
-      svgNode('path', { d: data.dSmdDark, fill: '#292c29', stroke: '#c2b9a1', 'stroke-width': .4 })
-    );
-    defs.append(board); cover(`url(#${id}-board)`);
+    if (circles) {
+      // Fewer, wider tracks keep the chip, bent traces and plated holes separate.
+      paintEyes((eye, side) => {
+        const tracks = side
+          ? 'M-34 -24H-6L5 -13H34M-34 -16H-11L1 -4H8M-34 9H-18L-12 3H8M8 10H-2V22H-30M8 17H5V34M16 20V34M23 20V34'
+          : 'M-34 -22H-4L6 -12H34M-14 -5H3L12 4H34M-14 2H0V12H25M-14 9H-7V20H13L23 30M-14 16V34M-22 16V34M25 -34V-20H10';
+        const pads = side ? [[-12,3],[-2,22],[6,-13]] : [[3,-5],[0,12],[-7,20],[10,-20]];
+        eye.append(
+          svgNode('path', { d: tracks, fill: 'none', stroke: '#171a19', 'stroke-width': 5, opacity: .85 }),
+          svgNode('path', { d: tracks, fill: 'none', stroke: '#f2ce82', 'stroke-width': 2.6 }),
+          svgNode('path', { d: side ? 'M7 -9H25V20H7Z' : 'M-26 -11H-11V16H-26Z',
+            fill: '#161b1e', stroke: '#b9beb8', 'stroke-width': 1.2 }),
+          svgNode('path', { d: side ? 'M3 -4H7M3 3H7M3 10H7M3 17H7M25 -4H30M25 3H30M25 10H30M25 17H30'
+            : 'M-11 -5H-6M-11 2H-6M-11 9H-6M-26 -5H-31M-26 2H-31M-26 9H-31', stroke: '#e3e4d6', 'stroke-width': 3.4 })
+        );
+        for (const [cx, cy] of pads) eye.append(svgNode('circle', { cx, cy, r: 3.1, fill: '#191916', stroke: '#ffe2a0', 'stroke-width': 2.2 }));
+      });
+    } else {
+      const board = svgNode('pattern', { id: id + '-board', patternUnits: 'userSpaceOnUse', width: 360, height: 360 });
+      const data = getCircuitryData();
+      board.append(
+        svgNode('path', { d: data.dTraceBacking, fill: 'none', stroke: '#111513', 'stroke-width': 2.3, opacity: .68 }),
+        svgNode('path', { d: data.dTraceGold, fill: 'none', stroke: '#d6b574', 'stroke-width': 1.15, opacity: .88 }),
+        svgNode('path', { d: data.dTraceSilver, fill: 'none', stroke: '#cdd2cf', 'stroke-width': 1.15, opacity: .88 }),
+        svgNode('path', { d: data.dVias, fill: '#171b18', stroke: '#dbbc80', 'stroke-width': 1 }),
+        svgNode('path', { d: data.dChips, fill: '#1a1c1c', stroke: '#888b80', 'stroke-width': .55 }),
+        svgNode('path', { d: data.dChipPins, stroke: '#b1ae99', 'stroke-width': 1.2 }),
+        svgNode('path', { d: data.dMarkings, stroke: '#c7c7b4', 'stroke-width': .5, opacity: .35 }),
+        svgNode('path', { d: data.dSmdGold, fill: '#777469', stroke: '#c2b9a1', 'stroke-width': .4 }),
+        svgNode('path', { d: data.dSmdDark, fill: '#292c29', stroke: '#c2b9a1', 'stroke-width': .4 })
+      );
+      defs.append(board); cover(`url(#${id}-board)`);
+    }
     lighting('pcb-sheen', [[0,'#fff',.07],[.5,'#fff',.015],[1,'#fff',0]], true);
   } else if (attribute.texture === 'liquid') {
     lighting('liquid-depth', [[0,'#fff',.12],[.4,'#000',.02],[1,'#000',.3]], true);
@@ -699,7 +1070,16 @@ function material(defs, attribute, id, effects, cx = 180, cy = 180) {
       shades.forEach((d, i) => { if (d) waterSurface.append(svgNode('path', { d, fill: i < 9 ? '#000' : '#fff', opacity: i < 9 ? (9 - i) * .025 : (i - 9) * .035 })); });
       ripples.append(waterSurface);
     }
-    defs.append(ripples); cover(`url(#${id}-ripples)`);
+    defs.append(ripples);
+    // Reinforce the same moving crests over a darker base on the smallest surfaces.
+    const water = svgNode('g', { id: id + '-water' });
+    const layer = { ...box, fill: `url(#${id}-ripples)` };
+    if (circles) {
+      cover(`rgba(0, 10, 24, ${.12 + brightness * .33})`);
+      water.append(svgNode('rect', { ...layer, opacity: .85 }));
+    }
+    water.append(svgNode('rect', layer));
+    detailSamples(water, [128, 135], [245, 174], [180, 185], .39);
     animate((x, y, time) => ripples.setAttribute('patternTransform', `translate(${Math.sin(time * .22) * 7 + x * 3} ${Math.cos(time * .17) * 9 + y * 3}) scale(${1 + Math.sin(time * .19) * .025} ${1 + Math.cos(time * .23) * .025})`));
     lighting('liquid-reflection', [[0, '#fff', .03], [.4, '#fff', .13], [.7, '#fff', .02], [1, '#fff', 0]], true);
   }
@@ -835,16 +1215,17 @@ function appendFuzzPattern(defs, key, plush) {
 }
 
 function appendStitches(seam, seamContours, plush, leather, scaledMark, strokeScale) {
-  const baseDash = plush ? [2, 5] : leather ? [2.5, 2.5] : [3, 3];
+  const baseDash = plush ? [7, 4] : leather ? [9, 5] : [5, 3];
   const dashAttr = scaledMark ? baseDash.map(v => +(v * strokeScale).toFixed(2)).join(' ') : baseDash.join(' ');
   const widthAttr = scaledMark ? +(16 * strokeScale).toFixed(2) : 16;
   for (const shape of seamContours) {
     const stitch = shape.cloneNode(true);
     stitch.setAttribute('fill', 'none');
-    stitch.setAttribute('stroke', plush ? '#d8caba' : leather ? '#b8a58a' : '#c6a36d');
+    stitch.setAttribute('stroke', plush ? '#e7d5be' : leather ? '#edc78e' : '#ffd38a');
     stitch.setAttribute('stroke-width', widthAttr);
     stitch.setAttribute('stroke-dasharray', dashAttr);
-    stitch.setAttribute('stroke-linecap', 'round');
+    // The wide stroke is cropped by the inset band. Round caps would fill every gap.
+    stitch.setAttribute('stroke-linecap', 'butt');
     seam.append(stitch);
   }
 }
@@ -862,13 +1243,15 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
   if (['denim', 'leather', 'plush', 'velvet'].includes(attribute.texture)) {
     const plush = attribute.texture === 'plush', velvet = attribute.texture === 'velvet', leather = attribute.texture === 'leather';
     // Erode the union, so the joined eyes have no seam through their overlap.
-    // Clip dashed boundary strokes to two inset bands; tiny pupils get a hem only.
+    // Clip dashed strokes to the inset bands. Keep one narrow row on tiny sewn parts.
     // Back-face scaled oomarks scale erosion bands & inverse-scale stitch stroke-width/dasharray
     // so stitches fall cleanly inside userSpaceOnUse masks without eroding through 6.8px eye rings.
     const small = shapes.every(shape => Number(getAttr(shape, 'r')) > 0 && Number(getAttr(shape, 'r')) <= 17);
     const bandScale = scaledMark ? 0.45 : 1;
     const strokeScale = bandScale / scaleFactor;
-    const rawBands = [[0, 0, plush || velvet ? 3 : 2], ...(!small && !velvet ? (plush ? [[1, 2, 6]] : leather ? [[1, 3, 4.5]] : [[1, 3, 4], [2, 6, 7]]) : [])];
+    const rawBands = [[0, 0, plush || velvet ? 3 : 2]];
+    if (plush || leather) rawBands.push(small ? [1, 1, 3] : plush ? [1, 2, 6] : [1, 3, 5.5]);
+    else if (!small && !velvet) rawBands.push([1, 2, 4], [2, 6, 8]);
     for (const [index, rawInner, rawOuter] of rawBands) {
       const inner = scaledMark ? +(rawInner * bandScale).toFixed(2) : rawInner;
       const outer = scaledMark ? +(rawOuter * bandScale).toFixed(2) : rawOuter;
@@ -885,7 +1268,7 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
           const clip = svgNode('clipPath', { id: key + '-clip', clipPathUnits: 'userSpaceOnUse' });
           clip.append(svgNode('path', { d: band, 'clip-rule': 'evenodd' }));
           defs.append(clip);
-          const seam = svgNode('g', { 'clip-path': `url(#${key}-clip)`, opacity: plush ? .85 : .65 });
+          const seam = svgNode('g', { 'clip-path': `url(#${key}-clip)`, opacity: plush ? .72 : .65 });
           appendStitches(seam, seamContours, plush, leather, scaledMark, strokeScale);
           face.append(seam);
         }
@@ -900,7 +1283,7 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
       const union = svgNode('g', { fill: '#fff', filter: `url(#${key})` });
       for (const shape of shapes) union.append(shape.cloneNode(true));
       mask.append(union); defs.append(filter, mask);
-      const seam = svgNode('g', { mask: `url(#${key}-mask)`, opacity: index ? (plush ? .85 : .65) : (velvet || plush ? .12 : .2) });
+      const seam = svgNode('g', { mask: `url(#${key}-mask)`, opacity: index ? (plush ? .72 : .65) : (velvet || plush ? .12 : .2) });
       if (!index) {
         seam.append(svgNode('rect', { ...region, fill: '#000' }));
         if (velvet || plush) {
