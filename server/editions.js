@@ -25,6 +25,8 @@ function init(m) {
     id TEXT PRIMARY KEY, edition TEXT NOT NULL, number INTEGER NOT NULL, pack TEXT NOT NULL,
     data TEXT NOT NULL, proof TEXT, UNIQUE(edition,number)) STRICT`);
   m.exec('CREATE INDEX IF NOT EXISTS edition_pack ON edition_copies(pack)');
+  m.exec('CREATE TABLE IF NOT EXISTS edition_art (edition TEXT NOT NULL, version INTEGER NOT NULL, signed TEXT NOT NULL, PRIMARY KEY(edition,version)) STRICT');
+  m.exec('CREATE TABLE IF NOT EXISTS edition_pins (owner TEXT NOT NULL, copy TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(owner,copy)) STRICT');
 }
 function one(m, sql, ...args) { return m.exec(sql, ...args)[0]; }
 function getSpec(m, table, key) {
@@ -42,12 +44,62 @@ function generated() {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return 'UBU-' + Array.from(crypto.getRandomValues(new Uint8Array(20)), n => abc[n & 31]).join('').match(/.{5}/g).join('-');
 }
+async function validateArt(art, data) {
+  const fields = validate(() => E.artworkFields(data));
+  const keys = [fields.front, fields.back, ...Object.values(fields.expressions || {})].filter(Boolean).flatMap(side => side.split('.'));
+  const unique = [...new Set(keys)];
+  for (let i = 0; i < unique.length; i += 5) {
+    const objects = await Promise.all(unique.slice(i, i + 5).map(key => art?.head(key)));
+    requireThat(objects.every(Boolean), 'Upload the artwork first.');
+  }
+  return fields;
+}
+function latest(m, edition) {
+  return one(m, 'SELECT MAX(version) v FROM edition_art WHERE edition=?', edition).v || 1;
+}
+async function signedArt(m, edition, definition, version, fields) {
+  return JSON.stringify(await E.signRevision({ mint: m.mint, edition, definition },
+    { key: m.key, version, ...fields }, await m.resolveSigningKey(m.key)));
+}
+function chooseArt(m, owner, { serial, version }) {
+  requireThat(discord(owner) && typeof serial === 'string' && /^\d{12}$/.test(serial));
+  return m.transaction(() => {
+    const row = one(m, 'SELECT c.id,c.edition FROM issued i JOIN edition_copies c ON c.id=i.id WHERE i.owner=? AND i.serial=? AND c.proof IS NOT NULL', owner, serial);
+    requireThat(row, 'Edition not found in your collection.');
+    if (version === null) m.exec('DELETE FROM edition_pins WHERE owner=? AND copy=?', owner, row.id);
+    else {
+      requireThat(Number.isSafeInteger(version) && version > 0 && version <= latest(m, row.edition), 'Unknown artwork version.');
+      m.exec('INSERT OR REPLACE INTO edition_pins(owner,copy,version) VALUES(?,?,?)', owner, row.id, version);
+    }
+    return { ok: true };
+  });
+}
 async function admin(m, d, art) {
   if (d.action === 'list') {
     return {
       editions: m.exec('SELECT id,spec,minted FROM editions ORDER BY rowid DESC').map(r => ({ ...r, spec: JSON.parse(r.spec) })),
       releases: m.exec('SELECT id,spec,opened FROM releases ORDER BY rowid DESC').map(r => ({ ...r, spec: JSON.parse(r.spec) }))
     };
+  }
+  if (d.action === 'artwork') {
+    const row = getSpec(m, 'editions', d.id);
+    const current = latest(m, row.id), version = d.version ?? current;
+    requireThat(Number.isSafeInteger(version) && version >= 1 && version <= current);
+    const signed = one(m, 'SELECT signed FROM edition_art WHERE edition=? AND version=?', row.id, version)?.signed;
+    return { current, version, ...E.artworkFields(signed ? JSON.parse(signed) : row.spec) };
+  }
+  if (d.action === 'revise') {
+    requireThat(Object.keys(d).every(k => ['action', 'id', 'base', 'front', 'back', 'expressions'].includes(k)), 'Only artwork can change.');
+    const row = getSpec(m, 'editions', d.id);
+    const fields = await validateArt(art, d);
+    requireThat(Number.isSafeInteger(d.base) && d.base > 0);
+    const version = d.base + 1;
+    const signed = await signedArt(m, row.id, row.digest, version, fields);
+    return m.transaction(() => {
+      requireThat(latest(m, row.id) === d.base, 'Artwork changed. Reopen the editor before publishing.');
+      m.exec('INSERT INTO edition_art VALUES(?,?,?)', row.id, version, signed);
+      return { version };
+    });
   }
   if (d.action === 'history') {
     requireThat(uuid(d.release) && Number.isSafeInteger(d.offset) && d.offset >= 0);
@@ -65,13 +117,17 @@ async function admin(m, d, art) {
     return { ok: true };
   }
   if (d.action === 'edition') {
-    const spec = validate(() => ({ ...E.appearance(d), supply: E.limit(d.supply), rule: E.rule(d.rule) }));
-    const keys = [spec.front, spec.back].filter(Boolean).flatMap(side => side.split('.'));
-    for (const key of new Set(keys)) requireThat(await art?.head(key), 'Upload the artwork first.');
+    const fields = await validateArt(art, d);
+    const spec = validate(() => ({ name: E.name(d.name), ...fields, supply: E.limit(d.supply), rule: E.rule(d.rule) }));
     const prepared = E.roll(spec.rule, 512);
     requireThat(prepared, 'No matching roll. Check the Ability and trait ranges.');
     const key = id(), text = JSON.stringify(spec);
-    m.exec('INSERT INTO editions(id,spec,digest,prepared) VALUES(?,?,?,?)', key, text, await E.hash(text), prepared);
+    const definition = await E.hash(text);
+    const signed = fields.expressions && await signedArt(m, key, definition, 1, fields);
+    m.transaction(() => {
+      m.exec('INSERT INTO editions(id,spec,digest,prepared) VALUES(?,?,?,?)', key, text, definition, prepared);
+      if (signed) m.exec('INSERT INTO edition_art VALUES(?,?,?)', key, 1, signed);
+    });
     return { id: key };
   }
   if (d.action === 'pack') {
@@ -140,29 +196,35 @@ async function redeem(m, owner, input) {
       m.exec(`INSERT INTO issued (id,serial,dna,batch,owner,revision,request,pack_id,quintile,issued_at,key,certificate,favorite)
         VALUES(?,?,?,?,?,1,?,?,?,?,?,NULL,0)`, key, String(state.next_serial + i).padStart(12, '0'), dna, state.batch, owner, request, pack, i + 1, time, m.key);
       const data = { edition: r.id, number, supply, stats: rule.mode === 'random' ? 'random' : 'set',
-        definition: r.digest, release: spec.name, ...E.appearance(r.spec) };
+        definition: r.digest, release: spec.name, name: r.spec.name, front: r.spec.front, back: r.spec.back };
       m.exec('INSERT INTO edition_copies(id,edition,number,pack,data) VALUES(?,?,?,?,?)', key, r.id, number, pack, JSON.stringify(data));
     });
     m.exec('UPDATE mint_state SET next_serial=next_serial+? WHERE singleton=1', items.length);
     return { records: rows() };
   });
   if (!result.records) return result;
-  return { certificates: await m.certify(result.records), editions: result.records.map(row => proof(m, row.id)) };
-}
-function proof(m, key) {
-  const text = one(m, 'SELECT proof FROM edition_copies WHERE id=?', key)?.proof;
-  return text ? JSON.parse(text) : null;
+  const certificates = await m.certify(result.records);
+  const copies = attach(m, result.records);
+  return { certificates, editions: copies.map(row => row.edition), artwork: copies.map(row => row.artwork) };
 }
 function attach(m, rows, publicOnly = false) {
   if (!rows.length) return rows;
   if (rows.length > 80) return [...attach(m, rows.slice(0, 80), publicOnly), ...attach(m, rows.slice(80), publicOnly)];
   const serials = rows.map(row => row.serial);
-  const records = m.exec('SELECT i.serial,c.proof FROM issued i JOIN edition_copies c ON c.id=i.id WHERE i.serial IN (' +
-    serials.map(() => '?').join(',') + ') AND c.proof IS NOT NULL', ...serials);
-  const bySerial = new Map(records.map(r => [r.serial, JSON.parse(r.proof)]));
+  const records = m.exec(`SELECT i.serial,c.proof,p.version pin,a.signed,
+    (SELECT MAX(version) FROM edition_art WHERE edition=c.edition) latest
+    FROM issued i JOIN edition_copies c ON c.id=i.id
+    LEFT JOIN edition_pins p ON p.owner=i.owner AND p.copy=c.id
+    LEFT JOIN edition_art a ON a.edition=c.edition AND a.version=COALESCE(p.version,
+      (SELECT MAX(version) FROM edition_art WHERE edition=c.edition))
+    WHERE i.serial IN (${serials.map(() => '?').join(',')}) AND c.proof IS NOT NULL`, ...serials);
+  const bySerial = new Map(records.map(r => [r.serial, r]));
   return rows.map(row => {
-    const edition = bySerial.get(row.serial);
-    return edition ? { ...row, edition: publicOnly ? E.appearance(edition) : edition } : row;
+    const record = bySerial.get(row.serial);
+    if (!record) return row;
+    const edition = JSON.parse(record.proof), revision = JSON.parse(record.signed);
+    if (publicOnly) return { ...row, edition: E.appearance({ ...edition, ...revision }) };
+    return { ...row, edition, artwork: { latest: record.latest || 1, pin: record.pin, revision } };
   });
 }
-module.exports = { init, admin, redeem, attach, Problem };
+module.exports = { init, admin, redeem, attach, chooseArt, Problem };

@@ -1408,6 +1408,8 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 }
 #edition-actions:not([hidden]) { display: flex; gap: .5rem; }
 #edition-actions .button, #edition-details .button { min-height: 2rem; padding: .3rem .75rem; font-size: .8rem; }
+#art-choice { border:0; margin:.5rem auto; padding:0; }
+#art-version { margin:0 auto .4rem; font-size:.85rem; color:var(--muted); }
 #edition-origin { margin: .25rem 0; font-size: .82rem; overflow-wrap: anywhere; }
 #redeem-title, #ubunym, .card-title-stack h3 { overflow-wrap: anywhere; }
 #redeem-wrapper:not([hidden]) {

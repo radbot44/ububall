@@ -401,16 +401,16 @@
 
   const unseen = serial => pack?.items.slice(pack.seen).some(item => item.result.certificate.serial === serial);
   function savePack() {
-    localStorage.setItem(packKey, JSON.stringify({ certificates: pack.items.map(item => item.text), editions: pack.items.map(item => item.edition || null), seen: pack.seen }));
+    localStorage.setItem(packKey, JSON.stringify({ certificates: pack.items.map(item => item.text), editions: pack.items.map(item => item.edition || null), artwork: pack.items.map(item => item.artwork || null), seen: pack.seen }));
   }
-  async function readPack(certificates, seen = 0, editions = []) {
+  async function readPack(certificates, seen = 0, editions = [], revisions = []) {
     if (!Array.isArray(certificates) || !certificates.length || !Number.isInteger(seen) || seen < 0 || seen > certificates.length) throw new Error('Could not restore your pack. Your mint request is still safe to retry.');
     const items = await Promise.all(certificates.map(async (text, index) => {
       const result = await ubuFile.read(text, { allowUnsigned: false, resolveKey: ubuList.trustedKey });
       if (result.type !== 'signed') throw new Error('The pack contains an unsigned ubu.');
-      const edition = editions[index];
-      const model = await ubuList.verifiedModel(result, edition);
-      return { text, result, model, edition, rarity: rarity.scoreRarity(model), ability: window.ability ? ability.scoreAbility(model) : null };
+      const edition = editions[index], artwork = revisions[index];
+      const model = await ubuList.verifiedModel(result, edition, artwork);
+      return { text, result, model, edition, artwork, rarity: rarity.scoreRarity(model), ability: window.ability ? ability.scoreAbility(model) : null };
     }));
     return { items, seen };
   }
@@ -1438,6 +1438,19 @@
 
   async function inspect(text) { return ubuFile.read(text, { resolveKey: ubuList.trustedKey }); }
   function editionNumber(e) { return e.supply ? e.number + '/' + e.supply : '#' + e.number; }
+  async function chooseArtwork(version) {
+    const previous = current;
+    $('art-choice').disabled = true;
+    try {
+      await api('/api/edition-art', post({ serial: previous.serial, version }));
+      await ubuList.load({ refresh: true });
+      if (current !== previous) return;
+      display(previous.text, previous.result);
+      if (collectionViewerOpen) setViewerView(viewerView);
+    } catch (error) {
+      if (current === previous) $('art-version').textContent = error.message;
+    } finally { $('art-choice').disabled = false; }
+  }
   $('edition-toggle').onclick = () => {
     if (!current?.special) return;
     const original = Boolean(current.model.edition);
@@ -1459,6 +1472,16 @@
     if (model.edition) {
       current.special = model;
       current.proof = owned.edition;
+      const { latest = 1, pin } = owned.artwork || {};
+      const version = pin ?? latest;
+      $('art-choice').hidden = latest < 2;
+      $('art-version').textContent = 'Artwork v' + version + ' of ' + latest + (pin ? ' · Pinned' : ' · Automatic');
+      $('art-older').disabled = version <= 1;
+      $('art-newer').disabled = version >= latest;
+      $('art-latest').disabled = !pin;
+      $('art-older').onclick = () => chooseArtwork(version - 1);
+      $('art-newer').onclick = () => chooseArtwork(version + 1);
+      $('art-latest').onclick = () => chooseArtwork(null);
       $('edition-toggle').textContent = 'Show original';
       const e = model.edition;
       $('edition-origin').textContent = [e.front || e.back ? 'Uboid' : 'Special Edition', e.release,
@@ -1845,7 +1868,7 @@
     const old = ubuList.get(serial);
     if (old?.certificate === item.text) { collectionList.render(); return; }
     ubuList.add({
-      serial, edition: item.edition, certificate: item.text, result: item.result, model: item.model,
+      serial, edition: item.edition, artwork: item.artwork, certificate: item.text, result: item.result, model: item.model,
       ability: item.ability || (window.ability ? ability.scoreAbility(item.model) : null), rarity: item.rarity, issuedAt: item.result.certificate.issuedAt, favorite: old?.favorite || false
     });
     $('collection').hidden = false;
@@ -2208,7 +2231,7 @@
         $('redeem-note').textContent = result.count + (result.count === 1 ? ' collectible' : ' collectibles') + ' · Opening uses this code.';
         submitCode.textContent = 'Open pack';
       } else {
-        const opened = await readPack(result.certificates, 0, result.editions);
+        const opened = await readPack(result.certificates, 0, result.editions, result.artwork);
         if (gen !== sessionGeneration) return;
         pack = opened;
         try { savePack(); } catch (error) { pack = null; throw error; }
@@ -2282,7 +2305,7 @@
       if (saved) {
         try {
           const data = JSON.parse(saved);
-          const restored = await readPack(data.certificates, data.seen, data.editions);
+          const restored = await readPack(data.certificates, data.seen, data.editions, data.artwork);
           if (gen !== sessionGeneration) return;
           pack = restored;
           if (!restored.items[0].edition) {

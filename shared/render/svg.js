@@ -642,7 +642,7 @@ function renderSprite(m, size = 256, maxEntries = MAX_SPRITES) {
   entry.promise = new Promise(resolve => {
     bakeQueue.push(async done => {
       if (m.edition?.front && env.ubuEditions) {
-        const front = await env.ubuEditions.artwork(m.edition.front, size);
+        const front = m.artwork?.front || await env.ubuEditions.artwork(m.edition.front, size);
         m = front ? { ...m, artwork: { front } } : { ...m, edition: null };
       }
       const svg = renderSVG(m, 'ubu-sprite');

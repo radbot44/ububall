@@ -9,7 +9,8 @@
     return row;
   };
   let csrf, owner, catalog = [], releases = [], selected = [], offset = 0, lastDNA;
-  const art = {}, draft = () => 'ububall:edition-draft:' + owner;
+  let editing, held, art = {};
+  const draft = () => 'ububall:edition-draft:' + owner;
   const mode = () => document.querySelector('input[name=mode]:checked').value;
   const value = id => $(id).value.trim();
   const limit = id => value(id) ? Number(value(id)) : null;
@@ -100,15 +101,16 @@
       lo !== 0 || hi !== (key === 'ability' ? 100 : 2 ** E.fields.find(f => f[0] === key)[2] - 1))) : {};
     return E.rule({ mode: type, template, ranges: chosen });
   }
-  function preview() {
+  function preview(keepRoll = false) {
     try {
-      const rolled = E.roll(rule(), 512);
+      const rolled = keepRoll && lastDNA ? lastDNA : E.roll(rule(), 512);
       if (!rolled) throw Error('No matching preview. Check your ranges.');
       lastDNA = rolled;
-      const model = E.decorate(ubu.decode(ubu.fromCode(rolled)), { name: value('name') || 'New character',
+      const model = E.decorate(ubu.decode(ubu.fromCode(rolled)), { name: editing?.spec.name || value('name') || 'New character',
         front: art.front || null, back: art.back || null });
       $('portraits').replaceChildren(ubuRender(model, 'admin-face'), ubuRender.back(model));
-      $('kind').textContent = (art.front || art.back ? 'Uboid' : 'Ubu') + ' · ' + (mode() === 'random' ? 'Random Stats' : 'Set Stats');
+      $('kind').textContent = (art.front || art.back ? 'Uboid' : 'Ubu') + ' · ' + ((editing?.spec.rule.mode || mode()) === 'random' ? 'Random Stats' : 'Set Stats');
+      syncFaces();
       $('preview-name').textContent = model.parts.fullName;
       $('scores').textContent = 'Ability ' + ability.scoreAbility(model).percentile.toFixed(1) + ' · ' + model.grade + ' (' + model.rating + ') · ' + model.originalName;
       $('warnings').textContent = E.warnings(model).join(' · ');
@@ -123,7 +125,7 @@
   }
   function fresh() { $('dna').value = ubu.toCode(ubu.randomDNA()); controls(); }
   $('fresh').onclick = fresh;
-  $('sample').onclick = preview;
+  $('sample').onclick = () => preview();
   $('keep').onclick = () => {
     if (!lastDNA) return;
     $('dna').value = lastDNA;
@@ -134,58 +136,88 @@
   $('name').oninput = () => { $('preview-name').textContent = value('name') || 'New character'; };
   for (const input of document.querySelectorAll('[name=mode]')) input.onchange = controls;
 
-  for (const field of ['front', 'back', 'wrapper']) {
-    const input = $(field);
-    const clear = node('button', 'Remove');
-    clear.className = 'quiet';
-    clear.hidden = true;
-    input.after(clear);
-    clear.onclick = event => {
-      event.preventDefault();
-      input.value = '';
-      delete art[field];
-      clear.hidden = true;
-      if (field === 'wrapper') $('wrapper-preview').hidden = true;
-      else preview();
-    };
-    input.onchange = async () => {
-      const file = input.files[0];
-      if (!file) return;
-      const button = $(field === 'wrapper' ? 'release' : 'publish');
-      input.disabled = clear.disabled = true;
-      button.disabled = true;
-      try {
-        if (!['image/png', 'image/webp'].includes(file.type)) throw Error('Choose a PNG or WebP.');
-        const bitmap = await createImageBitmap(file);
-        if (bitmap.width !== bitmap.height) { bitmap.close(); throw Error('Use a square image.'); }
-        const canvas = document.createElement('canvas');
-        try {
-          const images = [];
-          for (const width of field === 'wrapper' ? [1024] : [1024, 256, 64]) {
-            const size = Math.min(width, bitmap.width);
-            if (canvas.width === size && images.length) { images.push(images.at(-1)); continue; }
-            canvas.width = canvas.height = size;
-            canvas.getContext('2d').drawImage(bitmap, 0, 0, size, size);
-            const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
-            if (!blob) throw Error('Could not prepare image.');
-            images.push((await api(null, blob)).hash);
-          }
-          art[field] = images.join('.');
-          clear.hidden = false;
-        } finally { bitmap.close(); }
-        if (field === 'wrapper') {
-          $('wrapper-preview').src = await E.artwork(art.wrapper);
-          $('wrapper-preview').hidden = false;
-        } else preview();
-      } catch (e) { input.value = ''; notify(e.message); }
-      finally {
-        input.disabled = clear.disabled = false;
-        button.disabled = ['front', 'back', 'wrapper'].some(k => $(k).disabled && (k === 'wrapper') === (field === 'wrapper'));
-      }
-    };
+  const labels = { front: 'Front', shoot: 'Shot', goal: 'Goal', assist: 'Assist', super: 'Super', save: 'Save', denied: 'Denied' };
+  for (const key of E.reactions) {
+    labels[key] ||= 'Impact ' + key.slice(6);
+    const slot = node('div', '');
+    slot.id = key;
+    slot.className = 'art-slot';
+    slot.append(node('strong', labels[key]));
+    $('reaction-slots').append(slot);
+    $('copy-target').append(new Option('To ' + labels[key], key));
+    $('test-face').append(new Option(labels[key], key));
   }
+  const sourceSelect = gameUi.select($('copy-source'));
+  const versions = gameUi.select($('revision-list'));
+  gameUi.select($('copy-target'));
+  const testSelect = gameUi.select($('test-face'));
+  function syncFaces() {
+    const keys = E.reactions.filter(key => art[key]);
+    $('expression-count').textContent = keys.length;
+    const from = $('copy-source').value;
+    if (art.front) keys.unshift('front');
+    $('copy-source').replaceChildren(...keys.map(key => new Option('From ' + labels[key], key)));
+    if (keys.includes(from)) $('copy-source').value = from;
+    $('copy-face').disabled = $('copy-source').disabled = !keys.length;
+    sourceSelect.sync();
+    $('test-note').textContent = '';
+  }
+  function artwork() {
+    const expressions = Object.fromEntries(E.reactions.filter(key => art[key]).map(key => [key, art[key]]));
+    return E.artworkFields({ front: art.front || null, back: art.back || null, expressions });
+  }
+  function loadArtwork(data) {
+    editor.reset();
+    art = { front: data.front, back: data.back, ...data.expressions };
+    for (const [key, ref] of Object.entries(art)) if (ref) editor.restore(key, ref);
+  }
+  function selectReaction(key) {
+    $('test-face').value = key;
+    testSelect.sync();
+    preview(true);
+  }
+  run($('copy-face'), async () => {
+    const from = $('copy-source').value, to = $('copy-target').value;
+    if (from === to || !art[from]) return;
+    if (art[to] && !await gameUi.confirm({ title: 'Replace ' + labels[to] + '?', message: 'Use the image from ' + labels[from] + '.', confirmLabel: 'Replace' })) return;
+    art[to] = art[from];
+    editor.copy(from, to);
+    selectReaction(to);
+  });
+  run($('test-play'), async () => {
+    const key = $('test-face').value;
+    const front = E.reaction(artwork().expressions, key);
+    if (!front) { $('test-note').textContent = 'Uses the resting face.'; return; }
+    const resting = $('portraits').firstElementChild;
+    const [src] = await Promise.all([E.artwork(front, 256), import('./ububall-presentation.js')]);
+    if (!src) throw Error('Could not load the expression.');
+    if (resting !== $('portraits').firstElementChild) return;
+    const model = E.decorate(ubu.decode(ubu.fromCode(lastDNA)), { name: labels[key], front });
+    const face = ubuRender({ ...model, artwork: { front: src } }, 'admin-face');
+    const { PLAY_FACES, IMPACT_FACES } = ububallPresentation;
+    const ms = Math.round((PLAY_FACES[key] || IMPACT_FACES[Number(key.slice(6))].hold) * 1000);
+    $('test-note').textContent = labels[key] + ' · ' + ms + ' ms' + (art[key] ? '' : ' · Fallback');
+    resting.replaceWith(face);
+    await new Promise(resolve => setTimeout(resolve, ms));
+    face.replaceWith(resting);
+  });
+  const editor = createArtworkEditor({
+    upload: async blob => (await api(null, blob)).hash,
+    change(field, reference, thumbnail) {
+      if (field === 'wrapper') {
+        art.wrapper = reference;
+        if (held) held.art.wrapper = reference;
+        $('wrapper-preview').hidden = !reference;
+        $('wrapper-preview').src = thumbnail || '';
+      } else {
+        art[field] = reference;
+        if (E.reactions.includes(field)) selectReaction(field);
+        else preview(true);
+      }
+    }
+  });
   function character() {
-    return { action: 'edition', name: value('name'), supply: limit('supply'), front: art.front || null, back: art.back || null, rule: rule() };
+    return { action: 'edition', name: value('name'), supply: limit('supply'), ...artwork(), rule: rule() };
   }
   run($('draft'), () => {
     localStorage.setItem(draft(), JSON.stringify(character()));
@@ -196,8 +228,7 @@
     if (!saved) { fresh(); return; }
     $('name').value = saved.name;
     $('supply').value = saved.supply ?? '';
-    art.front = saved.front; art.back = saved.back;
-    for (const key of ['front', 'back']) $(key).nextElementSibling.hidden = !art[key];
+    loadArtwork(saved);
     document.querySelector('[name=mode][value=' + saved.rule.mode + ']').checked = true;
     $('cosmetic').checked = Boolean(saved.rule.template);
     $('dna').value = saved.rule.template || ubu.toCode(ubu.randomDNA());
@@ -209,7 +240,12 @@
     const data = await api({ action: 'list' });
     catalog = data.editions;
     releases = data.releases;
-    $('catalog').replaceChildren(...catalog.map(r => line(node('span', r.spec.name + ' · ' + r.spec.rule.mode), node('strong', r.minted + ' / ' + size(r.spec.supply)))));
+    $('catalog').replaceChildren(...catalog.map(r => {
+      const edit = node('button', 'Edit art');
+      edit.className = 'quiet';
+      run(edit, () => editArtwork(r));
+      return line(node('span', r.spec.name + ' · ' + r.spec.rule.mode), node('strong', r.minted + ' / ' + size(r.spec.supply)), edit);
+    }));
     $('pick').replaceChildren(...catalog.map(r => {
       const label = node('label', ' ' + r.spec.name + ' · ' + r.minted + ' / ' + size(r.spec.supply));
       const input = document.createElement('input');
@@ -228,6 +264,55 @@
     select.sync();
     packPreview();
   }
+  function revisionMode(active) {
+    for (const key of ['identity', 'generation', 'sample-info', 'published']) $(key).hidden = active;
+    $('revision').hidden = !active;
+    $('expressions').open = active;
+    preview(true);
+    $('design').scrollIntoView({ block: 'start' });
+  }
+  async function editArtwork(row) {
+    const data = await api({ action: 'artwork', id: row.id });
+    if (editing) return;
+    held = { art, slots: editor.snapshot(), lastDNA };
+    editing = { ...row, base: data.current };
+    $('revision-label').textContent = 'Editing artwork · Latest v' + data.current;
+    $('revision-name').textContent = row.spec.name;
+    $('revision-list').replaceChildren(...Array.from({ length: data.current }, (_, i) =>
+      new Option('Version ' + (data.current - i), data.current - i)));
+    versions.sync();
+    lastDNA = E.roll(row.spec.rule, 512) || row.spec.rule.template || ubu.toCode(ubu.randomDNA());
+    loadArtwork(data);
+    art.wrapper = held.art.wrapper;
+    revisionMode(true);
+  }
+  function exitRevision() {
+    editor.reset(held.slots);
+    art = held.art;
+    lastDNA = held.lastDNA;
+    editing = held = null;
+    revisionMode(false);
+  }
+  $('revision-cancel').onclick = exitRevision;
+  run($('revision-load'), async () => {
+    const version = Number($('revision-list').value), target = editing;
+    if (!await gameUi.confirm({ title: 'Load version ' + version + '?', message: 'This replaces your unpublished artwork edits.', confirmLabel: 'Load' })) return;
+    const data = await api({ action: 'artwork', id: target.id, version });
+    if (editing !== target) return;
+    loadArtwork(data);
+    art.wrapper = held.art.wrapper;
+    preview(true);
+    notify('Loaded v' + version + '. Publish to make this the latest artwork.');
+  });
+  run($('revision-save'), async () => {
+    const target = editing;
+    const fields = artwork();
+    if (!await gameUi.confirm({ title: 'Publish artwork v' + (target.base + 1) + '?',
+      message: 'Update ' + target.spec.name + ' for everyone following the latest artwork. Earlier versions remain available.', confirmLabel: 'Publish artwork' })) return;
+    const result = await api({ action: 'revise', id: target.id, base: target.base, ...fields });
+    if (target === editing) exitRevision();
+    notify('Published ' + target.spec.name + ' artwork v' + result.version + '.');
+  });
   run($('publish'), async () => {
     const spec = character();
     E.name(spec.name);
@@ -235,7 +320,7 @@
     const warnings = E.warnings(ubu.decode(ubu.fromCode(lastDNA)));
     if (!await gameUi.confirm({ title: 'Publish ' + spec.name + '?', confirmLabel: 'Publish',
       message: [size(spec.supply) + ' copies · ' + (spec.rule.mode === 'random' ? 'Random Stats' : 'Set Stats'),
-        ...warnings, 'The artwork, supply and DNA rules will be permanent.'].join('. ') })) return;
+        ...warnings, 'The name, supply and DNA rules will be permanent. You can update the artwork later.'].join('. ') })) return;
     await api(spec);
     localStorage.removeItem(draft());
     await refresh();

@@ -31,8 +31,38 @@
     hashes.forEach(image);
     return value;
   }
+  const reactions = Object.freeze(['shoot', 'goal', 'assist', 'super', 'save', 'denied',
+    'impact1', 'impact2', 'impact3', 'impact4', 'impact5']);
+  function artworkFields(data) {
+    const fields = { front: side(data.front), back: side(data.back) };
+    if (data.expressions !== undefined) {
+      const map = data.expressions;
+      check(map && typeof map === 'object' && !Array.isArray(map) &&
+        Object.keys(map).every(key => reactions.includes(key)), 'Invalid expression.');
+      const pairs = reactions.filter(key => Object.hasOwn(map, key)).map(key => [key, side(map[key])]);
+      check(pairs.every(([, ref]) => ref), 'Missing expression artwork.');
+      if (pairs.length) {
+        check(fields.front, 'Choose a front image for these expressions.');
+        fields.expressions = Object.fromEntries(pairs);
+      }
+    }
+    return fields;
+  }
+  function reaction(map, kind) {
+    if (!map) return null;
+    if (map[kind]) return map[kind];
+    if (kind === 'assist' || kind === 'save') return map.goal || null;
+    if (kind.startsWith('impact')) {
+      const stage = Number(kind.slice(6));
+      for (let n = 1; n < 5; n++) {
+        const ref = map['impact' + (stage - n)] || map['impact' + (stage + n)];
+        if (ref) return ref;
+      }
+    }
+    return null;
+  }
   function appearance(data) {
-    return { name: name(data.name), front: side(data.front), back: side(data.back) };
+    return { name: name(data.name), ...artworkFields(data) };
   }
   function limit(value) {
     check(value === null || (Number.isSafeInteger(value) && value > 0 && value <= 999999999999), 'Use a positive limit or leave it unlimited.');
@@ -129,6 +159,30 @@
       await root.crypto.subtle.verify('Ed25519', key, signature, bytes(value)), 'Invalid edition certificate.');
     return Object.freeze(value);
   }
+  // The issuance proof remains immutable. A separate signature authorizes only
+  // a visual revision of the same mint, edition and original definition.
+  function revisionData(base, data) {
+    const { mint, edition, definition } = base;
+    const { key, version } = data;
+    check(typeof key === 'string' && key && Number.isSafeInteger(version) && version > 0);
+    return { mint, edition, definition, key, version, ...artworkFields(data) };
+  }
+  const revisionBytes = value => encoder.encode('ubumint:artwork-v1\n' + JSON.stringify(value));
+  async function signRevision(base, data, privateKey) {
+    const value = revisionData(base, data);
+    const signature = new Uint8Array(await root.crypto.subtle.sign('Ed25519', privateKey, revisionBytes(value)));
+    return { ...value, signature: btoa(String.fromCharCode(...signature)) };
+  }
+  async function applyRevision(base, revision, resolveKey) {
+    if (!revision) return base;
+    const value = revisionData(base, revision);
+    const signature = Uint8Array.from(atob(revision.signature), c => c.charCodeAt(0));
+    const key = await resolveKey(base.mint, value.key);
+    check(key && signature.length === 64 &&
+      JSON.stringify(revision) === JSON.stringify({ ...value, signature: btoa(String.fromCharCode(...signature)) }) &&
+      await root.crypto.subtle.verify('Ed25519', key, signature, revisionBytes(value)), 'Invalid artwork revision.');
+    return Object.freeze({ ...base, ...artworkFields(value) });
+  }
   // Inline verified pixels so SVG snapshots, canvas and MP4 exports never
   // depend on external SVG resources. Coalesce concurrent loads per design.
   const images = new Map();
@@ -155,7 +209,7 @@
     const data = await task;
     return data || (key !== hashes[0] ? artwork(hashes[0]) : null);
   }
-  const api = { artwork, fields, name, image, appearance, limit, rule, roll, write, warnings, decorate, visual, hash, sign, verify };
+  const api = { reactions, reaction, artworkFields, signRevision, applyRevision, artwork, fields, name, image, appearance, limit, rule, roll, write, warnings, decorate, visual, hash, sign, verify };
   if (node) module.exports = api;
   else root.ubuEditions = api;
 })(globalThis);

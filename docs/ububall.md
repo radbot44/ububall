@@ -405,6 +405,8 @@ The shot face follows a strike, Snap, wrist shot or a driving touch that sends t
 
 Smiles activate the lower two mouth corners and frowns the upper two. Each uses the original straight or curved cut for that corner, including normally inactive corners. Both keep the mouth position, size, notch, opening and material. Shots and supers keep the resting mouth. All faces are temporary and respect reduced motion.
 
+**Uboids.** A [custom front](special-editions.md#expressions-and-artwork-history) can use six optional play images and five optional impact images. They follow the same event timing and priority and rotate with the skater. Reduced motion leaves the resting face in place.
+
 **Impact faces.** Each ubu reacts to its own recoil. Skater collisions use each body's normal knockback, ball contacts use the contact impulse divided by the skater's mass, and boards, posts and nets use the change in velocity perpendicular to the surface. Contacts below 60 px/s closing speed and recoil below 280 px/s leave the face alone.
 
 | Minimum recoil (px/s) | Expression | Duration |

@@ -995,7 +995,7 @@
       try {
         entries = await replayStore.all();
         // Saved replays stay while this version can still play them: the same physics, in this format or the one before.
-        const stale = entries.filter(e => e.physics !== P.VERSION || (e.format !== ububallReplay.EDITION_FORMAT && e.format !== ububallReplay.FORMAT && e.format !== ububallReplay.LEGACY_FORMAT));
+        const stale = entries.filter(e => e.physics !== P.VERSION || (e.format !== ububallReplay.EXPRESSION_FORMAT && e.format !== ububallReplay.EDITION_FORMAT && e.format !== ububallReplay.FORMAT && e.format !== ububallReplay.LEGACY_FORMAT));
         if (stale.length) await Promise.all(stale.map(e => replayStore.remove(e.id)));
         entries = entries.filter(e => !stale.includes(e)).sort((a, b) => b.pinned - a.pinned || b.id - a.id);
       } catch {

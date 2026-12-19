@@ -270,22 +270,29 @@
     owner = next;
   });
 
-  async function verifiedModel(result, proof) {
+  async function verifiedModel(result, proof, artwork) {
     const model = ubu.decode(ubu.fromCode(result.dna));
     if (!proof) return model;
     const edition = await root.ubuEditions.verify(result, proof, trustedKey);
-    return root.ubuEditions.decorate(model, edition);
+    const selected = artwork?.pin ?? artwork?.latest ?? 1;
+    if (selected !== (artwork?.revision?.version ?? 1)) throw Error('Missing artwork revision.');
+    return root.ubuEditions.decorate(model, await root.ubuEditions.applyRevision(edition, artwork?.revision, trustedKey));
+  }
+  function sameCopy(old, row) {
+    return old && old.certificate === row.certificate &&
+      old.artwork?.latest === row.artwork?.latest && old.artwork?.pin === row.artwork?.pin &&
+      old.artwork?.revision?.signature === row.artwork?.revision?.signature;
   }
   async function record(row, pageFavSeq) {
     const override = favVersions.get(row.serial);
     const favorite = override && override.ver > pageFavSeq ? override.favorite : row.favorite;
     const old = items.get(row.serial);
-    if (old && old.certificate === row.certificate) return old.favorite === favorite ? old : { ...old, favorite };
+    if (sameCopy(old, row)) return old.favorite === favorite ? old : { ...old, favorite };
     if (!row.certificate) return old?.pending && old.favorite === favorite ? old : { serial: row.serial, favorite, pending: true };
     const result = await ubuFile.read(row.certificate, { allowUnsigned: false, resolveKey: trustedKey });
     if (result.certificate.serial !== row.serial) throw new Error('Certificate serial mismatch.');
-    const model = await verifiedModel(result, row.edition);
-    return { edition: row.edition, serial: row.serial, certificate: row.certificate, result, model, rarity: root.rarity.scoreRarity(model),
+    const model = await verifiedModel(result, row.edition, row.artwork);
+    return { edition: row.edition, artwork: row.artwork, serial: row.serial, certificate: row.certificate, result, model, rarity: root.rarity.scoreRarity(model),
       ability: abilityApi ? abilityApi.scoreAbility(model) : null,
       archetype: archetypeApi ? archetypeApi.describe(model) : null, issuedAt: result.certificate.issuedAt, favorite };
   }
@@ -362,11 +369,11 @@
     const resolved = await Promise.all(serials.map(async serial => {
       const row = bySerial.get(serial);
       const old = items.get(serial);
-      if (old && old.model && old.certificate === row.certificate) return old;
+      if (old?.model && sameCopy(old, row)) return old;
       const result = await ubuFile.read(row.certificate, { allowUnsigned: false, resolveKey: trustedKey });
       if (result.certificate.serial !== serial) throw new Error('Certificate serial mismatch.');
-      const model = await verifiedModel(result, row.edition);
-      return { edition: row.edition, serial, certificate: row.certificate, result, model, issuedAt: result.certificate.issuedAt };
+      const model = await verifiedModel(result, row.edition, row.artwork);
+      return { edition: row.edition, artwork: row.artwork, serial, certificate: row.certificate, result, model, issuedAt: result.certificate.issuedAt };
     }));
     if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
     return { complete: true, items: resolved, stale: false };
@@ -642,7 +649,7 @@
 
     function tile(item) {
       const cached = tiles.get(item.serial);
-      if (cached && Boolean(cached.item.pending) === Boolean(item.pending) && cached.item.certificate === item.certificate) {
+      if (cached && Boolean(cached.item.pending) === Boolean(item.pending) && cached.item.certificate === item.certificate && cached.item.model === item.model) {
         cached.item = item;
         return cached;
       }

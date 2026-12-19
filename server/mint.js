@@ -39,7 +39,7 @@ function purgeOwnerStorage(storage, owner) {
   const exec = (sql, ...bindings) => Array.from(storage.exec(sql, ...bindings));
   return storage.transactionSync(() => {
     const tables = new Set(exec("SELECT name FROM sqlite_master WHERE type='table'").map(row => row.name));
-    for (const table of ['saved_teams', 'pack_choices', 'pack_offers', 'pack_selections', 'mint_account_counts']) {
+    for (const table of ['saved_teams', 'pack_choices', 'pack_offers', 'pack_selections', 'mint_account_counts', 'edition_pins']) {
       if (tables.has(table)) exec(`DELETE FROM ${table} WHERE owner=?`, owner);
     }
     if (tables.has('edition_claims')) exec('DELETE FROM edition_claims WHERE owner=?', owner);

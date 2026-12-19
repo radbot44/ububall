@@ -1875,7 +1875,7 @@
   // Rematch: the finished match again, with the same teams, rules, sides, names and CPU level.
   function rematch() {
     const human = state.players.find(p => p.kind === 'human');
-    newMatch(true, [...state.roster], { opponents: [...state.otherTeam], rules: state.fieldView.rules, side: state.hotseat ? 0 : human?.team ?? 0 });
+    newMatch(true, state.roster.map(selectedArtwork), { opponents: state.otherTeam.map(selectedArtwork), rules: state.fieldView.rules, side: state.hotseat ? 0 : human?.team ?? 0 });
   }
   const {
     replayStats, renderStats, openMatchStats, openStats, downloadReplay, openReplay, openReplays, listReplays
@@ -2336,11 +2336,19 @@
   const collectionEntries = new Map();
   function entryFor(item) {
     let entry = collectionEntries.get(item.serial);
-    if (entry?.dna !== item.result.dna) {
+    if (entry?.dna !== item.result.dna || entry?.model !== item.model) {
       entry = { model: item.model, dna: item.result.dna, label: ubuList.serialLabel(item.serial), key: item.serial };
       collectionEntries.set(item.serial, entry);
     }
     return entry;
+  }
+  // Resolve a new lineup against the collection without modifying a live
+  // match, a recorded roster, or a team just verified for Quick Play.
+  function selectedArtwork(entry) {
+    if (!entry?.model?.edition || entry.ownedOwner) return entry;
+    const item = ubuList.get(entry.key);
+    return item?.model?.edition && item.result.dna === entry.dna && item.model !== entry.model
+      ? { ...entry, model: item.model } : entry;
   }
   function collectionNote(text, clear = false) {
     const note = $('roster-collection-status');
@@ -3068,7 +3076,7 @@
   // Teams a tournament entry can bring: your team now, then your saved teams.
   async function tournamentSources() {
     const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, ...ubuEditions.visual(entry.model), super: entry.equippedSuper?.id ?? null }));
-    const out = [{ id: 'current', label: 'Your team', team: entryTeam(state.roster) }];
+    const out = [{ id: 'current', label: 'Your team', team: entryTeam(state.roster.map(selectedArtwork)) }];
     if (signedIn() && await loadTeams()) {
       try { await ubuList.load(); } catch {}
       (state.savedTeams?.teams || []).forEach((saved, n) => out.push({ id: `saved-${n}-${saved.name}`, label: saved.name || `Team ${n + 1}`, team: entryTeam(restoreTeam(saved.slots).team) }));
@@ -3438,7 +3446,7 @@
     $('room-invite').textContent = inDiscord ? 'Invite a friend' : 'Copy invite';
     if (purpose === 'rules') rulesGameNumber = state.online.state.gameNumber;
     if (purpose === 'cpu') syncBallisticOption();
-    state.draft = purpose === 'cpu' ? team.filter(Boolean) : [...team]; rosterSlot = 0; $('roster-status').textContent = '';
+    state.draft = (purpose === 'cpu' ? team.filter(Boolean) : team).map(selectedArtwork); rosterSlot = 0; $('roster-status').textContent = '';
     if (state.setupKind === 'hotseat') loadHotseatSetup();
     if (purpose === 'cpu') {
       if (customToggle.checked) board.fitCounts(ububallMatch.rosterLayout(rules).counts);

@@ -275,10 +275,11 @@ export class MintRegistry extends DurableObject {
     const entries = serials.map(serial => mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
     return entries.every(Boolean) ? { entries: editions.attach(mint, entries, true) } : { error: 'Ubu not found in your collection.' };
   }
-  async editionAction(owner, admin, data) {
+  async editionAction(owner, admin, data, selecting = false) {
     if (admin && !administrator(this.env, owner)) return { error: 'Access denied.', status: 403 };
     try {
       const mint = this.activeMint();
+      if (selecting) return editions.chooseArt(mint, owner, data);
       if (admin) return await editions.admin(mint, data, this.env.EDITION_ART);
       return await this.trackSigning(owner, () => editions.redeem(mint, owner, data));
     } catch (error) {
@@ -595,8 +596,8 @@ export default {
       if (session.guest) return reply({ error: 'Sign in with Discord to use the mint.' }, 403);
       const config = configuration(env);
       const registry = env.MINT.get(env.MINT.idFromName(config.mint));
-      if (request.method === 'POST' && ['/api/redeem', '/api/admin', '/api/admin/art'].includes(path)) {
-        const admin = path !== '/api/redeem';
+      if (request.method === 'POST' && ['/api/redeem', '/api/admin', '/api/admin/art', '/api/edition-art'].includes(path)) {
+        const admin = path.startsWith('/api/admin');
         if (admin && !administrator(env, session.owner)) return reply({ error: 'Administrator access required.' }, 403);
         if (path === '/api/admin/art') {
           // The workbench decodes and re-encodes every input, stripping metadata.
@@ -614,15 +615,16 @@ export default {
         }
         if (!admin) {
           const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
-          if (!await queue.allow('redeem:' + session.owner, 30, 60000) ||
-              !await queue.allow('redeem-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 180, 60000)) {
+          const scope = path === '/api/redeem' ? 'redeem' : 'edition-art';
+          if (!await queue.allow(scope + ':' + session.owner, 30, 60000) ||
+              !await queue.allow(scope + '-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 180, 60000)) {
             return reply({ error: 'Too many attempts. Try again in a minute.' }, 429);
           }
         }
         let data;
         try { data = await body(request, admin ? 8192 : 1024); } catch {}
         if (!data || typeof data !== 'object' || Array.isArray(data)) return reply({ error: 'Invalid request.' }, 400);
-        const result = await registry.editionAction(session.owner, admin, data);
+        const result = await registry.editionAction(session.owner, admin, data, path === '/api/edition-art');
         return reply(result, result.status || 200);
       }
       if (path === '/api/ubus' && request.method === 'GET') {

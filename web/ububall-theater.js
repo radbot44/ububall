@@ -286,7 +286,12 @@
       const names = anon ? [...ububallReplay.ANONYMOUS] : (seat ? [...replay.names].reverse() : [...replay.names]);
       const orderedUbus = Array.isArray(replay.ubus) ? onlineOrder(replay.ubus, seat, layout) : [];
       const liveEntries = fieldView?.entries ?? null;
-      const reuseLive = Array.isArray(liveEntries) && liveEntries.length === orderedUbus.length && orderedUbus.every((u, i) => liveEntries[i]?.dna === u.dna && liveEntries[i]?.model?.edition?.front === u.edition?.front && liveEntries[i]?.model?.edition?.name === u.edition?.name && (liveEntries[i]?.equippedSuper?.id ?? null) === (u.super ?? null));
+      const reuseLive = Array.isArray(liveEntries) && liveEntries.length === orderedUbus.length && orderedUbus.every((u, i) => {
+        const entry = liveEntries[i], art = entry?.model?.edition;
+        return entry?.dna === u.dna && (entry?.equippedSuper?.id ?? null) === (u.super ?? null) &&
+          art?.name === u.edition?.name && art?.front === u.edition?.front && art?.back === u.edition?.back &&
+          JSON.stringify(art?.expressions) === JSON.stringify(u.edition?.expressions);
+      });
       const entries = reuseLive ? liveEntries.map((entry, i) => {
         const base = entry.key ? entry : { ...entry, key: `replay-${i}`, label: 'Replay ubu' };
         if (!anon) return base;

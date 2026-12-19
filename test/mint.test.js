@@ -48,6 +48,25 @@ test('edition allocation recovers both signatures, enforces shared supply and si
   }
   await assert.rejects(E.verify(verified[1], { ...result.editions[1], stats: 'random' }, resolveKey));
   await assert.rejects(E.verify(verified[1], result.editions[0], resolveKey));
+  const update = { action: 'revise', id: items[0], base: 1, front: 'a'.repeat(64), back: null, expressions: { goal: 'b'.repeat(64) } };
+  const storage = { head: async () => ({}) };
+  await assert.rejects(S.admin(m, { ...update, name: 'Rename' }, storage), /Only artwork/);
+  await assert.rejects(S.admin(m, { ...update, expressions: { goal: 'external' } }, storage));
+  const race = await Promise.allSettled([S.admin(m, update, storage), S.admin(m, update, storage)]);
+  assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
+  const serial = verified[0].certificate.serial;
+  const [copy] = S.attach(m, [{ serial }]);
+  assert.deepEqual(copy.edition, result.editions[0]);
+  const change = copy.artwork.revision;
+  const art = await E.applyRevision(copy.edition, change, resolveKey);
+  assert.deepEqual(art.expressions, update.expressions);
+  await assert.rejects(E.applyRevision(result.editions[1], change, resolveKey));
+  await assert.rejects(E.applyRevision(copy.edition, { ...change, version: 4 }, resolveKey));
+  await assert.rejects(E.applyRevision(copy.edition, { ...change, expressions: { goal: update.front } }, resolveKey));
+  assert.throws(() => S.chooseArt(m, '999', { serial, version: 1 }));
+  assert.throws(() => S.chooseArt(m, owner, { serial, version: 3 }));
+  S.chooseArt(m, owner, { serial, version: 1 });
+  assert.equal(S.attach(m, [{ serial }], true)[0].edition.front, null);
   const dna = ubu.fromCode(verified[0].dna);
   for (let i = 0; i < 662; i++) if (i < 374 || i >= 534) assert.equal(ubu.read(dna, i, 1), 1);
   assert.notDeepEqual(dna.slice(47, 66), new Uint8Array(19).fill(255));
@@ -55,9 +74,19 @@ test('edition allocation recovers both signatures, enforces shared supply and si
   assert.equal(verified[2].dna, template);
   assert.equal(m.exec('SELECT * FROM mint_account_counts').length, 0);
   await S.admin(m, { ...code, text: 'another', sensitive: false });
-  await S.redeem(m, owner, { open: true, code: 'ANOTHER' });
+  const later = await S.redeem(m, owner, { open: true, code: 'ANOTHER' });
+  assert.deepEqual(later.artwork[0].revision, change);
+  assert.equal(S.attach(m, [{ serial }], true)[0].edition.front, null);
   await assert.rejects(S.redeem(m, '999', open), /fully claimed/);
   assert.equal(m.exec('SELECT SUM(uses) n FROM edition_codes')[0].n, 2);
+  const fresh = await S.admin(m, { action: 'edition', name: 'Faces', front: update.front, back: null,
+    expressions: update.expressions, supply: null, rule: { mode: 'random' } }, storage);
+  const first = await S.admin(m, { action: 'artwork', id: fresh.id });
+  assert.equal(first.current, 1);
+  assert.deepEqual(first.expressions, update.expressions);
+  const original = await S.admin(m, { action: 'artwork', id: items[0], version: 1 });
+  assert.equal(original.front, null);
+  assert.equal(original.current, 2);
   const locked = await S.admin(m, { ...code, text: 'personal', target: owner });
   await assert.rejects(S.redeem(m, '999', { open: true, code: 'personal' }), /unavailable/);
   m.deleteAccount(owner);
@@ -65,6 +94,7 @@ test('edition allocation recovers both signatures, enforces shared supply and si
   assert.equal(scrubbed.disabled, 1);
   assert.equal(scrubbed.target, null);
   assert.equal(m.exec('SELECT * FROM edition_claims').length, 0);
+  assert.equal(m.exec('SELECT * FROM edition_pins').length, 0);
   assert.equal(m.exec('SELECT COUNT(*) n FROM edition_copies')[0].n, 6);
 });
 

@@ -290,6 +290,16 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.deepEqual(list.ubus[0].edition, data.editions[0]);
     assert.equal(data.editions[0].front, hash);
     const opponent = winner === admin ? other : admin;
+    const serial = list.ubus[0].serial;
+    const choose = (player, version) => call({ serial, version }, as(player), '/api/edition-art');
+    const update = { action: 'revise', id, base: 1, front: hash, back: hash, expressions: { shoot: hash } };
+    assert.equal((await call(update, headers)).status, 403);
+    assert.equal((await call(update)).status, 200);
+    assert.equal((await choose(opponent, 1)).status, 400);
+    assert.equal((await choose(winner, 1)).status, 200);
+    const pinned = await (await fetch('/api/ubus', { headers: as(winner) })).json();
+    assert.deepEqual(pinned.ubus[0].artwork, { latest: 2, pin: 1, revision: null });
+    assert.equal((await choose(winner, null)).status, 200);
     const created = await (await call({ mode: 'standard' }, as(winner), '/api/ububall')).json();
     const room = '/api/ububall/' + created.id;
     assert.equal((await call({}, as(opponent), room + '/join')).status, 200);
@@ -309,7 +319,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
       t.after(() => webSocket.close());
     }
     const view = await state();
-    assert.deepEqual(view.rosters[0][0].edition, { name: 'Frost', front: hash, back: null });
+    assert.deepEqual(view.rosters[0][0].edition, { name: 'Frost', front: hash, back: hash, expressions: { shoot: hash } });
     assert.equal(view.rosters[0][0].serial, undefined);
   });
 

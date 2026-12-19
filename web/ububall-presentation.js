@@ -664,11 +664,31 @@
   const impactSheets = new WeakMap();
   const FACE_SIZE = 192;
   function prepareImpactSheet(model, render, doc) {
-    if (!model || model.edition?.front || !render?.impactLayers || !doc || typeof Image === 'undefined') return;
+    if (!model || !render?.impactLayers || !doc || typeof Image === 'undefined') return;
+    if (model.edition?.front && !model.edition.expressions) return;
     if (impactSheets.has(model)) return impactSheets.get(model).ready;
     const sheet = {};
     impactSheets.set(model, sheet);
     sheet.ready = (async () => {
+      if (model.edition?.expressions) {
+        sheet.faces = new Map();
+        // Use the same rim, crop and sprite resolution as the resting face.
+        // Decode ahead of time so a hit never starts an image request.
+        await Promise.allSettled([...new Set(Object.values(model.edition.expressions))].map(async front => {
+          const src = await root.ubuEditions.artwork(front, 256);
+          if (!src) return;
+          const url = await render.sprite({ ...model, edition: { ...model.edition, front }, artwork: { front: src } }, 256);
+          if (!url) return;
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          const canvas = doc.createElement('canvas');
+          canvas.width = canvas.height = 256;
+          canvas.getContext('2d').drawImage(img, 0, 0);
+          sheet.faces.set(front, canvas);
+        }));
+        return;
+      }
       const { svg, layout } = render.impactLayers(model);
       sheet.layout = layout;
       svg.setAttribute('width', 2 * FACE_SIZE);
@@ -935,6 +955,9 @@
       const node = doc.createElement('div'); node.className = 'skater';
       if (typeof ubuRender.sprite === 'function') {
         node.append(ubuRender.spriteImg(entry.model, 'ball-ubu', 256));
+        if (entry.model.edition?.expressions) prepareImpactSheet(entry.model, ubuRender, doc)?.then(() => {
+          if (node.isConnected) onReady?.();
+        });
         container.append(node);
         ubuRender.sprite(entry.model, 256).then(url => {
           if (!url || !node.isConnected) return;
@@ -943,9 +966,10 @@
             if (!node.isConnected) return;
             const sprite = doc.createElement('canvas'); sprite.width = sprite.height = 256;
             sprite.getContext('2d').drawImage(image, 0, 0, 256, 256);
-            node.replaceChildren(sprite);
+            node.firstChild.replaceWith(sprite);
+            if (node._impactArt) sprite.style.visibility = 'hidden';
             onReady?.();
-            prepareImpactSheet(entry.model, ubuRender, doc);
+            if (!entry.model.edition?.expressions) prepareImpactSheet(entry.model, ubuRender, doc);
           };
           image.src = url;
         });
@@ -1521,6 +1545,11 @@
       const play = fx.playFaces?.find(p => p.body === body);
       if (!hit && !play) return null;
       const model = view.entries?.[i]?.model, sheet = impactSheets.get(model);
+      const active = play && (!hit || celebrates(play)) ? play : null;
+      if (sheet?.faces) {
+        const kind = active ? active.kind : 'impact' + hit.stage;
+        return sheet.faces.get(root.ubuEditions.reaction(model.edition.expressions, kind)) || null;
+      }
       if (!sheet?.canvas) return null;
       let art = faceSprites.get(body);
       if (!art) {
@@ -1529,7 +1558,6 @@
         art._faceRev = 0;
         faceSprites.set(body, art);
       }
-      const active = play && (!hit || celebrates(play)) ? play : null;
       const stage = active ? 0 : hit.stage;
       const t = stage >= 4 ? IMPACT_FACES[stage].hold - hit.life
         : active?.kind === 'super' ? PLAY_FACES.super - active.life : 0;

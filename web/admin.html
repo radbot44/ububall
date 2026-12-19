@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/admin.css">
   <script defer src="/game-ui.js"></script><script defer src="/ubu.js"></script>
   <script defer src="/ability.js"></script><script defer src="/editions.js"></script>
-  <script defer src="/ubu-render.js"></script><script defer src="/admin.js"></script>
+  <script defer src="/ubu-render.js"></script><script defer src="/admin-art.js"></script><script defer src="/admin.js"></script>
 </head>
 <body>
 <svg hidden><symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></symbol></svg>
@@ -16,12 +16,30 @@
   <p id="notice" role="status">Checking access…</p>
   <section id="design" hidden>
     <article>
+      <div id="revision" hidden>
+        <small id="revision-label"></small><h2 id="revision-name"></h2>
+        <div class="row"><select id="revision-list" aria-label="Artwork history"></select><button class="quiet" id="revision-load">Load version</button></div>
+        <p>Publishing updates all copies following the latest artwork. Pinned copies and saved replays keep their images.</p>
+        <div class="row"><button class="quiet" id="revision-cancel">Back to draft</button><button class="primary" id="revision-save">Publish artwork</button></div>
+      </div>
+      <div id="identity">
       <h2>Design a character</h2>
       <div class="pair"><label>Name<input id="name" maxlength="64" placeholder="Avalanche"></label>
       <label>Edition size<input type="number" min="1" id="supply" placeholder="Unlimited"></label></div>
-      <div class="pair"><label>Front artwork<input type="file" id="front" accept="image/png,image/webp"></label>
-        <label>Back artwork<input type="file" id="back" accept="image/png,image/webp"></label></div>
-      <p>Use square PNG or WebP art for an uboid. Leave both blank for a procedural ubu.</p>
+      </div>
+      <div class="pair">
+        <div class="art-slot" id="front"><strong>Front artwork</strong></div>
+        <div class="art-slot" id="back"><strong>Back artwork</strong></div>
+      </div>
+      <p>Choose an image to crop it for an uboid. Leave both sides blank for a procedural ubu.</p>
+      <details id="expressions">
+        <summary>Expressions · <span id="expression-count">0</span> of 11</summary>
+        <p>Choose a front first. Blank slots use the resting face, except that assists and saves can reuse the goal and impacts use the nearest available hit.</p>
+        <div class="row"><select id="copy-source" aria-label="Image to reuse"></select><select id="copy-target" aria-label="Expression to replace"></select>
+          <button class="quiet" id="copy-face">Copy image</button></div>
+        <div id="reaction-slots" class="pair"></div>
+      </details>
+      <div id="generation">
       <fieldset><legend>DNA generation</legend>
         <label><input type="radio" name="mode" value="random" checked> Random</label>
         <label><input type="radio" name="mode" value="themed"> Themed</label>
@@ -37,21 +55,26 @@
       </div>
       <div id="stats" hidden></div>
       <div class="row"><button id="draft" class="quiet">Save draft</button><button id="publish" class="primary">Publish character</button></div>
+      </div>
     </article>
     <aside>
       <article><small id="kind"></small><h2 id="preview-name"></h2>
-        <div id="portraits"></div><strong id="scores"></strong>
+        <div id="portraits"></div>
+        <div class="row"><select id="test-face" aria-label="Reaction"></select><button class="quiet" id="test-play">Play reaction</button></div>
+        <p id="test-note" aria-live="polite"></p>
+        <div id="sample-info"><strong id="scores"></strong>
         <p id="warnings"></p><div id="roll-stats"></div>
         <div class="row"><button id="sample" class="quiet">Preview another</button><button id="keep" class="quiet">Use as fixed DNA</button></div>
+        </div>
       </article>
-      <article><h2>Published characters</h2><div id="catalog"></div></article>
+      <article id="published"><h2>Published characters</h2><div id="catalog"></div></article>
     </aside>
   </section>
   <section id="packs" hidden>
     <article>
       <h2>Build a pack</h2>
       <div class="pair"><label>Pack name<input id="release-name" maxlength="64"></label><label>Maximum claims<input id="pack-cap" type="number" min="1" placeholder="Unlimited"></label></div>
-      <label>Wrapper artwork<input id="wrapper" type="file" accept="image/png,image/webp"></label>
+      <div class="art-slot" id="wrapper"><strong>Wrapper artwork</strong></div>
       <label><input type="checkbox" id="repeat"> Allow more than one code per account for this pack</label>
       <p>Each code works once per account. The first character you select is revealed first.</p>
       <div id="pick"></div>
@@ -82,4 +105,37 @@
     </article></aside>
   </section>
 </main>
+<dialog id="crop" class="game-dialog" aria-labelledby="crop-title" aria-describedby="crop-help">
+  <h2 id="crop-title"></h2>
+  <p id="crop-source"></p>
+  <div id="crop-content" hidden>
+    <canvas id="crop-view" width="720" height="720" tabindex="0" aria-label="Crop preview. Move with the arrow keys."></canvas>
+    <p id="crop-help">Drag to position. Pinch or scroll to zoom. The checkerboard shows transparency.</p>
+    <div id="crop-zoom">
+      <label for="zoom">Zoom</label>
+      <input id="zoom" type="range" step="0.01" max="3">
+      <output id="zoom-value" for="zoom"></output>
+    </div>
+    <div id="crop-tools">
+      <button id="crop-fit" class="quiet">Fit</button>
+      <button id="crop-fill" class="quiet">Fill</button>
+      <button id="crop-turn" class="quiet">Rotate 90°</button>
+      <button id="crop-reset" class="quiet">Reset</button>
+    </div>
+    <div id="alignment" hidden>
+      <label><input type="checkbox" id="overlay"> Show front for alignment</label>
+      <button id="copy-crop" class="quiet">Match front crop</button>
+    </div>
+    <div id="crop-size">
+      <label for="crop-pixels">Output size</label>
+      <input type="number" id="crop-pixels" inputmode="numeric" min="1" max="1024" aria-describedby="crop-dimensions">
+      <output id="crop-dimensions" for="crop-pixels"></output>
+    </div>
+  </div>
+  <p id="crop-status" role="status"></p>
+  <div class="game-dialog-actions">
+    <button id="crop-cancel" class="quiet">Cancel</button>
+    <button id="crop-apply" class="primary">Apply &amp; upload</button>
+  </div>
+</dialog>
 </body></html>

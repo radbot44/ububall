@@ -792,7 +792,7 @@
           id: 'play-faces',
           title: 'Play faces',
           when: 'A shot, goal, assist, super launch or save.',
-          visual: 'Watch the gaze follow a shot, the scorer beam, the passer wink and the super rings pulse. A save gives the defender a smile and the shooter a frown. Try different mouth materials at quarter speed.',
+          visual: 'Watch the gaze follow a shot, the scorer beam, the passer wink and the super rings pulse. A save gives the defender a smile and the shooter a frown. Try different mouth materials at quarter speed. Uboids use uploaded expressions on these same cues.',
           variants: [
             ['shoot', 'Shot'], ['goal', 'Goal'], ['assist', 'Assist'], ['super', 'Super'], ['save', 'Save'], ['denied', 'Shot saved']
           ].map(([id, label]) => ({ id, label: label + ' · ' + PLAY_FACES[id] * 1000 + ' ms' })),
@@ -808,7 +808,7 @@
           id: 'impact-faces',
           title: 'Impact faces',
           when: 'Each ubu reacts to its own recoil from another skater, the ball, boards, posts or net.',
-          visual: 'Blink lines and spirals use the pupil material. Harder hits open the mouth into an O, then a peanut with both sides wobbling in sync. The mouth keeps its finish, corner cuts, notch and opening. Only the hardest hits spin the eyes. Try 0.25x to see the recovery.',
+          visual: 'Blink lines and spirals use the pupil material. Harder hits open the mouth into an O, then a peanut with both sides wobbling in sync. The mouth keeps its finish, corner cuts, notch and opening. Only the hardest hits spin the eyes. Try 0.25x to see the recovery. Uboids can have a separate image for each of the five impact levels.',
           variants: [
             ['light', 'Light', 118], ['blink', 'Blink', 220], ['small-o', 'Small O', 320],
             ['big-o', 'Big O', 435], ['peanut', 'Peanut', 575], ['spirals', 'Spirals', 745]

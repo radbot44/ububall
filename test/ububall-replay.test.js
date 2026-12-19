@@ -110,6 +110,14 @@ test('edition replay carries only display data, with strict artwork references a
   const loaded = await R.read(await R.write(replay));
   assert.equal(loaded.format, 8);
   assert.deepEqual(loaded.ubus[0].edition, edition);
+  const faces = { goal: 'b'.repeat(64), impact5: 'c'.repeat(64) };
+  replay.ubus[0].edition = { ...edition, expressions: faces };
+  const revised = await R.read(await R.write(replay));
+  assert.equal(revised.format, 9);
+  assert.deepEqual(revised.ubus[0].edition.expressions, faces);
+  assert.equal((await R.read(await R.write(R.anonymize(revised)))).format, 7);
+  replay.ubus[0].edition.expressions = { extra: faces.goal };
+  await assert.rejects(R.write(replay));
   const hidden = await R.read(await R.write(R.anonymize(loaded)));
   assert.equal(hidden.ubus[0].edition, undefined);
   await assert.rejects(R.write({ ...loaded, ubus: loaded.ubus.map(u => ({ ...u, edition: { ...edition, front: 'external' } })) }));
