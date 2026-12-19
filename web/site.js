@@ -40,6 +40,7 @@
     return Boolean(res && typeof res.percentile === 'number' && res.percentile >= 90);
   }
   function isMaterialItem(item) {
+    if (item?.model?.edition?.front) return false;
     const attrs = item?.model?.attributes;
     return Boolean(attrs && Object.values(attrs).some(a => Boolean(a?.texture)));
   }
@@ -164,7 +165,7 @@
 
   // Positions (% of rink width) and camera zoom for 3-ubu signup/Bonus Packs vs 5-ubu regular packs.
   // Keeping x_0 * zoom >= 50 ensures the zoomed rink canvas always fills 100% of .rink-stage.
-  const ubuPositions = count => count <= 3 ? [31, 50, 69] : [21, 35.5, 50, 64.5, 79];
+  const ubuPositions = count => Array.from({ length: count }, (_, i) => 50 + (i - (count - 1) / 2) * (count <= 3 ? 19 : 14.5));
   const ubuZoom = count => count <= 3 ? 1.85 : 2.4;
   function setMintCamera(index, count, { immediate = false } = {}) {
     const stage = rinkStageEl();
@@ -286,6 +287,7 @@
   };
   function syncMintStage() {
     packShop()?.classList.toggle('settled', Boolean(ubuStarter.known || pack || !session?.owner));
+    updateEditionButtons();
     if (!sessionChecked) return;
     if (!session?.owner) {
       $('bonus-pack').hidden = true;
@@ -399,20 +401,26 @@
 
   const unseen = serial => pack?.items.slice(pack.seen).some(item => item.result.certificate.serial === serial);
   function savePack() {
-    localStorage.setItem(packKey, JSON.stringify({ certificates: pack.items.map(item => item.text), seen: pack.seen }));
+    localStorage.setItem(packKey, JSON.stringify({ certificates: pack.items.map(item => item.text), editions: pack.items.map(item => item.edition || null), seen: pack.seen }));
   }
-  async function readPack(certificates, seen = 0) {
+  async function readPack(certificates, seen = 0, editions = []) {
     if (!Array.isArray(certificates) || !certificates.length || !Number.isInteger(seen) || seen < 0 || seen > certificates.length) throw new Error('Could not restore your pack. Your mint request is still safe to retry.');
-    const items = await Promise.all(certificates.map(async text => {
+    const items = await Promise.all(certificates.map(async (text, index) => {
       const result = await ubuFile.read(text, { allowUnsigned: false, resolveKey: ubuList.trustedKey });
       if (result.type !== 'signed') throw new Error('The pack contains an unsigned ubu.');
-      const model = ubu.decode(ubu.fromCode(result.dna));
-      return { text, result, model, rarity: rarity.scoreRarity(model), ability: window.ability ? ability.scoreAbility(model) : null };
+      const edition = editions[index];
+      const model = await ubuList.verifiedModel(result, edition);
+      return { text, result, model, edition, rarity: rarity.scoreRarity(model), ability: window.ability ? ability.scoreAbility(model) : null };
     }));
     return { items, seen };
   }
   // The shop deals packs by itself; the one button only continues an unrevealed pack or retries.
+  function updateEditionButtons() {
+    $('edition-actions').hidden = !session?.owner || !packKey || busy || revealOpen || !!pack || pendingSignupOpen;
+    $('edition-admin').hidden = !session?.admin || window.ubuPlatform?.isNative;
+  }
   function updatePackButton() {
+    updateEditionButtons();
     $('mint').textContent = pack ? 'Continue pack' : 'Try again';
     $('mint').hidden = busy || revealOpen || !(pack || dealFailed);
     for (const view of choiceViews) view.button.disabled = busy || revealOpen || !offer || Boolean(pack);
@@ -604,6 +612,12 @@
     const brand = document.createElement('img'); brand.src = 'assets/uburoom-wordmark-brand.svg'; brand.alt = 'uburoom';
     const serialNum = item.result.certificate?.serial || '';
     top.append(brand);
+    if (item.model.edition) {
+      const seal = document.createElement('span');
+      seal.className = 'edition-seal';
+      seal.textContent = item.model.edition.front || item.model.edition.back ? 'Uboid' : 'Special Edition';
+      top.append(seal);
+    }
     // A two-sided coin: the face, and the stamped back that shows when a dance turns it round.
     // Stacked discs between them form a ridged edge, so it turns as a solid disc, not a flat circle.
     const art = document.createElement('div'), ubuArt = document.createElement('div');
@@ -739,6 +753,10 @@
     if (materialUbu) rarityEl.classList.add('is-material');
     const rarityCaption = document.createElement('span'), rarityValue = document.createElement('strong');
     rarityCaption.textContent = 'Rarity'; rarityValue.textContent = ubuList.rarityScore(item.rarity.percentile);
+    if (item.model.edition) {
+      rarityCaption.textContent = 'Edition';
+      rarityValue.textContent = editionNumber(item.model.edition);
+    }
     rarityEl.append(rarityCaption, rarityValue);
     if (materialUbu && firstOpen) rarityEl.append(makeMaterialSparkles('ledge-material-fx', 2));
     let serialEl = null;
@@ -1419,14 +1437,33 @@
   }
 
   async function inspect(text) { return ubuFile.read(text, { resolveKey: ubuList.trustedKey }); }
+  function editionNumber(e) { return e.supply ? e.number + '/' + e.supply : '#' + e.number; }
+  $('edition-toggle').onclick = () => {
+    if (!current?.special) return;
+    const original = Boolean(current.model.edition);
+    current.model = original ? ubu.decode(ubu.fromCode(current.result.dna)) : current.special;
+    $('edition-toggle').textContent = original ? 'Show edition' : 'Show original';
+    $('ubunym').textContent = current.model.parts.fullName;
+    setViewerView(viewerView);
+  };
   function display(text, result, openModal = false, { fromCollectionList = false, sourceSerial = null } = {}) {
     clearCoinTimer();
-    const model = ubu.decode(ubu.fromCode(result.dna));
+    const owned = result.certificate && ubuList.get(result.certificate.serial);
+    const model = owned?.certificate === text && owned.model?.edition ? owned.model : ubu.decode(ubu.fromCode(result.dna));
     const r = window.rarity ? rarity.scoreRarity(model) : null;
     const ab = window.ability ? ability.scoreAbility(model) : null;
     const serial = result.certificate ? result.certificate.serial : null;
     current = { text, result, model, rarity: r, ability: ab, name: model.parts.fullName, serial };
 
+    $('edition-details').hidden = !model.edition;
+    if (model.edition) {
+      current.special = model;
+      current.proof = owned.edition;
+      $('edition-toggle').textContent = 'Show original';
+      const e = model.edition;
+      $('edition-origin').textContent = [e.front || e.back ? 'Uboid' : 'Special Edition', e.release,
+        editionNumber(e), e.stats === 'set' ? 'Set Stats' : 'Random Stats', 'Original ' + model.originalName].join(' · ');
+    }
     $('ubunym').textContent = model.parts.fullName;
     const viewerArch = $('viewer-archetype');
     if (viewerArch) {
@@ -1444,7 +1481,7 @@
       raritySpan.className = 'details-rarity';
       raritySpan.tabIndex = 0;
       raritySpan.dataset.tip = `${r.bits.toFixed(6)} bits`;
-      raritySpan.textContent = `Rarity ${score(r.percentile)} / 100`;
+      raritySpan.textContent = (model.edition ? 'DNA rarity ' : 'Rarity ') + score(r.percentile) + ' / 100';
       parts.push(raritySpan);
     }
     if (serial) parts.push(' · ' + ubuList.serialLabel(serial));
@@ -1808,7 +1845,7 @@
     const old = ubuList.get(serial);
     if (old?.certificate === item.text) { collectionList.render(); return; }
     ubuList.add({
-      serial, certificate: item.text, result: item.result, model: item.model,
+      serial, edition: item.edition, certificate: item.text, result: item.result, model: item.model,
       ability: item.ability || (window.ability ? ability.scoreAbility(item.model) : null), rarity: item.rarity, issuedAt: item.result.certificate.issuedAt, favorite: old?.favorite || false
     });
     $('collection').hidden = false;
@@ -1860,10 +1897,12 @@
     if (event.detail?.bytes) void openImportedUbuBytes(event.detail.bytes);
   });
 
-  $('download').addEventListener('click', () => {
-    if (!current) return;
-    const blob = new Blob([current.text], { type: 'application/json' });
-    const filename = current.name.replaceAll(' ', '-') + '.ubu';
+  $('download').onclick = () => downloadProof(false);
+  $('edition-proof').onclick = () => downloadProof(true);
+  function downloadProof(edition) {
+    if (!current || (edition && !current.proof)) return;
+    const blob = new Blob([edition ? JSON.stringify(current.proof) : current.text], { type: 'application/json' });
+    const filename = current.name.replace(/[^\p{L}\p{N}_-]/gu, '-') + (edition ? '.edition.json' : '.ubu');
     if (window.ubuPlatform?.isNative && window.ubuPlatform.exportFile) {
       void window.ubuPlatform.exportFile(blob, filename).catch(() => {});
       return;
@@ -1871,7 +1910,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a'); link.href = url; link.download = filename;
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  }
   function cancelChoiceExitWatchers() {
     ++choiceSeq;
     for (const stop of choiceExitCleanups) stop();
@@ -2126,7 +2165,70 @@
   });
   window.addEventListener('ubu:starter', () => { if (sessionChecked) syncDaily(); });
 
+  const redeemDialog = $('redeem-dialog'), codeInput = $('redeem-input'), submitCode = $('redeem-submit');
+  let preview = null;
+  $('redeem-code').onclick = () => {
+    if (busy || pack || !session?.owner) return;
+    preview = null;
+    codeInput.value = '';
+    codeInput.hidden = false;
+    submitCode.textContent = 'Check code';
+    $('redeem-title').textContent = 'Redeem a pack';
+    $('redeem-note').textContent = '';
+    $('redeem-wrapper').hidden = true;
+    redeemDialog.showModal();
+    codeInput.focus();
+  };
+  $('redeem-close').onclick = () => redeemDialog.close();
+  redeemDialog.onclose = () => { codeInput.value = ''; preview = null; };
+  redeemDialog.oncancel = e => { if (submitCode.disabled) e.preventDefault(); };
+  $('redeem-form').onsubmit = async event => {
+    event.preventDefault();
+    if (busy || pack || !session?.owner || submitCode.disabled) return;
+    const gen = sessionGeneration, opening = Boolean(preview);
+    submitCode.disabled = $('redeem-close').disabled = codeInput.readOnly = true;
+    $('redeem-note').textContent = opening ? 'Opening…' : 'Checking…';
+    busy = true;
+    updatePackButton();
+    try {
+      const result = await api('/api/redeem', post({ code: codeInput.value, open: opening }));
+      if (gen !== sessionGeneration) return;
+      if (!opening) {
+        preview = result;
+        $('redeem-title').textContent = result.name;
+        codeInput.hidden = true;
+        const wrapper = $('redeem-wrapper'), image = wrapper.querySelector('img');
+        wrapper.hidden = false;
+        image.hidden = true;
+        if (result.wrapper) {
+          const src = await ubuEditions.artwork(result.wrapper);
+          if (gen !== sessionGeneration) return;
+          if (src) { image.src = src; image.hidden = false; }
+        }
+        $('redeem-note').textContent = result.count + (result.count === 1 ? ' collectible' : ' collectibles') + ' · Opening uses this code.';
+        submitCode.textContent = 'Open pack';
+      } else {
+        const opened = await readPack(result.certificates, 0, result.editions);
+        if (gen !== sessionGeneration) return;
+        pack = opened;
+        try { savePack(); } catch (error) { pack = null; throw error; }
+        redeemDialog.close();
+        status('');
+        revealIndex = 0;
+        busy = false;
+        if (onMintShot()) await beginStageReveal({ freshlyOpened: true });
+        else syncMintStage();
+      }
+    } catch (error) {
+      $('redeem-note').textContent = error.message;
+      if (opening) void collection({ refresh: true });
+    } finally {
+      submitCode.disabled = $('redeem-close').disabled = codeInput.readOnly = false;
+      if (gen === sessionGeneration) { busy = false; updatePackButton(); }
+    }
+  };
   function resetAccountState() {
+    redeemDialog.close();
     clearCoinTimer();
     window.ubuAudio?.stop();
     closeRevealImmediate();
@@ -2180,11 +2282,13 @@
       if (saved) {
         try {
           const data = JSON.parse(saved);
-          const restored = await readPack(data.certificates, data.seen);
+          const restored = await readPack(data.certificates, data.seen, data.editions);
           if (gen !== sessionGeneration) return;
           pack = restored;
-          localStorage.removeItem(pendingKey);
-          localStorage.removeItem(pendingKey + ':choice');
+          if (!restored.items[0].edition) {
+            localStorage.removeItem(pendingKey);
+            localStorage.removeItem(pendingKey + ':choice');
+          }
         } catch {
           pack = null;
           localStorage.removeItem(packKey);

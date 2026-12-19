@@ -25,7 +25,7 @@
   <link rel="preload" href="assets/UburoomSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css">
-  <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="ubu-archetype.js" defer></script>
+  <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script>
   <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
@@ -162,6 +162,8 @@
         <p id="pack-subtitle" class="pack-subtitle">Pick a pack to crack open!</p>
       </header>
       <div class="mint-foot">
+        <div id="edition-actions" hidden><button type="button" id="redeem-code" class="button quiet">Redeem code</button>
+          <a class="button quiet" id="edition-admin" href="/admin" hidden>Admin</a></div>
         <p id="pack-hint" class="pack-prompt"></p>
         <p id="daily-next" class="daily-next" role="timer" hidden></p>
         <button id="mint" class="primary" type="button" hidden>Continue pack</button>
@@ -170,6 +172,16 @@
       </div>
     </section>
   </main>
+  <dialog class="game-dialog" id="redeem-dialog" aria-labelledby="redeem-title">
+    <form id="redeem-form">
+      <h2 id="redeem-title">Redeem a pack</h2>
+      <input id="redeem-input" class="game-dialog-input" aria-label="Pack code" placeholder="Enter a code" maxlength="128" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div id="redeem-wrapper" hidden><img alt="" hidden><strong>Special Edition</strong></div>
+      <p id="redeem-note" role="status"></p>
+      <div class="game-dialog-actions"><button class="button quiet" type="button" id="redeem-close">Cancel</button>
+        <button class="primary" id="redeem-submit">Check code</button></div>
+    </form>
+  </dialog>
   <main data-screen="collection" hidden>
     <h1 class="visually-hidden">Collection</h1>
     <div id="collection-dock" class="collection-dock">
@@ -664,6 +676,11 @@
             <p id="viewer-archetype" class="viewer-archetype" hidden></p>
             <p id="details"></p>
             <p id="authenticity"></p>
+            <div id="edition-details" hidden>
+              <p id="edition-origin"></p>
+              <button class="button quiet" type="button" id="edition-toggle">Show original</button>
+              <button class="button quiet" type="button" id="edition-proof">Edition certificate</button>
+            </div>
             <button id="download" class="button quiet" type="button">Download .ubu</button>
           </div>
           <div id="viewer-stats" class="viewer-stats"></div>

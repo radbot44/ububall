@@ -3,6 +3,7 @@
 (function (root) {
   'use strict';
 
+  const editions = typeof module === 'object' && module.exports ? require('../shared/editions.js') : root.ubuEditions;
   const PRESENTATION_KEYS = new Set(['playerIndex', 'name', 'voice', '_lastHitSound', '_lastWallSound']);
   const { startPresentedTurn } = typeof module === 'object' && module.exports
     ? require('./ububall-presentation.js') : root.ububallPresentation;
@@ -877,7 +878,7 @@
     if (!saved || !saved.dna) return null;
     const hasSuper = saved.equippedSuper?.id != null;
     const rawDNA = ubu.fromCode(saved.dna);
-    const model = ubu.decode(rawDNA);
+    const model = editions.decorate(ubu.decode(rawDNA), saved.edition);
     return {
       key: saved.key || ('custom-' + saved.dna.slice(0, 8)),
       dna: saved.dna,
@@ -2402,7 +2403,7 @@
       const P = getP(), ububallReplay = getReplayMod(), ububallMatch = getMatch();
       const last = r.turns.at(-1);
       return {
-        format: ububallReplay.FORMAT,
+        format: ububallReplay.formatOf(r),
         physics: P.VERSION,
         recorded: r.recorded,
         rulesName: ububallMatch.rulesName(r.rules),
@@ -2493,7 +2494,7 @@
       try {
         const entryData = e => e ? {
           key: e.key,
-          dna: e.dna,
+          dna: e.dna, ...editions.visual(e.model),
           label: e.label,
           equippedSuper: e.equippedSuper ? { id: e.equippedSuper.id } : null
         } : null;
@@ -2636,7 +2637,7 @@
         state.recording = saved.recording || ububallReplay.create({
           rules: state.fieldView.rules,
           names: [teamLabel(state, 0), teamLabel(state, 1)],
-          ubus: state.fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper?.id ?? null }))
+          ubus: state.fieldView.entries.map(e => ({ dna: e.dna, ...editions.visual(e.model), super: e.equippedSuper?.id ?? null }))
         });
         state.play = ububallMatch.newPlay(saved.play, L.skaters);
         state.matchTicks = saved.matchTicks ?? 0;
@@ -2756,7 +2757,7 @@
         state.recording = ububallReplay.create({
           rules: state.fieldView.rules,
           names: [teamLabel(state, 0), teamLabel(state, 1)],
-          ubus: state.fieldView.bodies.slice(0, L.skaters).map((b, i) => ({ dna: state.fieldView.entries[i].dna, super: b.equippedSuper?.id ?? null }))
+          ubus: state.fieldView.bodies.slice(0, L.skaters).map((b, i) => ({ dna: state.fieldView.entries[i].dna, ...editions.visual(state.fieldView.entries[i].model), super: b.equippedSuper?.id ?? null }))
         });
       }
       let preloadedPlans = null;
@@ -3034,7 +3035,7 @@
       state.recording = ububallReplay.create({
         rules: s.game.rules,
         names: sideNames(s),
-        ubus: s.rosters.flat().map(entry => ({ dna: entry.dna, super: classic ? null : entry.superId }))
+        ubus: s.rosters.flat().map(entry => ({ dna: entry.dna, ...(entry.edition && { edition: entry.edition }), super: classic ? null : entry.superId }))
       });
       state.recordingOnline = true;
     }
@@ -3184,7 +3185,7 @@
       const P = getP(), ubu = getUbu(), ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
       state.onlineRoster = rosterKey;
       state.fieldView.entries = s.rosters.flat().map((entry, idx) => {
-        const model = ubu.decode(ubu.fromCode(entry.dna));
+        const model = editions.decorate(ubu.decode(ubu.fromCode(entry.dna)), entry.edition);
         const serial = entry.serial || null;
         return {
           key: serial || `online-${idx}`,

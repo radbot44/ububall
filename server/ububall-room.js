@@ -155,7 +155,7 @@ class MatchRoom {
     return entries.map((entry, index) => {
       const model = ubu.decode(ubu.fromCode(entry.dna)), id = supers[index];
       if (!Number.isInteger(id) || !model.supers.map(n => n % 8).includes(id)) throw new Error('Super not available to this ubu.');
-      return { dna: entry.dna, serial: entry.serial || null, superId: id };
+      return { dna: entry.dna, ...(entry.edition && { edition: entry.edition }), serial: entry.serial || null, superId: id };
     });
   }
   // Someone arriving with the team they saved: their side makes room for them.
@@ -519,7 +519,7 @@ class MatchRoom {
     const s = this.state;
     return { version: s.version, physicsVersion: P.VERSION, spectator: true, mode: s.mode, phase: s.phase, turn: s.turn,
       names: [...s.names], connected: [...s.connected], winner: s.winner, deadline: s.deadline, remaining: s.remaining,
-      rosters: s.game ? s.rosters.map(team => team.map(({ dna, superId }) => ({ dna, superId }))) : s.players.map(() => null),
+      rosters: s.game ? s.rosters.map(team => team.map(({ dna, superId, edition }) => ({ dna, superId, ...(edition && { edition }) }))) : s.players.map(() => null),
       sides: [...s.sides], planningMs: this.planningMs(), team: Boolean(s.team), owners: s.owned ?? null, left: [...s.left],
       disconnectedAt: [...s.disconnectedAt], takers: this.takers(),
       game: structuredClone(s.game), replay: s.phase === 'resolving' ? structuredClone(s.replay) : null,
@@ -529,7 +529,7 @@ class MatchRoom {
   rosterView(seat) {
     const s = this.state;
     return s.rosters.map((team, i) => i === seat ? structuredClone(team) :
-      (s.game || s.sides[i] === s.sides[seat]) && team ? team.map(({ dna, superId }) => ({ dna, superId })) : null);
+      (s.game || s.sides[i] === s.sides[seat]) && team ? team.map(({ dna, superId, edition }) => ({ dna, superId, ...(edition && { edition }) })) : null);
   }
   // For a banner: who would take each offline player's ubus.
   takers() {

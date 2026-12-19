@@ -266,7 +266,7 @@
     }
 
     function replayEntry(u, i, anon = false, leftCount = 3) {
-      const model = ubu && u.dna ? ubu.decode(ubu.fromCode(u.dna)) : {
+      const model = ubu && u.dna ? (u.edition ? root.ubuEditions.decorate(ubu.decode(ubu.fromCode(u.dna)), u.edition) : ubu.decode(ubu.fromCode(u.dna))) : {
         parts: { fullName: `Ubu ${i + 1}` },
         attributes: {},
         stats: typeof normalStats === 'function' ? normalStats() : {}
@@ -286,7 +286,7 @@
       const names = anon ? [...ububallReplay.ANONYMOUS] : (seat ? [...replay.names].reverse() : [...replay.names]);
       const orderedUbus = Array.isArray(replay.ubus) ? onlineOrder(replay.ubus, seat, layout) : [];
       const liveEntries = fieldView?.entries ?? null;
-      const reuseLive = Array.isArray(liveEntries) && liveEntries.length === orderedUbus.length && orderedUbus.every((u, i) => liveEntries[i]?.dna === u.dna && (liveEntries[i]?.equippedSuper?.id ?? null) === (u.super ?? null));
+      const reuseLive = Array.isArray(liveEntries) && liveEntries.length === orderedUbus.length && orderedUbus.every((u, i) => liveEntries[i]?.dna === u.dna && liveEntries[i]?.model?.edition?.front === u.edition?.front && liveEntries[i]?.model?.edition?.name === u.edition?.name && (liveEntries[i]?.equippedSuper?.id ?? null) === (u.super ?? null));
       const entries = reuseLive ? liveEntries.map((entry, i) => {
         const base = entry.key ? entry : { ...entry, key: `replay-${i}`, label: 'Replay ubu' };
         if (!anon) return base;
@@ -749,7 +749,7 @@
       view.slice(0, skaterCount).forEach((b, i) => {
         const entry = th?.entries?.[i], liveEntry = fieldView.entries?.[i];
         const sprite = pres?.impactArt?.(th || fieldView, th?.fx || getFieldEffects(), i)
-          || ((!th || !entry || liveEntry?.dna === entry.dna) ? skaters?.[i]?.firstChild : null);
+          || ((!th || !entry || (liveEntry?.dna === entry.dna && liveEntry?.model?.edition?.front === entry.model?.edition?.front)) ? skaters?.[i]?.firstChild : null);
         const size = 2 * b.radius * scale;
         v.save();
         v.globalAlpha = b.carded ? .3 : b.superActive === 'ghost' ? .45 : 1;
@@ -1356,7 +1356,7 @@
       const nextRecording = ububallReplay.create({
         rules: ububallMatch.rulesForSeat(th.replay.rules, th.seat),
         names: hotseat ? hotseatNames : side ? ['CPU', 'You'] : ['You', 'CPU'],
-        ubus: field.slice(0, layout.skaters).map((b, i) => ({ dna: entries[i].dna, super: b.equippedSuper?.id ?? null }))
+        ubus: field.slice(0, layout.skaters).map((b, i) => ({ dna: entries[i].dna, ...root.ubuEditions.visual(entries[i].model), super: b.equippedSuper?.id ?? null }))
       });
       onPlayFromHereState?.({
         roster: nextRoster,

@@ -1,4 +1,6 @@
 'use strict';
+const editions = require('./editions.js');
+const { sign: signEdition } = require('../shared/editions.js');
 const { sign } = require('../shared/ubu-file.js');
 const ubu = require('../shared/ubu.js');
 const { scoreRarity, starterTeam } = require('../shared/rarity.js');
@@ -40,6 +42,8 @@ function purgeOwnerStorage(storage, owner) {
     for (const table of ['saved_teams', 'pack_choices', 'pack_offers', 'pack_selections', 'mint_account_counts']) {
       if (tables.has(table)) exec(`DELETE FROM ${table} WHERE owner=?`, owner);
     }
+    if (tables.has('edition_claims')) exec('DELETE FROM edition_claims WHERE owner=?', owner);
+    if (tables.has('edition_codes')) exec('UPDATE edition_codes SET disabled=1,target=NULL WHERE target=?', owner);
     let dissociated = 0;
     if (tables.has('issued')) {
       const cols = new Set(exec('PRAGMA table_info(issued)').map(col => col.name));
@@ -175,11 +179,12 @@ class Mint {
       this.exec(`CREATE TABLE IF NOT EXISTS mint_account_counts (
         owner TEXT PRIMARY KEY, regular_packs INTEGER NOT NULL CHECK(regular_packs >= 0)) STRICT`);
       this.exec('CREATE TABLE IF NOT EXISTS mint_migrations (id TEXT PRIMARY KEY) STRICT');
+      editions.init(this);
       // Backfill historical ownership once. The marker and counts are committed atomically.
       if (!this.exec("SELECT 1 FROM mint_migrations WHERE id='regular-pack-counts-v1'").length) {
         this.exec(`INSERT INTO mint_account_counts (owner, regular_packs)
           SELECT owner, COUNT(DISTINCT request) FROM issued
-          WHERE request NOT LIKE 'starter:%' GROUP BY owner
+          WHERE request NOT LIKE 'starter:%' AND request NOT LIKE 'edition:%' GROUP BY owner
           ON CONFLICT(owner) DO UPDATE SET regular_packs=excluded.regular_packs`);
         this.exec("INSERT INTO mint_migrations (id) VALUES ('regular-pack-counts-v1')");
       }
@@ -367,12 +372,18 @@ class Mint {
         mint: this.mint, id: record.id, serial: record.serial,
         dna: record.dna, issuedAt: record.issued_at, key: record.key
       }, privateKey);
-      unsigned.push({ id: record.id, cert });
+      let proof = null;
+      if (record.request.startsWith('edition:')) {
+        const row = this.exec('SELECT data FROM edition_copies WHERE id=?', record.id)[0];
+        proof = JSON.stringify(await signEdition({ mint: this.mint, ...record }, JSON.parse(row.data), privateKey));
+      }
+      unsigned.push({ id: record.id, cert, proof });
       return cert;
     }));
     if (unsigned.length) {
       this.transaction(() => {
-        for (const { id, cert } of unsigned) {
+        for (const { id, cert, proof } of unsigned) {
+          if (proof) this.exec('UPDATE edition_copies SET proof=? WHERE id=? AND proof IS NULL', proof, id);
           this.exec('UPDATE issued SET certificate=? WHERE id=? AND certificate IS NULL', cert, id);
         }
       });
@@ -425,7 +436,7 @@ class Mint {
     const entries = kept ? saved : this.exec(`SELECT serial, dna FROM issued WHERE owner=? AND certificate IS NOT NULL
       ORDER BY favorite DESC, issued_at DESC, serial DESC LIMIT ?`, owner, exact ? size : Math.min(size, 3));
     return {
-      entries,
+      entries: editions.attach(this, entries, true),
       supers: entries.map((entry, i) => {
         const available = decode(fromCode(entry.dna)).supers.map(n => n % 8);
         const chosen = kept ? last[i].super : null;

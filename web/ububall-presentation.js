@@ -664,7 +664,7 @@
   const impactSheets = new WeakMap();
   const FACE_SIZE = 192;
   function prepareImpactSheet(model, render, doc) {
-    if (!model || !render?.impactLayers || !doc || typeof Image === 'undefined') return;
+    if (!model || model.edition?.front || !render?.impactLayers || !doc || typeof Image === 'undefined') return;
     if (impactSheets.has(model)) return impactSheets.get(model).ready;
     const sheet = {};
     impactSheets.set(model, sheet);
@@ -1423,7 +1423,7 @@
 
     function entrySpriteKey(entry) {
       if (!entry) return null;
-      if (entry.dna && (!entry.model || entry.model.dna !== null)) return 'dna:' + entry.dna;
+      if (entry.dna && (!entry.model || entry.model.dna !== null)) return 'dna:' + entry.dna + ':' + (entry.model?.edition?.front || '');
       const m = entry.model;
       if (!m || typeof m !== 'object') return entry.key || null;
       if (modelObjIds) {

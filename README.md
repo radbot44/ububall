@@ -11,6 +11,8 @@ Design requirement: a lean application with zero fluff. Use the smallest practic
 - **Ubu Mint** is the collectible minting system at `/mint`, with owned ubus at `/collection`. Play, Ubu Mint and Collection are screens of one page (`web/app.js` switches them by path); `/mint.html` redirects to `/mint`. Players discover new ubus, open packs, collect favorites, verify cryptographic certificates, and build collections for use in ububall. The local Cloudflare application includes atomic batch allocation, Discord OAuth sign-in, signed minting, persistent pack storage and a configurable lifetime mint limit.
 - **ubu** refers to the characters and their underlying 1024-bit DNA, certificate, audio synthesis, and SVG/canvas rendering systems.
 
+Administrators can publish [Special Editions](docs/special-editions.md), including custom-art uboids, from `/admin`. Players can redeem codes for packs of one to five characters in Ubu Mint.
+
 ## Running and installing
 
 Run `npm run dev` to open the local Worker at http://127.0.0.1:8790/. Setup and verification are in the [Cloudflare application guide](docs/worker.md). The Worker has no runtime npm packages. The framework-free client loads the Embedded App SDK when connecting from Discord. See [online play](docs/ububall-online.md) for Activity lobbies, challenges, queues, spectating and setup.

@@ -68,7 +68,10 @@
     const history = [];
     const replay = record ? R.create({
       rules, names: record.names,
-      ubus: state.bodies.slice(0, layout.skaters).map((b, i) => ({ dna: teams[i < layout.counts[0] ? 0 : 1][i < layout.counts[0] ? i : i - layout.counts[0]].dna, super: b.equippedSuper?.id ?? null }))
+      ubus: state.bodies.slice(0, layout.skaters).map((b, i) => {
+        const slot = i < layout.counts[0] ? teams[0][i] : teams[1][i - layout.counts[0]];
+        return { dna: slot.dna, super: b.equippedSuper?.id ?? null, ...(slot.edition && { edition: slot.edition }) };
+      })
     }) : null;
     let turns = 0;
     const over = () => state.phase === 'over' || turns >= maxTurns;

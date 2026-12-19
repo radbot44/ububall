@@ -161,7 +161,7 @@
       if (!CONTROLS.includes(entry.control)) throw new Error('An entry is human or CPU controlled.');
       if (!Array.isArray(entry.team) || !entry.team.length) throw new Error('An entry needs at least one ubu.');
       // A team plays its first N ubus; a shorter one is filled with generated ubus at the tournament's Brawn.
-      const own = entry.team.slice(0, teamSize).map(u => ({ dna: u.dna, super: u.super ?? null, ...(u.filled ? { filled: true } : {}) }));
+      const own = entry.team.slice(0, teamSize).map(u => ({ dna: u.dna, super: u.super ?? null, ...(u.edition && { edition: u.edition }), ...(u.filled ? { filled: true } : {}) }));
       const fill = own.length < teamSize ? brawnTeam(teamSize - own.length, brawn).map(dna => ({ dna, super: null, filled: true })) : [];
       return { name: entry.name || null, control: entry.control, generated: false, team: [...own, ...fill] };
     });

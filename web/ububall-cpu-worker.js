@@ -1,5 +1,5 @@
 'use strict';
-importScripts('ubu.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-cpu.js', 'ububall-replay.js', 'ububall-sim.js');
+importScripts('ubu.js', 'ability.js', 'editions.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-cpu.js', 'ububall-replay.js', 'ububall-sim.js');
 
 // Keep individual models cached so a worker can plan for either mode.
 const weightFiles = new Map();

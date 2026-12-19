@@ -1406,6 +1406,18 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   width: min(26.25rem, calc(100% - 2rem)); padding: 1.375rem; border: .0625rem solid var(--border); border-radius: 1.25rem;
   background: var(--card); color: var(--text); box-shadow: var(--panel-shadow);
 }
+#edition-actions:not([hidden]) { display: flex; gap: .5rem; }
+#edition-actions .button, #edition-details .button { min-height: 2rem; padding: .3rem .75rem; font-size: .8rem; }
+#edition-origin { margin: .25rem 0; font-size: .82rem; overflow-wrap: anywhere; }
+#redeem-title, #ubunym, .card-title-stack h3 { overflow-wrap: anywhere; }
+#redeem-wrapper:not([hidden]) {
+  margin: 1rem auto; display: grid; justify-items: center; align-content: center; gap: .75rem;
+  width: min(10rem, 35vh); aspect-ratio: .76; padding: .75rem; background: linear-gradient(130deg, #783d81, #352f67 52%, #15555a);
+  border-block: .45rem double #ffe6af; color: #ffe6af; border-radius: .5rem; box-shadow: 0 .5rem 1rem #0004;
+}
+#redeem-wrapper img { width: 100%; border-radius: .25rem; }
+#redeem-wrapper strong, .edition-seal { font-size: .7rem; text-transform: uppercase; letter-spacing: .1em; }
+.card-top > .edition-seal { margin-right: 15cqw; font-size: 1.6cqw; color: #ffdda2; border: 1px solid currentColor; padding: .15em .55em; border-radius: .4em; }
 .game-dialog::backdrop { background: #000b; }
 .game-dialog h2 { margin: 0 0 .5rem; font-size: 1.375rem; }
 .game-dialog p { margin: 0 0 1rem; color: var(--muted); }

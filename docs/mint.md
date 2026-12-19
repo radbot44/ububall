@@ -52,6 +52,10 @@ The core uses synchronous `exec(sql, ...bindings)` and `transactionSync(callback
 
 Run `npm test`. Tests use disposable temporary databases and ephemeral keys. They cover a complete default batch, chunk resume after reopen, incomplete inventory exclusion, exhaustion, changed batch sizes, serial limits, preparation/allocation rollback, failed signing recovery, owner-scoped idempotency, lifetime limits, stored-certificate recovery and three concurrent SQLite connections. Issued certificates are verified with the existing file reader. DNA conformance tests remain unchanged. Run `npm run test:worker` for actual local Cloudflare runtime checks; see worker.md for their scope and remaining limits.
 
+## Special Edition packs
+
+[Special Editions](special-editions.md) use a separate redemption transaction, the shared serial sequence and two signed records. A code opening does not spend a regular allowance or take a Bonus Pack.
+
 ## Starter packs
 
 An account receives free **Bonus Packs**: one for signing up (kind `signup`), one per UTC day (`daily`) and one for finishing the [tour](tutorial.md#reward) (`tour`). Signup and tour are once per account. Bonus Pack is the player-facing name, and more ways to earn one may follow; the code calls them starter packs. Each holds three ubus, one from each of the three rarest [rarity](rarity.md) deciles (percentiles 70–80, 80–90 and 90–100), revealed commonest first, so a new player has nine ubus, a full team of eight, before any regular pack. Daily packs do not carry over.

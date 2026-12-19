@@ -17,7 +17,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     BATCH_SIZE: '10', LIFETIME_MINT_LIMIT: '1'
   };
   const server = createTestHarness({ workers: [{ configPath: './wrangler.jsonc', vars: {
-    ORIGIN: env.ORIGIN, LEGACY_ORIGIN: env.LEGACY_ORIGIN, MINT_ID: env.MINT_ID, MINT_KEY_ID: env.MINT_KEY_ID, MINT_PUBLIC_KEYS: env.MINT_PUBLIC_KEYS,
+    UBU_ADMIN_IDS: '987001,987002', ORIGIN: env.ORIGIN, LEGACY_ORIGIN: env.LEGACY_ORIGIN, MINT_ID: env.MINT_ID, MINT_KEY_ID: env.MINT_KEY_ID, MINT_PUBLIC_KEYS: env.MINT_PUBLIC_KEYS,
     DISCORD_CLIENT_ID: env.DISCORD_CLIENT_ID, BATCH_SIZE: env.BATCH_SIZE, LIFETIME_MINT_LIMIT: env.LIFETIME_MINT_LIMIT
   }, secrets: { SESSION_SECRET: env.SESSION_SECRET, MINT_PRIVATE_KEYS: env.MINT_PRIVATE_KEYS, DISCORD_CLIENT_SECRET: env.DISCORD_CLIENT_SECRET,
     DISCORD_ACTIVITY_BOT_TOKEN: env.DISCORD_ACTIVITY_BOT_TOKEN } }] });
@@ -259,6 +259,60 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const logout = await fetch('/api/logout', { method: 'POST', headers });
     assert.equal(logout.status, 200); assert.match(logout.headers.get('Set-Cookie'), /Max-Age=0/);
   });
+  await t.test('only configured admins can publish art and distribute packs, one account wins the last use', async () => {
+    const admin = await signedIn('987002'), other = await signedIn('987003');
+    const as = s => ({ ...headers, Cookie: s.cookie, 'X-Ubu-CSRF': s.csrf });
+    const call = (body, h = as(admin), path = '/api/admin') => fetch(path, { method: 'POST', headers: h, body: JSON.stringify(body) });
+    assert.equal((await fetch('/admin', { headers })).status, 403);
+    const page = await fetch('/admin', { headers: as(admin) });
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('Cache-Control'), /no-store/);
+    assert.equal((await call({ action: 'list' }, headers)).status, 403);
+    assert.equal((await call({ action: 'list' }, { ...as(admin), 'X-Ubu-CSRF': 'invalid' })).status, 403);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    const upload = h => fetch('/api/admin/art', { method: 'POST', headers: { ...h, 'Content-Type': 'image/png' }, body: png });
+    assert.equal((await upload(headers)).status, 403);
+    const { hash } = await (await upload(as(admin))).json();
+    assert.deepEqual(Buffer.from(await (await fetch('/api/art/' + hash)).arrayBuffer()), png);
+    const { id } = await (await call({ action: 'edition', name: 'Frost', rule: { mode: 'random' }, supply: null, front: hash, back: null })).json();
+    const { id: release } = await (await call({ action: 'pack', name: 'Snow', items: [id], wrapper: hash, cap: null, repeat: false })).json();
+    const spec = { action: 'codes', release, count: 1, cap: 1, target: null, expires: null, sensitive: false };
+    const issueCode = async () => (await (await call(spec)).json()).codes[0].text;
+    const code = await issueCode();
+    const claim = (s, text = code) => call({ code: text.toLowerCase(), open: true }, as(s), '/api/redeem');
+    const results = await Promise.all([claim(admin), claim(other)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 400]);
+    const winner = results[0].ok ? admin : other;
+    const data = await results.find(r => r.ok).json();
+    assert.deepEqual(await (await claim(winner)).json(), data);
+    assert.equal((await claim(winner, await issueCode())).status, 400);
+    const list = await (await fetch('/api/ubus', { headers: as(winner) })).json();
+    assert.deepEqual(list.ubus[0].edition, data.editions[0]);
+    assert.equal(data.editions[0].front, hash);
+    const opponent = winner === admin ? other : admin;
+    const created = await (await call({ mode: 'standard' }, as(winner), '/api/ububall')).json();
+    const room = '/api/ububall/' + created.id;
+    assert.equal((await call({}, as(opponent), room + '/join')).status, 200);
+    for (const player of [winner, opponent]) {
+      const h = as(player);
+      const { ubus } = await (await fetch('/api/ubus', { headers: h })).json();
+      const team = ubus.sort((a, b) => Number(!!b.edition) - Number(!!a.edition)).slice(0, 3);
+      const selection = { serials: team.map(u => u.serial), supers: team.map(u => ubu.decode(ubu.fromCode(JSON.parse(u.certificate).dna)).supers[0] % 8) };
+      assert.equal((await call({ ...selection, edition: data.editions[0] }, h, room + '/team')).status, 400);
+      assert.equal((await call(selection, h, room + '/team')).status, 200);
+    }
+    const state = async () => (await fetch(room + '/state', { headers: as(opponent) })).json();
+    assert.equal((await state()).rosters[0], null);
+    for (const player of [winner, opponent]) {
+      const { webSocket } = await fetch(room + '/socket', { headers: { ...as(player), Upgrade: 'websocket' } });
+      webSocket.accept();
+      t.after(() => webSocket.close());
+    }
+    const view = await state();
+    assert.deepEqual(view.rosters[0][0].edition, { name: 'Frost', front: hash, back: null });
+    assert.equal(view.rosters[0][0].serial, undefined);
+  });
+
   await t.test('multi-chunk alarm preparation resumes after object eviction', async () => {
     const chunkedMint = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url');
     await server.update(options => ({ workers: options.workers.map(worker => ({ ...worker,

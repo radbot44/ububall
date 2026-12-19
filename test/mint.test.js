@@ -16,6 +16,58 @@ const mintID = 'A'.repeat(22);
 const owner = '123456789012345678';
 const request = n => `request_${String(n).padStart(12, '0')}`;
 
+test('edition allocation recovers both signatures, enforces shared supply and signs stat provenance', async t => {
+  const f = await fixture(t), m = new Mint(f.open(), f.options);
+  const E = require('../shared/editions.js'), S = require('../server/editions.js');
+  const template = ubu.toCode(new Uint8Array(128).fill(255));
+  const items = [];
+  for (const rule of [{ mode: 'random', template }, { mode: 'themed', ranges: { power: [4, 4] } }, { mode: 'fixed', template }]) {
+    const r = await S.admin(m, { action: 'edition', name: rule.mode, front: null, back: null, supply: 2, rule });
+    items.push(r.id);
+  }
+  const { id: release } = await S.admin(m, { action: 'pack', items, name: 'Winter', wrapper: null, repeat: true, cap: null });
+  const code = { action: 'codes', release, sensitive: true, count: 1, target: null, expires: null, cap: null, text: 'Hidden' };
+  await S.admin(m, code);
+  await assert.rejects(S.admin(m, { ...code, text: 'HIDDEN', sensitive: false }), /overlaps/);
+  const open = { open: true, code: code.text };
+  await assert.rejects(S.redeem(m, owner, { ...open, code: 'hidden' }), /unavailable/);
+  assert.equal((await S.redeem(m, owner, { ...open, open: false })).count, 3);
+  assert.equal(m.state().next_serial, 1);
+  m.resolveSigningKey = () => { throw Error('signing interrupted'); };
+  await assert.rejects(S.redeem(m, owner, open), /interrupted/);
+  assert.equal(m.state().next_serial, 4);
+  m.resolveSigningKey = f.options.resolveSigningKey;
+  await m.finishPending(owner);
+  const result = await S.redeem(m, owner, open);
+  assert.deepEqual(await S.redeem(m, owner, open), result);
+  assert.deepEqual(result.editions.map(e => e.stats), ['random','set','set']);
+  const resolveKey = () => f.keys.publicKey;
+  const verified = await Promise.all(result.certificates.map(text => file.read(text, { resolveKey })));
+  for (const [i, item] of verified.entries()) {
+    assert.equal((await E.verify(item, result.editions[i], resolveKey)).number, 1);
+  }
+  await assert.rejects(E.verify(verified[1], { ...result.editions[1], stats: 'random' }, resolveKey));
+  await assert.rejects(E.verify(verified[1], result.editions[0], resolveKey));
+  const dna = ubu.fromCode(verified[0].dna);
+  for (let i = 0; i < 662; i++) if (i < 374 || i >= 534) assert.equal(ubu.read(dna, i, 1), 1);
+  assert.notDeepEqual(dna.slice(47, 66), new Uint8Array(19).fill(255));
+  assert.equal(ubu.decode(ubu.fromCode(verified[1].dna)).stats.power, 4);
+  assert.equal(verified[2].dna, template);
+  assert.equal(m.exec('SELECT * FROM mint_account_counts').length, 0);
+  await S.admin(m, { ...code, text: 'another', sensitive: false });
+  await S.redeem(m, owner, { open: true, code: 'ANOTHER' });
+  await assert.rejects(S.redeem(m, '999', open), /fully claimed/);
+  assert.equal(m.exec('SELECT SUM(uses) n FROM edition_codes')[0].n, 2);
+  const locked = await S.admin(m, { ...code, text: 'personal', target: owner });
+  await assert.rejects(S.redeem(m, '999', { open: true, code: 'personal' }), /unavailable/);
+  m.deleteAccount(owner);
+  const scrubbed = m.exec('SELECT disabled,target FROM edition_codes WHERE id=?', locked.codes[0].id)[0];
+  assert.equal(scrubbed.disabled, 1);
+  assert.equal(scrubbed.target, null);
+  assert.equal(m.exec('SELECT * FROM edition_claims').length, 0);
+  assert.equal(m.exec('SELECT COUNT(*) n FROM edition_copies')[0].n, 6);
+});
+
 test('starter packs hold one signed ubu from each rarest decile, once per account and UTC day', async t => {
   const f = await fixture(t), mint = new Mint(f.open(), f.options);
   mint.prepare({ batchSize: 30 });

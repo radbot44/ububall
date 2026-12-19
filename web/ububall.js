@@ -287,7 +287,7 @@
   // The last hot-seat lineups and names on this device. Owned ubus are kept by serial and come back only while
   // the signed-in collection still holds them; guest and random ubus keep their DNA, as the last CPU setup does.
   const hotseatKey = 'ububall-last-hotseat';
-  const savedEntry = entry => ({ key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, label: entry.label,
+  const savedEntry = entry => ({ key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, ...ubuEditions.visual(entry.model), label: entry.label,
     equippedSuper: entry.equippedSuper ? { id: entry.equippedSuper.id } : null });
   function readLastHotseat() {
     try {
@@ -3067,7 +3067,7 @@
   }
   // Teams a tournament entry can bring: your team now, then your saved teams.
   async function tournamentSources() {
-    const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, super: entry.equippedSuper?.id ?? null }));
+    const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, ...ubuEditions.visual(entry.model), super: entry.equippedSuper?.id ?? null }));
     const out = [{ id: 'current', label: 'Your team', team: entryTeam(state.roster) }];
     if (signedIn() && await loadTeams()) {
       try { await ubuList.load(); } catch {}
@@ -3177,7 +3177,7 @@
     stopDemo();
     $('roster-slots').replaceChildren();
     const entries = (team, side) => team.map((u, n) => {
-      const model = ubu.decode(ubu.fromCode(u.dna));
+      const model = ubuEditions.decorate(ubu.decode(ubu.fromCode(u.dna)), u.edition);
       const entry = { model, dna: u.dna, key: `tournament-${side}-${n}`, label: 'Tournament ubu' };
       return u.super != null && model.supers.some(s => s % 8 === u.super) ? { ...entry, equippedSuper: resolveEquippedSuper({ model, equippedSuper: P.SUPERS[u.super] }) } : entry;
     });
@@ -3474,7 +3474,7 @@
   const draftRosterKey = () => JSON.stringify(state.draft.map((entry, i) => [entry.key?.startsWith('online-') ? entry.dna : entry.key, resolveEquippedSuper(entry, i).id]));
   function mateEntry(entry) {
     if (!entry) return null;
-    const model = ubu.decode(ubu.fromCode(entry.dna));
+    const model = ubuEditions.decorate(ubu.decode(ubu.fromCode(entry.dna)), entry.edition);
     return { model, dna: entry.dna, equippedSuper: { ...P.SUPERS[entry.superId], ...P.superMastery(model.supers, entry.superId) } };
   }
   function roomDraft(view) {
@@ -3857,7 +3857,7 @@
     state.lastCpuSetup = {
       mode, level, rules, side: side ? 1 : 0,
       team: state.draft.map(entry => ({
-        key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, label: entry.label,
+        key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, ...ubuEditions.visual(entry.model), label: entry.label,
         equippedSuper: entry.equippedSuper ? { id: entry.equippedSuper.id } : null
       }))
     };
@@ -4894,7 +4894,7 @@
           ];
           state.recording = ububallReplay.create({
             mode: 'standard', names: ['You', 'CPU'],
-            ubus: state.fieldView.entries.map(e => ({ dna: e.dna, super: e.equippedSuper.id }))
+            ubus: state.fieldView.entries.map(e => ({ dna: e.dna, ...ubuEditions.visual(e.model), super: e.equippedSuper.id }))
           });
           for (let t = 1; t <= 30; t++) {
             const entry = ububallReplay.addTurn(state.recording, { turn: t, scores: [2, 2], fouls: state.fouls, bodies: state.simBodies, plans: [...state.plans, ...state.plans] });

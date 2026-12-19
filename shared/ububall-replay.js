@@ -7,7 +7,9 @@
   const U = node ? require('./ubu.js') : root.ubu;
   const Rules = node ? require('./ububall-rules.js') : root.ububallRules;
   // Format 6 named its rules by match mode; format 7 carries the complete effective rules.
-  const LEGACY_FORMAT = 6;
+  const LEGACY_FORMAT = 6, EDITION_FORMAT = 8;
+  const editions = node ? require('./editions.js') : root.ubuEditions;
+  const formatOf = r => r.ubus.some(u => u.edition) ? EDITION_FORMAT : FORMAT;
   const FORMAT = 7, MAX_BYTES = 8 << 20, MAX_TEXT = 64 << 20, MAX_TURNS = 5000;
   // Automatically saved matches kept on this device; the oldest unpinned go first.
   const KEEP = 25, MAX_TITLE = 80;
@@ -61,7 +63,7 @@
   // A recording in progress. `seat` is the team shown on the left; `names` and `ubus` (DNA code and
   // equipped super id) are in rink order, the left team first when seat is 0.
   function create({ rules, seat = 0, names, ubus }) {
-    return { rules: plainRules(rules), seat, title: null, clip: false, anonymous: false, names: [...names], ubus: ubus.map(u => ({ dna: u.dna, super: u.super })),
+    return { rules: plainRules(rules), seat, title: null, clip: false, anonymous: false, names: [...names], ubus: ubus.map(u => ({ dna: u.dna, super: u.super, ...(u.edition && { edition: editions.appearance(u.edition) }) })),
       recorded: Date.now(), final: null, turns: [] };
   }
   // A clip of turns `from` to `to` (inclusive): a replay of its own, starting from the first one's field.
@@ -350,8 +352,8 @@
   // The replay in file order, or an error naming why it cannot be played.
   function canonical(r) {
     if (!object(r) || r.type !== 'ububall-replay') fail();
-    if ((r.format !== FORMAT && r.format !== LEGACY_FORMAT) || r.physics !== P.VERSION) {
-      fail(r.format > FORMAT || r.physics > P.VERSION ? 'This replay is from a newer version of ububall.'
+    if ((r.format !== EDITION_FORMAT && r.format !== FORMAT && r.format !== LEGACY_FORMAT) || r.physics !== P.VERSION) {
+      fail(r.format > EDITION_FORMAT || r.physics > P.VERSION ? 'This replay is from a newer version of ububall.'
         : 'This replay is from an older version of ububall and can no longer be played.');
     }
     const legacy = r.format === LEGACY_FORMAT;
@@ -370,7 +372,9 @@
     }
     const classic = !M.supersOn(rules);
     const ubus = r.ubus.map(u => {
-      exact(u, ['dna', 'super']);
+      const special = r.format === EDITION_FORMAT && !r.anonymous && u?.edition;
+      exact(u, special ? ['dna', 'super', 'edition'] : ['dna', 'super']);
+      if (special) exact(special, ['name', 'front', 'back']);
       // Canonical unpadded base64url for 128 bytes: the last character ends in two zero padding bits.
       // Zeroing the 64-bit name seed zeroes bits 0..63 (10 'A' chars = 60 bits, plus top 4 bits of char 10 = [A-D]).
       if (typeof u.dna !== 'string' || !/^[A-Za-z0-9_-]{170}[AEIMQUYcgkosw048]$/.test(u.dna) ||
@@ -380,7 +384,7 @@
         const model = U.decode(U.fromCode(u.dna));
         if (!model.supers.some(s => s % 8 === u.super)) fail();
       }
-      return { dna: u.dna, super: u.super };
+      return { dna: u.dna, super: u.super, ...(special && { edition: editions.appearance(special) }) };
     });
     const W = M.physics(P, rules);
     const turns = r.turns.map(t => turn(t, rules, layout, W));
@@ -408,7 +412,7 @@
       }
       final = { scores: [...r.final.scores], winner: r.final.winner };
     }
-    return { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, rules: plainRules(rules), seat: r.seat, title: r.title, clip: r.clip, anonymous: r.anonymous, names: [...r.names], ubus,
+    return { type: 'ububall-replay', format: formatOf(r), physics: P.VERSION, rules: plainRules(rules), seat: r.seat, title: r.title, clip: r.clip, anonymous: r.anonymous, names: [...r.names], ubus,
       recorded: r.recorded, final, turns };
   }
   async function pipe(bytes, stream, limit) {
@@ -427,7 +431,7 @@
   }
   // The .ububall file: gzip of the replay's canonical UTF-8 JSON.
   async function write(r) {
-    const data = { type: 'ububall-replay', format: FORMAT, physics: P.VERSION, rules: r.rules, seat: r.seat, title: r.title, clip: r.clip, anonymous: Boolean(r.anonymous), names: r.names, ubus: r.ubus,
+    const data = { type: 'ububall-replay', format: formatOf(r), physics: P.VERSION, rules: r.rules, seat: r.seat, title: r.title, clip: r.clip, anonymous: Boolean(r.anonymous), names: r.names, ubus: r.ubus,
       recorded: r.recorded, final: r.final, turns: r.turns };
     return pipe(encoder.encode(JSON.stringify(canonical(data))), new CompressionStream('gzip'), Infinity);
   }
@@ -590,6 +594,6 @@
     out.events.sort((a, b) => a.tick - b.tick);
     return out;
   }
-  const api = { FORMAT, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, highlightTurns, highlightClip, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
+  const api = { FORMAT, EDITION_FORMAT, formatOf, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, highlightTurns, highlightClip, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
   if (node) module.exports = api; else root.ububallReplay = api;
 })(globalThis);

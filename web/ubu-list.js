@@ -270,6 +270,12 @@
     owner = next;
   });
 
+  async function verifiedModel(result, proof) {
+    const model = ubu.decode(ubu.fromCode(result.dna));
+    if (!proof) return model;
+    const edition = await root.ubuEditions.verify(result, proof, trustedKey);
+    return root.ubuEditions.decorate(model, edition);
+  }
   async function record(row, pageFavSeq) {
     const override = favVersions.get(row.serial);
     const favorite = override && override.ver > pageFavSeq ? override.favorite : row.favorite;
@@ -277,8 +283,9 @@
     if (old && old.certificate === row.certificate) return old.favorite === favorite ? old : { ...old, favorite };
     if (!row.certificate) return old?.pending && old.favorite === favorite ? old : { serial: row.serial, favorite, pending: true };
     const result = await ubuFile.read(row.certificate, { allowUnsigned: false, resolveKey: trustedKey });
-    const model = ubu.decode(ubu.fromCode(result.dna));
-    return { serial: row.serial, certificate: row.certificate, result, model, rarity: root.rarity.scoreRarity(model),
+    if (result.certificate.serial !== row.serial) throw new Error('Certificate serial mismatch.');
+    const model = await verifiedModel(result, row.edition);
+    return { edition: row.edition, serial: row.serial, certificate: row.certificate, result, model, rarity: root.rarity.scoreRarity(model),
       ability: abilityApi ? abilityApi.scoreAbility(model) : null,
       archetype: archetypeApi ? archetypeApi.describe(model) : null, issuedAt: result.certificate.issuedAt, favorite };
   }
@@ -358,8 +365,8 @@
       if (old && old.model && old.certificate === row.certificate) return old;
       const result = await ubuFile.read(row.certificate, { allowUnsigned: false, resolveKey: trustedKey });
       if (result.certificate.serial !== serial) throw new Error('Certificate serial mismatch.');
-      const model = ubu.decode(ubu.fromCode(result.dna));
-      return { serial, certificate: row.certificate, result, model, issuedAt: result.certificate.issuedAt };
+      const model = await verifiedModel(result, row.edition);
+      return { edition: row.edition, serial, certificate: row.certificate, result, model, issuedAt: result.certificate.issuedAt };
     }));
     if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
     return { complete: true, items: resolved, stale: false };
@@ -650,7 +657,8 @@
         return entry;
       }
       const name = item.model.parts.fullName;
-      const { main, artBox, value } = tileMain(item.model, serialLabel(item.serial));
+      const { main, artBox, value } = tileMain(item.model, item.model.edition ? (item.model.edition.front || item.model.edition.back ? 'Uboid ' : 'Edition ') +
+        item.model.edition.number + (item.model.edition.supply ? '/' + item.model.edition.supply : '') : serialLabel(item.serial));
       const entry = { item, wrap, main, artBox, heart: null, value };
       main.onclick = () => (pick || inspect)(entry.item);
       if (drag) draggable(main, item.serial);
@@ -772,7 +780,7 @@
   }
 
   root.ubuList = Object.assign(api, {
-    config, trustedKey, load, verifyTeam, add, setFavorite, teams, saveTeams, heartIcon, tileMain, describeTile, draggable, mount,
+    config, trustedKey, verifiedModel, load, verifyTeam, add, setFavorite, teams, saveTeams, heartIcon, tileMain, describeTile, draggable, mount,
     get: serial => items.get(serial), items: () => [...items.values()], loading: () => Boolean(loading)
   });
 })(globalThis);

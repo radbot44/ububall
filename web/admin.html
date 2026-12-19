@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Special Editions · ububall admin</title>
+  <link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/admin.css">
+  <script defer src="/game-ui.js"></script><script defer src="/ubu.js"></script>
+  <script defer src="/ability.js"></script><script defer src="/editions.js"></script>
+  <script defer src="/ubu-render.js"></script><script defer src="/admin.js"></script>
+</head>
+<body>
+<svg hidden><symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></symbol></svg>
+<main id="studio">
+  <header><div><small>Ubu Mint / Admin</small><h1>Special Editions</h1></div><a class="button quiet" href="/mint">Back to mint</a></header>
+  <nav><button data-page="design">Characters</button><button data-page="packs">Packs</button><button data-page="codes">Codes &amp; claims</button></nav>
+  <p id="notice" role="status">Checking access…</p>
+  <section id="design" hidden>
+    <article>
+      <h2>Design a character</h2>
+      <div class="pair"><label>Name<input id="name" maxlength="64" placeholder="Avalanche"></label>
+      <label>Edition size<input type="number" min="1" id="supply" placeholder="Unlimited"></label></div>
+      <div class="pair"><label>Front artwork<input type="file" id="front" accept="image/png,image/webp"></label>
+        <label>Back artwork<input type="file" id="back" accept="image/png,image/webp"></label></div>
+      <p>Use square PNG or WebP art for an uboid. Leave both blank for a procedural ubu.</p>
+      <fieldset><legend>DNA generation</legend>
+        <label><input type="radio" name="mode" value="random" checked> Random</label>
+        <label><input type="radio" name="mode" value="themed"> Themed</label>
+        <label><input type="radio" name="mode" value="fixed"> Fixed</label>
+      </fieldset>
+      <p id="mode-note"></p>
+      <label id="cosmetic-label"><input type="checkbox" id="cosmetic"> Keep the template’s appearance, ubunym and sound</label>
+      <div id="template" hidden>
+        <label>DNA template<textarea id="dna" rows="4" spellcheck="false"></textarea></label>
+        <p>Paste DNA from the <a href="/demo.html" target="_blank" rel="noopener">trait designer</a> or edit a roll here.</p>
+        <button id="fresh" class="quiet">Roll new template</button>
+        <details><summary>Edit visual and sound traits</summary><div id="traits"></div></details>
+      </div>
+      <div id="stats" hidden></div>
+      <div class="row"><button id="draft" class="quiet">Save draft</button><button id="publish" class="primary">Publish character</button></div>
+    </article>
+    <aside>
+      <article><small id="kind"></small><h2 id="preview-name"></h2>
+        <div id="portraits"></div><strong id="scores"></strong>
+        <p id="warnings"></p><div id="roll-stats"></div>
+        <div class="row"><button id="sample" class="quiet">Preview another</button><button id="keep" class="quiet">Use as fixed DNA</button></div>
+      </article>
+      <article><h2>Published characters</h2><div id="catalog"></div></article>
+    </aside>
+  </section>
+  <section id="packs" hidden>
+    <article>
+      <h2>Build a pack</h2>
+      <div class="pair"><label>Pack name<input id="release-name" maxlength="64"></label><label>Maximum claims<input id="pack-cap" type="number" min="1" placeholder="Unlimited"></label></div>
+      <label>Wrapper artwork<input id="wrapper" type="file" accept="image/png,image/webp"></label>
+      <label><input type="checkbox" id="repeat"> Allow more than one code per account for this pack</label>
+      <p>Each code works once per account. The first character you select is revealed first.</p>
+      <div id="pick"></div>
+      <button id="release" class="primary">Publish pack</button>
+    </article>
+    <aside><article><small>Pack preview</small><h2 id="pack-name"></h2><img id="wrapper-preview" hidden alt="Wrapper">
+      <ol id="order"></ol><p id="remaining"></p></article></aside>
+  </section>
+  <section id="codes" hidden>
+    <article>
+      <h2>Distribute a pack</h2>
+      <div>Pack<select id="release-select" aria-label="Pack"></select></div>
+      <p id="claims-left"></p>
+      <label>Custom code<input id="code" maxlength="128" autocomplete="off" placeholder="Leave blank to generate codes"></label>
+      <label><input id="sensitive" type="checkbox"> Case-sensitive</label>
+      <div class="pair"><label>Number of codes<input id="count" type="number" value="1" min="1" max="100"></label>
+        <label>Uses per code<input id="uses" type="number" min="1" value="1" placeholder="Unlimited"></label></div>
+      <label>Restrict to Discord ID<input id="target" inputmode="numeric" placeholder="Anyone"></label>
+      <label>Expires in your local time<input id="expiry" type="datetime-local"></label>
+      <button id="generate" class="primary">Create codes</button>
+      <div id="output" hidden><p>Copy these codes now. Only their hashes are saved.</p>
+        <textarea id="generated" readonly rows="5"></textarea><p id="code-ids"></p>
+        <button id="copy" class="quiet">Copy codes</button><button id="clear" class="quiet">Hide codes</button></div>
+    </article>
+    <aside><article><h2>Codes</h2><div id="issued"></div>
+      <h2>Claims</h2><div id="history"></div>
+      <div class="row"><button id="prev">Previous</button><button id="reload">Refresh</button><button id="next">Next</button></div>
+    </article></aside>
+  </section>
+</main>
+</body></html>

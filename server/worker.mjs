@@ -1,5 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import mintModule from './mint.js';
+import editions from './editions.js';
+import editionData from '../shared/editions.js';
+const administrator = (env, owner) => Boolean(owner) && String(env.UBU_ADMIN_IDS || '').split(',').some(id => id.trim() === owner);
 import * as auth from './auth.mjs';
 export { UbuballQueue } from './ububall-queue.mjs';
 export { UbuballMatch } from './ububall-object.mjs';
@@ -219,9 +222,9 @@ export class MintRegistry extends DurableObject {
       }
     }
     return {
-      ubus: rows.slice(0, COLLECTION_PAGE).map(row => ({
+      ubus: editions.attach(mint, rows.slice(0, COLLECTION_PAGE).map(row => ({
         serial: row.serial, certificate: row.certificate, favorite: Boolean(row.favorite)
-      })),
+      }))),
       next: rows.length > COLLECTION_PAGE ? rows[COLLECTION_PAGE - 1].serial : null
     };
   }
@@ -242,7 +245,7 @@ export class MintRegistry extends DurableObject {
       )[0];
       if (row) ubus.push({ serial: row.serial, certificate: row.certificate });
     }
-    return { ubus, complete: ubus.length === serials.length };
+    return { ubus: editions.attach(mint, ubus), complete: ubus.length === serials.length };
   }
   favorite(owner, data) {
     const mint = this.activeMint();
@@ -270,7 +273,18 @@ export class MintRegistry extends DurableObject {
     if (!Array.isArray(serials) || !serials.length || serials.length > most || (exact && serials.length !== 3) || new Set(serials).size !== serials.length ||
         serials.some(s => typeof s !== 'string' || !/^[0-9]{12}$/.test(s))) return { error: exact ? 'Choose three different owned ubus.' : 'Choose different owned ubus.' };
     const entries = serials.map(serial => mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
-    return entries.every(Boolean) ? { entries } : { error: 'Ubu not found in your collection.' };
+    return entries.every(Boolean) ? { entries: editions.attach(mint, entries, true) } : { error: 'Ubu not found in your collection.' };
+  }
+  async editionAction(owner, admin, data) {
+    if (admin && !administrator(this.env, owner)) return { error: 'Access denied.', status: 403 };
+    try {
+      const mint = this.activeMint();
+      if (admin) return await editions.admin(mint, data, this.env.EDITION_ART);
+      return await this.trackSigning(owner, () => editions.redeem(mint, owner, data));
+    } catch (error) {
+      if (error instanceof editions.Problem) return { error: error.message, status: 400 };
+      throw error;
+    }
   }
   async deleteAccount(owner) {
     const mint = this.activeMint();
@@ -311,7 +325,8 @@ export default {
         target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: fingerprints }
       }], { headers: { 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
     }
-    if (!path.startsWith('/api/') && !path.startsWith('/auth/')) return env.ASSETS.fetch(request);
+    const adminPage = ['/admin', '/admin.html', '/admin/'].includes(path);
+    if (!adminPage && !path.startsWith('/api/') && !path.startsWith('/auth/')) return env.ASSETS.fetch(request);
     const cors = auth.corsHeaders(request);
     const reply = (data, status = 200, headers = {}) => json(data, status, { ...cors, ...headers });
     if (request.method === 'OPTIONS' && path.startsWith('/api/') && auth.isMobileOrigin(request)) {
@@ -324,6 +339,12 @@ export default {
       } });
     }
     try {
+      if (/^\/api\/art\/[a-f0-9]{64}$/.test(path) && request.method === 'GET') {
+        const object = await env.EDITION_ART?.get(path.slice('/api/art/'.length));
+        if (!object) return reply({ error: 'Artwork unavailable.' }, 404);
+        return new Response(object.body, { headers: { ...cors, 'Content-Type': 'image/png',
+          'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public,max-age=31536000,immutable' } });
+      }
       if (path === '/api/config' && request.method === 'GET') {
         let config;
         try { config = configuration(env); } catch { return reply({ ready: false, login: auth.configured(env) }); }
@@ -392,11 +413,17 @@ export default {
         const cleared = auth.logoutCookie(env, session);
         return reply({ error: 'Sign in with Discord or play as a guest first.' }, 401, cleared ? { 'Set-Cookie': cleared } : {});
       }
+      if (adminPage) {
+        if (!session || session.guest || !administrator(env, session.owner)) return reply({ error: 'Administrator access required.' }, 403);
+        const asset = await env.ASSETS.fetch(new URL('/admin', url));
+        return new Response(asset.body, { status: asset.status, headers: { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'private,no-store' } });
+      }
       if (path === '/api/session' && request.method === 'GET') {
         const refresh = session && !session.guest && !session.instance && !session.mobile ? auth.refreshCookie(request) : null;
         return reply(!session ? { owner: null, ...(auth.isMobileOrigin(request) ? { site } : {}) } :
           session.guest ? { owner: null, guest: true, csrf: session.csrf, ...(session.mobile ? { site } : {}) } :
             { owner: session.owner, name: session.name ?? null, csrf: session.csrf,
+              ...(administrator(env, session.owner) && { admin: true }),
               ...(session.mobile ? { site } : {}),
               ...(session.instance ? { instance: session.instance, site, avatar: session.avatar, launch: session.launch } : {}) },
           200, refresh ? { 'Set-Cookie': refresh } : {});
@@ -568,6 +595,36 @@ export default {
       if (session.guest) return reply({ error: 'Sign in with Discord to use the mint.' }, 403);
       const config = configuration(env);
       const registry = env.MINT.get(env.MINT.idFromName(config.mint));
+      if (request.method === 'POST' && ['/api/redeem', '/api/admin', '/api/admin/art'].includes(path)) {
+        const admin = path !== '/api/redeem';
+        if (admin && !administrator(env, session.owner)) return reply({ error: 'Administrator access required.' }, 403);
+        if (path === '/api/admin/art') {
+          // The workbench decodes and re-encodes every input, stripping metadata.
+          if (!env.EDITION_ART) return reply({ error: 'Artwork storage is not configured.' }, 503);
+          if (request.headers.get('Content-Type') !== 'image/png' || !(Number(request.headers.get('Content-Length')) <= 5 * 1024 * 1024) ||
+              !request.headers.has('Content-Length')) return reply({ error: 'Expected a PNG up to 5 MiB.' }, 400);
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          const view = new DataView(bytes.buffer);
+          if (bytes.length < 33 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+              view.getUint32(12) !== 0x49484452 || !view.getUint32(16) || view.getUint32(16) > 1024 ||
+              view.getUint32(20) !== view.getUint32(16)) return reply({ error: 'Expected a square PNG up to 1024 px.' }, 400);
+          const hash = await editionData.hash(bytes);
+          await env.EDITION_ART.put(hash, bytes, { httpMetadata: { contentType: 'image/png' } });
+          return reply({ hash });
+        }
+        if (!admin) {
+          const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
+          if (!await queue.allow('redeem:' + session.owner, 30, 60000) ||
+              !await queue.allow('redeem-ip:' + (request.headers.get('CF-Connecting-IP') || 'local'), 180, 60000)) {
+            return reply({ error: 'Too many attempts. Try again in a minute.' }, 429);
+          }
+        }
+        let data;
+        try { data = await body(request, admin ? 8192 : 1024); } catch {}
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return reply({ error: 'Invalid request.' }, 400);
+        const result = await registry.editionAction(session.owner, admin, data);
+        return reply(result, result.status || 200);
+      }
       if (path === '/api/ubus' && request.method === 'GET') {
         const hasSerials = url.searchParams.has('serials');
         const hasAfter = url.searchParams.has('after');

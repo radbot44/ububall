@@ -97,6 +97,8 @@ The mint site can accept a certificate or an identity lookup and report issuance
 
 No ownership signature or OAuth token is stored in this certificate. If independent owner signing is later selected, it belongs in the ownership protocol, not a reinterpretation of DNA or the immutable issuance signature.
 
+[Special Editions](special-editions.md) have a separate signed edition certificate. The original .ubu encoding and trust requirements stay the same.
+
 ## Sources
 
 - [Ed25519 and its signature encoding](https://www.rfc-editor.org/rfc/rfc8032.html).

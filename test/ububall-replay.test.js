@@ -103,6 +103,18 @@ function replayTurn(t) {
   return R.snapshot(sim);
 }
 
+test('edition replay carries only display data, with strict artwork references and anonymous removal', async () => {
+  const { replay } = record(3, 'pulse', 2);
+  const edition = { name: 'Frost', front: 'a'.repeat(64), back: null };
+  replay.ubus[0].edition = edition;
+  const loaded = await R.read(await R.write(replay));
+  assert.equal(loaded.format, 8);
+  assert.deepEqual(loaded.ubus[0].edition, edition);
+  const hidden = await R.read(await R.write(R.anonymize(loaded)));
+  assert.equal(hidden.ubus[0].edition, undefined);
+  await assert.rejects(R.write({ ...loaded, ubus: loaded.ubus.map(u => ({ ...u, edition: { ...edition, front: 'external' } })) }));
+});
+
 test('a saved replay re-simulates every turn exactly, through the .ububall file', async () => {
   for (const mode of ['standard', 'pulse', 'classic']) {
     const { replay, ends } = record(7, mode, mode === 'pulse' ? 40 : 12);

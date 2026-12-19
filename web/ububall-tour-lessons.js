@@ -998,12 +998,12 @@
           },
           {
             id: 'modes-mint', kind: 'stop', title: 'Ubu Mint',
-            text: 'Ubus are minted here, every one unique. Signing up gets you a free Bonus Pack, there’s another every day, and one more for finishing this tour: three ubus each, nine in all, enough for a full team of eight.',
+            text: 'Ubus are minted here, each with its own serial number. Signing up gets you a free Bonus Pack, there’s another every day, and one more for finishing this tour: three ubus each, nine in all, enough for a full team of eight.',
             stop: { screen: 'mint', spots: ['.site-nav a[href="/mint"]'] }
           },
           {
             id: 'modes-collection', kind: 'stop', title: 'Collection',
-            text: 'Every ubu you own lives in your Collection. Its DNA sets its look, its stats and its super. Pick your team from it on the New match board.',
+            text: 'Every ubu you own lives in your Collection. Its DNA sets its stats and supers. Uboids have custom artwork. Pick your team from it on the New match board.',
             stop: { screen: 'collection', spots: ['.site-nav a[href="/collection"]'] }
           }
         ]

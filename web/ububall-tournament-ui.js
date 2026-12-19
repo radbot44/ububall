@@ -32,7 +32,7 @@
     let sources = [{ id: 'random', label: 'Random team', team: [] }];
     const sourceOf = entry => sources.find(s => s.id === entry.source) ?? sources[0];
     const models = new Map();
-    const modelOf = dna => { if (!models.has(dna)) models.set(dna, ubu.decode(ubu.fromCode(dna))); return models.get(dna); };
+    const modelOf = u => { const dna = u.dna || u; if (u.edition) return ubuEditions.decorate(ubu.decode(ubu.fromCode(dna)), u.edition); if (!models.has(dna)) models.set(dna, ubu.decode(ubu.fromCode(dna))); return models.get(dna); };
     // A row of small ubus: a team is remembered by them as much as by its name.
     const lineup = (dnas, size = 'small') => node('span', { className: `t-ubus t-ubus-${size}` },
       ...dnas.map(dna => hooks.sprite(modelOf(dna), size === 'large' ? 160 : size === 'medium' ? 72 : 48)));
@@ -62,7 +62,7 @@
     }
     function entryRow(entry, n) {
       const source = sourceOf(entry), size = hooks.teamSize();
-      const dnas = source.team.slice(0, size).map(u => u.dna);
+      const dnas = source.team.slice(0, size);
       const at = sources.indexOf(source);
       const turn = by => { entry.source = sources[(at + by + sources.length) % sources.length].id; remember(); renderSetup(); };
       const control = node('button', { type: 'button', className: 't-control', textContent: entry.control === 'human' ? 'You' : 'CPU',
@@ -121,7 +121,7 @@
       const size = Rules.rosterLayout(rules).counts[0];
       const entries = setup.entries.map((entry, n) => {
         const source = sourceOf(entry);
-        const own = source.team.slice(0, size).map(u => ({ dna: u.dna, super: u.super ?? null }));
+        const own = source.team.slice(0, size).map(u => ({ dna: u.dna, super: u.super ?? null, ...(u.edition && { edition: u.edition }) }));
         const fill = own.length < size ? rolled(`entry-${n}`, size - own.length).map(dna => ({ dna, super: null, filled: true })) : [];
         return { name: entry.name, control: entry.control, team: [...own, ...fill] };
       });
@@ -579,7 +579,7 @@
       const place = T.placement(t, team);
       pop.dataset.control = info.control;
       pop.replaceChildren(
-        node('div', { className: 't-pop-head' }, lineup(info.team.map(u => u.dna), 'medium'),
+        node('div', { className: 't-pop-head' }, lineup(info.team, 'medium'),
           node('div', {}, node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed} · ${info.control === 'human' ? 'Yours' : 'CPU'}${place ? ` · ${place}` : ''}` }))),
         node('ul', {}, ...games));
     }
@@ -619,7 +619,7 @@
         }
         const info = teamOf(t, n.team), m = t.rounds[n.k][n.at.index];
         const button = node('button', { type: 'button', className: 't-node' },
-          ...info.team.map(u => hooks.sprite(modelOf(u.dna), 48)),
+          ...info.team.map(u => hooks.sprite(modelOf(u), 48)),
           node('span', { className: 't-node-name', textContent: info.name }));
         button.ariaLabel = `${info.name}, seed ${info.seed}`;
         button.dataset.control = info.control;
@@ -637,7 +637,7 @@
       const centre = node('div', { className: 't-centre' });
       if (t.champion !== null) {
         const info = teamOf(t, t.champion);
-        const champ = node('button', { type: 'button', className: 't-champ' }, gameUi.icon('trophy'), lineup(info.team.map(u => u.dna), 'medium'), node('strong', { textContent: info.name }));
+        const champ = node('button', { type: 'button', className: 't-champ' }, gameUi.icon('trophy'), lineup(info.team, 'medium'), node('strong', { textContent: info.name }));
         champ.dataset.control = info.control;
         if (fresh.size) champ.classList.add('t-fresh');
         gameUi.dropdown(champ, teamCardPop(), { prepare: () => fillTeamCard(t, t.champion) });
@@ -661,7 +661,7 @@
     phone.addEventListener('change', () => { focusKey = ''; if (current) render(); else if ($('tournament-bracket').hasAttribute('data-preview')) preview(); });
     function teamCard(t, team, size = 'medium') {
       const info = teamOf(t, team);
-      return node('div', { className: 't-card-team' }, lineup(info.team.map(u => u.dna), size), node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed}` }));
+      return node('div', { className: 't-card-team' }, lineup(info.team, size), node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed}` }));
     }
     function renderPanel() {
       const t = current, box = $('tournament-panel');
@@ -708,7 +708,7 @@
         const champ = t.champion !== null ? t.teams[t.champion] : null;
         const status = champ ? `${new Date(t.finished).toLocaleDateString()} · ${t.size} teams` : `In progress · ${roundName(t, T.currentRound(t))} · ${t.size} teams`;
         const row = node('div', { className: 't-trophy' },
-          champ ? lineup(champ.team.map(u => u.dna), 'medium') : node('span', { className: 't-ubus t-ubus-medium t-ubus-random', textContent: '…' }),
+          champ ? lineup(champ.team, 'medium') : node('span', { className: 't-ubus t-ubus-medium t-ubus-random', textContent: '…' }),
           node('div', { className: 't-trophy-text' },
             node('strong', { textContent: champ ? `${champ.name} won` : 'Tournament in progress' }),
             node('small', { textContent: status }),

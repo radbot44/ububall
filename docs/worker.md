@@ -26,6 +26,7 @@ To configure local login/minting, copy `.dev.vars.example` to ignored `.dev.vars
 | DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET | Discord OAuth application credentials |
 | SESSION_SECRET | Canonical unpadded base64url of 32 random bytes; used for session HMAC, separate from mint signing |
 | MINT_ID | Permanent canonical base64url of 16 random bytes; keep it stable |
+| UBU_ADMIN_IDS | Private comma-separated Discord ID allowlist for [Special Editions](special-editions.md). The R2 binding is `EDITION_ART`. |
 | RETIRED_MINT_IDS | Optional comma-separated list of retired `MINT_ID` values recorded automatically on future `-ResetMint` runs (up to 32) so account deletion scrubs retired registries |
 | MINT_KEY_ID | Active signing-key ID |
 | MINT_PUBLIC_KEYS | JSON object mapping retained signing-key IDs to Ed25519 public JWK `x` values |

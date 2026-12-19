@@ -65,6 +65,23 @@ function enamelCoat(defs, face, prefix, effects) {
     svgNode('circle', { cx: 180, cy: 180, r: 175.5, fill: 'none', stroke: '#000', 'stroke-opacity': .28, 'stroke-width': 1 }));
   if (effects) effects.push((x, y) => coat.setAttribute('gradientTransform', `translate(${x * 25} ${y * 25})`));
 }
+function customFace(face, model, side) {
+  const key = model.edition?.[side];
+  if (!key || !env.ubuEditions) return;
+  const image = svgNode('image', { x: 4, y: 4, width: 352, height: 352 });
+  face.append(image);
+  const apply = src => {
+    if (!src) return;
+    image.setAttribute('href', src);
+    // The original face remains the fallback until the artwork is ready.
+    for (const child of [...face.children]) {
+      if (child === image) break;
+      child.setAttribute('visibility', 'hidden');
+    }
+  };
+  if (model.artwork?.[side]) apply(model.artwork[side]);
+  else env.ubuEditions.artwork(key).then(apply);
+}
 function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false, reveal = null, impact = false) {
   const effects = className === 'oomark' || enamel ? (extraEffects || []) : null;
   const prefix = 'ubu-' + (++serial);
@@ -175,6 +192,7 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
     }
     reveal?.layer(role, shapes[role], clipId, face);
   }
+  if (!impact) customFace(face, m, 'front');
   if (enamel) {
     enamelCoat(defs, face, prefix, effects);
     attachLighting(svg, effects, surface || svg);
@@ -260,6 +278,7 @@ function renderBack(m, effects = null) {
   bounds.append(svgNode('circle', { cx: 180, cy: 180, r: 176 })); defs.append(bounds);
   svg.append(defs, face);
   paintBack(defs, face, prefix, m, effects);
+  customFace(face, m, 'back');
   tokenEdge(defs, face, prefix, m, effects);
   svg.style.filter = 'drop-shadow(0px 8px 9px #0005)';
   return svg;
@@ -275,6 +294,7 @@ function renderTokenBack(m, effects = null) {
   const metal = enamelMetal(defs, prefix, m.grade, effects);
   enamelBody(svg, face, metal);
   paintBack(defs, face, prefix, m, effects, metal);
+  customFace(face, m, 'back');
   enamelCoat(defs, face, prefix, effects);
   return svg;
 }
@@ -590,7 +610,7 @@ function revokeSpriteEntry(entry) {
 
 function spriteKey(m, size) {
   if (m?.dna instanceof Uint8Array && m.dna.length >= 47) {
-    let key = size + ':';
+    let key = size + ':' + (m.edition?.front || '') + ':';
     for (let i = 8; i < 47; i++) key += (m.dna[i] < 16 ? '0' : '') + m.dna[i].toString(16);
     if (m.attributes) {
       for (const role of roles) {
@@ -620,7 +640,11 @@ function renderSprite(m, size = 256, maxEntries = MAX_SPRITES) {
   }
   const entry = { url: null, promise: null, evicted: false };
   entry.promise = new Promise(resolve => {
-    bakeQueue.push(done => {
+    bakeQueue.push(async done => {
+      if (m.edition?.front && env.ubuEditions) {
+        const front = await env.ubuEditions.artwork(m.edition.front, size);
+        m = front ? { ...m, artwork: { front } } : { ...m, edition: null };
+      }
       const svg = renderSVG(m, 'ubu-sprite');
       svg.setAttribute('width', String(size));
       svg.setAttribute('height', String(size));
