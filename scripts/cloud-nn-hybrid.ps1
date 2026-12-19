@@ -1,28 +1,32 @@
 <#
 .SYNOPSIS
-  Crash-resumable Hybrid (32 Cloud Batch Spot vCPUs + Local i9-14900K + Local RTX 4090 bf16)
-  neural network generator and trainer for Ububall.
-  Defaults to `-Suite "unified"`, generating 30,000 stratified 40/40/20 UBNN v4 matches in a
-  SINGLE pass (10,000 Cloud Spot + 20,000 Local 14900K) and training one universal 403 KiB
-  `web/assets/ububall-net.bin` covering Standard, Pulse, Classic, Blitz, 1v1..8v8, and Custom rules.
+  Crash-resumable Local-Only (i9-14900K + RTX 4090 bf16) or Hybrid (+ Cloud Batch Spot)
+  neural network shard generator and trainer for Ububall.
+  Defaults to `-Suite "unified"`, training one universal 403 KiB `web/assets/ububall-net.bin`
+  covering Standard, Pulse, Classic, Blitz, 1v1..8v8, and Custom rules.
   Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 
 .EXAMPLE
-  # Train ONE universal UBNN v4 model (`web/assets/ububall-net.bin`) for a new physics version:
-  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen1" -BuildImage
+  # 100% Local on your PC (zero Cloud / GCP setup; checkpoints every 500 matches at BelowNormal CPU priority):
+  .\scripts\cloud-nn-hybrid.ps1 -LocalOnly -RunTag "v35-gen1"
 
 .EXAMPLE
-  # Optional Gen-2 self-play Dagger pass using Gen-1 `ububall-net.bin` as the local/cloud teacher:
-  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen2" -SeedOffset 100000 -TeacherWeights "web/assets/ububall-net.bin" -BuildImage
+  # Optional 100% Local Gen-2 self-play pass using Gen-1 `ububall-net.bin` as the teacher:
+  .\scripts\cloud-nn-hybrid.ps1 -LocalOnly -RunTag "v35-gen2" -SeedOffset 100000 -TeacherWeights "web/assets/ububall-net.bin"
+
+.EXAMPLE
+  # Hybrid Cloud Batch Spot + Local PC:
+  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen1" -BuildImage
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
-  [string]$ProjectId,
-
-  [Parameter(Mandatory = $true)]
   [ValidatePattern('^[a-z0-9][a-z0-9-]{1,32}[a-z0-9]$')]
   [string]$RunTag,
+
+  [switch]$LocalOnly,
+
+  [string]$ProjectId = "",
 
   [ValidateSet("unified", "custom", "standard", "pulse", "all")]
   [string]$Suite = "unified",
@@ -35,6 +39,7 @@ param(
   [string]$MachineType = "e2-highcpu-16",
   [int]$CloudParallelism = 2,
   [int]$LocalThreads = 28,
+  [bool]$BelowNormalPriority = $true,
 
   [int]$MatchesPerTask = 1000,
   [int]$CloudTasksUnified = 10,
@@ -61,6 +66,44 @@ param(
 $ErrorActionPreference = "Stop"
 if ($PSVersionTable.PSVersion.Major -ge 7) {
   $PSNativeCommandUseErrorActionPreference = $false
+}
+
+if ($LocalOnly) {
+  if ($BuildImage) {
+    throw "-BuildImage cannot be combined with -LocalOnly."
+  }
+  $CloudTasksUnified = 0
+  $CloudTasksCustom = 0
+  $CloudTasksStandard = 0
+  $CloudTasksPulse = 0
+  # Default to 500-match slices (exact 10x multiple of the 50-match 40/40/20 stratum) for faster local checkpoints
+  if (-not $PSBoundParameters.ContainsKey("MatchesPerTask")) {
+    $MatchesPerTask = 500
+  }
+  if (-not $PSBoundParameters.ContainsKey("LocalTasksUnified")) {
+    $LocalTasksUnified = 40
+  }
+  if (-not $PSBoundParameters.ContainsKey("LocalTasksCustom")) {
+    $LocalTasksCustom = 40
+  }
+  if (-not $PSBoundParameters.ContainsKey("LocalTasksStandard")) {
+    $LocalTasksStandard = 32
+  }
+  if (-not $PSBoundParameters.ContainsKey("LocalTasksPulse")) {
+    $LocalTasksPulse = 24
+  }
+}
+
+$NeedsCloud = (-not $LocalOnly) -and (
+  $BuildImage -or
+  ($Suite -eq "unified" -and $CloudTasksUnified -gt 0) -or
+  ($Suite -in @("standard", "all") -and $CloudTasksStandard -gt 0) -or
+  ($Suite -in @("pulse", "all") -and $CloudTasksPulse -gt 0) -or
+  ($Suite -in @("custom", "all") -and $CloudTasksCustom -gt 0)
+)
+
+if ($NeedsCloud -and [string]::IsNullOrWhiteSpace($ProjectId)) {
+  throw "-ProjectId is required unless -LocalOnly is set (or CloudTasks is 0)."
 }
 
 $GcloudBin = if (Get-Command "gcloud.cmd" -ErrorAction SilentlyContinue) { "gcloud.cmd" } else { "gcloud" }
@@ -97,36 +140,40 @@ function Invoke-GcloudJson {
 }
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-if ([string]::IsNullOrWhiteSpace($BucketName)) {
+if ($NeedsCloud -and [string]::IsNullOrWhiteSpace($BucketName)) {
   $BucketName = "$ProjectId-ububall-nn-shards"
 }
 
 $ResolvedTeacher = ""
-$ContainerTeacher = ""
 if (-not [string]::IsNullOrWhiteSpace($TeacherWeights)) {
   $CandTeacher = if ([System.IO.Path]::IsPathRooted($TeacherWeights)) { $TeacherWeights } else { Join-Path $RepoRoot $TeacherWeights }
   if (-not (Test-Path $CandTeacher)) {
     throw "TeacherWeights file not found: $CandTeacher"
   }
   $ResolvedTeacher = (Resolve-Path $CandTeacher).Path
-  if ($ResolvedTeacher.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-    $RelTeacher = $ResolvedTeacher.Substring($RepoRoot.Length).TrimStart('\', '/') -replace '\\', '/'
-    $ContainerTeacher = "/app/$RelTeacher"
+}
+
+$Vcpus = 16
+$CpuMilli = 16000
+$MemoryMib = 12288
+$BootDiskType = "pd-balanced"
+$ImageUri = ""
+if ($NeedsCloud) {
+  if ($MachineType -notmatch '-(\d+)$') {
+    throw "Could not parse vCPU count from MachineType '$MachineType' (expected e.g. e2-highcpu-16 or n2d-highcpu-16)."
   }
+  $Vcpus = [int]$Matches[1]
+  $CpuMilli = $Vcpus * 1000
+  $MibPerVcpu = if ($MachineType -match '^(e2|n2|n2d|n1|c2d)-highcpu-') { 768 } else { 1536 }
+  $MemoryMib = [Math]::Max(1536, $Vcpus * $MibPerVcpu)
+  $BootDiskType = if ($MachineType -match '^(c3|c4|n4|h3|h4|a3|a4|m3|m4|z3)') { "hyperdisk-balanced" } else { "pd-balanced" }
+  $ImageUri = "$Region-docker.pkg.dev/$ProjectId/$RepoName/shard-gen:$ImageTag"
 }
 
-if ($MachineType -notmatch '-(\d+)$') {
-  throw "Could not parse vCPU count from MachineType '$MachineType' (expected e.g. e2-highcpu-16 or n2d-highcpu-16)."
-}
-$Vcpus = [int]$Matches[1]
-$CpuMilli = $Vcpus * 1000
-$MibPerVcpu = if ($MachineType -match '^(e2|n2|n2d|n1|c2d)-highcpu-') { 768 } else { 1536 }
-$MemoryMib = [Math]::Max(1536, $Vcpus * $MibPerVcpu)
-$BootDiskType = if ($MachineType -match '^(c3|c4|n4|h3|h4|a3|a4|m3|m4|z3)') { "hyperdisk-balanced" } else { "pd-balanced" }
-
-$ImageUri = "$Region-docker.pkg.dev/$ProjectId/$RepoName/shard-gen:$ImageTag"
 $JobDir = Join-Path $RepoRoot "personal/cloud-jobs"
-New-Item -ItemType Directory -Force -Path $JobDir | Out-Null
+if ($NeedsCloud) {
+  New-Item -ItemType Directory -Force -Path $JobDir | Out-Null
+}
 
 # 1. Optional one-time Cloud Build so container matches current local shared/ububall-physics.js (P.VERSION)
 if ($BuildImage) {
@@ -170,22 +217,33 @@ function Invoke-HybridPass {
   $EffSeed = $BaseSeed + $SeedOffset
   $RunId = "$RunTag-$PassKey"
   $TotalTasks = $CloudTasks + $LocalTasks
-  $GcsRunUri = "gs://$BucketName/runs/$RunId"
+  $GcsRunUri = if ($CloudTasks -gt 0) { "gs://$BucketName/runs/$RunId" } else { "" }
   $LocalShardDir = Join-Path $RepoRoot "personal/nn-shards/$RunId"
   New-Item -ItemType Directory -Force -Path $LocalShardDir | Out-Null
 
-  $StateFile = Join-Path $JobDir "active-$RunId.txt"
   $JobName = $null
-  if (Test-Path $StateFile) {
-    $SavedJob = (Get-Content $StateFile -Raw).Trim()
-    if ($SavedJob) {
-      Write-Host "==> Found existing Cloud Batch job '$SavedJob' for '$RunId' (resuming without duplicate submission)." -ForegroundColor Yellow
-      $JobName = $SavedJob
+  if ($CloudTasks -gt 0) {
+    $StateFile = Join-Path $JobDir "active-$RunId.txt"
+    if (Test-Path $StateFile) {
+      $SavedJob = (Get-Content $StateFile -Raw).Trim()
+      if ($SavedJob) {
+        Write-Host "==> Found existing Cloud Batch job '$SavedJob' for '$RunId' (resuming without duplicate submission)." -ForegroundColor Yellow
+        $JobName = $SavedJob
+      }
     }
   }
 
-  # Submit Cloud Batch Spot job in background (t000 .. t{CloudTasks-1}) if not already submitted
+  # Submit Cloud Batch Spot job in background (t000 .. t{CloudTasks-1}) if enabled and not already submitted
   if (-not $JobName -and $CloudTasks -gt 0) {
+    $CloudTeacherPath = ""
+    if ($ResolvedTeacher) {
+      $WeightsLeaf = Split-Path $ResolvedTeacher -Leaf
+      $GcsTeacherUri = "gs://$BucketName/models/$RunId-$WeightsLeaf"
+      Write-Host "==> [Cloud] Uploading Gen-2 teacher weights ($WeightsLeaf) to $GcsTeacherUri..." -ForegroundColor Cyan
+      Invoke-GcloudStream -ArgsList @("storage", "cp", $ResolvedTeacher, $GcsTeacherUri, "--project=$ProjectId")
+      $CloudTeacherPath = "/mnt/disks/shards/models/$RunId-$WeightsLeaf"
+    }
+
     $TemplatePath = Join-Path $RepoRoot "cloud/nn-batch/batch-job.template.json"
     $JobObj = Get-Content $TemplatePath -Raw | ConvertFrom-Json
     $EffPar = [Math]::Min($CloudTasks, $CloudParallelism)
@@ -196,8 +254,8 @@ function Invoke-HybridPass {
       "--preset", "$Preset",
       "--threads", "$Vcpus"
     )
-    if ($ContainerTeacher) {
-      $CmdList += @("--teacher-weights", "$ContainerTeacher")
+    if ($CloudTeacherPath) {
+      $CmdList += @("--teacher-weights", "$CloudTeacherPath")
     }
     $JobObj.taskGroups[0].taskCount = $CloudTasks
     $JobObj.taskGroups[0].parallelism = $EffPar
@@ -227,40 +285,55 @@ function Invoke-HybridPass {
     [System.IO.File]::WriteAllText($StateFile, $JobName, (New-Object System.Text.UTF8Encoding($false)))
   }
 
-  # Run Local i9-14900K slices concurrently while Cloud Batch runs in GCP!
+  # Run Local slices (Ctrl+C resumable via manifest_tNNN.json checkpoints)
   if ($LocalTasks -gt 0) {
     $LocalMatches = $LocalTasks * $MatchesPerTask
-    Write-Host "==> [Local 14900K] Running $LocalMatches matches across $LocalTasks checkpointed slices (t$($CloudTasks.ToString('000'))..t$(($TotalTasks - 1).ToString('000'))) using $LocalThreads threads..." -ForegroundColor Green
-    for ($t = $CloudTasks; $t -lt $TotalTasks; $t++) {
-      $Tag = "t" + $t.ToString("000")
-      $ManifestPath = Join-Path $LocalShardDir "manifest_$Tag.json"
-      if (Test-Path $ManifestPath) {
-        Write-Host "  [Local $Tag] Already complete ($ManifestPath exists), skipping." -ForegroundColor DarkGray
-        continue
+    $PrioNote = if ($BelowNormalPriority) { ", priority=BelowNormal" } else { "" }
+    Write-Host "==> [Local PC] Running $LocalMatches matches across $LocalTasks checkpointed slices (t$($CloudTasks.ToString('000'))..t$(($TotalTasks - 1).ToString('000'))) using $LocalThreads threads$PrioNote..." -ForegroundColor Green
+    Write-Host "    (Safe to Ctrl+C anytime; re-running skips every completed manifest_tNNN.json slice.)" -ForegroundColor DarkGray
+
+    $SelfProc = [System.Diagnostics.Process]::GetCurrentProcess()
+    $PrevPrio = $SelfProc.PriorityClass
+    try {
+      if ($BelowNormalPriority) {
+        $SelfProc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal
       }
-      Write-Host "  [Local $Tag] Generating $MatchesPerTask matches ($Mode, threads=$LocalThreads)..." -ForegroundColor Green
-      $GenArgs = @(
-        (Join-Path $RepoRoot "scripts/nn-generate.cjs"),
-        "--task-index", "$t",
-        "--task-count", "$TotalTasks",
-        "--matches", "$MatchesPerTask",
-        "--seed", "$EffSeed",
-        "--mode", "$Mode",
-        "--preset", "$Preset",
-        "--threads", "$LocalThreads",
-        "--out", "$LocalShardDir"
-      )
-      if ($ResolvedTeacher) {
-        $GenArgs += @("--teacher-weights", "$ResolvedTeacher")
+      for ($t = $CloudTasks; $t -lt $TotalTasks; $t++) {
+        $Tag = "t" + $t.ToString("000")
+        $ManifestPath = Join-Path $LocalShardDir "manifest_$Tag.json"
+        if (Test-Path $ManifestPath) {
+          Write-Host "  [Local $Tag/$($TotalTasks - 1)] Already complete ($ManifestPath exists), skipping." -ForegroundColor DarkGray
+          continue
+        }
+        $SliceNum = ($t - $CloudTasks) + 1
+        Write-Host "  [Local $Tag ($SliceNum/$LocalTasks)] Generating $MatchesPerTask matches ($Mode, preset=$Preset, threads=$LocalThreads)..." -ForegroundColor Green
+        $GenArgs = @(
+          (Join-Path $RepoRoot "scripts/nn-generate.cjs"),
+          "--task-index", "$t",
+          "--task-count", "$TotalTasks",
+          "--matches", "$MatchesPerTask",
+          "--seed", "$EffSeed",
+          "--mode", "$Mode",
+          "--preset", "$Preset",
+          "--threads", "$LocalThreads",
+          "--out", "$LocalShardDir"
+        )
+        if ($ResolvedTeacher) {
+          $GenArgs += @("--teacher-weights", "$ResolvedTeacher")
+        }
+        & node @GenArgs
+        if ($LASTEXITCODE -ne 0) {
+          throw "Local nn-generate failed on slice $Tag with exit code $LASTEXITCODE."
+        }
       }
-      & node @GenArgs
-      if ($LASTEXITCODE -ne 0) {
-        throw "Local nn-generate failed on slice $Tag with exit code $LASTEXITCODE."
+    } finally {
+      if ($BelowNormalPriority) {
+        $SelfProc.PriorityClass = $PrevPrio
       }
     }
   }
 
-  # Wait for Cloud Batch slices (t000 .. t{CloudTasks-1}) and download them into the same folder
+  # Wait for Cloud Batch slices (t000 .. t{CloudTasks-1}) and download them if running Hybrid
   if ($JobName) {
     Write-Host "==> [Cloud] Waiting for Cloud Batch job '$JobName' to finish remaining cloud slices..." -ForegroundColor Cyan
     while ($true) {
@@ -353,9 +426,9 @@ if ($Suite -in @("custom", "all")) {
 
 foreach ($p in $Passes) {
   Write-Host "`n============================================================" -ForegroundColor Cyan
-  Write-Host "==> Starting Hybrid Pass: $($p.PassKey) ($($p.Mode) -> $($p.OutWeights))" -ForegroundColor Cyan
+  Write-Host "==> Starting Pass: $($p.PassKey) ($($p.Mode) -> $($p.OutWeights))" -ForegroundColor Cyan
   Write-Host "============================================================" -ForegroundColor Cyan
   Invoke-HybridPass @p
 }
 
-Write-Host "`n==> All requested hybrid passes ($Suite) completed cleanly!" -ForegroundColor Green
+Write-Host "`n==> All requested passes ($Suite) completed cleanly!" -ForegroundColor Green
