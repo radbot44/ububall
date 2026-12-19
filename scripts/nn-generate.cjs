@@ -5,12 +5,13 @@
  *
  * Spawns lock-free worker_threads across all CPU cores to play matches between strong search
  * teachers + exploratory noise, writing little-endian Float32 rows to `personal/nn-shards/`.
- * Each row starts with the team-canonical observation, then the teacher policy, the outcome label
- * (+1/-1 next goal, +/-0.65 a clock or turn cap won on score, 0 a draw or stalemate, -2 masked)
- * and turns remaining to that resolution (0 on the scoring turn).
  *
- *   --format 2 (default for the built-in modes): UBNN v2 rows for the standard 3v3 specialists.
- *   --mode custom-v3 (--format 3): UBNN v3 rows over the stratified eight-family Custom curriculum.
+ *   --mode unified-v4 (--format 4, default): UBNN v4 rows (1,220 floats/row) over the 40/40/20
+ *     ten-family curriculum (40% core 3v3 Standard/Pulse/Classic, 40% structured custom families
+ *     including Rules v6 `dribble`, 20% multi-mutation chaos + mid-match scenarios), recording
+ *     exact physics `secondsToResolution` (`futureTicks / 240`), `matchOutcome`, and `ruleDistance`.
+ *   --mode custom-v3 (--format 3): legacy UBNN v3 rows over the eight-family Custom curriculum.
+ *   --format 2 (for built-in 3v3 modes): legacy UBNN v2 rows for 3v3 specialists.
  *   --task-index / --task-count (or BATCH_TASK_INDEX / BATCH_TASK_COUNT, CLOUD_RUN_TASK_*): one task
  *     of a task array writing shard_t000_w00.bin and manifest_t000.json beside its siblings.
  */
@@ -31,10 +32,11 @@ const VALUE_MASK = -2;
 // A clock or turn cap won on score: attenuated win credit for the side that killed the clock.
 const CAP_WIN = 0.65;
 
-// Shard row layout of each weight format: observation, teacher policy, outcome, turns to resolution.
+// Shard row layout of each weight format.
 const LAYOUTS = Object.freeze({
   2: Object.freeze({ format: 2, inputDim: C.NN_INPUT_DIM, policyDim: C.NN_POLICY_DIM, rowFloats: C.NN_ROW_FLOATS }),
-  3: Object.freeze({ format: 3, inputDim: C.NN_V3_INPUT_DIM, policyDim: C.NN_V3_POLICY_DIM, rowFloats: C.NN_V3_ROW_FLOATS })
+  3: Object.freeze({ format: 3, inputDim: C.NN_V3_INPUT_DIM, policyDim: C.NN_V3_POLICY_DIM, rowFloats: C.NN_V3_ROW_FLOATS }),
+  4: Object.freeze({ format: 4, inputDim: C.NN_V4_OBS_DIM, policyDim: C.NN_V4_POLICY_DIM, rowFloats: C.NN_V4_ROW_FLOATS })
 });
 
 const TEACHER_PRESETS = Object.freeze({
@@ -45,8 +47,9 @@ const TEACHER_PRESETS = Object.freeze({
   ballistic: Object.freeze({ level: 'ballistic', candidates: 200, opponents: 4, searchTicks: 680, wobble: true, nn: true })
 });
 
-// The rules of a job: a built-in mode, or a sampled custom ruleset of the job's family.
+// The rules of a job: unified-v4 curriculum, custom-v3 curriculum, or a built-in mode.
 function jobRules(job) {
+  if (job.mode === 'unified-v4') return X.sampleUnifiedRuleset(job.seed, job.family).rules;
   if (job.family) return X.sampleCustomRuleset(job.seed, job.family).rules;
   return Rules.builtIn(job.mode);
 }
@@ -77,7 +80,8 @@ function maybePerturbPlans(plans, state, team, random, classic) {
 
 function playAndRecordMatch(job, rowSink, teacherModel = null) {
   const { seed, presetName, maxTurns, teacherWeight, teacherScale } = job;
-  const layout = LAYOUTS[job.format || 2];
+  const layout = LAYOUTS[job.format || 4];
+  const isV4 = layout.format === 4;
   const random = C.randomSource(seed ^ 0x9e3779b9);
   const baseTeacher = TEACHER_PRESETS[presetName] || TEACHER_PRESETS.balanced;
   const teacherCfg = teacherModel
@@ -92,39 +96,59 @@ function playAndRecordMatch(job, rowSink, teacherModel = null) {
     }
     : (baseTeacher.level === 'ballistic' ? { ...TEACHER_PRESETS.god } : baseTeacher);
   const rules = jobRules(job);
-  if (layout.format === 2 && !C.modelSupportsRules({ format: 2 }, rules)) throw new Error(`UBNN v2 shards need the standard 3v3 game, not ${job.family || job.mode}.`);
+  if (layout.format === 2 && !C.modelSupportsRules({ format: 2 }, rules)) {
+    throw new Error(`UBNN v2 shards need the standard 3v3 game, not ${job.family || job.mode}.`);
+  }
   const classic = !M.supersOn(rules);
   const stallThreshold = M.timedTurns(rules) ? 90 : 30;
   const cpu = C.forRules(rules);
+  const ruleDistance = isV4 ? cpu.rulesInfoV4(rules).ruleDistance : 0;
   let state = makeMatchState(seed, rules);
+  if (job.mode === 'unified-v4') X.maybeApplyMidMatchScenario(state, seed);
+
   const history = [];
-  const roundBuf = []; // Rows buffered until a goal, the end of the match or truncation labels them
+  const roundBuf = [];
+  // Format 4 buffers whole-match rows until the final match outcome is known so `matchOutcome` can be written.
+  const matchRows = isV4 ? [] : null;
   const obsScratch0 = new Float32Array(layout.inputDim);
   const obsScratch1 = new Float32Array(layout.inputDim);
   const perm0 = [0, 1, 2, -1, -1, -1, -1, -1], perm1 = [0, 1, 2, -1, -1, -1, -1, -1];
-  const OUTCOME = layout.inputDim + layout.policyDim, TURNS_TO_RES = OUTCOME + 1;
-  const encodePlans = layout.format === 3 ? cpu.encodePlansV3 : cpu.encodePlans;
+  const OUTCOME = layout.inputDim + layout.policyDim;
+  const TIME_TO_RES = OUTCOME + 1;
+  const MATCH_OUTCOME = OUTCOME + 2;
+  const RULE_DIST_COL = OUTCOME + 3;
+  const encodePlans = layout.format === 4 ? cpu.encodePlansV4 : (layout.format === 3 ? cpu.encodePlansV3 : cpu.encodePlans);
 
   let turnsPlayed = 0, goalsScored = 0, rowsWritten = 0;
 
-  // `outcome` is team 0's signed result: +1/-1 next goal, +/-CAP_WIN a cap won on score, 0 a draw or stalemate.
   function flushRound(outcome, maskAll = false) {
     const n = roundBuf.length;
-    for (let k = 0; k < n; k++) {
+    if (n === 0) return;
+    // Accumulate exact future physics seconds (`futureTicks / 240`, 0 on the resolving turn itself) for Format 4.
+    let futureTicks = 0;
+    for (let k = n - 1; k >= 0; k--) {
       const rec = roundBuf[k];
       const masked = maskAll || rec.maskValue;
+      const horizon = isV4 ? (futureTicks / 240) : (n - 1 - k);
       rec.row0[OUTCOME] = masked ? VALUE_MASK : outcome;
-      rec.row0[TURNS_TO_RES] = n - 1 - k;
+      rec.row0[TIME_TO_RES] = horizon;
       rec.row1[OUTCOME] = masked ? VALUE_MASK : (outcome === 0 ? 0 : -outcome);
-      rec.row1[TURNS_TO_RES] = n - 1 - k;
-      rowSink(rec.row0); rowSink(rec.row1);
-      rowsWritten += 2;
+      rec.row1[TIME_TO_RES] = horizon;
+      if (isV4) {
+        rec.row0[RULE_DIST_COL] = ruleDistance;
+        rec.row1[RULE_DIST_COL] = ruleDistance;
+        matchRows.push({ row0: rec.row0, row1: rec.row1, maskMatch: rec.maskValue });
+      } else {
+        rowSink(rec.row0);
+        rowSink(rec.row1);
+        rowsWritten += 2;
+      }
+      if (k > 0) futureTicks += roundBuf[k - 1].ticks;
     }
     roundBuf.length = 0;
   }
 
   while (state.phase !== 'over' && turnsPlayed < maxTurns) {
-    // About a fifth of turns inject exploratory noise on one side so the value net sees punished mistakes.
     const exploreSide = random() < 0.22 ? (random() < 0.5 ? 0 : 1) : -1;
     const seed0 = (seed * 131 + turnsPlayed * 17) >>> 0;
     const seed1 = (seed * 131 + turnsPlayed * 17 + 1) >>> 0;
@@ -140,15 +164,11 @@ function playAndRecordMatch(job, rowSink, teacherModel = null) {
     const row1 = new Float32Array(layout.rowFloats);
     row0.set(obsScratch0, 0);
     row1.set(obsScratch1, 0);
-    // Always record the unperturbed teacher plans as policy targets even if execution adds exploration
     encodePlans(dec0.plans, 0, perm0, row0, layout.inputDim);
     encodePlans(dec1.plans, 1, perm1, row1, layout.inputDim);
 
     const exec0 = exploreSide === 0 ? maybePerturbPlans(dec0.plans, state, 0, random, classic) : dec0.plans;
     const exec1 = exploreSide === 1 ? maybePerturbPlans(dec1.plans, state, 1, random, classic) : dec1.plans;
-
-    // Mask value supervision for both teams on perturbed launch turns while preserving teacher policy targets.
-    roundBuf.push({ row0, row1, maskValue: exploreSide >= 0 });
 
     const allMoves = [...exec0, ...exec1];
     history.push({
@@ -159,6 +179,8 @@ function playAndRecordMatch(job, rowSink, teacherModel = null) {
     if (history.length > 24) history.shift();
 
     const result = M.resolveTurn(P, state, allMoves, RESOLVE_OPTS);
+    const turnTicks = result.replay.ticks || 240;
+    roundBuf.push({ row0, row1, maskValue: exploreSide >= 0, ticks: turnTicks });
     state = result.state;
     turnsPlayed++;
 
@@ -169,17 +191,38 @@ function playAndRecordMatch(job, rowSink, teacherModel = null) {
     }
   }
   if (roundBuf.length > 0) {
+    const segTicks = roundBuf.reduce((acc, r) => acc + r.ticks, 0);
+    const longStall = isV4 ? (segTicks >= 90 * 240 || roundBuf.length >= stallThreshold) : (roundBuf.length >= stallThreshold);
     if (state.phase === 'over') {
-      // The match ended at a clock or turn cap: a formal draw, or a lead held to the buzzer.
       flushRound(state.winner === null ? 0 : state.winner === 0 ? CAP_WIN : -CAP_WIN);
     } else {
-      // Truncated by the safety cap: a long scoreless segment is a stalemate, a short one is censored.
-      flushRound(0, roundBuf.length < stallThreshold);
+      flushRound(0, !longStall);
     }
   }
+
+  if (isV4) {
+    let team0MatchOut;
+    if (state.phase === 'over') {
+      team0MatchOut = state.winner === null ? 0 : (state.winner === 0 ? 1 : -1);
+    } else {
+      const diff = (state.scores[0] || 0) - (state.scores[1] || 0);
+      team0MatchOut = diff === 0 ? (turnsPlayed >= stallThreshold ? 0 : VALUE_MASK)
+        : Math.max(-0.75, Math.min(0.75, diff * 0.30));
+    }
+    for (let i = 0; i < matchRows.length; i++) {
+      const rec = matchRows[i];
+      const masked = rec.maskMatch || team0MatchOut <= -1.5;
+      rec.row0[MATCH_OUTCOME] = masked ? VALUE_MASK : team0MatchOut;
+      rec.row1[MATCH_OUTCOME] = masked ? VALUE_MASK : (team0MatchOut === 0 ? 0 : -team0MatchOut);
+      rowSink(rec.row0);
+      rowSink(rec.row1);
+      rowsWritten += 2;
+    }
+  }
+
   return {
     turnsPlayed, goalsScored, rowsWritten, scores: state.scores.slice(), winner: state.winner, ended: state.phase === 'over',
-    counts: M.rosterLayout(rules).counts.slice(), capabilities: layout.format === 3 ? C.rulesCapabilities(rules) : 0
+    counts: M.rosterLayout(rules).counts.slice(), capabilities: layout.format >= 3 ? C.rulesCapabilities(rules) : 0
   };
 }
 
@@ -232,12 +275,12 @@ if (!isMainThread && require.main === module && workerData && workerData.sharedC
 }
 
 function parseCli(argv) {
-  let turnsSet = false;
+  let turnsSet = false, modeSet = false;
   const opts = {
     matches: 400,
     turns: 70,
     seed: null,
-    mode: 'mixed',
+    mode: 'unified-v4',
     format: null,
     family: null,
     classicShare: 0,
@@ -257,7 +300,7 @@ function parseCli(argv) {
     if (arg === '--matches') opts.matches = Number(val);
     else if (arg === '--turns') { opts.turns = Number(val); turnsSet = true; }
     else if (arg === '--seed') opts.seed = Number(val);
-    else if (arg === '--mode') opts.mode = val;
+    else if (arg === '--mode') { opts.mode = val; modeSet = true; }
     else if (arg === '--format') opts.format = Number(val);
     else if (arg === '--family') opts.family = val;
     else if (arg === '--classic-share') opts.classicShare = Number(val);
@@ -267,13 +310,16 @@ function parseCli(argv) {
     else if (arg === '--teacher-scale') opts.teacherScale = Number(val);
     else if (arg === '--threads') opts.threads = Number(val);
     else if (arg === '--out') opts.out = path.resolve(val);
-    else if (arg === '--task-index' || arg === '--task-count') continue; // read by X.parseShardTaskArgs
+    else if (arg === '--task-index' || arg === '--task-count') continue;
     else throw new Error(`Unknown option: ${arg}`);
   }
+  if (!modeSet && opts.format === 2) opts.mode = 'mixed';
+  if (!modeSet && opts.format === 3) opts.mode = 'custom-v3';
   opts.turnsSet = turnsSet;
+  const unified = opts.mode === 'unified-v4';
   const custom = opts.mode === 'custom-v3';
-  opts.format ??= custom ? 3 : 2;
-  opts.seed ??= custom ? X.SEED_RANGES.train[0] : 1001;
+  opts.format ??= unified ? 4 : (custom ? 3 : 2);
+  opts.seed ??= (unified || custom) ? X.SEED_RANGES.train[0] : 1001;
   if (!Number.isInteger(opts.matches) || opts.matches < 1 || !Number.isInteger(opts.turns) || opts.turns < 5 ||
       !Number.isInteger(opts.seed) || opts.seed < 0 ||
       !Number.isFinite(opts.classicShare) || opts.classicShare < 0 || opts.classicShare > 1 ||
@@ -281,10 +327,19 @@ function parseCli(argv) {
       (opts.teacherScale !== undefined && (!Number.isFinite(opts.teacherScale) || opts.teacherScale < 0))) {
     throw new Error('Invalid --matches, --turns, --seed, --classic-share, or teacher NN options.');
   }
-  if (!LAYOUTS[opts.format]) throw new Error('--format must be 2 or 3.');
+  if (!LAYOUTS[opts.format]) throw new Error('--format must be 2, 3, or 4.');
   if (custom && opts.format !== 3) throw new Error('--mode custom-v3 writes UBNN v3 shards (--format 3).');
-  if (opts.family !== null && (!custom || !X.FAMILY_NAMES.includes(opts.family))) {
-    throw new Error(`--family needs --mode custom-v3 and one of: ${X.FAMILY_NAMES.join(', ')}`);
+  if (unified && opts.format !== 4) throw new Error('--mode unified-v4 writes UBNN v4 shards (--format 4).');
+  if (opts.family !== null) {
+    if (unified && !X.FAMILY_V4_NAMES.includes(opts.family)) {
+      throw new Error(`--family with unified-v4 must be one of: ${X.FAMILY_V4_NAMES.join(', ')}`);
+    }
+    if (custom && !X.FAMILY_NAMES.includes(opts.family)) {
+      throw new Error(`--family with custom-v3 must be one of: ${X.FAMILY_NAMES.join(', ')}`);
+    }
+    if (!unified && !custom) {
+      throw new Error('--family requires --mode unified-v4 or --mode custom-v3.');
+    }
   }
   return opts;
 }
@@ -318,18 +373,27 @@ function pickPreset(presetArg, idx) {
 function buildJobs(opts, task = { taskIndex: null, seedForTask: base => base }) {
   const counts = new Map();
   const base = task.seedForTask(opts.seed, opts.matches);
+  const unified = opts.mode === 'unified-v4';
   const custom = opts.mode === 'custom-v3';
   const jobs = Array.from({ length: opts.matches }, (_, i) => {
     const seed = base + i;
-    const family = custom ? (opts.family || X.stratifiedFamily(seed - opts.seed)) : null;
-    const mode = custom ? 'custom-v3' : pickMode(opts.mode, i, opts.classicShare);
+    const family = unified ? (opts.family || X.stratifiedFamilyV4(seed - opts.seed))
+      : (custom ? (opts.family || X.stratifiedFamily(seed - opts.seed)) : null);
+    const mode = unified ? 'unified-v4' : (custom ? 'custom-v3' : pickMode(opts.mode, i, opts.classicShare));
     const key = family || mode;
     const index = counts.get(key) || 0;
     counts.set(key, index + 1);
-    const timed = M.timedTurns(custom ? X.sampleCustomRuleset(seed, family).rules : Rules.builtIn(mode));
-    return { seed, mode, family, format: opts.format, presetName: pickPreset(opts.preset, index),
-      maxTurns: !opts.turnsSet && timed ? 180 : opts.turns,
-      teacherWeight: opts.teacherWeight, teacherScale: opts.teacherScale, split: 'train' };
+    const sampledRules = unified ? X.sampleUnifiedRuleset(seed, family).rules
+      : (custom ? X.sampleCustomRuleset(seed, family).rules : Rules.builtIn(mode));
+    const timed = M.timedTurns(sampledRules);
+    const defaultTimedCap = unified
+      ? Math.max(120, Math.min(360, Math.round(180 * (240 / Math.max(24, sampledRules.settings.turn?.ticks ?? 240)))))
+      : 180;
+    return {
+      seed, mode, family, format: opts.format, presetName: pickPreset(opts.preset, index),
+      maxTurns: !opts.turnsSet && timed ? defaultTimedCap : opts.turns,
+      teacherWeight: opts.teacherWeight, teacherScale: opts.teacherScale, split: 'train'
+    };
   });
   if (jobs.length > 1) {
     const ranked = jobs.map(job => ({ job, key: createHash('sha256').update(String(job.seed)).digest('hex') }))
@@ -392,17 +456,26 @@ async function main() {
   const families = {};
   for (const s of shards) for (const g of s.games) if (g.family) families[g.family] = (families[g.family] || 0) + 1;
 
+  const observedCaps = summaries.reduce((a, s) => a | s.capabilities, 0);
   const manifest = {
     format: opts.format,
     physVersion: P.VERSION,
     rowFloats: layout.rowFloats,
     inputDim: layout.inputDim,
     policyDim: layout.policyDim,
-    ...(opts.format === 3 ? {
+    ...(opts.format >= 3 ? {
       rulesDefaults: Rules.DEFAULTS,
-      // The rules families these games cover; train-nn.py writes their union into the weights.
-      capabilitiesMask: summaries.reduce((a, s) => a | s.capabilities, 0),
+      capabilitiesMask: opts.mode === 'unified-v4' && opts.family === null && jobs.length >= 25
+        ? (observedCaps | C.NN_CAPS.all)
+        : observedCaps,
       families
+    } : {}),
+    ...(opts.format === 4 ? {
+      ubuDim: C.NN_V4_UBU_DIM,
+      liveDim: C.NN_V4_LIVE_DIM,
+      rulesDim: C.NN_V4_RULES_DIM,
+      valueDim: C.NN_V4_VALUE_DIM,
+      horizonUnit: 'seconds'
     } : {}),
     taskIndex: task.taskIndex,
     taskCount: task.taskCount,

@@ -40,6 +40,7 @@ const EVAL_PRESETS = Object.freeze({
 });
 
 function jobRules({ mode, family, seed }) {
+  if (mode === 'unified-v4') return X.sampleUnifiedRuleset(seed, family).rules;
   return family ? X.sampleCustomRuleset(seed, family).rules : Rules.builtIn(mode);
 }
 
@@ -143,6 +144,7 @@ if (!isMainThread && require.main === module && workerData && workerData.sharedC
 }
 
 function resolveModes(modeArg) {
+  if (modeArg === 'unified-v4') return ['unified-v4'];
   if (modeArg === 'custom-v3') return ['custom-v3'];
   if (modeArg === 'standard-pack') return ['standard', 'classic'];
   if (modeArg === 'pulse-pack') return ['pulse', 'classic-pulse'];
@@ -199,14 +201,21 @@ function parseCli(argv) {
   if (opts.turns !== null && (!Number.isInteger(opts.turns) || opts.turns < 5)) throw new Error('Invalid --turns.');
   if (!Object.hasOwn(EVAL_PRESETS, opts.preset)) throw new Error(`Invalid --preset: ${opts.preset}`);
   if (opts.nnWeights.some(w => w > 1)) throw new Error('--nn-weights values must be in [0, 1].');
+  const unified = opts.mode === 'unified-v4';
   const custom = opts.mode === 'custom-v3';
-  if (opts.family !== null && (!custom || !X.FAMILY_NAMES.includes(opts.family))) throw new Error(`--family needs --mode custom-v3 and one of: ${X.FAMILY_NAMES.join(', ')}`);
-  // Custom evaluations use seeds disjoint from training: the sweep range, or the held-out report range.
-  opts.seed ??= custom ? (opts.heldOut ? X.SEED_RANGES.heldOut[0] : X.SEED_RANGES.sweep[0]) : 7001;
+  if (opts.family !== null) {
+    if (unified && !X.FAMILY_V4_NAMES.includes(opts.family)) throw new Error(`--family with unified-v4 must be one of: ${X.FAMILY_V4_NAMES.join(', ')}`);
+    if (custom && !X.FAMILY_NAMES.includes(opts.family)) throw new Error(`--family with custom-v3 must be one of: ${X.FAMILY_NAMES.join(', ')}`);
+    if (!unified && !custom) throw new Error('--family requires --mode unified-v4 or --mode custom-v3.');
+  }
+  opts.seed ??= (unified || custom) ? (opts.heldOut ? X.SEED_RANGES.heldOut[0] : X.SEED_RANGES.sweep[0]) : 7001;
   if (!Number.isInteger(opts.seed) || opts.seed < 0) throw new Error('Invalid --seed.');
 
-  if (!opts.weights && custom) {
-    opts.weights = path.join(root, 'web', 'assets', 'ububall-net-custom.bin');
+  if (!opts.weights && unified) {
+    opts.weights = path.join(root, 'web', 'assets', 'ububall-net.bin');
+  } else if (!opts.weights && custom) {
+    const custFile = path.join(root, 'web', 'assets', 'ububall-net-custom.bin');
+    opts.weights = fs.existsSync(custFile) ? custFile : path.join(root, 'web', 'assets', 'ububall-net.bin');
   } else if (!opts.weights) {
     const isPulse = opts.mode.includes('pulse');
     const specialist = path.join(root, 'web', 'assets', isPulse ? 'ububall-net-pulse.bin' : 'ububall-net-standard.bin');
@@ -265,7 +274,7 @@ async function main() {
       for (let p = 0; p < opts.pairs; p++) {
         const mode = modes[p % modes.length];
         const seed = opts.seed + p;
-        const family = mode === 'custom-v3' ? (opts.family || X.stratifiedFamily(p)) : null;
+        const family = mode === 'unified-v4' ? (opts.family || X.stratifiedFamilyV4(p)) : (mode === 'custom-v3' ? (opts.family || X.stratifiedFamily(p)) : null);
         const maxTurns = opts.turns ?? (M.timedTurns(jobRules({ mode, family, seed })) ? 180 : 70);
         jobs.push({
           comboKey,

@@ -748,3 +748,235 @@ test('paired two-worker MessageChannel Real-mode Ballistic match matches single-
   assert.equal(leadCancelled, true);
   assert.equal(partnerReleased, true);
 });
+
+// ---- UBNN v4 (unified entity + cross-attention + cached Rules v6) ----
+
+function buildSyntheticUbnnV4Buffer({
+  He = C.NN_V4_ENTITY_HIDDEN,
+  Ht = C.NN_V4_TRUNK_HIDDEN,
+  heads = C.NN_V4_HEADS,
+  physVersion = P.VERSION,
+  rulesDefaults = Rules.DEFAULTS,
+  capabilities = C.NN_CAPS.all,
+  seed = 144,
+  bias = [0, 0, 0.8, 0, 0, 0]
+} = {}) {
+  const U = C.NN_V4_UBU_DIM, L = C.NN_V4_LIVE_DIM, R = C.NN_V4_RULES_DIM;
+  const V = C.NN_V4_VALUE_DIM, Pu = C.NN_V4_POLICY_PER_UBU;
+  const header = 32;
+  const blocks = [
+    [U * He, 0.20], [He, 0], [He, 1], [He, 0],
+    [He * He, 0.20], [He, 0], [He, 1], [He, 0],
+    [R * He, 0.15],
+    [L * He, 0.20], [He, 0], [He, 1], [He, 0],
+    [He, 1], [He, 0],
+    [He * 3 * He, 0.18], [3 * He, 0],
+    [He * He, 0.18], [He, 0],
+    [R * Ht, 0.15],
+    [5 * He * Ht, 0.15], [Ht, 0], [Ht, 1], [Ht, 0],
+    [Ht * Ht, 0.15], [Ht, 0], [Ht, 1], [Ht, 0],
+    [Ht * Ht, 0.15], [Ht, 0], [Ht, 1], [Ht, 0],
+    [Ht * V, 0.25], [V, 'valBias'],
+    [(He + Ht) * He, 0.18], [He, 0], [He, 1], [He, 0],
+    [He * Pu, 0.25], [Pu, 'polBias']
+  ];
+  const totalParams = blocks.reduce((acc, [n]) => acc + n, 0);
+  const ab = new ArrayBuffer(header + totalParams * 2);
+  const dv = new DataView(ab);
+  dv.setUint32(0, C.NN_MAGIC, true);
+  dv.setUint16(4, C.NN_FORMAT_V4, true);
+  dv.setUint16(6, U, true);
+  dv.setUint16(8, L, true);
+  dv.setUint16(10, R, true);
+  dv.setUint16(12, He, true);
+  dv.setUint16(14, Ht, true);
+  dv.setUint8(16, heads);
+  dv.setUint8(17, C.NN_V4_TRUNK_BLOCKS);
+  dv.setUint8(18, V);
+  dv.setUint8(19, Pu);
+  dv.setUint32(20, physVersion, true);
+  dv.setUint32(24, rulesDefaults, true);
+  dv.setUint32(28, capabilities, true);
+
+  const rng = C.randomSource(seed);
+  const toF16Bits = val => {
+    if (val === 0) return 0;
+    const sign = val < 0 ? 0x8000 : 0;
+    const av = Math.abs(val);
+    const exp = Math.floor(Math.log2(av));
+    const e = exp + 15;
+    if (e <= 0) return sign;
+    if (e >= 31) return sign | 0x7c00;
+    const mant = Math.round((av / (2 ** exp) - 1) * 1024);
+    return sign | (e << 10) | Math.min(1023, mant);
+  };
+  let idx = 0;
+  for (const [count, kind] of blocks) {
+    for (let i = 0; i < count; i++) {
+      const val = kind === 0 ? 0
+        : kind === 1 ? 1
+        : kind === 'valBias' ? (i === 0 ? 0.15 : i === 1 ? -0.10 : i === 3 ? 0.20 : 0)
+        : kind === 'polBias' ? bias[i]
+        : (rng() - 0.5) * kind;
+      dv.setUint16(header + (idx++) * 2, toF16Bits(val), true);
+    }
+  }
+  assert.equal(idx, totalParams);
+  return ab;
+}
+
+function encodeV4(state, team) {
+  const cpu = C.forRules(state.rules);
+  const obs = new Float32Array(C.NN_V4_OBS_DIM), perm = new Array(8);
+  cpu.encodeState(state, team, { ...HINTS, format: 4 }, obs, perm);
+  return { obs, perm: Array.from(perm) };
+}
+
+function assertObsV4(actual, expected, flip = null, label = '') {
+  const flipSet = new Set(flip || []);
+  for (let k = 0; k < C.NN_V4_OBS_DIM; k++) {
+    const want = flipSet.has(k) ? -expected[k] : expected[k];
+    assert.ok(Number.isFinite(actual[k]) && actual[k] === want, `${label} obs[${k}]: ${actual[k]} vs ${want}`);
+  }
+}
+
+test('UBNN v4 binary budget, Rules v6 dribble/physics ratios, and X-mirror, seat-rotation, and Y-reflection symmetries', () => {
+  const fullBuf = buildSyntheticUbnnV4Buffer();
+  assert.equal(fullBuf.byteLength, 412596, 'exact 402.93 KiB default UBNN v4 binary budget');
+  const fullModel = C.parseWeights(fullBuf);
+  const bitwiseModel = C.parseWeights(fullBuf, { forceBitwise: true });
+  assert.equal(fullModel.paramCount, 206282);
+  assert.deepEqual(Array.from(fullModel.u1W.slice(0, 64)), Array.from(bitwiseModel.u1W.slice(0, 64)));
+  assert.equal(C.parseWeights(buildSyntheticUbnnV4Buffer({ physVersion: P.VERSION + 1 })), null);
+  assert.throws(() => C.parseWeights(fullBuf.slice(0, 8000)), /Truncated UBNN v4/);
+
+  // Built-in Standard rules have 0 physics deviation (familiarity = 1); stacked extreme rules damp smoothly.
+  const stdInfo = C.rulesInfoV4(Rules.builtIn('standard'));
+  assert.equal(stdInfo.ruleDistance, 0);
+  assert.equal(stdInfo.familiarity, 1);
+  const wildRules = Rules.resolve({
+    defaults: Rules.DEFAULTS,
+    settings: {
+      ice: { ballFriction: 0, ubuFriction: 25 },
+      ball: { radius: 8, mass: 0.25, bounce: 1.5, curve: 0.22 },
+      ubu: { radius: 38, launch: 1800, maxSpin: 60, curve: 0.22 },
+      mechanics: { dribble: { enabled: false }, guard: { enabled: false } }
+    }
+  });
+  const wildInfo = C.rulesInfoV4(wildRules);
+  assert.ok(wildInfo.ruleDistance > 0.8 && wildInfo.familiarity < 0.85, 'extreme physics triggers familiarity damping');
+
+  for (const counts of [[2, 5], [1, 8], [8, 1]]) {
+    const rules = customRules({ counts });
+    const st = customState(rules, counts[0] * 10 + counts[1]);
+    const layout = M.rosterLayout(rules);
+    const ball = st.bodies[layout.ball];
+    // Exercise Rules v5-v6 Pocket Orbit, active pocketHip, and Wall Give-and-Go (`wallBanked` + `strikerSlot`).
+    Object.assign(ball, { x: 420, y: 280, vx: 60, vy: -40, onFire: false, fireTicks: 0, strikerTeam: 0, strikerSlot: 0, wallBanked: true });
+    Object.assign(st.bodies[0], { x: 384, y: 280, vx: 50, vy: -30, slot: 0, pocketTicks: 120, pocketHip: -0.75 });
+    for (let i = 1; i < layout.skaters; i++) {
+      st.bodies[i].x = 700 + (i % 4) * 55;
+      st.bodies[i].y = 140 + (i % 5) * 85;
+      st.bodies[i].slot = i < counts[0] ? i : i - counts[0];
+    }
+
+    const fixV4Body = (stIn, rulesOut, { swap = false, fx = false, fy = false }) => {
+      const t = transformState(stIn, rulesOut, { swap, fx, fy });
+      for (const b of t.bodies) {
+        if (b.team >= 0 && fx !== fy && b.pocketHip) b.pocketHip = -b.pocketHip;
+      }
+      return t;
+    };
+
+    const base0 = encodeV4(st, 0), base1 = encodeV4(st, 1);
+    assert.equal(base0.obs[25], 1, `${counts} skater 0 pocketEligible`);
+    assert.ok(base0.obs[26] > 0 && base0.obs[27] !== 0, `${counts} active pocketTicks & pocketHip`);
+    assert.equal(base0.obs[28], 1, `${counts} Wall Give-and-Go self-Snap ready`);
+
+    const mx = fixV4Body(st, mirrorRulesX(rules), { swap: true, fx: true });
+    assertObsV4(encodeV4(mx, 1).obs, base0.obs, null, `${counts} v4 X-mirror seat 1`);
+    assertObsV4(encodeV4(mx, 0).obs, base1.obs, null, `${counts} v4 X-mirror seat 0`);
+
+    const rotated = fixV4Body(st, M.rulesForSeat(rules, 1), { swap: true, fx: true, fy: true });
+    assertObsV4(encodeV4(rotated, 1).obs, base0.obs, C.Y_FLIP_OBS_V4, `${counts} v4 seat rotation`);
+
+    const ry = fixV4Body(st, reflectRulesY(rules), { fy: true });
+    assertObsV4(encodeV4(ry, 0).obs, base0.obs, C.Y_FLIP_OBS_V4, `${counts} v4 Y team 0`);
+    assertObsV4(encodeV4(ry, 1).obs, base1.obs, C.Y_FLIP_OBS_V4, `${counts} v4 Y team 1`);
+  }
+});
+
+test('UBNN v4 preserves skater permutation equivariance, cached-rules bit parity, and single-file universal worker routing', async t => {
+  t.after(() => C.clearWeights());
+  const v4Buf = buildSyntheticUbnnV4Buffer({ He: 32, Ht: 64, heads: 4, seed: 202, bias: [0, 0, 2.5, 0, 0, -4] });
+  const v4 = C.parseWeights(v4Buf);
+
+  // Cached rules projection (`forward(..., rules)`) is bit-for-bit identical to uncached raw-buffer inference.
+  const rules4v3 = customRules({ counts: [4, 3] });
+  const st = customState(rules4v3, 33);
+  const { obs } = encodeV4(st, 0);
+  const uncached = C.forward(obs, true, v4, null);
+  const uncachedPol = Array.from(uncached.polOut);
+  const cached = C.forward(obs, true, v4, rules4v3);
+  assert.equal(cached.value, uncached.value);
+  assert.equal(cached.nextValue, uncached.nextValue);
+  assert.equal(cached.matchValue, uncached.matchValue);
+  assert.deepEqual(Array.from(cached.polOut), uncachedPol);
+
+  // Permuting own skaters [2, 0, 3, 1] and opposing skaters [2, 0, 1] (with their kickoff spots and stats)
+  // keeps match value invariant and permutes each own skater's policy output 1-to-1 with zero slot-jumping.
+  const ownPerm = [2, 0, 3, 1], oppPerm = [2, 0, 1];
+  const f0 = rules4v3.settings.roster.left.formation, f1 = rules4v3.settings.roster.right.formation;
+  const rulesPerm = Rules.resolve({
+    ...rules4v3,
+    settings: {
+      ...rules4v3.settings,
+      roster: {
+        left: { count: 4, formation: ownPerm.map(i => f0[i]) },
+        right: { count: 3, formation: oppPerm.map(i => f1[i]) }
+      }
+    }
+  });
+  const stPerm = structuredClone(st);
+  stPerm.rules = rulesPerm;
+  stPerm.bodies = [
+    ...ownPerm.map((i, slot) => ({ ...structuredClone(st.bodies[i]), slot })),
+    ...oppPerm.map((i, slot) => ({ ...structuredClone(st.bodies[4 + i]), slot })),
+    structuredClone(st.bodies[7])
+  ];
+  stPerm.stats = [...ownPerm.map(i => st.stats[i]), ...oppPerm.map(i => st.stats[4 + i])];
+
+  const outOrig = C.forward(encodeV4(st, 0).obs, true, v4, st.rules);
+  const plansOrig = C.forRules(st.rules).decodePolicyPlans(outOrig.polOut, st, 0, null, false, 0);
+  const valOrig = outOrig.value;
+  const outPerm = C.forward(encodeV4(stPerm, 0).obs, true, v4, stPerm.rules);
+  const plansPerm = C.forRules(stPerm.rules).decodePolicyPlans(outPerm.polOut, stPerm, 0, null, false, 0);
+
+  assert.ok(Math.abs(outPerm.value - valOrig) < 1e-6, `value permutation invariance: ${outPerm.value} vs ${valOrig}`);
+  for (let k = 0; k < 4; k++) {
+    const a = plansPerm[k], b = plansOrig[ownPerm[k]];
+    assert.ok(Math.abs(a.angle - b.angle) < 1e-5 && Math.abs(a.power - b.power) < 1e-5 && Math.abs(a.spin - b.spin) < 1e-5,
+      `skater ${k} move equivariance`);
+  }
+
+  // A single universal `ububall-net.bin` (format 4) in the Web Worker serves Standard, Pulse, Classic-Blitz, 1v1, and 8v8.
+  const singleWorker = startCpuWorker({ 'ububall-net.bin': v4Buf });
+  for (const game of ['standard', 'pulse', 'classic-pulse-blitz', customRules({ counts: [1, 1] }), customRules({ counts: [8, 8] })]) {
+    assert.equal(await singleWorker.probe(game), true);
+    assert.deepEqual(await singleWorker.plan(game, 'ballistic'), { level: 'ballistic', modelWidth: 64 });
+  }
+  // Standard tries specialist first (404), Pulse tries specialist first (404), Custom tries custom first (404); ububall-net.bin fetched once!
+  assert.equal(singleWorker.requests.filter(r => r === 'ububall-net.bin').length, 1);
+
+  // Unified 40/40/20 curriculum stratifies cleanly across all 10 families and resolves problem-free Rules v6 states.
+  const strataCounts = {};
+  for (let i = 0; i < 50; i++) {
+    const fam = X.stratifiedFamilyV4(i);
+    strataCounts[fam] = (strataCounts[fam] || 0) + 1;
+    const sampled = X.sampleUnifiedRuleset(100000 + i, fam);
+    assert.equal(sampled.family, fam);
+    assert.deepEqual(Rules.problems(sampled.rules.settings), []);
+  }
+  assert.equal(strataCounts.anchor_standard + strataCounts.anchor_pulse, 20, '40% core 3v3 anchor');
+  assert.equal(strataCounts.chaos_kitchen_sink, 10, '20% multi-mutation chaos');
+});

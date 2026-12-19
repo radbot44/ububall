@@ -1,16 +1,19 @@
 <#
 .SYNOPSIS
   Crash-resumable Hybrid (32 Cloud Batch Spot vCPUs + Local i9-14900K + Local RTX 4090 bf16)
-  neural network generator and trainer for Ububall (supports Standard v2, Pulse v2, Custom v3, or All 3).
+  neural network generator and trainer for Ububall.
+  Defaults to `-Suite "unified"`, generating 30,000 stratified 40/40/20 UBNN v4 matches in a
+  SINGLE pass (10,000 Cloud Spot + 20,000 Local 14900K) and training one universal 403 KiB
+  `web/assets/ububall-net.bin` covering Standard, Pulse, Classic, Blitz, 1v1..8v8, and Custom rules.
   Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 
 .EXAMPLE
-  # Regenerate ALL THREE models (Standard + Pulse + Custom) for a new physics version (builds cloud image once):
-  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen1" -Suite "all" -BuildImage
+  # Train ONE universal UBNN v4 model (`web/assets/ububall-net.bin`) for a new physics version:
+  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen1" -BuildImage
 
 .EXAMPLE
-  # Run ONLY Custom Ballistic v3 (8,000 Cloud + 16,000 Local 14900K = 24,000 matches in ~3.5 hours):
-  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen1" -Suite "custom" -BuildImage
+  # Optional Gen-2 self-play Dagger pass using Gen-1 `ububall-net.bin` as the local/cloud teacher:
+  .\scripts\cloud-nn-hybrid.ps1 -ProjectId "ububall-nn" -RunTag "v35-gen2" -SeedOffset 100000 -TeacherWeights "web/assets/ububall-net.bin" -BuildImage
 #>
 [CmdletBinding()]
 param(
@@ -21,8 +24,8 @@ param(
   [ValidatePattern('^[a-z0-9][a-z0-9-]{1,32}[a-z0-9]$')]
   [string]$RunTag,
 
-  [ValidateSet("custom", "standard", "pulse", "all")]
-  [string]$Suite = "all",
+  [ValidateSet("unified", "custom", "standard", "pulse", "all")]
+  [string]$Suite = "unified",
 
   [string]$Region = "us-central1",
   [string]$BucketName = "",
@@ -34,6 +37,8 @@ param(
   [int]$LocalThreads = 28,
 
   [int]$MatchesPerTask = 1000,
+  [int]$CloudTasksUnified = 10,
+  [int]$LocalTasksUnified = 20,
   [int]$CloudTasksCustom = 8,
   [int]$LocalTasksCustom = 16,
   [int]$CloudTasksStandard = 8,
@@ -41,11 +46,15 @@ param(
   [int]$CloudTasksPulse = 6,
   [int]$LocalTasksPulse = 12,
 
+  [int]$SeedOffset = 0,
+  [string]$TeacherWeights = "",
   [string]$Preset = "mixed",
   [switch]$BuildImage,
   [switch]$SkipTrain,
 
   [string]$PythonExe = "python",
+  [int]$EntityHidden = 64,
+  [int]$AttnHeads = 4,
   [int]$BatchSize = 4096
 )
 
@@ -90,6 +99,20 @@ function Invoke-GcloudJson {
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ([string]::IsNullOrWhiteSpace($BucketName)) {
   $BucketName = "$ProjectId-ububall-nn-shards"
+}
+
+$ResolvedTeacher = ""
+$ContainerTeacher = ""
+if (-not [string]::IsNullOrWhiteSpace($TeacherWeights)) {
+  $CandTeacher = if ([System.IO.Path]::IsPathRooted($TeacherWeights)) { $TeacherWeights } else { Join-Path $RepoRoot $TeacherWeights }
+  if (-not (Test-Path $CandTeacher)) {
+    throw "TeacherWeights file not found: $CandTeacher"
+  }
+  $ResolvedTeacher = (Resolve-Path $CandTeacher).Path
+  if ($ResolvedTeacher.StartsWith($RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    $RelTeacher = $ResolvedTeacher.Substring($RepoRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+    $ContainerTeacher = "/app/$RelTeacher"
+  }
 }
 
 if ($MachineType -notmatch '-(\d+)$') {
@@ -140,9 +163,11 @@ function Invoke-HybridPass {
     [int]$HiddenDim,
     [int]$Epochs,
     [string]$PolicyFocus,
-    [string]$OutWeights
+    [string]$OutWeights,
+    [bool]$IsV4 = $false
   )
 
+  $EffSeed = $BaseSeed + $SeedOffset
   $RunId = "$RunTag-$PassKey"
   $TotalTasks = $CloudTasks + $LocalTasks
   $GcsRunUri = "gs://$BucketName/runs/$RunId"
@@ -164,6 +189,16 @@ function Invoke-HybridPass {
     $TemplatePath = Join-Path $RepoRoot "cloud/nn-batch/batch-job.template.json"
     $JobObj = Get-Content $TemplatePath -Raw | ConvertFrom-Json
     $EffPar = [Math]::Min($CloudTasks, $CloudParallelism)
+    $CmdList = @(
+      "--matches", "$MatchesPerTask",
+      "--seed", "$EffSeed",
+      "--mode", "$Mode",
+      "--preset", "$Preset",
+      "--threads", "$Vcpus"
+    )
+    if ($ContainerTeacher) {
+      $CmdList += @("--teacher-weights", "$ContainerTeacher")
+    }
     $JobObj.taskGroups[0].taskCount = $CloudTasks
     $JobObj.taskGroups[0].parallelism = $EffPar
     $JobObj.taskGroups[0].taskSpec.computeResource.cpuMilli = $CpuMilli
@@ -171,13 +206,7 @@ function Invoke-HybridPass {
     $JobObj.taskGroups[0].taskSpec.volumes[0].gcs.remotePath = $BucketName
     $JobObj.taskGroups[0].taskSpec.environment.variables.UBUBALL_RUN_ID = $RunId
     $JobObj.taskGroups[0].taskSpec.runnables[0].container.imageUri = $ImageUri
-    $JobObj.taskGroups[0].taskSpec.runnables[0].container.commands = @(
-      "--matches", "$MatchesPerTask",
-      "--seed", "$BaseSeed",
-      "--mode", "$Mode",
-      "--preset", "$Preset",
-      "--threads", "$Vcpus"
-    )
+    $JobObj.taskGroups[0].taskSpec.runnables[0].container.commands = $CmdList
     $JobObj.allocationPolicy.location.allowedLocations = @("regions/$Region")
     $JobObj.allocationPolicy.instances[0].policy.machineType = $MachineType
     $JobObj.allocationPolicy.instances[0].policy.bootDisk.type = $BootDiskType
@@ -210,15 +239,21 @@ function Invoke-HybridPass {
         continue
       }
       Write-Host "  [Local $Tag] Generating $MatchesPerTask matches ($Mode, threads=$LocalThreads)..." -ForegroundColor Green
-      & node (Join-Path $RepoRoot "scripts/nn-generate.cjs") `
-        --task-index $t `
-        --task-count $TotalTasks `
-        --matches $MatchesPerTask `
-        --seed $BaseSeed `
-        --mode $Mode `
-        --preset $Preset `
-        --threads $LocalThreads `
-        --out "$LocalShardDir"
+      $GenArgs = @(
+        (Join-Path $RepoRoot "scripts/nn-generate.cjs"),
+        "--task-index", "$t",
+        "--task-count", "$TotalTasks",
+        "--matches", "$MatchesPerTask",
+        "--seed", "$EffSeed",
+        "--mode", "$Mode",
+        "--preset", "$Preset",
+        "--threads", "$LocalThreads",
+        "--out", "$LocalShardDir"
+      )
+      if ($ResolvedTeacher) {
+        $GenArgs += @("--teacher-weights", "$ResolvedTeacher")
+      }
+      & node @GenArgs
       if ($LASTEXITCODE -ne 0) {
         throw "Local nn-generate failed on slice $Tag with exit code $LASTEXITCODE."
       }
@@ -272,6 +307,9 @@ function Invoke-HybridPass {
       "--out", "$OutWeightsPath",
       "--report", "$ReportPath"
     )
+    if ($IsV4) {
+      $TrainArgs += @("--entity-hidden", "$EntityHidden", "--heads", "$AttnHeads")
+    }
     & $PythonExe @TrainArgs
     if ($LASTEXITCODE -ne 0) {
       throw "RTX 4090 training failed for $PassKey with exit code $LASTEXITCODE."
@@ -280,12 +318,20 @@ function Invoke-HybridPass {
 }
 
 $Passes = @()
+if ($Suite -eq "unified") {
+  $Passes += @{
+    PassKey = "uni"; Mode = "unified-v4"; BaseSeed = 100001;
+    CloudTasks = $CloudTasksUnified; LocalTasks = $LocalTasksUnified;
+    HiddenDim = 192; Epochs = 25; PolicyFocus = "unified";
+    OutWeights = "web/assets/ububall-net.bin"; IsV4 = $true
+  }
+}
 if ($Suite -in @("standard", "all")) {
   $Passes += @{
     PassKey = "std"; Mode = "standard-pack"; BaseSeed = 10001;
     CloudTasks = $CloudTasksStandard; LocalTasks = $LocalTasksStandard;
     HiddenDim = 256; Epochs = 25; PolicyFocus = "uniform";
-    OutWeights = "web/assets/ububall-net-standard.bin"
+    OutWeights = "web/assets/ububall-net-standard.bin"; IsV4 = $false
   }
 }
 if ($Suite -in @("pulse", "all")) {
@@ -293,7 +339,7 @@ if ($Suite -in @("pulse", "all")) {
     PassKey = "pls"; Mode = "pulse-pack"; BaseSeed = 40001;
     CloudTasks = $CloudTasksPulse; LocalTasks = $LocalTasksPulse;
     HiddenDim = 256; Epochs = 25; PolicyFocus = "pulse";
-    OutWeights = "web/assets/ububall-net-pulse.bin"
+    OutWeights = "web/assets/ububall-net-pulse.bin"; IsV4 = $false
   }
 }
 if ($Suite -in @("custom", "all")) {
@@ -301,7 +347,7 @@ if ($Suite -in @("custom", "all")) {
     PassKey = "cst"; Mode = "custom-v3"; BaseSeed = 100001;
     CloudTasks = $CloudTasksCustom; LocalTasks = $LocalTasksCustom;
     HiddenDim = 384; Epochs = 25; PolicyFocus = "uniform";
-    OutWeights = "web/assets/ububall-net-custom.bin"
+    OutWeights = "web/assets/ububall-net-custom.bin"; IsV4 = $false
   }
 }
 

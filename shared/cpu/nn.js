@@ -1,4 +1,4 @@
-/* Team-canonical state encoder, policy move decoder, and fp16 inference. */
+/* Team-canonical state encoder, policy move decoder, and fp16 inference (UBNN v2, v3, and unified entity v4). */
 'use strict';
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
@@ -144,6 +144,7 @@ module.exports = function build(K) {
    * where `team` always attacks toward +x, with zero heap allocations.
    */
   function encodeObservation(bodies, fouls, team, hints, out = null, permOut = null) {
+    if (hints?.format === NN_FORMAT_V4) return encodeObservationV4(bodies, fouls, team, hints, out || sharedObsV4, permOut || sharedPermV4);
     if (hints?.format === NN_FORMAT_V3) return encodeObservationV3(bodies, fouls, team, hints, out || sharedObsV3, permOut || sharedPermV3);
     out ||= sharedObs;
     permOut ||= sharedPerm;
@@ -326,6 +327,91 @@ module.exports = function build(K) {
     return out;
   }
 
+  function parseWeightsV4(dv, ab, opts) {
+    if (ab.byteLength < 32) throw new Error('Truncated UBNN v4 header.');
+    const U = dv.getUint16(6, true);
+    const L = dv.getUint16(8, true);
+    const R = dv.getUint16(10, true);
+    const He = dv.getUint16(12, true);
+    const Ht = dv.getUint16(14, true);
+    const heads = dv.getUint8(16);
+    const trunkBlocks = dv.getUint8(17);
+    const valueDim = dv.getUint8(18);
+    const policyPerUbu = dv.getUint8(19);
+    const physVersion = dv.getUint32(20, true);
+    const rulesDefaults = dv.getUint32(24, true);
+    const capabilitiesMask = dv.getUint32(28, true);
+    if (U !== NN_V4_UBU_DIM || L !== NN_V4_LIVE_DIM || R !== NN_V4_RULES_DIM ||
+        He < 16 || He > 512 || Ht < 16 || Ht > 1024 || heads < 1 || (He % heads) !== 0 ||
+        trunkBlocks !== 2 || valueDim !== NN_V4_VALUE_DIM || policyPerUbu !== NN_V4_POLICY_PER_UBU) {
+      throw new Error('Unsupported UBNN v4 model shape.');
+    }
+    if (!opts.ignorePhysVersion && physVersion !== P.VERSION) return null;
+
+    const polDim = MAX_SLOTS * policyPerUbu;
+    const expectedParams =
+      (U * He + He * 3) +
+      (He * He + He * 3) +
+      (R * He) +
+      (L * He + He * 3) +
+      (He * 2 + He * 3 * He + 3 * He + He * He + He) +
+      (R * Ht) +
+      (5 * He * Ht + Ht * 3) +
+      2 * (Ht * Ht + Ht * 3) +
+      (Ht * valueDim + valueDim) +
+      ((He + Ht) * He + He * 3) +
+      (He * policyPerUbu + policyPerUbu);
+    if (ab.byteLength < 32 + expectedParams * 2) throw new Error('Truncated UBNN v4 weight file.');
+
+    let off = 32;
+    const take = n => {
+      const arr = decodeF16Slice(dv, off, n, Boolean(opts.forceBitwise));
+      if (!arr.every(Number.isFinite)) throw new Error('Non-finite UBNN weights.');
+      off += n * 2;
+      return arr;
+    };
+    const maxTok = 1 + 2 * MAX_SLOTS; // 17
+    return {
+      format: NN_FORMAT_V4,
+      U, L, R, He, Ht, H: Ht, D: NN_V4_OBS_DIM,
+      heads, headDim: He / heads, trunkBlocks, valueDim, policyPerUbu, polDim,
+      physVersion, rulesDefaults, capabilitiesMask, paramCount: expectedParams,
+      u1W: take(U * He), u1b: take(He), u1g: take(He), u1be: take(He),
+      u2W: take(He * He), u2b: take(He), u2g: take(He), u2be: take(He),
+      rCtxW: take(R * He),
+      l1W: take(L * He), l1b: take(He), l1g: take(He), l1be: take(He),
+      aLnG: take(He), aLnBe: take(He),
+      aQkvW: take(He * 3 * He), aQkvB: take(3 * He),
+      aOutW: take(He * He), aOutB: take(He),
+      rTrkW: take(R * Ht),
+      t0W: take(5 * He * Ht), t0b: take(Ht), t0g: take(Ht), t0be: take(Ht),
+      t1W: take(Ht * Ht), t1b: take(Ht), t1g: take(Ht), t1be: take(Ht),
+      t2W: take(Ht * Ht), t2b: take(Ht), t2g: take(Ht), t2be: take(Ht),
+      vW: take(Ht * valueDim), vb: take(valueDim),
+      ...(() => { const p1W = take((He + Ht) * He); return { p1W, p1WTrunk: p1W.subarray(He * He), p1b: take(He), p1g: take(He), p1be: take(He) }; })(),
+      p2W: take(He * policyPerUbu), p2b: take(policyPerUbu),
+      // Pre-allocated zero-GC working buffers and per-ruleset cached projections.
+      rulesProjCache: new WeakMap(),
+      rCtxScratch: new Float32Array(He),
+      rTrkScratch: new Float32Array(Ht),
+      tokPre: new Float32Array(maxTok * He),
+      tokMid: new Float32Array(He),
+      tokNorm: new Float32Array(He),
+      qkvBuf: new Float32Array(maxTok * 3 * He),
+      attnScores: new Float64Array(maxTok),
+      sumAcc64: new Float64Array(He),
+      attnCat: new Float32Array(maxTok * He),
+      tokPost: new Float32Array(maxTok * He),
+      poolBuf: new Float32Array(5 * He),
+      h0: new Float32Array(Ht),
+      h1: new Float32Array(Ht),
+      valLogits: new Float32Array(valueDim),
+      polTrunkBase: new Float32Array(He),
+      polHid: new Float32Array(He),
+      polOut: new Float32Array(polDim)
+    };
+  }
+
   function parseWeights(bufferLike, opts = {}) {
     if (!bufferLike) return null;
     const ab = bufferLike instanceof ArrayBuffer
@@ -337,6 +423,7 @@ module.exports = function build(K) {
     const dv = new DataView(ab);
     if (dv.getUint32(0, true) !== NN_MAGIC) throw new Error('Bad UBNN magic header.');
     const format = dv.getUint16(4, true);
+    if (format === NN_FORMAT_V4) return parseWeightsV4(dv, ab, opts);
     const H = dv.getUint16(6, true);
     const D = dv.getUint16(8, true);
     const layers = dv.getUint16(10, true);
@@ -435,8 +522,9 @@ module.exports = function build(K) {
     }
   }
 
-  function forward(obs, needPolicy = false, model = store.model) {
+  function forward(obs, needPolicy = false, model = store.model, rules = null) {
     if (!model) return null;
+    if (model.format === NN_FORMAT_V4) return forwardV4(obs, needPolicy, model, rules);
     const { D, H, h0, h1, valLogits, polOut } = model;
     linearLnSilu(obs, D, model.sW, model.sb, model.sg, model.sbe, h0, null);
     linearLnSilu(h0, H, model.b1W, model.b1b, model.b1g, model.b1be, h1, h0);
@@ -485,12 +573,44 @@ module.exports = function build(K) {
   const NN_V3_INPUT_DIM = RULES_V3_START + 60; // 944
   const NN_V3_POLICY_DIM = MAX_SLOTS * 6; // 48
   const NN_V3_ROW_FLOATS = NN_V3_INPUT_DIM + NN_V3_POLICY_DIM + 2; // outcome, turnsToResolution
-  const NN_MAX_INPUT_DIM = Math.max(NN_INPUT_DIM, NN_V3_INPUT_DIM);
-  // Capability bits a v3 model declares for the rules families it was trained on.
+
+  // ---------------------------------------------------------------------------------------------
+  // UBNN v4 (NN_FORMAT = 4): Unified entity + cross-attention + cached-rules network.
+  // Processes only active ubus on the ice (1..8 per team) in natural roster order with zero
+  // role-slot jumping, caches static Rules v1..v6 + dribble + physics-feel projections once per
+  // ruleset, and outputs 4 value logits [scoreNext, concedeNext, drawNext, winMatch] + direct
+  // per-ubu moves [cos, sin, power, spin, super, guard].
+  // ---------------------------------------------------------------------------------------------
+  const NN_FORMAT_V4 = 4;
+  const NN_V4_UBU_DIM = 64;
+  const NN_V4_LIVE_DIM = 56;
+  const NN_V4_RULES_DIM = 88;
+  const NN_V4_ENTITY_HIDDEN = 64;
+  const NN_V4_TRUNK_HIDDEN = 192;
+  const NN_V4_HEADS = 4;
+  const NN_V4_TRUNK_BLOCKS = 2;
+  const NN_V4_VALUE_DIM = 4;
+  const NN_V4_POLICY_PER_UBU = 6;
+  const LIVE_V4_START = 2 * MAX_SLOTS * NN_V4_UBU_DIM; // 1024
+  const RULES_V4_START = LIVE_V4_START + NN_V4_LIVE_DIM; // 1080
+  const NN_V4_OBS_DIM = RULES_V4_START + NN_V4_RULES_DIM; // 1168
+  const NN_V4_POLICY_DIM = MAX_SLOTS * NN_V4_POLICY_PER_UBU; // 48
+  const NN_V4_ROW_FLOATS = NN_V4_OBS_DIM + NN_V4_POLICY_DIM + 4; // 1220: nextOutcome, secondsToRes, matchOutcome, ruleDistance
+
+  const Y_FLIP_UBU_V4 = Object.freeze([7, 9, 10, 12, 14, 18, 20, 27]);
+  const Y_FLIP_LIVE_V4 = Object.freeze([1, 3, 4, 11, 13, 18, 24, 28, 46]);
+  const Y_FLIP_OBS_V4 = Object.freeze([
+    ...Array.from({ length: 2 * MAX_SLOTS }, (_, s) => Y_FLIP_UBU_V4.map(k => s * NN_V4_UBU_DIM + k)).flat(),
+    ...Y_FLIP_LIVE_V4.map(k => LIVE_V4_START + k)
+  ]);
+  const Y_FLIP_POL_V4 = Object.freeze([1, 3, 7, 9, 13, 15, 19, 21, 25, 27, 31, 33, 37, 39, 43, 45]);
+
+  const NN_MAX_INPUT_DIM = Math.max(NN_INPUT_DIM, NN_V3_INPUT_DIM, NN_V4_OBS_DIM);
+  // Capability bits a v3/v4 model declares for the rules families it was trained on.
   const NN_CAPS = Object.freeze({ rosters: 1, rink: 2, physics: 4, supers: 8, victory: 16, all: 31 });
   // Exact signed indices negated under vertical reflection about the rink's centre line (shared with train-nn.py).
   const Y_FLIP_OBS_V3 = Object.freeze([3, 5, 6, 45, 47, 55, 57, 58, 97, 99, 107, 109, 110, 149, 151, 159, 161, 162, 201, 203, 211, 213, 214, 253, 255, 263, 265, 266, 305, 307, 315, 317, 318, 357, 359, 367, 369, 370, 409, 411, 419, 421, 422, 461, 463, 471, 473, 474, 513, 515, 523, 525, 526, 565, 567, 575, 577, 578, 617, 619, 627, 629, 630, 669, 671, 679, 681, 682, 721, 723, 731, 733, 734, 773, 775, 783, 785, 786, 825, 827, 833, 835, 836, 843, 845, 849, 856, 860, 879]);
-  const Y_FLIP_POL_V3 = Object.freeze([1, 3, 7, 9, 13, 15, 19, 21, 25, 27, 31, 33, 37, 39, 43, 45]);
+  const Y_FLIP_POL_V3 = Y_FLIP_POL_V4;
 
   const RINK_W = RINK_RIGHT - RINK_LEFT, RINK_H = P.rink.bottom - P.rink.top;
   const HALF_W = RINK_W * 0.5, HALF_H = RINK_H * 0.5;
@@ -498,6 +618,7 @@ module.exports = function build(K) {
   const GOALS_V3 = P.rink.goals;
   const sharedPermV3 = new Int8Array(MAX_SLOTS);
   const sharedOppPermV3 = new Int8Array(MAX_SLOTS);
+  const sharedPermV4 = new Int8Array(MAX_SLOTS);
   const roleD = new Float64Array(MAX_SLOTS), roleI = new Int8Array(MAX_SLOTS);
 
   function sitsOutNext(b) {
@@ -845,8 +966,8 @@ module.exports = function build(K) {
     const dir = team === 0 ? 1 : -1;
     for (let r = 0; r < MAX_SLOTS; r++) {
       const base = offset + r * 6;
-      const slot = perm[r];
-      if (slot === undefined || slot < 0) { out.fill(0, base, base + 6); continue; }
+      const slot = perm ? perm[r] : (r < plans.length ? r : -1);
+      if (slot === undefined || slot < 0 || slot >= plans.length) { out.fill(0, base, base + 6); continue; }
       const m = plans[slot] || HOLD;
       const moving = !m.guard && (m.power || 0) > 0.01;
       out[base] = moving ? dir * Math.cos(m.angle || 0) : 1;
@@ -867,7 +988,7 @@ module.exports = function build(K) {
     const guardEnabled = P.option('mechanics.guard.enabled', true);
     const out = Array.from({ length: tr.count }, () => ({ ...HOLD }));
     for (let r = 0; r < MAX_SLOTS; r++) {
-      const slot = perm[r];
+      const slot = perm ? perm[r] : r;
       if (slot === undefined || slot < 0 || slot >= tr.count) continue;
       const b = state.bodies[tr.start + slot];
       if (!b || b.carded || b.stunned) continue;
@@ -901,7 +1022,781 @@ module.exports = function build(K) {
     return out;
   }
 
-  // Capability bit for each rules group a v3 model must have trained on (base settings need none).
+  // ---------------------------------------------------------------------------------------------
+  // UBNN v4 Static Rules + Physics-Feel Cache, Per-Ubu Encoder, and Entity-Attention Forward Pass
+  // ---------------------------------------------------------------------------------------------
+  const STD_DIAG = Math.hypot(880, 480);
+  const STD_UBU_STOP_FRAC = (720 * 720) / (2 * 150) / 880;
+  const STD_BALL_DECEL = 85 + 0.00015 * 720 * 720 * 0.5;
+  const STD_BALL_STOP_FRAC = (720 * 720) / (2 * STD_BALL_DECEL) / STD_DIAG;
+
+  const rulesV4Cache = new WeakMap();
+  function rulesInfoV4(rules) {
+    let info = rulesV4Cache.get(rules);
+    if (info) return info;
+    const block = new Float32Array(NN_V4_RULES_DIM);
+    const s = rules.settings;
+    const sp = s.supers || {}, mech = s.mechanics || {};
+    const ball = s.ball || {}, ubu = s.ubu || {}, ct = s.contact || {}, sf = s.surfaces || {}, bal = s.balance || {};
+    const on = (g, dflt = true) => (g?.enabled ?? dflt);
+    const supersOn = sp.enabled !== false;
+    const timed = s.turn?.end === 'time';
+    const equal = s.stats?.mode === 'equal';
+    const rW = s.rink?.width ?? 880, rH = s.rink?.height ?? 480, rCorner = s.rink?.corner ?? 100;
+    const meter = sp.meter || {};
+    let k = 0;
+
+    // 0..8: Turn, stats & symmetric rink geometry (9)
+    block[k++] = timed ? 1 : 0;
+    block[k++] = timed ? ((s.turn?.ticks ?? 240) - 240) / 1320 : 1;
+    block[k++] = equal ? 1 : 0;
+    block[k++] = equal ? -1 : ((s.stats?.strength ?? 100) - 100) / 100;
+    block[k++] = Math.log2(rW / 880);
+    block[k++] = Math.log2(rH / 480);
+    block[k++] = (rW / rH) / (880 / 480) - 1;
+    block[k++] = (2 * rCorner) / Math.min(rW, rH) - (200 / 480);
+    block[k++] = supersOn && meter.starting !== null && meter.starting !== undefined ? meter.starting / 100 : -0.5;
+
+    // 9..25: Ice, ball & base ubu physics (17)
+    const iceBallFric = s.ice?.ballFriction ?? 85, iceUbuFric = s.ice?.ubuFriction ?? 100;
+    const bRad = ball.radius ?? 18, bMass = Math.max(0.25, ball.mass ?? 1), bDrag = ball.drag ?? 0.00015;
+    const uRad = ubu.radius ?? 25, uMass = Math.max(0.25, ubu.mass ?? 3), uLaunch = ubu.launch ?? 720;
+    const uTrac = ubu.traction ?? 150, uMaxSpin = ubu.maxSpin ?? 20, uCurve = ubu.curve ?? 0.06;
+    block[k++] = (iceBallFric - 85) / 160;
+    block[k++] = (iceUbuFric - 100) / 150;
+    block[k++] = (bRad - 18) / 14;
+    block[k++] = Math.log2(bMass);
+    block[k++] = ((ball.grip ?? 0.3) - 0.3) / 0.5;
+    block[k++] = (ball.bounce ?? 1) - 1;
+    block[k++] = (bDrag - 0.00015) / 0.0005;
+    block[k++] = ((ball.curve ?? 0.06) - 0.06) / 0.12;
+    block[k++] = ((ball.spinDecay ?? 5) - 5) / 20;
+    block[k++] = (uRad - 25) / 14;
+    block[k++] = Math.log2(uMass / 3);
+    block[k++] = (uLaunch - 720) / 540;
+    block[k++] = (uTrac - 150) / 150;
+    block[k++] = ((ubu.grip ?? 0.3) - 0.3) / 0.5;
+    block[k++] = (uMaxSpin - 20) / 20;
+    block[k++] = ((ubu.spinDecay ?? 5) - 5) / 20;
+    block[k++] = (uCurve - 0.06) / 0.12;
+
+    // 26..38: Contact & surfaces (13)
+    const wall = sf.wall || {}, post = sf.post || {}, net = sf.net || {};
+    block[k++] = ((ct.bounce ?? 0.88) - 0.88) / 0.5;
+    block[k++] = (ct.spinTransfer ?? 1) - 1;
+    block[k++] = (ct.strikePower ?? 0.5) - 0.5;
+    block[k++] = ((ct.strikeGain ?? 1) - 1) / 2;
+    block[k++] = ((ct.closeSpinGain ?? 2) - 2) / 3;
+    block[k++] = ((ct.strikeRange ?? 4) - 4) / 4;
+    block[k++] = on(mech.spinStrike) ? 0 : -1;
+    block[k++] = (wall.restitution ?? 0.82) - 0.82;
+    block[k++] = ((wall.gripScale ?? 1) - 1) / 2;
+    block[k++] = (wall.meteorBank ?? true) ? 0 : -1;
+    block[k++] = (post.restitution ?? 0.96) - 0.96;
+    block[k++] = (net.restitution ?? 0.6) - 0.6;
+    block[k++] = (net.meteorBank ?? false) ? 1 : 0;
+
+    // 39..53: Supers & meter rules (15)
+    block[k++] = supersOn ? 0 : -1;
+    block[k++] = ((meter.spent ?? 100) - 100) / 100;
+    block[k++] = ((meter.threshold ?? 100) - 100) / 100;
+    block[k++] = ((meter.rate ?? 0.85) - 0.85) / 1.5;
+    block[k++] = (meter.durationScale ?? 1) - 1;
+    block[k++] = (meter.refundScale ?? 1) - 1;
+    block[k++] = ((meter.cooldownTicks ?? 360) - 360) / 720;
+    const superPower = [
+      ['stalwart', g => ((g.friction ?? 3) - 3) / 4],
+      ['knockout', g => ((g.stunTurns ?? 1) - 1) / 4],
+      ['sticky', g => ((g.holdTicks ?? 480) - 480) / 720],
+      ['cannonball', g => ((g.impulse ?? 1) - 1) / 2],
+      ['magnet', g => ((g.pull ?? 1000) - 1000) / 2000],
+      ['colossus', g => ((g.radius ?? 56.25) - 56.25) / 30],
+      ['shockwave', g => ((g.force ?? 1100) - 1100) / 2000],
+      ['ghost', g => ((g.ticks ?? 720) - 720) / 720]
+    ];
+    for (const [key, power] of superPower) {
+      const g = sp[key] || {};
+      block[k++] = !supersOn || g.enabled === false ? -1 : power(g);
+    }
+
+    // 54..65: Core mechanics (12)
+    const m = key => mech[key] || {};
+    block[k++] = on(m('guard')) ? (m('guard').boost ?? 1.25) - 1.25 : -1;
+    block[k++] = on(m('guard')) ? ((m('guard').brake ?? 0.25) - 0.25) / 0.5 : 0;
+    block[k++] = on(m('iron')) ? (m('iron').boost ?? 1.5) - 1.5 : -1;
+    block[k++] = on(m('fire')) ? ((m('fire').strength ?? 2.8) - 2.8) / 4 : -1;
+    block[k++] = on(m('fire')) ? (m('fire').threshold ?? 840 / 720) - 840 / 720 : 0;
+    block[k++] = on(m('drafting')) ? (m('drafting').frictionCut ?? 0.4) - 0.4 : -1;
+    block[k++] = on(m('daze')) ? (m('daze').max ?? 0.4) - 0.4 : -1;
+    block[k++] = on(m('passing')) ? (m('passing').redirect ?? 0.35) - 0.35 : -1;
+    block[k++] = on(m('checks')) ? (m('checks').gripBoost ?? 0.55) - 0.55 : -1;
+    block[k++] = on(m('rim')) ? (m('rim').bounceScale ?? 0.35) - 0.35 : -1;
+    block[k++] = on(m('crease')) ? ((m('crease').allowance ?? 1) - 1) / 4 : -1;
+    block[k++] = on(m('crease')) ? ((m('crease').penaltyTurns ?? 1) - 1) / 6 : 0;
+
+    // 66..77: Rules v4..v6 ball control (`mechanics.dribble.*`) (12)
+    const dr = m('dribble');
+    const drOn = on(dr);
+    block[k++] = drOn ? 0 : -1;
+    block[k++] = drOn ? ((dr.softMaxClosing ?? 360) - 360) / 400 : 0;
+    block[k++] = drOn ? ((dr.softBounce ?? 0.10) - 0.10) / 0.5 : 0;
+    block[k++] = drOn ? ((dr.cradleBounceScale ?? 0.25) - 0.25) / 0.5 : 0;
+    block[k++] = drOn ? (dr.cradleSpinShare ?? 0.78) - 0.78 : 0;
+    block[k++] = drOn ? ((dr.wakeMaxGap ?? 54) - 54) / 80 : 0;
+    block[k++] = drOn ? ((dr.selfTrapKeep ?? 0.10) - 0.10) / 0.5 : 0;
+    block[k++] = drOn ? ((dr.pocketMaxGap ?? 24) - 24) / 36 : 0;
+    block[k++] = drOn ? ((dr.orbitTicks ?? 240) - 240) / 240 : 0;
+    block[k++] = drOn ? ((dr.orbitHipDeg ?? 78) - 78) / 60 : 0;
+    block[k++] = drOn ? ((dr.wristPowerMin ?? 0.50) - 0.50) / 0.5 : 0;
+    block[k++] = drOn && (dr.wallSnap ?? true) ? 0 : -1;
+
+    // 78..81: Stat balance exponents (4)
+    block[k++] = (bal.size?.launch ?? -0.16) + 0.16;
+    block[k++] = (bal.carveDrive?.boost ?? 0.2) - 0.2;
+    block[k++] = (bal.temperedShot?.powerExp ?? 0.75) - 0.75;
+    block[k++] = (bal.boardSpring?.wallUbuRestitution ?? 0.66) - 0.66;
+
+    // 82..87: Dimensionless physics-feel ratios (6)
+    const effUbuDecel = Math.max(15, uTrac * (iceUbuFric / 100));
+    const ubuStopDist = (uLaunch * uLaunch) / (2 * effUbuDecel);
+    const effBallDecel = Math.max(10, iceBallFric + bDrag * uLaunch * uLaunch * 0.5);
+    const ballStopDist = (uLaunch * uLaunch) / (2 * effBallDecel);
+    const rDiag = Math.hypot(rW, rH);
+    const turnSec = (s.turn?.ticks ?? 240) / 240;
+    block[k++] = Math.log2(Math.max(0.0625, (ubuStopDist / rW) / STD_UBU_STOP_FRAC));
+    block[k++] = Math.log2(Math.max(0.0625, (ballStopDist / rDiag) / STD_BALL_STOP_FRAC));
+    block[k++] = timed ? Math.min(2.5, (uLaunch * turnSec) / rW) - (720 / 880) : 1;
+    block[k++] = (uMaxSpin * uCurve * 0.5) / 0.60 - 1;
+    block[k++] = Math.log2((uRad / bRad) / (25 / 18));
+    block[k++] = Math.log2((uMass / bMass) / 3);
+    if (k !== NN_V4_RULES_DIM) throw new Error('UBNN v4 rules block size.');
+
+    // Out-of-distribution physics deviation score (0 on Standard/Pulse/Classic/Blitz).
+    let sq = 0, n = 0;
+    for (let i = 4; i < NN_V4_RULES_DIM; i++) {
+      if (i === 8 || i === 39 || i === 84) continue;
+      if (!supersOn && i >= 40 && i <= 53) continue;
+      sq += block[i] * block[i];
+      n++;
+    }
+    const ruleDistance = Math.sqrt(sq / Math.max(1, n));
+    const familiarity = 1 / (1 + Math.max(0, ruleDistance - 0.65) * 1.25);
+    info = Object.freeze({ block, ruleDistance, familiarity });
+    rulesV4Cache.set(rules, info);
+    return info;
+  }
+
+  function rulesFamiliarityV4(rules) {
+    return rules?.settings ? rulesInfoV4(rules).familiarity : 1;
+  }
+
+  const skaterDistBall = new Float64Array(2 * MAX_SLOTS);
+  const skaterDistGoal = new Float64Array(2 * MAX_SLOTS);
+
+  // Exact startTurn Pocket Orbit / Wrist Snap uncontested launch eligibility (shared/physics/turn.js).
+  function findPocketEligibleSkater(bodies, totalSkaters, slideX, slideY, bx, by, bvx, bvy, ballR, ball, projectSettled) {
+    if (!P.option('mechanics.dribble.enabled', true)) return -1;
+    if (!projectSettled && (P.ballOnFire(ball) || P.holder(bodies))) return -1;
+    const pocketMaxGap = P.DRIBBLE?.pocketMaxGap ?? P.option('mechanics.dribble.pocketMaxGap', 24);
+    const contestOppGap = Math.max(pocketMaxGap, 18);
+    let ownerIdx = -1;
+    for (let i = 0; i < totalSkaters; i++) {
+      const b = bodies[i];
+      if (cardedOf(b, projectSettled)) continue;
+      const sx = slideX ? slideX[i] : b.x, sy = slideY ? slideY[i] : b.y;
+      const gap = Math.hypot(bx - sx, by - sy) - P.ballHitRadius(b) - ballR;
+      if (gap <= pocketMaxGap && !stunnedOf(b, projectSettled)) {
+        if (ownerIdx >= 0) return -1;
+        ownerIdx = i;
+      }
+    }
+    if (ownerIdx < 0) return -1;
+    const owner = bodies[ownerIdx];
+    if (!projectSettled && (owner.guarding || owner.superActive === 'stalwart' || owner.superActive === 'sticky')) return -1;
+    for (let i = 0; i < totalSkaters; i++) {
+      if (i === ownerIdx) continue;
+      const other = bodies[i];
+      if (cardedOf(other, projectSettled)) continue;
+      const ox = slideX ? slideX[i] : other.x, oy = slideY ? slideY[i] : other.y;
+      const oGap = Math.hypot(bx - ox, by - oy) - P.ballHitRadius(other) - ballR;
+      const lim = other.team !== owner.team ? contestOppGap : pocketMaxGap;
+      if (oGap <= lim) return -1;
+    }
+    const baseGrip = P.option('ubu.grip', 0.3) || 0.3;
+    const gripScale = ((owner.grip || baseGrip) / baseGrip) ** 0.3;
+    const softCeiling = (P.DRIBBLE?.softMaxClosing ?? 360) * gripScale;
+    const wakeLimit = (P.DRIBBLE?.wakeMaxSpeed ?? 380) * 1.25;
+    const ballSpd = projectSettled ? 0 : Math.hypot(bvx, bvy);
+    const relSpd = projectSettled ? 0 : Math.hypot(bvx - (owner.vx || 0), bvy - (owner.vy || 0));
+    return (Math.min(ballSpd, relSpd) <= softCeiling && ballSpd <= wakeLimit) ? ownerIdx : -1;
+  }
+
+  function writeSkaterV4(
+    b, raw, isOwn, side, slot, sideCount, dir, classic, sx, sy, projectSettled, fouls, rules,
+    bx, by, ballR, ball, dBall, minBallD, dGoal, minGoalD, isPocketOwner, out, base
+  ) {
+    const carded = cardedOf(b, projectSettled);
+    const stunned = stunnedOf(b, projectSettled);
+    const canAct = !carded && !stunned;
+    const cardRem = projectSettled ? Math.max(0, (b.penaltyTurns || 0) - 1) : (b.carded ? Math.max(1, b.penaltyTurns || 1) : 0);
+    const stunRem = projectSettled ? ((b.stunnedNext || (b.stunTurns || 0) > 0) ? Math.max(1, b.stunTurns || 0) : 0)
+      : (b.stunned ? 1 + (b.stunTurns || 0) : 0);
+
+    // 0..5: Slot & availability
+    out[base] = 1;
+    out[base + 1] = isOwn ? 1 : -1;
+    out[base + 2] = canAct ? 1 : 0;
+    out[base + 3] = carded ? 1 : 0;
+    out[base + 4] = stunned ? 1 : 0;
+    out[base + 5] = Math.min(1, Math.max(cardRem, stunRem) / 6);
+
+    // 6..12: Kinematics & kickoff spot
+    out[base + 6] = dir * (sx - RINK_CX) / HALF_W;
+    out[base + 7] = (sy - RINK_CY) / HALF_H;
+    out[base + 8] = dir * (projectSettled ? 0 : (b.vx || 0)) / 900;
+    out[base + 9] = (projectSettled ? 0 : (b.vy || 0)) / 900;
+    out[base + 10] = dir * (projectSettled ? 0 : (b.omega || 0)) / 30;
+    const spot = kickoffSpotsOf(rules)?.[side]?.[slot];
+    out[base + 11] = spot ? dir * (spot.x - RINK_CX) / HALF_W : 0;
+    out[base + 12] = spot ? (spot.y - RINK_CY) / HALF_H : 0;
+
+    // 13..20: Relative geometry to ball, attacked goal, and defended goal
+    const surfGap = (dBall - P.ballHitRadius(b) - ballR) / 120;
+    const atkGoalX = side ? RINK_LEFT : RINK_RIGHT;
+    const defGoalX = side ? RINK_RIGHT : RINK_LEFT;
+    out[base + 13] = dir * (bx - sx) / RINK_W;
+    out[base + 14] = (by - sy) / RINK_H;
+    out[base + 15] = dBall / RINK_DIAG;
+    out[base + 16] = surfGap < -0.25 ? -0.25 : (surfGap > 2 ? 2 : surfGap);
+    out[base + 17] = dir * (atkGoalX - sx) / RINK_W;
+    out[base + 18] = (GOALS_V3[1 - side].mid - sy) / RINK_H;
+    out[base + 19] = dir * (defGoalX - sx) / RINK_W;
+    out[base + 20] = (GOALS_V3[side].mid - sy) / RINK_H;
+
+    // 21..28: Smooth role closeness, Guard legality, and Rules v5..v6 Pocket / Snap state
+    let meter = b.meter || 0;
+    if (projectSettled && !classic && (b.superActive || b.usedSuperThisTurn) && !b.superRefunded) {
+      const bonusRefund = (b.equippedSuper?.bonusRefund ?? b.superBonusRefund ?? 0) * P.option('supers.meter.masteryRefund', 1);
+      const whiff = !b.superHit ? (P.SUPER?.whiffRefund ?? 25) * P.option('supers.meter.refundScale', 1) : 0;
+      meter = Math.min(100, meter + bonusRefund + whiff);
+    }
+    const supKey = b.equippedSuper?.key;
+    const supEnabled = !classic && Boolean(b.equippedSuper) && P.superEnabled(supKey);
+    const superReady = canAct && supEnabled && meter >= P.option('supers.meter.threshold', 100);
+    let inCrease = false;
+    if (fouls?.crease?.[side] && !carded && b.superActive !== 'stalwart') {
+      const g = GOALS_V3[side];
+      inCrease = Math.hypot(sx - defGoalX, sy - g.mid) < g.crease;
+    }
+    const isStalwart = String(supKey || '').toLowerCase() === 'stalwart';
+    const orbitTicks = Math.max(1, P.DRIBBLE?.orbitTicks ?? 240);
+    const pTicks = projectSettled ? 0 : (b.pocketTicks || 0);
+    const passingOn = P.option('mechanics.passing.enabled', true);
+    const wallSnapOn = P.option('mechanics.dribble.enabled', true) && P.option('mechanics.dribble.wallSnap', true);
+    const bSlot = b.slot ?? slot;
+    const canSnap = !projectSettled && passingOn && ball.strikerTeam === side &&
+      ball.strikerSlot !== undefined && ball.strikerSlot >= 0 &&
+      (ball.strikerSlot !== bSlot || (wallSnapOn && Boolean(ball.wallBanked)));
+
+    out[base + 21] = canAct ? Math.exp(-Math.max(0, dBall - minBallD) / 120) : 0;
+    out[base + 22] = canAct ? Math.exp(-Math.max(0, dGoal - minGoalD) / 120) : 0;
+    out[base + 23] = sideCount === 1 ? 1 : 0;
+    out[base + 24] = (canAct && P.option('mechanics.guard.enabled', true) && !(inCrease && !(superReady && isStalwart))) ? 1 : 0;
+    out[base + 25] = isPocketOwner ? 1 : 0;
+    out[base + 26] = pTicks > 0 ? Math.min(1, pTicks / orbitTicks) : 0;
+    out[base + 27] = pTicks > 0 ? dir * (b.pocketHip || 0) / (0.75 * Math.PI) : 0;
+    out[base + 28] = canSnap ? 1 : 0;
+
+    // 29..44: Combat, Guard & Super status
+    const halfDaze = Math.max(0.05, P.DAZE?.max || 0.4);
+    out[base + 29] = P.option('mechanics.daze.enabled', true) ? (b.daze || 0) / halfDaze : 0;
+    out[base + 30] = (!projectSettled && b.holding) ? 1 : 0;
+    out[base + 31] = (!projectSettled && b.guarding) ? 1 : 0;
+    out[base + 32] = (!projectSettled && b.ironGuard) ? 1 : 0;
+    out[base + 33] = projectSettled ? 0 : Math.min(1, (b.ironCooldownTicks || 0) / Math.max(1, P.IRON_COOLDOWN_TICKS || 48));
+    out[base + 34] = classic ? 0 : meter / 100;
+    out[base + 35] = superReady ? 1 : 0;
+    out[base + 36] = (!projectSettled && !classic && b.superActive) ? Math.min(1, (b.superTicks || 0) / 720) : 0;
+    for (let s = 0; s < 8; s++) out[base + 37 + s] = 0;
+    if (supEnabled) {
+      const rawId = b.equippedSuper.id;
+      const sId = Number.isInteger(rawId) && rawId >= 0 && rawId < 8 ? rawId : SUPER_KEYS[supKey];
+      if (Number.isInteger(sId)) {
+        const activeBonus = (!projectSettled && SUPER_KEYS[b.superActive] === sId) ? 0.2 : 0;
+        out[base + 37 + sId] = 0.6 + 0.1 * (b.equippedSuper.level || 1) + activeBonus;
+      }
+    }
+
+    // 45..63: All 15 effective stats + 4 personality traits
+    out[base + 45] = ((b.baseRadius ?? b.radius ?? 25) - 25) / 15;
+    out[base + 46] = Math.log2(Math.max(0.25, b.baseMass ?? b.mass ?? 3) / 3);
+    out[base + 47] = (P.launchSpeed(b) - 720) / 540;
+    out[base + 48] = ((b.baseReach ?? b.reach ?? 25) - 25) / 15;
+    out[base + 49] = (b.power ?? 1) - 1;
+    out[base + 50] = (b.curveMult ?? 1) - 1;
+    out[base + 51] = ((b.baseFriction ?? b.friction ?? 150) - 150) / 150;
+    out[base + 52] = ((b.maxSpin ?? 20) - 20) / 20;
+    out[base + 53] = ((b.grip ?? 0.3) - 0.3) / 0.3;
+    out[base + 54] = (b.baseBounciness ?? b.bounciness ?? 1) - 1;
+    out[base + 55] = (b.baseStrength ?? b.strength ?? 1) - 1;
+    out[base + 56] = (b.baseStability ?? b.stability ?? 1) - 1;
+    out[base + 57] = classic ? 0 : M.superStat(P, raw?.efficiency) - 1;
+    out[base + 58] = (b.synergyMult ?? 1) - 1;
+    out[base + 59] = (b.chemistryMult ?? 1) - 1;
+    const pers = b.personality;
+    out[base + 60] = (pers?.aggression ?? 31.5) / 63;
+    out[base + 61] = (pers?.creativity ?? 31.5) / 63;
+    out[base + 62] = (pers?.teamwork ?? 31.5) / 63;
+    out[base + 63] = (pers?.clutch ?? 31.5) / 63;
+  }
+
+  function encodeObservationV4(bodies, fouls, team, hints, out, permOut) {
+    const rules = hints.rules;
+    const s = rules.settings, v = s.victory;
+    const dir = team === 0 ? 1 : -1;
+    const classic = hints.classic !== undefined ? Boolean(hints.classic) : !M.supersOn(rules);
+    const slideX = hints.slideX || null, slideY = hints.slideY || null;
+    const projectSettled = Boolean(hints.zeroSettledVel);
+    const tr = teamRange(bodies, team);
+    const ball = bodies[tr.ball];
+    const ballR = ball.radius ?? 18;
+    const bx = hints.pbx !== undefined ? hints.pbx : ball.x;
+    const by = hints.pby !== undefined ? hints.pby : ball.y;
+    const bvx = projectSettled ? 0 : (ball.vx || 0);
+    const bvy = projectSettled ? 0 : (ball.vy || 0);
+    const bom = projectSettled ? 0 : (ball.omega || 0);
+
+    // Identity slot mapping for natural roster order (0..ownCount-1).
+    if (permOut) {
+      for (let r = 0; r < MAX_SLOTS; r++) permOut[r] = r < tr.count ? r : -1;
+    }
+
+    const pocketOwner = findPocketEligibleSkater(bodies, tr.skaters, slideX, slideY, bx, by, bvx, bvy, ballR, ball, projectSettled);
+    const stats = hints.stats;
+
+    for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+      const isOwn = sideIdx === 0;
+      const side = isOwn ? team : 1 - team;
+      const start = isOwn ? tr.start : tr.oppStart;
+      const count = isOwn ? tr.count : tr.oppCount;
+      const slotOffset = isOwn ? 0 : MAX_SLOTS;
+      const goalX = side ? RINK_RIGHT : RINK_LEFT, goalY = GOALS_V3[side].mid;
+
+      let minBallD = Infinity, minGoalD = Infinity;
+      for (let k = 0; k < count; k++) {
+        const idx = start + k, b = bodies[idx];
+        const sx = slideX ? slideX[idx] : b.x, sy = slideY ? slideY[idx] : b.y;
+        const db = Math.hypot(bx - sx, by - sy);
+        const dg = Math.hypot(goalX - sx, goalY - sy);
+        skaterDistBall[k] = db;
+        skaterDistGoal[k] = dg;
+        if (!cardedOf(b, projectSettled) && !stunnedOf(b, projectSettled)) {
+          if (db < minBallD) minBallD = db;
+          if (dg < minGoalD) minGoalD = dg;
+        }
+      }
+      if (!Number.isFinite(minBallD)) minBallD = 0;
+      if (!Number.isFinite(minGoalD)) minGoalD = 0;
+
+      for (let k = 0; k < count; k++) {
+        const idx = start + k;
+        const sx = slideX ? slideX[idx] : bodies[idx].x, sy = slideY ? slideY[idx] : bodies[idx].y;
+        writeSkaterV4(
+          bodies[idx], stats?.[idx], isOwn, side, k, count, dir, classic, sx, sy, projectSettled, fouls, rules,
+          bx, by, ballR, ball, skaterDistBall[k], minBallD, skaterDistGoal[k], minGoalD,
+          idx === pocketOwner, out, (slotOffset + k) * NN_V4_UBU_DIM
+        );
+      }
+      if (!hints.skipZeroPad && count < MAX_SLOTS) {
+        out.fill(0, (slotOffset + count) * NN_V4_UBU_DIM, (slotOffset + MAX_SLOTS) * NN_V4_UBU_DIM);
+      }
+    }
+
+    // Live Ball + Match Context (56 floats at LIVE_V4_START = 1024)
+    const L0 = LIVE_V4_START;
+    const ownG = GOALS_V3[team], oppG = GOALS_V3[1 - team];
+    const ownGoalX = team ? RINK_RIGHT : RINK_LEFT, oppGoalX = team ? RINK_LEFT : RINK_RIGHT;
+    const stickOffset = (!projectSettled && ball.stickOffset && P.holder(bodies)) ? ball.stickOffset : null;
+    out[L0] = dir * (bx - RINK_CX) / HALF_W;
+    out[L0 + 1] = (by - RINK_CY) / HALF_H;
+    out[L0 + 2] = dir * bvx / 1200;
+    out[L0 + 3] = bvy / 1200;
+    out[L0 + 4] = dir * bom / 25;
+    out[L0 + 5] = (!projectSettled && ball.onFire) ? 1 : 0;
+    out[L0 + 6] = projectSettled ? 0 : Math.min(1, (ball.fireTicks || 0) / Math.max(1, P.FIRE_TICKS || 60));
+    out[L0 + 7] = projectSettled ? 0 : (ball.pace || 0) / 1200;
+    out[L0 + 8] = projectSettled ? 0 : (ball.curveMult ?? 1) - 1;
+    out[L0 + 9] = projectSettled ? 0 : (ball.strikerPower ?? 1) - 1;
+    out[L0 + 10] = Math.hypot(oppGoalX - bx, oppG.mid - by) / RINK_DIAG;
+    out[L0 + 11] = (oppG.mid - by) / RINK_H;
+    out[L0 + 12] = Math.hypot(ownGoalX - bx, ownG.mid - by) / RINK_DIAG;
+    out[L0 + 13] = (ownG.mid - by) / RINK_H;
+    out[L0 + 14] = projectSettled ? 0 : (ball.strikerTeam === team ? 1 : ball.strikerTeam === 1 - team ? -1 : 0);
+    out[L0 + 15] = (!projectSettled && ball.openingShot) ? 1 : 0;
+    out[L0 + 16] = (!projectSettled && ball.wallBanked) ? 1 : 0;
+    out[L0 + 17] = stickOffset ? dir * stickOffset.x / 50 : 0;
+    out[L0 + 18] = stickOffset ? stickOffset.y / 50 : 0;
+    out[L0 + 19] = projectSettled ? 0 : (ball.strikerSynergy ?? 1) - 1;
+
+    const scores = hints.scores || [0, 0];
+    const ownScore = scores[team] || 0, oppScore = scores[1 - team] || 0;
+    const clock = hints.clock || 0, turn = hints.turn || 1, overtime = hints.overtime || null;
+    const ownEnd = team === 0 ? s.goals.left : s.goals.right, oppEnd = team === 0 ? s.goals.right : s.goals.left;
+    const vic = M.victory(rules, [scores[0] || 0, scores[1] || 0], clock, Math.max(0, turn - 1), overtime);
+    const reqMargin = Math.max(v.margin ?? 1, vic.deuce ? 2 : 1);
+    const liveTicks = M.liveTurnTicks(rules, clock, overtime);
+    const timed = M.timedTurns(rules);
+    const approxRoundSec = (hints.roundTurns || 0) * (timed ? liveTicks / 240 : 3.5);
+    const corner = fouls && fouls.corner !== null && fouls.corner !== undefined ? fouls.corner : M.cornerOf(P, bx, by);
+    const stOwn = hints.strikeOwn ?? 300, stOth = hints.strikeOther ?? 300;
+    const cnOwn = hints.coneOwn ?? 300, cnOth = hints.coneOther ?? 300;
+
+    out[L0 + 20] = tr.count / 8;
+    out[L0 + 21] = tr.oppCount / 8;
+    out[L0 + 22] = (tr.count - tr.oppCount) / 7;
+    out[L0 + 23] = ownEnd.width / s.rink.height;
+    out[L0 + 24] = ownEnd.offset / HALF_H;
+    out[L0 + 25] = ownEnd.depth / 120;
+    out[L0 + 26] = ownEnd.crease / HALF_W;
+    out[L0 + 27] = oppEnd.width / s.rink.height;
+    out[L0 + 28] = oppEnd.offset / HALF_H;
+    out[L0 + 29] = oppEnd.depth / 120;
+    out[L0 + 30] = oppEnd.crease / HALF_W;
+    out[L0 + 31] = (liveTicks - 240) / 2640;
+
+    out[L0 + 32] = Math.max(-1, Math.min(1, (ownScore - oppScore) / 5));
+    out[L0 + 33] = v.goals !== null ? 1 : 0;
+    out[L0 + 34] = v.goals === null ? 1 : Math.min(1, Math.max(1, Math.max(v.goals - ownScore, oppScore + reqMargin - ownScore)) / 8);
+    out[L0 + 35] = v.goals === null ? 1 : Math.min(1, Math.max(1, Math.max(v.goals - oppScore, ownScore + reqMargin - oppScore)) / 8);
+    out[L0 + 36] = ((v.margin ?? 1) - 1) / 4;
+    out[L0 + 37] = vic.deuce ? 1 : (v.deuce && v.goals !== null ? 0.35 : 0);
+    out[L0 + 38] = overtime === 'sudden-death' ? 1 : overtime === 'margin' ? 0.5 : 0;
+    out[L0 + 39] = v.tiebreak === 'draw' ? -1 : v.tiebreak === 'margin' ? 0.5 : 0;
+    out[L0 + 40] = v.time != null ? 1 : 0;
+    out[L0 + 41] = v.time != null && !overtime ? Math.min(1, Math.max(0, v.time - clock) / 14400) : 1;
+    out[L0 + 42] = v.turns != null ? 1 : 0;
+    out[L0 + 43] = v.turns != null && !overtime ? Math.min(1, Math.max(0, v.turns - (turn - 1)) / 40) : 1;
+    out[L0 + 44] = fouls?.crease?.[team] ? 1 : 0;
+    out[L0 + 45] = fouls?.crease?.[1 - team] ? 1 : 0;
+    out[L0 + 46] = corner === null ? 0 : ((corner & 2) ? 1 : -1);
+    out[L0 + 47] = corner === null ? 0 : ((corner & 1) === team ? 1 : -1);
+    out[L0 + 48] = corner === null ? 0 : Math.min(1, (fouls?.cornerTurns || 0) / Math.max(1, P.option('mechanics.corner.stallTurns', 2)));
+    out[L0 + 49] = Math.min(1, approxRoundSec / 45);
+    out[L0 + 50] = Math.min(1, stOwn / 600);
+    out[L0 + 51] = Math.min(1, stOth / 600);
+    out[L0 + 52] = Math.min(1, cnOwn / 600);
+    out[L0 + 53] = Math.min(1, cnOth / 600);
+    out[L0 + 54] = (stOth - stOwn) / 600;
+    out[L0 + 55] = (cnOth - cnOwn) / 600;
+
+    if (!hints.skipRulesCopy) {
+      out.set(rulesInfoV4(rules).block, RULES_V4_START);
+    }
+    return out;
+  }
+
+  function encodePlansV4(plans, team, perm, out, offset = 0) {
+    return encodePlansV3(plans, team, perm, out, offset);
+  }
+
+  function decodePolicyPlansV4(polOut, state, team, perm, classic = false, jitter = 0, random = Math.random) {
+    return decodePolicyPlansV3(polOut, state, team, perm, classic, jitter, random);
+  }
+
+  function projectRulesSlicesV4(src, srcOff, model, rCtxOut, rTrkOut) {
+    const { R, He, Ht, rCtxW, rTrkW } = model;
+    rCtxOut.fill(0);
+    rTrkOut.fill(0);
+    for (let i = 0; i < R; i++) {
+      const xi = src[srcOff + i];
+      if (xi === 0) continue;
+      const rowC = i * He, rowT = i * Ht;
+      for (let j = 0; j < He; j++) rCtxOut[j] += xi * rCtxW[rowC + j];
+      for (let j = 0; j < Ht; j++) rTrkOut[j] += xi * rTrkW[rowT + j];
+    }
+  }
+
+  function cachedRulesProjV4(model, rules) {
+    let proj = model.rulesProjCache.get(rules);
+    if (proj) return proj;
+    const info = rulesInfoV4(rules);
+    const rCtx = new Float32Array(model.He);
+    const rTrk = new Float32Array(model.Ht);
+    projectRulesSlicesV4(info.block, 0, model, rCtx, rTrk);
+    proj = { rCtx, rTrk, ruleDistance: info.ruleDistance, familiarity: info.familiarity };
+    model.rulesProjCache.set(rules, proj);
+    return proj;
+  }
+
+  // Stride-1, 4x-unrolled zero-allocation V8 kernels (<= 7 args for TurboFan inlining).
+  function gemmSparse4(x, xOff, inDim, W, out, outOff, H) {
+    const H4 = H & ~3;
+    for (let i = 0; i < inDim; i++) {
+      const xi = x[xOff + i];
+      if (xi === 0) continue;
+      const row = i * H;
+      let j = 0;
+      for (; j < H4; j += 4) {
+        const o = outOff + j, r = row + j;
+        out[o] += xi * W[r];
+        out[o + 1] += xi * W[r + 1];
+        out[o + 2] += xi * W[r + 2];
+        out[o + 3] += xi * W[r + 3];
+      }
+      for (; j < H; j++) out[outOff + j] += xi * W[row + j];
+    }
+  }
+
+  function gemmDense4(x, xOff, inDim, W, out, outOff, H) {
+    const H4 = H & ~3;
+    for (let i = 0; i < inDim; i++) {
+      const xi = x[xOff + i];
+      const row = i * H;
+      let j = 0;
+      for (; j < H4; j += 4) {
+        const o = outOff + j, r = row + j;
+        out[o] += xi * W[r];
+        out[o + 1] += xi * W[r + 1];
+        out[o + 2] += xi * W[r + 2];
+        out[o + 3] += xi * W[r + 3];
+      }
+      for (; j < H; j++) out[outOff + j] += xi * W[row + j];
+    }
+  }
+
+  function lnSiluInPlace(buf, off, H, g, beta, res, resOff) {
+    let mean = 0;
+    for (let j = 0; j < H; j++) mean += buf[off + j];
+    mean /= H;
+    let m2 = 0;
+    for (let j = 0; j < H; j++) {
+      const d = buf[off + j] - mean;
+      m2 += d * d;
+    }
+    const invStd = 1 / Math.sqrt(m2 / H + 1e-5);
+    if (res) {
+      for (let j = 0; j < H; j++) {
+        const z = (buf[off + j] - mean) * invStd * g[j] + beta[j];
+        buf[off + j] = res[resOff + j] + z / (1 + Math.exp(-z));
+      }
+    } else {
+      for (let j = 0; j < H; j++) {
+        const z = (buf[off + j] - mean) * invStd * g[j] + beta[j];
+        buf[off + j] = z / (1 + Math.exp(-z));
+      }
+    }
+  }
+
+  function forwardV4(obs, needPolicy, model, rules = null) {
+    const {
+      U, L, He, Ht, heads, headDim, policyPerUbu,
+      tokPre, tokMid, tokNorm, qkvBuf, attnScores, sumAcc64, attnCat, tokPost, poolBuf,
+      h0, h1, valLogits, polTrunkBase, polHid, polOut
+    } = model;
+
+    let rCtx, rTrk, ruleDistance = 0;
+    if (rules && rules.settings) {
+      const cached = cachedRulesProjV4(model, rules);
+      rCtx = cached.rCtx;
+      rTrk = cached.rTrk;
+      ruleDistance = cached.ruleDistance;
+    } else {
+      rCtx = model.rCtxScratch;
+      rTrk = model.rTrkScratch;
+      projectRulesSlicesV4(obs, RULES_V4_START, model, rCtx, rTrk);
+    }
+
+    const n0 = Math.max(1, Math.min(MAX_SLOTS, Math.round(obs[LIVE_V4_START + 20] * 8)));
+    const n1 = Math.max(1, Math.min(MAX_SLOTS, Math.round(obs[LIVE_V4_START + 21] * 8)));
+    const T = 1 + n0 + n1;
+
+    // Token 0: Global Ball + Rules + Match Context token.
+    const l1b = model.l1b;
+    for (let j = 0; j < He; j++) tokPre[j] = l1b[j] + rCtx[j];
+    gemmSparse4(obs, LIVE_V4_START, L, model.l1W, tokPre, 0, He);
+    lnSiluInPlace(tokPre, 0, He, model.l1g, model.l1be, null, 0);
+
+    // Tokens 1..n0 (friendly) and n0+1..n0+n1 (opponent) through shared 2-layer skater encoder.
+    const { u1W, u1b, u1g, u1be, u2W, u2b, u2g, u2be } = model;
+    for (let k = 0; k < n0; k++) {
+      tokMid.set(u1b);
+      gemmSparse4(obs, k * U, U, u1W, tokMid, 0, He);
+      lnSiluInPlace(tokMid, 0, He, u1g, u1be, null, 0);
+      const tOff = (1 + k) * He;
+      for (let j = 0; j < He; j++) tokPre[tOff + j] = u2b[j];
+      gemmDense4(tokMid, 0, He, u2W, tokPre, tOff, He);
+      lnSiluInPlace(tokPre, tOff, He, u2g, u2be, tokMid, 0);
+    }
+    for (let k = 0; k < n1; k++) {
+      tokMid.set(u1b);
+      gemmSparse4(obs, (MAX_SLOTS + k) * U, U, u1W, tokMid, 0, He);
+      lnSiluInPlace(tokMid, 0, He, u1g, u1be, null, 0);
+      const tOff = (1 + n0 + k) * He;
+      for (let j = 0; j < He; j++) tokPre[tOff + j] = u2b[j];
+      gemmDense4(tokMid, 0, He, u2W, tokPre, tOff, He);
+      lnSiluInPlace(tokPre, tOff, He, u2g, u2be, tokMid, 0);
+    }
+
+    // Pre-LayerNorm + QKV projection across all T active tokens.
+    const qkvStride = 3 * He;
+    const { aLnG, aLnBe, aQkvW, aQkvB, aOutW, aOutB } = model;
+    for (let t = 0; t < T; t++) {
+      const tOff = t * He;
+      let mean = 0;
+      for (let j = 0; j < He; j++) mean += tokPre[tOff + j];
+      mean /= He;
+      let m2 = 0;
+      for (let j = 0; j < He; j++) {
+        const d = tokPre[tOff + j] - mean;
+        m2 += d * d;
+      }
+      const invStd = 1 / Math.sqrt(m2 / He + 1e-5);
+      for (let j = 0; j < He; j++) tokNorm[j] = (tokPre[tOff + j] - mean) * invStd * aLnG[j] + aLnBe[j];
+
+      const qOff = t * qkvStride;
+      for (let j = 0; j < qkvStride; j++) qkvBuf[qOff + j] = aQkvB[j];
+      gemmDense4(tokNorm, 0, He, aQkvW, qkvBuf, qOff, qkvStride);
+    }
+
+    // Multi-Head Scaled Dot-Product Attention (stride-1 over headDim with float64 accumulation).
+    const invSqrtDh = 1 / Math.sqrt(headDim);
+    for (let qi = 0; qi < T; qi++) {
+      const catBase = qi * He;
+      const qBase0 = qi * qkvStride;
+      for (let h = 0; h < heads; h++) {
+        const hOff = h * headDim;
+        const qHead = qBase0 + hOff;
+        let maxS = -Infinity;
+        for (let kj = 0; kj < T; kj++) {
+          const kHead = kj * qkvStride + He + hOff;
+          let dot = 0;
+          for (let d = 0; d < headDim; d++) dot += qkvBuf[qHead + d] * qkvBuf[kHead + d];
+          const s = dot * invSqrtDh;
+          attnScores[kj] = s;
+          if (s > maxS) maxS = s;
+        }
+        let sumE = 0;
+        for (let kj = 0; kj < T; kj++) {
+          const e = Math.exp(attnScores[kj] - maxS);
+          attnScores[kj] = e;
+          sumE += e;
+        }
+        const invSum = 1 / sumE;
+        for (let d = 0; d < headDim; d++) sumAcc64[d] = 0;
+        for (let kj = 0; kj < T; kj++) {
+          const w = attnScores[kj] * invSum;
+          const vHead = kj * qkvStride + 2 * He + hOff;
+          for (let d = 0; d < headDim; d++) sumAcc64[d] += w * qkvBuf[vHead + d];
+        }
+        const outHead = catBase + hOff;
+        for (let d = 0; d < headDim; d++) attnCat[outHead + d] = sumAcc64[d];
+      }
+
+      const pOff = qi * He;
+      for (let j = 0; j < He; j++) tokPost[pOff + j] = tokPre[pOff + j] + aOutB[j];
+      gemmDense4(attnCat, catBase, He, aOutW, tokPost, pOff, He);
+    }
+
+    // Symmetric pooling: [ctxToken, meanOwn, maxOwn, meanOpp, maxOpp] (stride-1 float64 mean accumulation).
+    for (let j = 0; j < He; j++) {
+      poolBuf[j] = tokPost[j];
+      const v0 = tokPost[He + j];
+      sumAcc64[j] = v0;
+      poolBuf[2 * He + j] = v0;
+    }
+    for (let k = 1; k < n0; k++) {
+      const base = (1 + k) * He;
+      for (let j = 0; j < He; j++) {
+        const v = tokPost[base + j];
+        sumAcc64[j] += v;
+        if (v > poolBuf[2 * He + j]) poolBuf[2 * He + j] = v;
+      }
+    }
+    const invN0 = 1 / n0;
+    for (let j = 0; j < He; j++) poolBuf[He + j] = sumAcc64[j] * invN0;
+
+    for (let j = 0; j < He; j++) {
+      const v0 = tokPost[(1 + n0) * He + j];
+      sumAcc64[j] = v0;
+      poolBuf[4 * He + j] = v0;
+    }
+    for (let k = 1; k < n1; k++) {
+      const base = (1 + n0 + k) * He;
+      for (let j = 0; j < He; j++) {
+        const v = tokPost[base + j];
+        sumAcc64[j] += v;
+        if (v > poolBuf[4 * He + j]) poolBuf[4 * He + j] = v;
+      }
+    }
+    const invN1 = 1 / n1;
+    for (let j = 0; j < He; j++) poolBuf[3 * He + j] = sumAcc64[j] * invN1;
+
+    // Match Trunk: Stem (with cached rules skip) + 2 Residual Blocks.
+    const t0b = model.t0b;
+    for (let j = 0; j < Ht; j++) h0[j] = t0b[j] + rTrk[j];
+    gemmDense4(poolBuf, 0, 5 * He, model.t0W, h0, 0, Ht);
+    lnSiluInPlace(h0, 0, Ht, model.t0g, model.t0be, null, 0);
+
+    h1.set(model.t1b);
+    gemmDense4(h0, 0, Ht, model.t1W, h1, 0, Ht);
+    lnSiluInPlace(h1, 0, Ht, model.t1g, model.t1be, h0, 0);
+
+    h0.set(model.t2b);
+    gemmDense4(h1, 0, Ht, model.t2W, h0, 0, Ht);
+    lnSiluInPlace(h0, 0, Ht, model.t2g, model.t2be, h1, 0);
+
+    // 4-Output Value Head: [scoreNext, concedeNext, drawNext, winMatch].
+    const vW = model.vW, vb = model.vb;
+    let vl0 = vb[0], vl1 = vb[1], vl2 = vb[2], vl3 = vb[3];
+    for (let i = 0; i < Ht; i++) {
+      const hi = h0[i], r = i * 4;
+      vl0 += hi * vW[r];
+      vl1 += hi * vW[r + 1];
+      vl2 += hi * vW[r + 2];
+      vl3 += hi * vW[r + 3];
+    }
+    valLogits[0] = vl0; valLogits[1] = vl1; valLogits[2] = vl2; valLogits[3] = vl3;
+    const vm = Math.max(vl0, vl1, vl2);
+    const e0 = Math.exp(vl0 - vm);
+    const e1 = Math.exp(vl1 - vm);
+    const e2 = Math.exp(vl2 - vm);
+    const invS = 1 / (e0 + e1 + e2);
+    const pScore = e0 * invS, pConcede = e1 * invS, pDraw = e2 * invS;
+    const nextValue = pScore - pConcede;
+    const pWinMatch = sigmoid(vl3);
+    const matchValue = 2 * pWinMatch - 1;
+
+    const hasClock = obs[LIVE_V4_START + 40] > 0.5;
+    const clockUrg = hasClock ? Math.max(0, 1 - obs[LIVE_V4_START + 41] * 4) : 0;
+    const hasTurns = obs[LIVE_V4_START + 42] > 0.5;
+    const turnUrg = hasTurns ? Math.max(0, 1 - obs[LIVE_V4_START + 43] * (40 / 6)) : 0;
+    const otUrg = obs[LIVE_V4_START + 38] > 0 ? 0.35 : (obs[LIVE_V4_START + 37] >= 0.99 ? 0.20 : 0);
+    const winBlend = Math.min(0.55, 0.15 + 0.40 * Math.max(clockUrg, turnUrg, otUrg));
+    const value = (1 - winBlend) * nextValue + winBlend * matchValue;
+
+    if (needPolicy) {
+      polOut.fill(0);
+      const { p1W, p1WTrunk, p1b, p1g, p1be, p2W, p2b } = model;
+      polTrunkBase.set(p1b);
+      gemmDense4(h0, 0, Ht, p1WTrunk, polTrunkBase, 0, He);
+      for (let k = 0; k < n0; k++) {
+        const uOff = (1 + k) * He;
+        polHid.set(polTrunkBase);
+        gemmDense4(tokPost, uOff, He, p1W, polHid, 0, He);
+        lnSiluInPlace(polHid, 0, He, p1g, p1be, null, 0);
+        const outBase = k * policyPerUbu;
+        for (let p = 0; p < policyPerUbu; p++) polOut[outBase + p] = p2b[p];
+        for (let i = 0; i < He; i++) {
+          const hi = polHid[i], row = i * policyPerUbu;
+          for (let p = 0; p < policyPerUbu; p++) polOut[outBase + p] += hi * p2W[row + p];
+        }
+      }
+    }
+
+    return { value, nextValue, matchValue, pScore, pConcede, pDraw, pWinMatch, ruleDistance, polOut };
+  }
+
+  // Capability bit for each rules group a v3/v4 model must have trained on (base settings need none).
   function capabilityOf(key) {
     if (key.startsWith('roster.')) return NN_CAPS.rosters;
     if (key.startsWith('rink.') || key.startsWith('goals.')) return NN_CAPS.rink;
@@ -911,14 +1806,14 @@ module.exports = function build(K) {
     if (key.startsWith('victory.')) return NN_CAPS.victory;
     return 0; // turn.*, planning.*, stats.mode: the built-in Classic, Pulse and Blitz modes
   }
-  // The capability bits a ruleset needs from a v3 model.
+  // The capability bits a ruleset needs from a v3/v4 model.
   function rulesCapabilities(rules) {
     let mask = 0;
     for (const change of Rules.changes(rules)) mask |= capabilityOf(change.key);
     return mask;
   }
   const STANDARD_P = P.forWorld(P.STANDARD_WORLD);
-  /** Whether `model` can play `rules`: v2 specialists only the standard 3v3 game, v3 what its capabilities cover. */
+  /** Whether `model` can play `rules`: v2 specialists only the standard 3v3 game, v3/v4 what their capabilities cover. */
   function modelSupportsRules(model, rules) {
     if (!model || !rules?.settings) return false;
     if (model.format === NN_FORMAT) {
@@ -929,19 +1824,25 @@ module.exports = function build(K) {
       return M.physics(P, rules) === STANDARD_P && M.rosterLayout(rules).standard && !M.victoryActive(rules) &&
         standardGoals && standardFormations && standardTurn;
     }
-    if (model.format !== NN_FORMAT_V3 || model.physVersion !== P.VERSION) return false;
+    if ((model.format !== NN_FORMAT_V3 && model.format !== NN_FORMAT_V4) || model.physVersion !== P.VERSION) return false;
     if (!Number.isInteger(rules.defaults) || rules.defaults > model.rulesDefaults) return false;
     const need = rulesCapabilities(rules);
     return (need & (model.capabilitiesMask >>> 0)) === need;
   }
 
   const sharedObsV3 = new Float32Array(NN_V3_INPUT_DIM);
+  const sharedObsV4 = new Float32Array(NN_V4_OBS_DIM);
 
   return {
     NN_MAGIC, NN_FORMAT, NN_INPUT_DIM, NN_HIDDEN_DIM, NN_VALUE_DIM, NN_POLICY_DIM, NN_ROW_FLOATS,
     Y_FLIP_OBS_INDICES, Y_FLIP_POL_INDICES,
     NN_FORMAT_V3, NN_V3_INPUT_DIM, NN_V3_POLICY_DIM, NN_V3_ROW_FLOATS, NN_MAX_INPUT_DIM, NN_CAPS, MAX_SLOTS,
     SKATER_V3_FLOATS, BALL_V3_START, CONTEXT_V3_START, RULES_V3_START, Y_FLIP_OBS_V3, Y_FLIP_POL_V3,
+    NN_FORMAT_V4, NN_V4_UBU_DIM, NN_V4_LIVE_DIM, NN_V4_RULES_DIM, NN_V4_ENTITY_HIDDEN, NN_V4_TRUNK_HIDDEN,
+    NN_V4_HEADS, NN_V4_TRUNK_BLOCKS, NN_V4_VALUE_DIM, NN_V4_POLICY_PER_UBU,
+    LIVE_V4_START, RULES_V4_START, NN_V4_OBS_DIM, NN_V4_POLICY_DIM, NN_V4_ROW_FLOATS,
+    Y_FLIP_UBU_V4, Y_FLIP_LIVE_V4, Y_FLIP_OBS_V4, Y_FLIP_POL_V4,
+    encodeObservationV4, encodePlansV4, decodePolicyPlansV4, rulesFamiliarityV4, rulesInfoV4,
     roleOrderV3, encodeObservationV3, encodePlansV3, decodePolicyPlansV3, modelSupportsRules, rulesCapabilities,
     roleOrderFromCoords, roleOrderIndices, encodeObservation, encodeState, encodePlans, decodePolicyPlans,
     decodeF16Slice, parseWeights, loadWeights, clearWeights, getModel, hasWeights, forward

@@ -445,9 +445,11 @@ module.exports = function build(K) {
         strikeOwn,
         strikeOther,
         coneOwn,
-        coneOther
+        coneOther,
+        skipRulesCopy: nnCtx.format === 4,
+        skipZeroPad: nnCtx.format === 4
       }, evalObsBuf, evalPermBuf);
-      const nnRes = forward(evalObsBuf, false, nnCtx.model);
+      const nnRes = forward(evalObsBuf, false, nnCtx.model, nnCtx.rules);
       if (nnRes) {
         (nnCtx.counter || nnCtx).evaluations++;
         const hPositional =

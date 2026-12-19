@@ -20,7 +20,7 @@ function modelFiles(rules) {
     const specialist = ububallMatch.timedTurns(rules) ? 'ububall-net-pulse.bin' : 'ububall-net-standard.bin';
     return [specialist, 'ububall-net.bin', 'ububall-net-custom.bin'];
   }
-  return ['ububall-net-custom.bin'];
+  return ['ububall-net-custom.bin', 'ububall-net.bin'];
 }
 async function loadNeuralModel(rules) {
   for (const file of modelFiles(rules)) {

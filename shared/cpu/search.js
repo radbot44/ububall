@@ -13,7 +13,8 @@ module.exports = function build(K) {
   const { legacy } = K;
   const { options, jointTeamPlays, wobble } = K;
   const { syncSlidesFromBodies, strikeAccess, coneCover, evaluateBodies, planBasinKey } = K;
-  const { encodeState, decodePolicyPlans, getModel, forward, modelSupportsRules } = K;
+  const { NN_MAX_INPUT_DIM, encodeState, decodePolicyPlans, getModel, forward, modelSupportsRules, rulesFamiliarityV4 } = K;
+  const rootObsBuf = new Float32Array(NN_MAX_INPUT_DIM);
   // Role-ranked slot buffers for v2 (three slots) and v3 (eight slots) observations.
   const newPerm = () => [0, 1, 2, -1, -1, -1, -1, -1];
   const { buildOpponentResponses, sanitizePredictedMove, learnedOpponentResponses } = K;
@@ -197,12 +198,14 @@ module.exports = function build(K) {
       const permOnly = newPerm();
       const obsOnly = encodeState(state, team, {
         format: nnModel.format,
+        skipRulesCopy: nnModel.format === 4,
+        skipZeroPad: nnModel.format === 4,
         strikeOwn: strikeAccess(state.bodies, team, ball0.x, ball0.y, ballR0),
         strikeOther: strikeAccess(state.bodies, 1 - team, ball0.x, ball0.y, ballR0),
         coneOwn: coneCover(state.bodies, team, ball0.x, ball0.y, state.fouls),
         coneOther: coneCover(state.bodies, 1 - team, ball0.x, ball0.y, state.fouls)
-      }, new Float32Array(nnModel.D), permOnly);
-      const nnOut = forward(obsOnly, true, nnModel);
+      }, rootObsBuf, permOnly);
+      const nnOut = forward(obsOnly, true, nnModel, state.rules);
       const onlyPlans = M.validatePlans(decodePolicyPlans(nnOut.polOut, state, team, permOnly, classic, 0, random), ownCount);
       return (function*() {
         return {
@@ -221,7 +224,8 @@ module.exports = function build(K) {
     }
     const shouldCancel = typeof config.shouldCancel === 'function' ? config.shouldCancel : null;
     const checkCancel = shouldCancel ? () => { if (shouldCancel()) throw CANCEL_ABORT; } : null;
-    const nnWeight = nnModel ? (settings.nnWeight ?? 0.50) : 0;
+    const baseNnWeight = nnModel ? (settings.nnWeight ?? 0.50) : 0;
+    const nnWeight = (nnModel && nnModel.format === 4 && config.nnWeight === undefined) ? baseNnWeight * rulesFamiliarityV4(state.rules) : baseNnWeight;
     const nnCtx = nnModel ? {
       model: nnModel,
       weight: nnWeight,
@@ -294,12 +298,14 @@ module.exports = function build(K) {
       const oppPerm = newPerm();
       const oppObs = encodeState(state, oppT, {
         format: nnModel.format,
+        skipRulesCopy: nnModel.format === 4,
+        skipZeroPad: nnModel.format === 4,
         strikeOwn: strikeAccess(state.bodies, oppT, ball0.x, ball0.y, ballR0),
         strikeOther: strikeAccess(state.bodies, team, ball0.x, ball0.y, ballR0),
         coneOwn: coneCover(state.bodies, oppT, ball0.x, ball0.y, state.fouls),
         coneOther: coneCover(state.bodies, team, ball0.x, ball0.y, state.fouls)
-      }, new Float32Array(nnModel.D), oppPerm);
-      const oppOut = forward(oppObs, true, nnModel);
+      }, rootObsBuf, oppPerm);
+      const oppOut = forward(oppObs, true, nnModel, state.rules);
       if (oppOut) {
         const oppPred = decodePolicyPlans(oppOut.polOut, state, oppT, oppPerm, classic, 0, random)
           .map((mv, k) => sanitizePredictedMove(state.bodies[tr.oppStart + k], mv, classic));
@@ -659,12 +665,14 @@ module.exports = function build(K) {
       const ownPerm = newPerm();
       const ownObs = encodeState(state, team, {
         format: nnModel.format,
+        skipRulesCopy: nnModel.format === 4,
+        skipZeroPad: nnModel.format === 4,
         strikeOwn: strikeAccess(state.bodies, team, ball0.x, ball0.y, ballR0),
         strikeOther: strikeAccess(state.bodies, 1 - team, ball0.x, ball0.y, ballR0),
         coneOwn: coneCover(state.bodies, team, ball0.x, ball0.y, state.fouls),
         coneOther: coneCover(state.bodies, 1 - team, ball0.x, ball0.y, state.fouls)
-      }, new Float32Array(nnModel.D), ownPerm);
-      const polRes = forward(ownObs, true, nnModel);
+      }, rootObsBuf, ownPerm);
+      const polRes = forward(ownObs, true, nnModel, state.rules);
       if (polRes) {
         nnProposals += settings.candidates >= 36 ? 2 : 1;
         considerPolicy(decodePolicyPlans(polRes.polOut, state, team, ownPerm, classic, 0, random), true);

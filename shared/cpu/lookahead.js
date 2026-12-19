@@ -142,17 +142,19 @@ module.exports = function build(K) {
           addPlay(lockdown);
 
           const usePolicy = side === team ? settings.nnPolicy !== false : settings.nnOpponent !== false;
-          // v2 specialists know three slots a side; v3 models any roster their rules cover.
-          if (nodeNN?.model && (nodeNN.model.format === 3 || (sOwnCount === 3 && sOppCount === 3)) && usePolicy && portfolio.length < cap) {
+          // v2 specialists know three slots a side; v3/v4 models play any roster their rules cover.
+          if (nodeNN?.model && (nodeNN.model.format >= 3 || (sOwnCount === 3 && sOppCount === 3)) && usePolicy && portfolio.length < cap) {
             syncSlidesFromBodies(sNode.bodies);
             encodeState(sNode, side, {
               format: nodeNN.model.format,
+              skipRulesCopy: nodeNN.model.format === 4,
+              skipZeroPad: nodeNN.model.format === 4,
               strikeOwn: strikeAccess(sNode.bodies, side, sBall.x, sBall.y, sBallR),
               strikeOther: strikeAccess(sNode.bodies, 1 - side, sBall.x, sBall.y, sBallR),
               coneOwn: coneCover(sNode.bodies, side, sBall.x, sBall.y, sNode.fouls),
               coneOther: coneCover(sNode.bodies, 1 - side, sBall.x, sBall.y, sNode.fouls)
             }, t2ObsBuf, t2PermBuf);
-            const polRes = forward(t2ObsBuf, true, nodeNN.model);
+            const polRes = forward(t2ObsBuf, true, nodeNN.model, sNode.rules);
             if (polRes) addPlay(decodePolicyPlans(polRes.polOut, sNode, side, t2PermBuf, classic, 0));
           }
 
