@@ -2152,7 +2152,7 @@
                 startR,
                 radius: dentR,
                 age: 0,
-                cracks: buildDentCracks(b.x * 0.13 + b.y * 0.29 + clockNow() * 0.001)
+                dentShape: buildDentShape(b.x * 0.13 + b.y * 0.29 + clockNow() * 0.001, dentR)
               });
               if (fx.skids.length > 30) fx.skids.shift();
               fx.shake = Math.max(fx.shake || 0, 0.55);
@@ -2163,15 +2163,15 @@
                   const dist = targetR * (0.72 + Math.random() * 0.38);
                   const px = b.x + Math.cos(ang) * dist, py = b.y + Math.sin(ang) * dist;
                   const spd = 135 + Math.random() * 185, life = 0.24 + Math.random() * 0.20;
-                  const isIce = k % 3 !== 0;
+                  const isDebris = k % 3 !== 0;
                   fx.particles.push({
                     x: px, y: py, px, py,
                     vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
                     team: b.team,
-                    color: isIce ? (k % 2 === 0 ? '#e6f4ff' : '#a8d8ff') : (k % 6 === 0 ? '#ffffff' : '#ffe043'),
+                    color: isDebris ? (k % 2 === 0 ? '#f2f2f2' : '#d0d0d0') : (k % 6 === 0 ? '#ffffff' : '#ffe043'),
                     life, duration: life,
-                    materialShape: isIce ? (k % 2 === 0 ? 'shard' : 'chip') : 'spark',
-                    size: isIce ? (2.4 + Math.random() * 2.2) : (2.8 + Math.random() * 2.0),
+                    materialShape: isDebris ? (k % 2 === 0 ? 'shard' : 'chip') : 'spark',
+                    size: isDebris ? (2.4 + Math.random() * 2.2) : (2.8 + Math.random() * 2.0),
                     angle: ang
                   });
                 }
@@ -2766,58 +2766,76 @@
       softRibbon(points, p => s.width * (.5 + .5 * p.depth), BURN_COLORS, prevPoint, s.age >= .25 || P.settled(getView().bodies));
     }
 
-    function buildDentCracks(seed = 1) {
+    function buildDentShape(seed, radius) {
       let s = (Math.floor(seed * 99991) || 137) >>> 0;
       const rand = () => {
         s = (s * 1664525 + 1013904223) >>> 0;
         return s / 4294967296;
       };
       const cracks = [];
-      const rays = 10;
-      const baseRot = rand() * Math.PI * 2;
-      for (let i = 0; i < rays; i++) {
-        const ang0 = baseRot + (i / rays) * Math.PI * 2 + (rand() - 0.5) * 0.28;
-        const rStart = 0.20 + rand() * 0.24;
-        const rEnd = 0.96 + rand() * 0.34;
-        const segs = 4;
-        const pts = [];
-        let curA = ang0;
-        for (let k = 0; k <= segs; k++) {
-          const u = k / segs;
-          const r = rStart + (rEnd - rStart) * u;
-          if (k > 0) curA += (rand() - 0.5) * 0.26;
-          pts.push([Math.cos(curA) * r, Math.sin(curA) * r]);
+      // Displace the midpoint at successively smaller scales. Keep the
+      // vertices so forks and cross fractures start exactly on a bend.
+      function fracture(a, b, width, depth, taper = true) {
+        const pts = [a];
+        function split(p, q, level) {
+          if (!level) { pts.push(q); return; }
+          const dx = q.x - p.x, dy = q.y - p.y;
+          const t = .32 + rand() * .36;
+          const bend = (rand() - .5) * .46;
+          const mid = { x: p.x + dx * t - dy * bend, y: p.y + dy * t + dx * bend };
+          split(p, mid, level - 1);
+          split(mid, q, level - 1);
         }
-        cracks.push({ pts, w: 1.9 + rand() * 0.9 });
-        if (i % 2 === 0 || rand() < 0.45) {
-          const branchIdx = 1 + Math.floor(rand() * 2);
-          const origin = pts[branchIdx];
-          const bAng = curA + (rand() < 0.5 ? 1 : -1) * (0.45 + rand() * 0.45);
-          const bLen = 0.24 + rand() * 0.26;
-          const midA = bAng + (rand() - 0.5) * 0.24;
-          cracks.push({
-            pts: [
-              origin,
-              [origin[0] + Math.cos(bAng) * bLen * 0.55, origin[1] + Math.sin(bAng) * bLen * 0.55],
-              [origin[0] + Math.cos(midA) * bLen, origin[1] + Math.sin(midA) * bLen]
-            ],
-            w: 1.2 + rand() * 0.5
-          });
+        split(a, b, depth);
+        // Uneven opposing edges leave wide chips at some bends and a
+        // hairline at the tip. Widths are in rink pixels at full size.
+        const left = [], right = [];
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i], prev = pts[i - 1] || p, next = pts[i + 1] || p;
+          const dx = next.x - prev.x, dy = next.y - prev.y;
+          const t = i / (pts.length - 1);
+          const w = width * (taper ? (1 - t) ** .62 : 1) / (radius * Math.hypot(dx, dy) || 1);
+          const edge = d => ({ x: p.x - dy * w * d, y: p.y + dx * w * d });
+          left.push(edge(.18 + rand() * .65));
+          right.push(edge(-.18 - rand() * .65));
+        }
+        cracks.push(left.concat(right.reverse()));
+        return pts;
+      }
+
+      const polar = (angle, r) => ({ x: Math.cos(angle) * r, y: Math.sin(angle) * r });
+      const count = 7 + Math.floor(rand() * 3), rotation = rand() * Math.PI * 2;
+      const rays = [];
+      for (let i = 0; i < count; i++) {
+        const angle = rotation + (i + rand() * .62) * Math.PI * 2 / count;
+        const root = polar(angle, .09 + rand() * .21);
+        const tip = polar(angle + (rand() - .5) * .35, i % 3 === 0 ? .88 + rand() * .1 : 1.05 + rand() * .09);
+        const ray = fracture(root, tip, 2.5 + rand() * 1.8, 4);
+        rays.push(ray);
+        for (const side of [-1, 1]) {
+          if (rand() < .25) continue;
+          const fork = ray[3 + Math.floor(rand() * 8)];
+          const delta = polar(angle + side * (.45 + rand() * .78), .18 + rand() * .34);
+          const end = { x: fork.x + delta.x, y: fork.y + delta.y };
+          if (Math.hypot(end.x, end.y) < 1.09) fracture(fork, end, 1.2 + rand(), 3);
         }
       }
-      for (let c = 0; c < 3; c++) {
-        const a0 = baseRot + c * 2.1 + rand() * 0.8;
-        const span = 0.45 + rand() * 0.55;
-        const rad = c === 1 ? (0.52 + rand() * 0.12) : (0.82 + rand() * 0.12);
-        const pts = [];
-        for (let k = 0; k <= 3; k++) {
-          const a = a0 + (k / 3) * span;
-          const rr = rad + (rand() - 0.5) * 0.06;
-          pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
-        }
-        cracks.push({ pts, w: 1.3 + rand() * 0.5 });
+      // Tie adjacent fissures together in broken plates near the impact.
+      for (let i = 0; i < count; i++) {
+        const a = rays[i], b = rays[(i + 1) % count];
+        fracture(a[0], b[0], 1.3 + rand(), 2, false);
+        if (rand() < .63) fracture(a[5 + Math.floor(rand() * 5)], b[4 + Math.floor(rand() * 6)], 1.2, 3, false);
       }
-      return cracks;
+      // Keep the wall round apart from small nicks where short fissures start.
+      const wall = [];
+      for (let i = 0; i < 144; i++) {
+        const angle = rotation + i * Math.PI / 72;
+        const nick = rand() < .08;
+        const p = polar(angle, 1 + (rand() - .5) * .016 - (nick ? .024 : 0));
+        wall.push(p);
+        if (nick) fracture(p, polar(angle + (rand() - .5) * .17, .84 + rand() * .09), 1.1, 2);
+      }
+      return { cracks, wall };
     }
 
     function dentRadiusAt(s) {
@@ -2827,14 +2845,61 @@
       return startR + (s.radius - startR) * ease;
     }
 
-    function dentStops(fade) {
-      return [
-        [0.00, `rgba(0, 0, 0, ${(0.18 * fade).toFixed(3)})`],
-        [0.58, `rgba(0, 0, 0, ${(0.24 * fade).toFixed(3)})`],
-        [0.84, `rgba(0, 0, 0, ${(0.34 * fade).toFixed(3)})`],
-        [0.95, `rgba(0, 0, 0, ${(0.16 * fade).toFixed(3)})`],
-        [1.00, 'rgba(0, 0, 0, 0)']
-      ];
+    // Union the opaque silhouettes before applying translucency. Forks and
+    // crossing cracks then have the same density as the rest of the line.
+    const dentSprites = new WeakMap();
+    const dentSpan = 2.4;
+    let crackMask;
+    function dentSprite(s) {
+      let sprite = dentSprites.get(s.dentShape);
+      if (sprite) return sprite;
+      const size = 576;
+      sprite = doc.createElement('canvas');
+      // Supersample once so thin tips survive minification on the rink.
+      if (!crackMask) {
+        crackMask = doc.createElement('canvas');
+        crackMask.width = crackMask.height = size;
+      }
+      sprite.width = sprite.height = size / 2;
+      const out = sprite.getContext('2d'), ink = crackMask.getContext('2d');
+      out.scale(.5, .5);
+      const scale = size / dentSpan;
+      // Clip only the inset shading. The longest cracks run just past the wall.
+      const c = size / 2;
+      out.save();
+      out.beginPath();
+      for (const p of s.dentShape.wall) out.lineTo(c + p.x * scale, c + p.y * scale);
+      out.closePath();
+      out.clip();
+      const shade = out.createRadialGradient(c + scale * .04, c + scale * .07, scale * .77, c, c, scale);
+      shade.addColorStop(0, '#00000029');
+      shade.addColorStop(.55, '#00000035');
+      shade.addColorStop(1, '#00000064');
+      out.fillStyle = shade;
+      out.fillRect(0, 0, size, size);
+      const edge = out.createLinearGradient(c, c - scale, c, c + scale);
+      edge.addColorStop(0, '#00000050');
+      edge.addColorStop(.45, '#ffffff12');
+      edge.addColorStop(1, '#ffffff4d');
+      out.lineWidth = 2.6 * scale / s.radius;
+      out.strokeStyle = edge;
+      out.stroke();
+      out.restore();
+      ink.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+      for (const light of [true, false]) {
+        ink.clearRect(-dentSpan / 2, -dentSpan / 2, dentSpan, dentSpan);
+        ink.fillStyle = light ? '#e7e7e7' : '#080808';
+        for (const polygon of s.dentShape.cracks) {
+          ink.beginPath();
+          for (const p of polygon) ink.lineTo(p.x, p.y);
+          ink.fill();
+        }
+        const offset = light ? .96 * scale / s.radius : 0;
+        out.globalAlpha = light ? .31 : .68;
+        out.drawImage(crackMask, offset, offset);
+      }
+      dentSprites.set(s.dentShape, sprite);
+      return sprite;
     }
 
     function paintDent(ctx, s) {
@@ -2844,46 +2909,9 @@
       if (fade <= 0.005) return;
       const r = dentRadiusAt(s);
       ctx.save();
-      const grad = ctx.createRadialGradient(s.x, s.y, r * 0.12, s.x, s.y, r * 1.12);
-      for (const [offset, col] of dentStops(fade)) grad.addColorStop(offset, col);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r * 1.12, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = `rgba(0, 0, 0, ${(0.28 * fade).toFixed(3)})`;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.94, 0, Math.PI * 2); ctx.stroke();
-
-      ctx.strokeStyle = `rgba(220, 238, 255, ${(0.13 * fade).toFixed(3)})`;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r * 1.01, 0, Math.PI * 2); ctx.stroke();
-
-      ctx.strokeStyle = `rgba(0, 0, 0, ${(0.16 * fade).toFixed(3)})`;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.62, 0, Math.PI * 2); ctx.stroke();
-
-      if (s.cracks?.length) {
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        for (const crack of s.cracks) {
-          const pts = crack.pts;
-          if (!pts || pts.length < 2) continue;
-          ctx.strokeStyle = `rgba(228, 243, 255, ${(0.15 * fade).toFixed(3)})`;
-          ctx.lineWidth = Math.max(0.8, (crack.w || 1.5) * 0.55);
-          ctx.beginPath();
-          ctx.moveTo(s.x + pts[0][0] * r + 0.9, s.y + pts[0][1] * r + 0.9);
-          for (let k = 1; k < pts.length; k++) ctx.lineTo(s.x + pts[k][0] * r + 0.9, s.y + pts[k][1] * r + 0.9);
-          ctx.stroke();
-
-          ctx.strokeStyle = `rgba(0, 0, 0, ${(0.44 * fade).toFixed(3)})`;
-          ctx.lineWidth = crack.w || 1.5;
-          ctx.beginPath();
-          ctx.moveTo(s.x + pts[0][0] * r, s.y + pts[0][1] * r);
-          for (let k = 1; k < pts.length; k++) ctx.lineTo(s.x + pts[k][0] * r, s.y + pts[k][1] * r);
-          ctx.stroke();
-        }
-      }
+      ctx.globalAlpha *= fade;
+      const size = r * dentSpan;
+      ctx.drawImage(dentSprite(s), s.x - size / 2, s.y - size / 2, size, size);
       ctx.restore();
     }
 
@@ -5924,23 +5952,8 @@
           if (fade <= 0.005) continue;
           if (s.dent) {
             const r = dentRadiusAt(s);
-            gpu.drawRadialStops(s.x, s.y, r * 1.12, dentStops(fade), 1, 32);
-            gpu.strokeCircle(s.x, s.y, r * 0.94, '#000000', 3.2, 0.28 * fade);
-            gpu.strokeCircle(s.x, s.y, r * 1.01, '#dceeff', 1.4, 0.13 * fade);
-            gpu.strokeCircle(s.x, s.y, r * 0.62, '#000000', 1.6, 0.16 * fade);
-            if (s.cracks?.length) {
-              for (const crack of s.cracks) {
-                const pts = crack.pts;
-                if (!pts || pts.length < 2) continue;
-                const w = crack.w || 1.5;
-                for (let k = 0; k < pts.length - 1; k++) {
-                  const x0 = s.x + pts[k][0] * r, y0 = s.y + pts[k][1] * r;
-                  const x1 = s.x + pts[k + 1][0] * r, y1 = s.y + pts[k + 1][1] * r;
-                  gpu.strokeLine(x0 + 0.9, y0 + 0.9, x1 + 0.9, y1 + 0.9, '#e4f3ff', Math.max(0.8, w * 0.55), 0.15 * fade, true);
-                  gpu.strokeLine(x0, y0, x1, y1, '#000000', w, 0.44 * fade, true);
-                }
-              }
-            }
+            const size = r * dentSpan;
+            gpu.drawTexture(null, dentSprite(s), s.x - size / 2, s.y - size / 2, size, size, fade);
             continue;
           }
           if (!s.points || s.points.length < 2) continue;

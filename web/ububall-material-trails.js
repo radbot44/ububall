@@ -134,13 +134,53 @@
   // Use the same geometry for the batched WebGL scene and the canvas fallback.
   function canvasBrush(c) {
     c.lineCap = 'round';
+    function soft(grad, color, core) {
+      grad.addColorStop(0, color);
+      grad.addColorStop(core, color);
+      grad.addColorStop(core + (1 - core) * .25, color + 'd7');
+      grad.addColorStop(core + (1 - core) * .75, color + '28');
+      grad.addColorStop(1, color + '00');
+      return grad;
+    }
     return {
+      strokePath(path) {
+        const first = path[0], last = path.at(-1);
+        const dx = last.x - first.x, dy = last.y - first.y;
+        const length2 = dx * dx + dy * dy;
+        const grad = c.createLinearGradient(first.x, first.y, last.x, last.y);
+        let width = 0;
+        c.beginPath();
+        c.moveTo(first.x, first.y);
+        for (const p of path) {
+          const t = unit(((p.x - first.x) * dx + (p.y - first.y) * dy) / (length2 || 1));
+          grad.addColorStop(t, p.color + Math.round(unit(p.alpha) * 255).toString(16).padStart(2, '0'));
+          width += p.width;
+          c.lineTo(p.x, p.y);
+        }
+        c.lineJoin = 'round';
+        c.strokeStyle = length2 ? grad : first.color;
+        const opacity = length2 ? 1 : first.alpha;
+        // Feather the whole stroke, keeping one join for every bend.
+        c.lineWidth = width / path.length * 1.35;
+        c.globalAlpha = opacity * .28;
+        c.stroke();
+        c.lineWidth *= .52;
+        c.globalAlpha = opacity * .86;
+        c.stroke();
+      },
       strokeLine(x, y, X, Y, color, width, alpha) {
-        c.globalAlpha = alpha; c.strokeStyle = color; c.lineWidth = width;
+        c.globalAlpha = alpha;
+        const len = Math.hypot(X - x, Y - y) || 1;
+        const dx = (Y - y) * width * .68 / len, dy = (x - X) * width * .68 / len;
+        const grad = c.createLinearGradient(x - dx, y - dy, x + dx, y + dy);
+        grad.addColorStop(0, color + '00');
+        grad.addColorStop(.5, color);
+        grad.addColorStop(1, color + '00');
+        c.strokeStyle = grad; c.lineWidth = width * 1.36;
         c.beginPath(); c.moveTo(x, y); c.lineTo(X, Y); c.stroke();
       },
       fillCircle(x, y, r, color, alpha) {
-        c.globalAlpha = alpha; c.fillStyle = color;
+        c.globalAlpha = alpha; c.fillStyle = soft(c.createRadialGradient(x, y, 0, x, y, r), color, .22);
         c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
       },
       strokeArc(x, y, r, start, end, color, width, alpha) {
@@ -148,18 +188,45 @@
         c.beginPath(); c.arc(x, y, r, start, end); c.stroke();
       },
       fillTriangle(x, y, X, Y, u, v, color, alpha) {
-        c.globalAlpha = alpha; c.fillStyle = color;
+        c.globalAlpha = alpha;
+        const grad = c.createLinearGradient((x + X) / 2, (y + Y) / 2, u, v);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, color + '4d');
+        c.fillStyle = grad;
         c.beginPath(); c.moveTo(x, y); c.lineTo(X, Y); c.lineTo(u, v); c.fill();
       },
       fillQuad(x, y, X, Y, u, v, U, V, color, alpha, endColor) {
-        if (endColor) {
-          const grad = c.createLinearGradient((x + U) / 2, (y + V) / 2, (X + u) / 2, (Y + v) / 2);
-          grad.addColorStop(0, color);
-          grad.addColorStop(1, endColor);
-          color = grad;
-        }
-        c.globalAlpha = alpha; c.fillStyle = color;
+        const grad = c.createLinearGradient((x + U) / 2, (y + V) / 2, (X + u) / 2, (Y + v) / 2);
+        grad.addColorStop(0, color + '55');
+        grad.addColorStop(.55, color);
+        grad.addColorStop(1, endColor || color + '88');
+        c.globalAlpha = alpha;
+        c.fillStyle = grad;
         c.beginPath(); c.moveTo(x, y); c.lineTo(X, Y); c.lineTo(u, v); c.lineTo(U, V); c.fill();
+      },
+      band(x, y, X, Y, u, v, U, V, color, alpha, endColor, endAlpha, feather) {
+        // Overlap soft elliptical brush marks along the centreline. Filling
+        // adjacent paths separately leaves antialiasing seams in Canvas 2D.
+        const cx = (x + U) / 2, cy = (y + V) / 2;
+        const dx = (X + u) / 2 - cx, dy = (Y + v) / 2 - cy;
+        const length = Math.hypot(dx, dy);
+        if (length < .01) return;
+        const steps = Math.max(1, Math.ceil(length / (feather < .15 ? 2 : 4)));
+        const extent = 8 / length;
+        for (let i = 0; i < steps; i++) {
+          const t = (i + .5) / steps;
+          const wx = ((U - x) * (1 - t) + (u - X) * t) / 2;
+          const wy = ((V - y) * (1 - t) + (v - Y) * t) / 2;
+          const tint = !endColor || color === endColor ? color : '#' + [1, 3, 5].map(k =>
+            Math.round(parseInt(color.slice(k, k + 2), 16) * (1 - t) +
+              parseInt(endColor.slice(k, k + 2), 16) * t).toString(16).padStart(2, '0')).join('');
+          c.save();
+          c.transform(wx, wy, dx * extent, dy * extent, cx + dx * t, cy + dy * t);
+          c.globalAlpha = (alpha * (1 - t) + endAlpha * t) * length / (7 * steps);
+          c.fillStyle = soft(c.createRadialGradient(0, 0, 0, 0, 0, 1), tint, Math.min(.45, feather));
+          c.fillRect(-1, -1, 2, 2);
+          c.restore();
+        }
       }
     };
   }
@@ -172,10 +239,31 @@
   function line(g, p, q, col, width, alpha) {
     g.strokeLine(p.x, p.y, q.x, q.y, col, width, alpha);
   }
+  // Each rail owns one path per uninterrupted run, including its changing
+  // colour, width and fade. Keep isolated sparks and cross-stitches separate.
+  function trace(g, rail, p, q, color, width, alpha) {
+    const path = g.paths.get(rail);
+    const last = path?.at(-1);
+    const start = { x: p.x, y: p.y, color, width, alpha };
+    const end = { x: q.x, y: q.y, color, width, alpha };
+    if (last && last.x === p.x && last.y === p.y) {
+      path[path.length - 1] = start;
+      path.push(end);
+    } else {
+      if (path) g.strokePath(path);
+      g.paths.set(rail, [start, end]);
+    }
+  }
+
+  function finishPaths(g) {
+    for (const path of g.paths.values()) g.strokePath(path);
+    g.paths.clear();
+  }
+
   function dot(g, p, r, col, alpha) { g.fillCircle(p.x, p.y, r, col, alpha); }
-  function band(g, p, q, left, right, col, alpha, nextLeft = left, nextRight = right, endColor) {
+  function band(g, p, q, left, right, col, alpha, nextLeft = left, nextRight = right, endColor, endAlpha = alpha * q.opacity / p.opacity, feather = .18) {
     const a = at(p, left), b = at(q, nextLeft), c = at(q, nextRight), d = at(p, right);
-    g.fillQuad(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, col, alpha, endColor);
+    g.band(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, col, alpha, endColor, endAlpha, feather);
   }
   function star(g, p, r, alpha) {
     dot(g, p, r * 1.65, '#c597ff', alpha * .16);
@@ -192,8 +280,8 @@
     band(g, p, q, -.88, .88, colors.flow, a * (1 - p.t * .84));
     const core = s => .32 * Math.sin(s.id * .73 + s.t * s.spin * 2) + .55 * (s.jitter - .5) + .16 * s.spin;
     const x = at(p, core(p)), y = at(q, core(q));
-    line(g, x, y, '#ff9518', 2 + 6 * (1 - p.t), a);
-    line(g, x, y, '#fff589', 1.5 + 2.7 * (1 - p.t), a);
+    trace(g, 'lava', x, y, '#ff9518', 2 + 6 * (1 - p.t), a);
+    trace(g, 'core', x, y, '#fff589', 1.5 + 2.7 * (1 - p.t), a);
     const sign = noise(p.id + 16) > .5 ? 1 : -1;
     const depth = .41 + p.jitter * .48 - .28 * p.t;
     band(g, p, q, sign * 1.14, sign * depth, colors.crust, a * .94, sign, sign * (.28 + q.jitter * .68));
@@ -213,9 +301,9 @@
       const offset = s => rail * .78 + ((s.id + 2 * rail) % 7 < 3 ? .22 : -.22) + s.t * s.spin * .44;
       const x = at(p, offset(p)), y = at(q, offset(q));
       const pulse = Math.pow(.5 + .5 * Math.cos(13 * p.t + rail * 2), 4);
-      line(g, x, y, colors.glow, 5, a * (.12 + .2 * pulse));
-      line(g, x, y, rail ? colors.trace : '#8affda', 1.85, a * (.7 + .3 * pulse));
-      if (pulse > .18) line(g, x, y, '#e1ffff', 3, pulse * a);
+      trace(g, 'glow' + rail, x, y, colors.glow, 5, a * (.12 + .2 * pulse));
+      trace(g, 'trace' + rail, x, y, rail ? colors.trace : '#8affda', 1.85, a * (.7 + .3 * pulse));
+      trace(g, 'pulse' + rail, x, y, '#e1ffff', 3, pulse * a);
       if ((p.id + rail * 3) % 9 === 0) {
         const node = rail ? at(p, rail * 1.48) : x;
         if (rail) line(g, x, node, colors.node, 1.8, a);
@@ -235,8 +323,8 @@
     const u = wave(p), v = wave(q), w = pinch(p), z = pinch(q);
     band(g, p, q, u - w, u + w, colors.deep, a, v - z, v + z);
     band(g, p, q, u - w * .89, u + w * .37, colors.flow, a, v - z * .89, v + z * .37);
-    line(g, at(p, u - w * .74), at(q, v - z * .74), '#c2ffff', 2.5, a);
-    line(g, at(p, u + w * .9), at(q, v + z * .9), colors.edge, 1.8, a);
+    trace(g, 'crest', at(p, u - w * .74), at(q, v - z * .74), '#c2ffff', 2.5, a);
+    trace(g, 'edge', at(p, u + w * .9), at(q, v + z * .9), colors.edge, 1.8, a);
     if (p.id % 3 !== 0) return;
     const sign = p.id % 2 ? 1 : -1;
     const bead = at(p, u + sign * (.7 + p.t * (1.5 + p.jitter)) + p.spin * p.t);
@@ -249,10 +337,10 @@
     const x = at(p, seam(p)), y = at(q, seam(q));
     const sign = noise(p.id + 52) > .5 ? -1 : 1;
     band(g, p, q, -1.13, 1.13, '#11172c', a);
-    band(g, p, q, -.99, seam(p), p.id % 4 < 2 ? colors.light : colors.dark, a, -1, seam(q));
-    band(g, p, q, seam(p), .96, p.id % 3 ? colors.shade : colors.glaze, a, seam(q), .96);
-    line(g, x, y, '#ffb322', 6, a * .38);
-    line(g, x, y, '#ffe07a', 2.9, a);
+    band(g, p, q, -.99, seam(p), p.id % 4 < 2 ? colors.light : colors.dark, a, -1, seam(q), q.id % 4 < 2 ? colors.light : colors.dark);
+    band(g, p, q, seam(p), .96, p.id % 3 ? colors.shade : colors.glaze, a, seam(q), .96, q.id % 3 ? colors.shade : colors.glaze);
+    trace(g, 'glow', x, y, '#ffb322', 6, a * .38);
+    trace(g, 'gold', x, y, '#ffe07a', 2.9, a);
     if (p.jitter > .32) {
       const end = at(q, sign * 1.12);
       line(g, x, end, '#ffcc52', 1.9, a);
@@ -275,11 +363,11 @@
     band(g, p, q, u - .93, u + .93, colors.dust, a * .48, v - .93, v + .93);
     band(g, p, q, u - .59, u + .59, colors.cloud, a * .46, v - .59, v + .59);
     band(g, p, q, -u - .54, -u + .54, colors.wisp, a * .28, -v - .54, -v + .54);
-    line(g, at(p, -u), at(q, -v), '#ffc1ff', 2.6, a * .31);
+    trace(g, 'wisp', at(p, -u), at(q, -v), '#ffc1ff', 2.6, a * .31);
     const position = s => at(s, (s.jitter - .5) * 2.54);
     const x = position(p), y = position(q);
     const twinkle = .53 + .47 * Math.cos(p.id * 3.6 + p.t * 12);
-    if (p.id % 8 < 4) line(g, x, y, '#c4aeff', 1.35, a * .78);
+    if (p.id % 8 < 4) trace(g, 'stars', x, y, '#c4aeff', 1.35, a * .78);
     if (p.id % 4 === 0) star(g, x, 5.2 + twinkle * 3.2, a);
     else dot(g, x, 1.3 + twinkle * 1.1, '#fffaff', a);
     dot(g, at(p, (noise(p.id + 74) - .5) * 3.3), 1.2, '#9efbff', a);
@@ -305,7 +393,7 @@
     const sign = noise(p.id + 81) > .5 ? 1 : -1;
     band(g, p, q, -.65, .65, colors.iron, a * .54);
     for (const rail of [-.61, .61]) {
-      line(g, at(p, rail), at(q, rail), colors.steel, 2.3, a * .82);
+      trace(g, rail, at(p, rail), at(q, rail), colors.steel, 2.3, a * .82);
     }
     const bounce = Math.abs(Math.sin(p.t * 10 + p.jitter * 3));
     const tip = at(p, sign * (.4 + p.t * (1 + p.jitter) + bounce * .87) + p.spin * p.t);
@@ -313,20 +401,21 @@
     const length = (7 + p.power * 31) * (.35 + .65 * p.jitter) * (1 - p.t * .65);
     spark(g, tip, -p.ny + drift * p.nx, p.nx + drift * p.ny, length, 2.1, colors.spark, a);
     if (bounce < .32) star(g, tip, 6 - bounce * 10, a);
-    if (p.jitter > .53) line(g, p, q, '#f4fcff', 1.7, a);
+    trace(g, 'shine', p, q, '#f4fcff', 1.7, a * (.34 + .28 * Math.cos(p.t * 12)));
   }
 
   function glossy(g, p, q, a, colors) {
     // Keep the silhouette smooth. A reflected strip light travels across the glass.
     const roll = s => .47 * Math.sin(7 * s.t + s.spin * 1.6);
     const u = roll(p), v = roll(q);
-    const glint = Math.pow(.5 + .5 * Math.cos(14 * p.t - 5), 6);
+    const reflection = s => Math.pow(.5 + .5 * Math.cos(14 * s.t - 5), 6);
+    const glint = reflection(p);
     band(g, p, q, -1, 1, colors.shade, a * .86);
     band(g, p, q, -.94, u, colors.glass, a * .92, -.94, v);
     band(g, p, q, u - .31, u + .28, colors.rim, a * .36, v - .31, v + .28);
-    band(g, p, q, u - .17, u + .07, '#faffff', a * (.6 + .4 * glint), v - .17, v + .07);
-    line(g, at(p, -.97), at(q, -.97), colors.rim, 1.7, a);
-    line(g, at(p, .93), at(q, .93), colors.rim, 2.3, a * .74);
+    band(g, p, q, u - .17, u + .07, '#faffff', a * (.6 + .4 * glint), v - .17, v + .07, null, q.opacity * (.6 + .4 * reflection(q)));
+    trace(g, 'left', at(p, -.97), at(q, -.97), colors.rim, 1.7, a);
+    trace(g, 'right', at(p, .93), at(q, .93), colors.rim, 2.3, a * .74);
     if (glint > .03) {
       line(g, at(p, -.7), at(q, .78), '#ffffff', 5.5, a * glint * .84);
       dot(g, at(p, u), p.w * 1.3, '#e4fdff', a * glint * .22);
@@ -340,12 +429,12 @@
     const hue = s => Math.floor(s.id * 1.83 - s.t * 34 + s.spin * 12);
     const start = hue(p), end = hue(q);
     const tint = (offset, base = start) => spectrum[(base + offset) % spectrum.length];
-    band(g, p, q, -1.39, 1.39, tint(8), a * .16);
-    band(g, p, q, -1, u - .19, tint(0), a, -1, v - .19, tint(0, end));
+    band(g, p, q, -1.39, 1.39, tint(8), a * .76, -1.39, 1.39, tint(8, end));
+    band(g, p, q, -1.12, u + .18, tint(0), a, -1.12, v + .18, tint(0, end));
     band(g, p, q, u - .19, u + .23, tint(8), a, v - .19, v + .23, tint(8, end));
-    band(g, p, q, u + .23, 1, tint(16), a, v + .23, 1, tint(16, end));
-    line(g, at(p, u), at(q, v), '#ffffff', 1.7, a * .68);
-    line(g, at(p, 1.19), at(q, 1.19), tint(20), 1.6, a * .8);
+    band(g, p, q, u - .18, 1.12, tint(16), a, v - .18, 1.12, tint(16, end));
+    trace(g, 'crest', at(p, u), at(q, v), '#ffffff', 1.7, a * .68);
+    trace(g, 'rim', at(p, 1.19), at(q, 1.19), tint(20), 1.6, a * .8);
   }
 
   function prism(g, center, dx, dy, length, width, colors, a) {
@@ -386,9 +475,10 @@
 
   function pearlescent(g, p, q, a, colors) {
     const drift = s => Math.sin(s.id * .53 + s.spin * 2 + s.t * 4) * (.32 + s.t);
-    const x = at(p, drift(p)), y = at(q, drift(q));
-    line(g, x, y, colors.rose, p.w * 1.2, a * .23);
-    line(g, x, y, colors.shell, 2.1, a * (1 - p.t));
+    const u = drift(p), v = drift(q);
+    const x = at(p, u), y = at(q, v);
+    band(g, p, q, u - .88, u + .88, colors.rose, a * .23, v - .88, v + .88);
+    trace(g, 'strand', x, y, colors.shell, 2.1, a * (1 - p.t));
     if (p.id % 2 === 0) {
       pearl(g, x, (5 + p.jitter * 4.6) * (1 - p.t * .36), a, colors);
     } else {
@@ -405,11 +495,11 @@
     const m = u + fork(p) * (1 - Math.abs(u)), n = v + fork(q) * (1 - Math.abs(v));
     const rim = s => .17 * Math.cos(s.id * .51 + s.spin);
     band(g, p, q, -1.07 + rim(p), 1.07 + rim(p), colors.stone, a * .96, -1.07 + rim(q), 1.07 + rim(q));
-    line(g, at(p, -.95 + rim(p)), at(q, -.95 + rim(q)), '#fffdf2', 1.8, a * .75);
+    trace(g, 'rim', at(p, -.95 + rim(p)), at(q, -.95 + rim(q)), '#fffdf2', 1.8, a * .75);
     band(g, p, q, u - .36, u + .33, colors.cloud, a * .76, v - .36, v + .33);
     band(g, p, q, m, u, colors.vein, a * .39, n, v);
-    line(g, at(p, u), at(q, v), colors.vein, 2.1, a);
-    line(g, at(p, m), at(q, n), '#fffdfa', 1.65, a);
+    trace(g, 'vein', at(p, u), at(q, v), colors.vein, 2.1, a);
+    trace(g, 'light', at(p, m), at(q, n), '#fffdfa', 1.65, a);
     if (p.jitter > .6) line(g, at(p, u), at(q, u < 0 ? -1 : 1), colors.vein, 1.35, a * .86);
   }
 
@@ -417,11 +507,12 @@
     // Overlap soft tufts and comb the fibres along the turn.
     const sweep = s => Math.sin(s.id * .41 - s.t * 4) * .43 + s.spin * s.t;
     const u = sweep(p), v = sweep(q);
-    const light = .5 + .5 * Math.sin(p.id * .65 + p.t * 7);
+    const light = s => .5 + .5 * Math.sin(s.id * .65 + s.t * 7);
     const w = .85 + p.t * .83, z = .85 + q.t * .83;
     band(g, p, q, u - w * 1.59, u + w * 1.59, colors.pile, a * .18, v - z * 1.59, v + z * 1.59);
     band(g, p, q, u - w, u + w, colors.base, a * .8, v - z, v + z);
-    band(g, p, q, u - w * .9, u + w * .64, colors.pile, a * (.53 + .32 * light), v - z * .9, v + z * .64);
+    band(g, p, q, u - w * .9, u + w * .64, colors.pile, a * (.53 + .32 * light(p)),
+      v - z * .9, v + z * .64, null, q.opacity * (.53 + .32 * light(q)));
     for (let k = 0; k < 5; k++) {
       const offset = (k - 2) * .53 + (noise(p.id + 71 * k) - .5) * .68;
       const end = at(p, u + offset * w * 1.28);
@@ -430,7 +521,7 @@
       end.y += p.nx * length;
       const root = at(q, v + offset * z * .85);
       line(g, root, end, colors.pile, 5.2, a * .29);
-      line(g, root, end, k % 2 ? colors.nap : colors.pile, 1.5 + p.jitter, a * (.24 + .42 * light));
+      line(g, root, end, k % 2 ? colors.nap : colors.pile, 1.5 + p.jitter, a * (.24 + .42 * light(p)));
     }
   }
 
@@ -449,7 +540,7 @@
     const reach = (10 + p.jitter * 13) * growth;
     const lean = .49 + side * p.spin * .3;
     band(g, p, q, -.81, .81, colors.ice, a * .55);
-    line(g, p, q, colors.rime, 3, a * .93);
+    trace(g, 'rime', p, q, colors.rime, 3, a * .93);
     if (reach < 1) return;
     frostBranch(g, p, side * p.nx - lean * p.ny, side * p.ny + lean * p.nx, reach, a, colors);
     if (p.id % 6 === 0) {
@@ -489,9 +580,9 @@
   }
 
   function fracture(g, from, to, a, colors) {
-    line(g, from, to, colors.glow, 7, a * .21);
-    line(g, from, to, colors.edge, 3.5, a * .9);
-    line(g, from, to, colors.tip, 1.65, a);
+    trace(g, 'glow', from, to, colors.glow, 7, a * .21);
+    trace(g, 'edge', from, to, colors.edge, 3.5, a * .9);
+    trace(g, 'tip', from, to, colors.tip, 1.65, a);
   }
 
   function crackle(g, p, q, a, colors) {
@@ -505,11 +596,14 @@
       const edge = at(p, u), next = at(q, v);
       const flash = a * (.55 + .45 * pulse) * (1 - p.t);
       band(g, p, q, fault(p), u, colors.glow, flash * .22, fault(q), v);
-      if (noise(p.id + side * 54) > .23) line(g, edge, next, colors.edge, 1.7, flash);
+      if (noise(p.id + side * 54) > .23) trace(g, side, edge, next, colors.edge, 1.7, flash);
       if (noise(p.id + side * 77) < .52) continue;
       const knee = at(q, (v + fault(p)) * .5);
-      line(g, x, knee, colors.tip, 1.9, flash);
-      line(g, knee, edge, colors.edge, 2.1, flash);
+      g.strokePath([
+        { ...x, color: colors.tip, width: 1.9, alpha: flash },
+        { ...knee, color: colors.tip, width: 2, alpha: flash },
+        { ...edge, color: colors.edge, width: 2.1, alpha: flash }
+      ]);
       if (p.jitter < .46) line(g, edge, at(q, side * 2.13), colors.tip, 1.2, flash);
     }
     fracture(g, x, y, a * (.74 + .26 * pulse), colors);
@@ -530,8 +624,8 @@
     const left = flip ? x : y, right = flip ? z : w;
     g.fillTriangle(x.x, x.y, y.x, y.y, right.x, right.y, front, a * (.37 + .63 * shine));
     g.fillTriangle(left.x, left.y, z.x, z.y, w.x, w.y, back, a * (.98 - .6 * shine));
-    line(g, at(p, u - 1.23), at(q, v - 1.23), colors.facets[0], 1.8, a * .86);
-    line(g, at(p, u + 1.23), at(q, v + 1.23), colors.facets[3], 1.8, a * .86);
+    trace(g, 'left', at(p, u - 1.23), at(q, v - 1.23), colors.facets[0], 1.8, a * .86);
+    trace(g, 'right', at(p, u + 1.23), at(q, v + 1.23), colors.facets[3], 1.8, a * .86);
     if (p.id % 3 === 0) line(g, left, right, '#ffffff', 2.1, a * (.45 + .55 * shine));
     if (p.jitter > .63) {
       const echo = at(p, u + (p.id % 2 ? 1 : -1) * (1.45 + 1.6 * p.t));
@@ -547,16 +641,16 @@
   }
 
   function woodgrain(g, p, q, a, colors) {
-    // Flat stain lines follow the timber and part around the knots.
+    // Stain lines follow the timber and part around the knots.
     const grain = s => .19 * Math.sin(s.id * .4 + s.spin * 2) + .08 * s.jitter;
     const knot = s => Math.max(0, 1 - ((s.id % 11 - 5) / 2.7) ** 2);
     const u = grain(p), v = grain(q), h = knot(p), k = knot(q);
     band(g, p, q, -1.12, 1.12, colors.wood, a);
     for (const side of [-1, 1]) {
       const x = u + side * (.12 + h * .56), y = v + side * (.12 + k * .56);
-      line(g, at(p, x), at(q, y), colors.grain, 1.7, a * .88);
-      line(g, at(p, x * .61 + side * .42), at(q, y * .61 + side * .42), colors.sap, 1.8, a * .88);
-      line(g, at(p, u * .65 + side * (.74 + .2 * h)), at(q, v * .65 + side * (.74 + .2 * k)), colors.grain, 1.3, a * .69);
+      trace(g, 'grain' + side, at(p, x), at(q, y), colors.grain, 1.7, a * .88);
+      trace(g, 'sap' + side, at(p, x * .61 + side * .42), at(q, y * .61 + side * .42), colors.sap, 1.8, a * .88);
+      trace(g, 'rim' + side, at(p, u * .65 + side * (.74 + .2 * h)), at(q, v * .65 + side * (.74 + .2 * k)), colors.grain, 1.3, a * .69);
     }
     band(g, p, q, u - .32 * h, u + .32 * h, colors.grain, a * .92, v - .32 * k, v + .32 * k);
     if (p.jitter > .68) {
@@ -586,7 +680,7 @@
     const tuft = at(p, offset);
     tuft.y -= bounce * p.t * 10;
     const r = (7.2 + p.jitter * 5) * (.72 + .36 * bounce) * (1 - .49 * p.t);
-    line(g, p, q, colors.tuft, p.w * 1.26, a * .42 * (1 - p.t));
+    band(g, p, q, -.93, .93, colors.tuft, a * .42 * (1 - p.t), -.93, .93, null, q.opacity * .42 * (1 - q.t));
     puff(g, tuft, r, p.t * (2 + p.spin), colors, a);
     if (p.id % 3 === 1) {
       const lint = at(p, -side * (1.08 + p.t * 1.93));
@@ -603,11 +697,11 @@
     band(g, p, q, u - 1.07, u + 1.1, colors.ink, a * (1 - spread), v - 1.07, v + 1.1);
     band(g, p, q, u - .83, u + .56, colors.polish, a, v - .83, v + .56);
     for (const side of [-1, 1]) {
-      const bristle = side * (1 + spread * .78);
-      line(g, at(p, u + bristle), at(q, v + bristle), colors.edge, 2, a * .81);
-      if (p.jitter > .3) line(g, at(p, u + bristle * 1.29), at(q, v + bristle * 1.29), colors.polish, 2.8, a);
+      const bristle = side * (1 + spread * .78), next = side * (1 + q.t * q.t * .78);
+      trace(g, side, at(p, u + bristle), at(q, v + next), colors.edge, 2, a * .81);
+      if (p.jitter > .3) trace(g, 'bristle' + side, at(p, u + bristle * 1.29), at(q, v + next * 1.29), colors.polish, 2.8, a);
     }
-    line(g, at(p, u - .41), at(q, v - .41), '#fff1d7', 1.5 + flash * 2.1, a * (.41 + .59 * flash));
+    trace(g, 'shine', at(p, u - .41), at(q, v - .41), '#fff1d7', 1.5 + flash * 2.1, a * (.41 + .59 * flash));
     if (p.jitter > .7) {
       const spot = at(p, (p.id % 2 ? 1 : -1) * (1.4 + p.t * 1.65));
       dot(g, spot, 3.9 * p.jitter, colors.polish, a);
@@ -625,9 +719,9 @@
       const x = offset(j, u, p), y = offset(j, v, q);
       const width = j % 2 ? .23 : .13;
       band(g, p, q, x - width, x + width, j % 2 ? colors.steel : colors.silver, a, y - width, y + width);
-      if (glint > .05) line(g, at(p, x), at(q, y), '#ffffff', 1.8, a * glint);
+      trace(g, j, at(p, x), at(q, y), '#ffffff', 1.8, a * glint);
     }
-    line(g, at(p, 1.14), at(q, 1.14), colors.silver, 1.7, a);
+    trace(g, 'edge', at(p, 1.14), at(q, 1.14), colors.silver, 1.7, a);
     if (p.id % 7 === 0) star(g, at(p, u), 2 + 5 * glint, a);
   }
 
@@ -661,17 +755,32 @@
     const start = turn(p), end = turn(q);
     const u = .84 * Math.sin(start), v = .84 * Math.sin(end);
     const w = 1.36 * Math.cos(start), z = 1.36 * Math.cos(end);
-    const front = w + z > 0;
-    const shine = unit(1 - Math.abs(u + .12) * 1.23);
-    band(g, p, q, u - w, u + w, colors.back, a, v - z, v + z);
-    band(g, p, q, u - .97 * w, u + .62 * w, colors.silk, a * (front ? .98 : .58),
-      v - .97 * z, v + .62 * z);
-    band(g, p, q, u - .68 * w, u + .38 * w, colors.light, a * shine * (front ? .9 : .72),
-      v - .68 * z, v + .38 * z);
-    band(g, p, q, u - .47 * w, u - .17 * w, '#fff9e6', a * shine * shine,
-      v - .47 * z, v - .17 * z);
-    line(g, at(p, u - w), at(q, v - z), colors.light, 1.8, a * .91);
-    line(g, at(p, u + w), at(q, v + z), colors.silk, 1.65, a);
+    // Shade both ends from the same continuous fold. Split at zero width
+    // so neither triangle crosses over the other as the underside turns up.
+    const crosses = w * z < 0;
+    const f = crosses ? w / (w - z) : .5;
+    const mix = (x, y) => x + f * (y - x);
+    const mid = { x: mix(p.x, q.x), y: mix(p.y, q.y), w: mix(p.w, q.w),
+      nx: mix(p.nx, q.nx), ny: mix(p.ny, q.ny), opacity: mix(a, q.opacity) };
+    const angle = mix(start, end);
+    const center = .84 * Math.sin(angle), width = crosses ? 0 : 1.36 * Math.cos(angle);
+    fold(p, mid, u, center, w, width);
+    fold(mid, q, center, v, width, z);
+
+    function fold(p, q, u, v, w, z) {
+      const shine = x => Math.exp(-5 * (x + .12) ** 2);
+      const light = shine(u), next = shine(v);
+      const layer = (center, width, color, from, to, core) =>
+        band(g, p, q, u + (center - width) * w, u + (center + width) * w, color,
+          p.opacity * from, v + (center - width) * z, v + (center + width) * z,
+          null, q.opacity * to, core);
+      layer(0, 1, colors.back, 1, 1, .76);
+      layer(-.19, .84, colors.silk, .75 + .18 * w, .75 + .18 * z, .12);
+      layer(-.24, .68, colors.light, .86 * light, .86 * next, .01);
+      layer(-.32, .26, '#fff9e6', light * light, next * next, .01);
+      layer(-.92, .09, colors.light, .74, .74, .04);
+      layer(.91, .1, colors.silk, .84, .84, .04);
+    }
   }
 
   function leather(g, p, q, a, colors) {
@@ -682,7 +791,8 @@
     band(g, p, q, u - .88, u + .88, colors.hide, a, v - .88, v + .88);
     for (const side of [-1, 1]) {
       const seam = .68 * side;
-      line(g, at(p, u + seam), at(q, v + seam), colors.edge, 3.7, a * .85);
+      const w = 2.7 / p.w, z = 2.7 / q.w;
+      band(g, p, q, u + seam - w, u + seam + w, colors.edge, a * .85, v + seam - z, v + seam + z);
       const curl = s => side * unit((s.t - .39) * 2.16) * (1.5 + Math.sin(s.id * .82 + s.spin));
       const x = at(p, u + seam + curl(p));
       const y = at(q, v + seam + curl(q));
@@ -702,7 +812,7 @@
     band(g, p, q, -1.04, 1.04, colors.warp, a * (1 - loose));
     for (let j = -2; j <= 2; j++) {
       const strand = s => j * .43 + fray(s) * (j * .47 + Math.sin(s.id * .78 + 2 * j + 3 * s.spin) * .72);
-      line(g, at(p, strand(p)), at(q, strand(q)), j % 2 ? colors.fringe : colors.weft,
+      trace(g, j, at(p, strand(p)), at(q, strand(q)), j % 2 ? colors.fringe : colors.weft,
         j % 2 ? 1.65 : 2.5, a * (.41 + .59 * loose));
     }
     const cross = at(q, .12);
@@ -738,7 +848,7 @@
   function hammeredMetal(g, p, q, a, colors) {
     // Light sweeps from the lip to the bottom of each stamped depression.
     const pulse = .5 + .5 * Math.cos(p.t * 19 + p.spin);
-    band(g, p, q, -1.07, 1.07, colors.steel, a, -1.07, 1.07, colors.dent);
+    band(g, p, q, -1.07, 1.07, colors.steel, a);
     for (const side of [-1, 1]) {
       const shift = noise(p.id * 3 + side);
       const c = at(p, side * (.49 + (shift - .5) * .44));
@@ -780,11 +890,13 @@
     const lift = s => s.t * s.t * (2.1 + s.spin);
     const seam = s => .18 * Math.sin(s.id * .46) + .09 * Math.sin(s.id * .93 + 1.2) - lift(s);
     const u = seam(p), v = seam(q);
-    const strength = a * (1 - unit((p.t - .12) * 1.65));
-    line(g, at(p, u), at(q, v), colors.sand, p.w * (2.5 + 2 * p.t), a * .1);
-    band(g, p, q, u - 1, u + 1, colors.clay, strength, v - 1, v + 1);
-    band(g, p, q, u - .74, u + .15, colors.sand, strength, v - .74, v + .15);
-    line(g, at(p, u + .51), at(q, v + .51), colors.dust, 2.3, strength);
+    const sediment = s => s.opacity * (1 - unit((s.t - .12) * 1.65));
+    const strength = sediment(p);
+    const w = 1.85 + 1.48 * p.t, z = 1.85 + 1.48 * q.t;
+    band(g, p, q, u - w, u + w, colors.sand, a * .1, v - z, v + z);
+    band(g, p, q, u - 1, u + 1, colors.clay, strength, v - 1, v + 1, null, sediment(q));
+    band(g, p, q, u - .74, u + .15, colors.sand, strength, v - .74, v + .15, null, sediment(q));
+    trace(g, 'dust', at(p, u + .51), at(q, v + .51), colors.dust, 2.3, strength);
     for (let j = 0; j < 4; j++) {
       const n = p.id * 4 + j;
       const c = at(p, u + (noise(n) - .5) * (1.95 + p.t * 4.1));
@@ -803,8 +915,11 @@
     const m = x + dx * .61 - side * dy * .24, n = y + dy * .61 + side * dx * .24;
     g.fillQuad(x, y, u, v, m, n, X, Y, colors.glass, a, colors.facet);
     g.fillTriangle(x + side * dy * .36, y - side * dx * .36, x, y, X, Y, colors.glass, a);
-    g.strokeLine(u, v, m, n, colors.edge, 1.8, a * .65);
-    g.strokeLine(m, n, X, Y, colors.edge, 2.2, a);
+    g.strokePath([
+      { x: u, y: v, color: colors.edge, width: 1.8, alpha: a * .65 },
+      { x: m, y: n, color: colors.edge, width: 2, alpha: a },
+      { x: X, y: Y, color: colors.edge, width: 2.2, alpha: a }
+    ]);
     g.strokeLine(m, n, (m + X) / 2, (n + Y) / 2, '#faf1ff', 1.4, a);
   }
 
@@ -926,8 +1041,11 @@
         const silk = key === 'satin';
         const bend = Math.sin(t * 7 + i * 1.65) * 7;
         const mid = { x: tip.x - 9 * dx - bend * dy, y: tip.y - 9 * dy + bend * dx };
-        g.strokeLine(tip.x - dx * 19, tip.y - dy * 19, mid.x, mid.y, silk ? colors.silk : colors.weft, silk ? 5 : 2.4, a);
-        line(g, mid, tip, silk ? colors.light : colors.fringe, silk ? 3.5 : 1.5, a);
+        g.strokePath([
+          { x: tip.x - dx * 19, y: tip.y - dy * 19, color: silk ? colors.silk : colors.weft, width: silk ? 5 : 2.4, alpha: a },
+          { ...mid, color: silk ? colors.silk : colors.weft, width: silk ? 4 : 2, alpha: a },
+          { ...tip, color: silk ? colors.light : colors.fringe, width: silk ? 3.5 : 1.5, alpha: a }
+        ]);
       } else if (key === 'leather') {
         chip(g, tip, angle + t * 4, 6, colors.hide, a);
         g.strokeLine(tip.x - dx * 4, tip.y - dy * 4, tip.x + dx * 4, tip.y + dy * 4, colors.thread, 1.8, a);
@@ -958,7 +1076,7 @@
       else if (key === 'crackle') {
         const bend = { x: (hit.x + tip.x) / 2 - dy * 6, y: (hit.y + tip.y) / 2 + dx * 6 };
         fracture(g, hit, bend, a, colors);
-        line(g, bend, tip, colors.tip, 1.8, a);
+        trace(g, 'tip', bend, tip, colors.tip, 1.8, a);
       } else if (key === 'metallic') spark(g, tip, dx, dy, 21 * (1 - t), 2, colors.spark, a);
       else if (key === 'glossy') {
         if (i % 2 === 0) star(g, tip, (1 - t) * 9, a);
@@ -986,7 +1104,8 @@
     for (const { wake } of emitters) if (wake && (wake.points.length || wake.hits.length)) active++;
     if (!active) return;
     if (ctx) ctx.save();
-    const g = gpu || canvasBrush(ctx);
+    const g = Object.create(gpu ? gpu.materialBrush : canvasBrush(ctx));
+    g.paths = new Map();
     const opacity = Math.min(1, Math.sqrt(6 / active));
     for (const { wake } of emitters) {
       if (!wake) continue;
@@ -996,15 +1115,23 @@
         const p = points[i];
         p.t = unit(p.age / lifetime);
         p.w = p.width * (1 - .61 * p.t);
+        p.opacity = opacity * p.power * (1 - p.t ** 1.65) * Math.min(1, (i + 1) / 3);
       }
+      let previous;
       for (let i = 1; i < points.length; i++) {
         const p = points[i - 1], q = points[i];
-        const a = opacity * p.power * (1 - p.t ** 1.65) * Math.min(1, i / 3);
+        const a = p.opacity;
         if (a < .02) continue;
         const key = materials[Math.floor(p.id / 6) % materials.length];
+        if (previous && previous !== key) finishPaths(g);
+        previous = key;
         painters[key](g, p, q, a, wake.colors[key]);
       }
-      for (const hit of wake.hits) drawHit(g, hit, materials[0], opacity, wake.colors[materials[0]]);
+      finishPaths(g);
+      for (const hit of wake.hits) {
+        drawHit(g, hit, materials[0], opacity, wake.colors[materials[0]]);
+        finishPaths(g);
+      }
     }
     if (ctx) ctx.restore();
   }

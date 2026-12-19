@@ -72,7 +72,7 @@
   ];
   const trailFinishes = [
     ['lava', 'Lava', 'Orange fissures cool into dark crust as embers peel away.'],
-    ['circuitry', 'Circuitry', 'Light pulses along branching green traces and jumps between terminals.'],
+    ['circuitry', 'Circuitry', 'Light travels along continuous green traces and jumps between terminals.'],
     ['liquid', 'Liquid', 'A blue stream stretches into filaments that break into droplets.'],
     ['kintsugi', 'Kintsugi', 'Gold seams join dark ceramic pieces. Flecks break away from the edges.'],
     ['starfield', 'Starfield', 'Stars twinkle in a violet nebula. A comet crosses the constellations.'],
@@ -92,7 +92,7 @@
     ['lacquered', 'Lacquered', 'Light runs along a wet brushstroke as droplets fly from the edges.'],
     ['damascus', 'Damascus', 'Ripples of silver catch the light across folded layers of dark steel.'],
     ['opalescent', 'Opalescent', 'Flashes of pink, mint and blue drift through a milky cloud.'],
-    ['satin', 'Satin', 'A soft highlight rolls across a twisting ribbon of satin.'],
+    ['satin', 'Satin', 'A rolling highlight blends into the shadowed underside as the satin ribbon twists.'],
     ['leather', 'Leather', 'Twin lines of stitching come loose along a warm leather strip.'],
     ['denim', 'Denim', 'Diagonal blue twill unravels into curling threads.'],
     ['carbon-fiber', 'Carbon Fiber', 'Light sweeps over woven graphite as the strips break into angular fragments.'],
@@ -1693,9 +1693,9 @@
         },
         {
           id: 'super-colossus',
-          title: '05 · Colossus (Cracked Ice Dent, Growth Lines & Titan Expansion)',
+          title: '05 · Colossus (Impact Crater, Growth Lines & Titan Expansion)',
           when: 'Launching with Colossus armed (`handleSuper("colossus", "launch")`), swelling across 40 expansion ticks, and hitting full size (`colossusProgress >= 1`).',
-          visual: 'Golden titan aura (`#ffe043` / `#c8961e`), golden growth-ring burst and radial growth lines while swelling to 1.5x max size/mass, slamming down a big circular ice dent with branching fracture cracks fading like skidmarks (`fx.skids`) and ice-shard spray upon reaching full size, and sky-splitting thunderclap.',
+          visual: 'Golden rings and rays flare as Colossus grows. At full size it slams into the rink, scattering grey fragments. A shallow, darkened crater forms. Fine cracks nick the circular wall, and the largest fractures reach just past it. The crater fades with the skid marks.',
           soundLabel: 'Play colossus thunder',
           duration: 2.7,
           playSound: ctx => ctx.audio()?.playSuper('colossus', 'launch'),

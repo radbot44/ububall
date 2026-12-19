@@ -20,7 +20,7 @@ const PORT = portArgIdx >= 0 && Number(process.argv[portArgIdx + 1]) ? Number(pr
 
 // Explicit public whitelist matching scripts/prepare-assets.cjs (never serve repository root or secrets).
 const WEB_FILES = new Set([
-  'webgl-demo.html', 'webgl-demo.js', 'webgl-fx-demo.html', 'webgl-fx-demo.js', 'ububall-webgl.js',
+  'webgl-demo.html', 'webgl-demo.js', 'webgl-fx-demo.html', 'webgl-fx-demo.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-tournament-ui.js',
   'ububall.html', 'ububall.css', 'ububall.js', 'ububall-presentation.js', 'ububall-playback.js',
   'ububall-stats.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-bench.js', 'mp4.js', 'ububall-online.js',
   'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'index.html', 'app.js', 'site.css', 'site.js',
@@ -28,7 +28,7 @@ const WEB_FILES = new Set([
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html'
 ]);
 const SHARED_FILES = new Set([
-  'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js',
+  'ububall-rules.js', 'ububall-match.js', 'ububall-tournament.js', 'ububall-team-words.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js',
   'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js'
 ]);
 const ASSET_FILES = new Set([

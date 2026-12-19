@@ -208,6 +208,7 @@ void main() {
     }
     float aa = max(0.55 * u_pxScale, 0.65 * fwidth(d));
     float mask = 1.0 - smoothstep(-aa, aa, d);
+    if (v_aux.y < 0.0) mask *= 1.0 - smoothstep(-halfW, aa, d);
     if (v_ext.w > 0.5 && mask > 0.001) {
       // Dashed segment: v_ext.w = period, v_aux.y = dashLen + phaseOffset * 1024.0
       float period = v_ext.w;
@@ -359,6 +360,14 @@ void main() {
 
     if (aSum <= 0.002) discard;
     outColor = vec4(colSum * clipMask, aSum * clipMask);
+    return;
+  }
+
+  // Material paint: interpolate premultiplied colour along the wake and
+  // feather across it. Particle quads use both coordinates for a radial falloff.
+  if (mode == 10) {
+    float radius = v_ext.y < 0.0 ? length(v_uv) : abs(v_uv.y) / max(v_ext.z, .0001);
+    outColor = v_color * (clipMask * (1.0 - smoothstep(abs(v_ext.y), 1.0, radius)));
     return;
   }
 
@@ -1761,7 +1770,7 @@ void main() {
       }
     }
 
-    function strokeLine(x1, y1, x2, y2, color, lineWidth = 2, alpha = 1, roundCap = true, dashLen = 0, gapLen = 0, dashOffset = 0) {
+    function strokeLine(x1, y1, x2, y2, color, lineWidth = 2, alpha = 1, roundCap = true, dashLen = 0, gapLen = 0, dashOffset = 0, soft = false) {
       if (alpha <= 0.001 || lineWidth <= 0 || contextLost) return;
       const [pr, pg, pb, pa] = premul(color, alpha);
       if (pa <= 0.001 && currentBlend !== 'add') return;
@@ -1782,7 +1791,7 @@ void main() {
       const flagW = dashLen > 0 && gapLen > 0 ? (dashLen + gapLen) : (roundCap ? 0 : -1);
       const period = dashLen + gapLen;
       const qPhase = period > 0 ? Math.floor((((dashOffset % period) + period) % period) * 4) : 0;
-      const packedAux = dashLen + qPhase * 1024;
+      const packedAux = soft ? -1 : dashLen + qPhase * 1024;
 
       const ax = p0x + nx * extW, ay = p0y + ny * extW;
       const bx = p1x + nx * extW, by = p1y + ny * extW;
@@ -2280,29 +2289,63 @@ void main() {
       }
     }
 
-    function fillTriangle(x0, y0, x1, y1, x2, y2, color, alpha = 1) {
+    function fillTriangle(x0, y0, x1, y1, x2, y2, color, alpha = 1, tip = 1) {
       if (alpha <= 0.001 || contextLost) return;
       const [pr, pg, pb, pa] = premul(color, alpha);
       if (pa <= 0.001 && currentBlend !== 'add') return;
       ensureSpace(3);
       pushVert(x0, y0, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
       pushVert(x1, y1, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x2, y2, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
+      pushVert(x2, y2, 0, 0, pr * tip, pg * tip, pb * tip, pa * tip, 0, 0, 0, 0, currentClip, 0);
     }
 
     // Optional second color interpolates along a strip from edge 0–3 to edge 1–2.
-    function fillQuad(x0, y0, x1, y1, x2, y2, x3, y3, color, alpha = 1, endColor = null) {
-      if (alpha <= 0.001 || contextLost) return;
-      const start = premul(color, alpha), end = endColor ? premul(endColor, alpha) : start;
-      const [pr, pg, pb, pa] = start;
-      if (pa <= 0.001 && currentBlend !== 'add') return;
+    function fillQuad(x0, y0, x1, y1, x2, y2, x3, y3, color, alpha = 1, endColor = null, endAlpha = alpha, feather = 0) {
+      if (Math.max(alpha, endAlpha) <= .001 || contextLost) return;
+      const start = premul(color, alpha), end = premul(endColor || color, endAlpha);
+      const mode = feather ? 10 : 0;
       ensureSpace(6);
-      pushVert(x0, y0, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x1, y1, 0, 0, end[0], end[1], end[2], end[3], 0, 0, 0, 0, currentClip, 0);
-      pushVert(x3, y3, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x3, y3, 0, 0, pr, pg, pb, pa, 0, 0, 0, 0, currentClip, 0);
-      pushVert(x1, y1, 0, 0, end[0], end[1], end[2], end[3], 0, 0, 0, 0, currentClip, 0);
-      pushVert(x2, y2, 0, 0, end[0], end[1], end[2], end[3], 0, 0, 0, 0, currentClip, 0);
+      // Interpolate signed distance and width separately. Interpolating the
+      // ratio directly kinks the highlight along each tapered quad's diagonal.
+      const w0 = feather > 0 ? Math.hypot(x3 - x0, y3 - y0) : 1;
+      const w1 = feather > 0 ? Math.hypot(x2 - x1, y2 - y1) : 1;
+      function vertex(x, y, u, v, c) {
+        const width = u < 0 ? w0 : w1;
+        pushVert(x, y, u, v * width, c[0], c[1], c[2], c[3], mode, feather, width, 0, currentClip, 0);
+      }
+      vertex(x0, y0, -1, -1, start);
+      vertex(x1, y1, 1, -1, end);
+      vertex(x3, y3, -1, 1, start);
+      vertex(x3, y3, -1, 1, start);
+      vertex(x1, y1, 1, -1, end);
+      vertex(x2, y2, 1, 1, end);
+    }
+
+    // Cut adjacent strips on the same angle bisector. Both triangles use
+    // exactly the same edge and opacity, with no cap inside the stroke.
+    function strokeMaterialPath(path) {
+      let nx = 0, ny = 0, ax, ay, bx, by;
+      for (let i = 0; i < path.length; i++) {
+        const p = path[i], q = path[i + 1];
+        let mx = nx, my = ny;
+        if (q) {
+          const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+          nx = (p.y - q.y) / len;
+          ny = (q.x - p.x) / len;
+          // Limit the miter at sharp reversals.
+          const scale = 1 / Math.max(.5, 1 + mx * nx + my * ny);
+          mx = (mx + nx) * scale;
+          my = (my + ny) * scale;
+        }
+        const r = p.width * .74;
+        const cx = p.x + mx * r, cy = p.y + my * r;
+        const dx = p.x - mx * r, dy = p.y - my * r;
+        if (i) {
+          const prev = path[i - 1];
+          fillQuad(ax, ay, cx, cy, dx, dy, bx, by, prev.color, prev.alpha, p.color, p.alpha, .16);
+        }
+        ax = cx; ay = cy; bx = dx; by = dy;
+      }
     }
 
     function dispose(releaseContext = false) {
@@ -2378,6 +2421,23 @@ void main() {
       fillBandLinearX,
       fillTriangle,
       fillQuad,
+      materialBrush: {
+        strokePath: strokeMaterialPath,
+        strokeArc,
+        strokeLine(x, y, X, Y, color, width, alpha) {
+          strokeLine(x, y, X, Y, color, width * 1.35, alpha, true, 0, 0, 0, true);
+        },
+        fillCircle(x, y, r, color, alpha) {
+          fillQuad(x-r, y-r, x+r, y-r, x+r, y+r, x-r, y+r, color, alpha, null, alpha, -.22);
+        },
+        fillTriangle(x, y, X, Y, u, v, color, alpha) {
+          fillTriangle(x, y, X, Y, u, v, color, alpha, .3);
+        },
+        fillQuad(x, y, X, Y, u, v, U, V, color, alpha, endColor) {
+          fillQuad(x, y, X, Y, u, v, U, V, color, alpha, endColor, alpha, .22);
+        },
+        band: fillQuad
+      },
       pushRawVert,
       dispose
     };
