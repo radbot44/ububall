@@ -340,6 +340,12 @@ export default {
       } });
     }
     try {
+      if (/^\/api\/audio\/[a-f0-9]{64}$/.test(path) && request.method === 'GET') {
+        const object = await env.EDITION_ART?.get(path.slice('/api/'.length));
+        if (!object) return reply({ error: 'Audio unavailable.' }, 404);
+        return new Response(object.body, { headers: { ...cors, 'Content-Type': 'audio/wav',
+          'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public,max-age=31536000,immutable' } });
+      }
       if (/^\/api\/art\/[a-f0-9]{64}$/.test(path) && request.method === 'GET') {
         const object = await env.EDITION_ART?.get(path.slice('/api/art/'.length));
         if (!object) return reply({ error: 'Artwork unavailable.' }, 404);
@@ -596,9 +602,21 @@ export default {
       if (session.guest) return reply({ error: 'Sign in with Discord to use the mint.' }, 403);
       const config = configuration(env);
       const registry = env.MINT.get(env.MINT.idFromName(config.mint));
-      if (request.method === 'POST' && ['/api/redeem', '/api/admin', '/api/admin/art', '/api/edition-art'].includes(path)) {
+      if (request.method === 'POST' && ['/api/redeem', '/api/admin', '/api/admin/art', '/api/admin/audio', '/api/edition-art'].includes(path)) {
         const admin = path.startsWith('/api/admin');
         if (admin && !administrator(env, session.owner)) return reply({ error: 'Administrator access required.' }, 403);
+        if (path === '/api/admin/audio') {
+          if (!env.EDITION_ART) return reply({ error: 'Audio storage is not configured.' }, 503);
+          const length = Number(request.headers.get('Content-Length')), frames = (length - 44) / 4;
+          if (request.headers.get('Content-Type') !== 'audio/wav' || !Number.isInteger(frames) || frames < 1 || frames > editionData.maxFrames)
+            return reply({ error: 'Select up to 30 seconds of audio.' }, 400);
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          if (bytes.length !== length || !editionData.wavHeader(frames).every((b, i) => bytes[i] === b))
+            return reply({ error: 'Invalid audio format.' }, 400);
+          const hash = await editionData.hash(bytes);
+          await env.EDITION_ART.put('audio/' + hash, bytes, { httpMetadata: { contentType: 'audio/wav' } });
+          return reply({ hash });
+        }
         if (path === '/api/admin/art') {
           // The workbench decodes and re-encodes every input, stripping metadata.
           if (!env.EDITION_ART) return reply({ error: 'Artwork storage is not configured.' }, 503);

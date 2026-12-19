@@ -790,7 +790,7 @@
         fanfare.setAttribute('aria-pressed', String(playing));
         stateIcon.querySelector('use')?.setAttribute('href', playing ? '#icon-player-stop' : '#icon-player-play');
       };
-      heading.append(stateIcon, 'Fanfare');
+      heading.append(stateIcon, item.model.voice.clip ? 'Custom fanfare' : 'Fanfare');
       if (parsed.hasSignatureDrop) {
         const dropBadge = document.createElement('em');
         dropBadge.className = 'fanfare-drop-badge';
@@ -1457,6 +1457,8 @@
     current.model = original ? ubu.decode(ubu.fromCode(current.result.dna)) : current.special;
     $('edition-toggle').textContent = original ? 'Show edition' : 'Show original';
     $('ubunym').textContent = current.model.parts.fullName;
+    window.ubuAudio?.stop();
+    renderViewerVoice(current.model.voice);
     setViewerView(viewerView);
   };
   function display(text, result, openModal = false, { fromCollectionList = false, sourceSerial = null } = {}) {
@@ -1475,7 +1477,7 @@
       const { latest = 1, pin } = owned.artwork || {};
       const version = pin ?? latest;
       $('art-choice').hidden = latest < 2;
-      $('art-version').textContent = 'Artwork v' + version + ' of ' + latest + (pin ? ' · Pinned' : ' · Automatic');
+      $('art-version').textContent = 'Design v' + version + ' of ' + latest + (pin ? ' · Pinned' : ' · Automatic');
       $('art-older').disabled = version <= 1;
       $('art-newer').disabled = version >= latest;
       $('art-latest').disabled = !pin;
@@ -1506,6 +1508,7 @@
       raritySpan.dataset.tip = `${r.bits.toFixed(6)} bits`;
       raritySpan.textContent = (model.edition ? 'DNA rarity ' : 'Rarity ') + score(r.percentile) + ' / 100';
       parts.push(raritySpan);
+      if (model.edition) parts.push(' · Current appearance ' + score(rarity.appearanceRarity(model).percentile) + ' / 100');
     }
     if (serial) parts.push(' · ' + ubuList.serialLabel(serial));
     $('details').replaceChildren(...parts);
@@ -1785,6 +1788,7 @@
       barsWrap.append(buildBarStrip('B', parsed.effectiveAnswerNotes, parsed.notes.length));
     }
 
+    if (voice.clip) tags.prepend(makeTag('Custom fanfare', voice.clip.loop ? 'Loop during celebration' : 'Play once'));
     infoEl.append(tags, barsWrap);
   }
 

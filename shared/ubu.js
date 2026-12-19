@@ -252,7 +252,7 @@ function fromCode(text) {
   if (toCode(bytes) !== text) throw new Error('DNA has noncanonical padding bits.');
   return bytes;
 }
-const api = { decode, fromText, randomDNA, toCode, fromCode, mouthPath, eyePolygon, grade, curve, statMultiplier, ubunym, PALETTE, read };
+const api = { decode, fromText, randomDNA, toCode, fromCode, mouthPath, eyePolygon, grade, curve, statMultiplier, ubunym, PALETTE, read, TEXTURES: Object.freeze(TEXTURES), PARTS: Object.freeze(PARTS) };
 Object.freeze(api);
 if (typeof globalThis !== 'undefined') globalThis.ubu = api;
 if (typeof module === 'object' && module.exports) module.exports = api;

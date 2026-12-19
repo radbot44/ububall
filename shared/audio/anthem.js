@@ -141,6 +141,85 @@ function createFanfareChain(ctx, stageIndex = 0) {
   return { lead, pad, dry: percussion, panWidth: cfg.pan, tailSeconds: cfg.seconds + 0.15, silence: input.silence, disconnectAfter, disconnectAll };
 }
 
+// Decode once per active clip, including before offline video rendering.
+// Keep only a small recent set strongly referenced between matches.
+const clips = new Map(), ready = new WeakMap();
+async function prepareClip(clip) {
+  if (!clip || !globalThis.ubuEditions || !/^[a-f0-9]{64}$/.test(clip.hash)) return null;
+  if (ready.has(clip)) return ready.get(clip);
+  const key = clip.hash;
+  let task = clips.get(key);
+  if (!task) {
+    task = (async () => {
+      const response = await (globalThis.ubuPlatform?.fetch || fetch)('/api/audio/' + key);
+      if (!response.ok) return null;
+      const bytes = await response.arrayBuffer();
+      const E = globalThis.ubuEditions;
+      if (await E.hash(bytes) !== key) return null;
+      const header = E.wavHeader((bytes.byteLength - 44) / 4);
+      const data = new DataView(bytes);
+      if (!header.every((b, i) => b === data.getUint8(i))) return null;
+      const buffer = new AudioBuffer({ numberOfChannels: 2, sampleRate: E.sampleRate, length: (bytes.byteLength - 44) / 4 });
+      for (let c = 0; c < 2; c++) {
+        const channel = buffer.getChannelData(c);
+        for (let i = 0; i < channel.length; i++) channel[i] = data.getInt16(44 + 4 * i + c * 2, true) / 32768;
+      }
+      return buffer;
+    })().catch(() => null);
+    if (clips.size >= 8) clips.delete(clips.keys().next().value);
+    clips.set(key, task);
+  }
+  const buffer = await task;
+  if (buffer) ready.set(clip, buffer);
+  else if (clips.get(key) === task) clips.delete(key);
+  return buffer;
+}
+
+function playClip(voice, ctx, callback, options) {
+  const offline = isOfflineContext(ctx);
+  let source, gain, fallback, done = false;
+  function finish() {
+    if (done) return;
+    done = true;
+    source?.disconnect();
+    gain?.disconnect();
+    if (getActivePlayback() === handle) setActivePlayback(null);
+    if (!offline) callback?.(-1, null);
+  }
+  const handle = { stop() {
+    if (fallback) { fallback.stop(); return; }
+    if (done) return;
+    source?.stop(ctx.currentTime);
+    // Video export schedules the entire timeline before rendering any samples.
+    if (offline) {
+      done = true;
+      if (getActivePlayback() === handle) setActivePlayback(null);
+    } else finish();
+  } };
+  function start(buffer) {
+    if (done) return;
+    if (!buffer) {
+      if (getActivePlayback() === handle) setActivePlayback(null);
+      fallback = playFanfare({ ...voice, clip: null }, ctx, callback, offline ? { loop: false } : options);
+      return;
+    }
+    source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = Boolean(options.loop && voice.clip.loop);
+    gain = ctx.createGain();
+    const bus = contextBuses.get(ctx)?.musicGain;
+    gain.gain.value = .65 * (bus ? 1 : getMusicVolume());
+    source.connect(gain);
+    gain.connect(bus || ctx.destination);
+    source.onended = finish;
+    source.start(ctx.currentTime);
+  }
+  setActivePlayback(handle);
+  if (offline || ready.has(voice.clip)) start(ready.get(voice.clip));
+  else prepareClip(voice.clip).then(start);
+  return handle;
+}
+
 // Conservative fanfare-only trims for the brighter/layered voices. The shared voice and
 // collision synthesizer, DNA envelopes and instrument identities are unchanged.
 const FANFARE_LEVELS = [1, 1, 0.9, 0.9, 0.8, 0.9, 0.9, 1, 1, 1, 1, 0.85, 1, 0.8, 1, 0.9];
@@ -158,6 +237,7 @@ function playFanfare(voice, customCtx = null, onNoteCallback = null, options = {
   const ctx = customCtx || getAudioContext();
   if (!ctx) return { stop() {} };
 
+  if (voice?.clip) return playClip(voice, ctx, onNoteCallback, options);
   const parsed = parseVoiceInfo(voice);
   const master = createFanfareChain(ctx, parsed.acousticStageIndex);
   const secondsPerBeat = 60 / parsed.tempoBpm;
@@ -385,4 +465,4 @@ function playFanfare(voice, customCtx = null, onNoteCallback = null, options = {
   return handle;
 }
 
-module.exports = { scalePitches, chordFor, loopVariations, playFanfare };
+module.exports = { scalePitches, chordFor, loopVariations, prepareClip, playFanfare };

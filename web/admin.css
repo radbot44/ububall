@@ -76,7 +76,29 @@
 #studio #catalog, #issued, #history, #pick { max-height:20rem; overflow-y:auto; }
 #studio #wrapper-preview { display:block; width:min(100%,16rem); margin:1rem auto; border-radius:.75rem; }
 #studio #order li { padding:.4rem; overflow-wrap:anywhere; }
+#designer { border-top:1px solid var(--border); padding-top:1.2rem; }
+#designer > details, #gameplay { border:1px solid var(--border); padding:.9rem; border-radius:.8rem; }
+#designer summary { padding:.2rem 0; }
+#designer h3 { margin:1.2rem 0 .15rem; font-size:1rem; }
+#designer .line { gap:.45rem; font-size:.88rem; }
+#designer .line .game-select, #stats .line .game-select { width:auto; flex:1.3; margin:0; min-width:0; padding:.5rem; font-size:.84rem; }
+#designer .trait .trait-mode { width:4.6rem; font-size:.74rem; padding:.35rem; }
+#designer .trait-mode[data-mode=Locked] { color:var(--primary); }
+#designer .trait-mode[data-mode=Random] { color:#47c8de; }
+.color-row > span:before { content:""; display:inline-block; width:.92rem; height:.92rem; background:var(--swatch); border:1px solid var(--border); border-radius:50%; vertical-align:middle; margin-right:.45rem; }
+#designer .note-row { border:none; padding-bottom:.1rem; }
+#designer .note-row.playing { color:var(--primary); }
+#studio #allowed label { margin:.25rem 0; font-size:.82rem; }
+#studio #wave { width:100%; background:var(--background); border-radius:.65rem; margin:.5rem 0; }
+#studio #clip-volume { padding:0; }
+#material-preview { font-size:.85rem; overflow-wrap:anywhere; }
+#roll-stats > :last-child { grid-column:1/-1; }
+#studio #design aside { max-height:calc(100dvh - 3rem); overflow-y:auto; top:2.7rem; }
 @media(max-width:48rem) {
+  #studio #design aside { max-height:none; overflow:visible; }
+  #studio #allowed { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #designer .line.trait > span { flex-basis:100%; }
+  #designer .line.trait .game-select { flex-basis:55%; }
   #studio section { grid-template-columns:minmax(0,1fr); }
   #studio aside { position:static; }
   #studio .pair { grid-template-columns:1fr; }

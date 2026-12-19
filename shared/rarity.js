@@ -78,6 +78,9 @@
   }
 
   function scoreRarity(model) {
+    return appearanceRarity(model.originalModel || model);
+  }
+  function appearanceRarity(model) {
     const a = Object.values(model.attributes);
     const breakdown = {};
 
@@ -218,7 +221,7 @@
     });
   }
 
-  const api = Object.freeze({ scoreRarity, tailProbability, percentile, starterTeam, TABLE });
+  const api = Object.freeze({ scoreRarity, appearanceRarity, tailProbability, percentile, starterTeam, TABLE });
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.rarity = api;
 })(globalThis);

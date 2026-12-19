@@ -7,9 +7,10 @@
   const U = node ? require('./ubu.js') : root.ubu;
   const Rules = node ? require('./ububall-rules.js') : root.ububallRules;
   // Format 6 named its rules by match mode; format 7 carries the complete effective rules.
-  const LEGACY_FORMAT = 6, EDITION_FORMAT = 8, EXPRESSION_FORMAT = 9;
+  const LEGACY_FORMAT = 6, EDITION_FORMAT = 8, EXPRESSION_FORMAT = 9, DESIGN_FORMAT = 10;
   const editions = node ? require('./editions.js') : root.ubuEditions;
-  const formatOf = r => r.ubus.some(u => u.edition?.expressions) ? EXPRESSION_FORMAT
+  const formatOf = r => r.ubus.some(({ edition: e }) => e && (e.design || e.coat || e.clip)) ? DESIGN_FORMAT
+    : r.ubus.some(u => u.edition?.expressions) ? EXPRESSION_FORMAT
     : r.ubus.some(u => u.edition) ? EDITION_FORMAT : FORMAT;
   const FORMAT = 7, MAX_BYTES = 8 << 20, MAX_TEXT = 64 << 20, MAX_TURNS = 5000;
   // Automatically saved matches kept on this device; the oldest unpinned go first.
@@ -353,8 +354,8 @@
   // The replay in file order, or an error naming why it cannot be played.
   function canonical(r) {
     if (!object(r) || r.type !== 'ububall-replay') fail();
-    if ((r.format !== EXPRESSION_FORMAT && r.format !== EDITION_FORMAT && r.format !== FORMAT && r.format !== LEGACY_FORMAT) || r.physics !== P.VERSION) {
-      fail(r.format > EXPRESSION_FORMAT || r.physics > P.VERSION ? 'This replay is from a newer version of ububall.'
+    if ((r.format !== DESIGN_FORMAT && r.format !== EXPRESSION_FORMAT && r.format !== EDITION_FORMAT && r.format !== FORMAT && r.format !== LEGACY_FORMAT) || r.physics !== P.VERSION) {
+      fail(r.format > DESIGN_FORMAT || r.physics > P.VERSION ? 'This replay is from a newer version of ububall.'
         : 'This replay is from an older version of ububall and can no longer be played.');
     }
     const legacy = r.format === LEGACY_FORMAT;
@@ -373,10 +374,14 @@
     }
     const classic = !M.supersOn(rules);
     const ubus = r.ubus.map(u => {
-      const special = (r.format === EDITION_FORMAT || r.format === EXPRESSION_FORMAT) && !r.anonymous && u?.edition;
+      const special = (r.format === EDITION_FORMAT || r.format === EXPRESSION_FORMAT || r.format === DESIGN_FORMAT) && !r.anonymous && u?.edition;
       exact(u, special ? ['dna', 'super', 'edition'] : ['dna', 'super']);
-      if (special) exact(special, r.format === EXPRESSION_FORMAT && special.expressions
-        ? ['name', 'front', 'back', 'expressions'] : ['name', 'front', 'back']);
+      if (special) {
+        const keys = ['name', 'front', 'back'];
+        if (r.format >= EXPRESSION_FORMAT && special.expressions) keys.push('expressions');
+        if (r.format === DESIGN_FORMAT) for (const key of ['design', 'coat', 'clip']) if (special[key]) keys.push(key);
+        exact(special, keys);
+      }
       // Canonical unpadded base64url for 128 bytes: the last character ends in two zero padding bits.
       // Zeroing the 64-bit name seed zeroes bits 0..63 (10 'A' chars = 60 bits, plus top 4 bits of char 10 = [A-D]).
       if (typeof u.dna !== 'string' || !/^[A-Za-z0-9_-]{170}[AEIMQUYcgkosw048]$/.test(u.dna) ||
@@ -596,6 +601,6 @@
     out.events.sort((a, b) => a.tick - b.tick);
     return out;
   }
-  const api = { FORMAT, EDITION_FORMAT, EXPRESSION_FORMAT, formatOf, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, highlightTurns, highlightClip, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
+  const api = { FORMAT, EDITION_FORMAT, EXPRESSION_FORMAT, DESIGN_FORMAT, formatOf, LEGACY_FORMAT, KEEP, MAX_TITLE, ANONYMOUS, snapshot, restore, create, clip, roundRange, highlightTurns, highlightClip, anonymize, addTurn, timeline, canonical, write, read, stats, endOfTurn };
   if (node) module.exports = api; else root.ububallReplay = api;
 })(globalThis);

@@ -366,7 +366,7 @@
         image.alt = '';
         image.src = portraits[index];
         const front = fieldView.entries[index].model.edition?.front;
-        if (front) root.ubuEditions.artwork(front, 64).then(src => {
+        if (front) root.ubuRender.sprite(fieldView.entries[index].model, 64).then(src => {
           if (src) { image.src = src; image.style.borderRadius = '50%'; }
         });
         player.append(image, fieldView.entries[index].model.parts.fullName);
@@ -995,7 +995,7 @@
       try {
         entries = await replayStore.all();
         // Saved replays stay while this version can still play them: the same physics, in this format or the one before.
-        const stale = entries.filter(e => e.physics !== P.VERSION || (e.format !== ububallReplay.EXPRESSION_FORMAT && e.format !== ububallReplay.EDITION_FORMAT && e.format !== ububallReplay.FORMAT && e.format !== ububallReplay.LEGACY_FORMAT));
+        const stale = entries.filter(e => e.physics !== P.VERSION || (e.format !== ububallReplay.DESIGN_FORMAT && e.format !== ububallReplay.EXPRESSION_FORMAT && e.format !== ububallReplay.EDITION_FORMAT && e.format !== ububallReplay.FORMAT && e.format !== ububallReplay.LEGACY_FORMAT));
         if (stale.length) await Promise.all(stale.map(e => replayStore.remove(e.id)));
         entries = entries.filter(e => !stale.includes(e)).sort((a, b) => b.pinned - a.pinned || b.id - a.id);
       } catch {

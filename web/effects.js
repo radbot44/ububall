@@ -1873,7 +1873,7 @@
           id: 'goal-celebration',
           title: 'Goal Light Sweep, Scorer Spotlight, Fireworks & Fanfare',
           when: 'Ball crosses a goal line (`celebrate`, `drawGoalSweep`, `drawGoalCall`, `playFanfare`, `playFirework`).',
-          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, sweeping light band with subtle arena dim & radial scorer spotlight, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & portrait call.',
+          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, sweeping light band with subtle arena dim & radial scorer spotlight, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & portrait call. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
           soundLabel: 'Play goal fanfare',
           variants: GOAL_CALL_VARIANTS,
           duration: 4.5,

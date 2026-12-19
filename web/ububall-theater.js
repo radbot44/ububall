@@ -76,7 +76,7 @@
       playGuardHit: o => A.playGuardHit?.(into(o)),
       playIronSave: o => A.playIronSave?.(into(o)),
       playDribbleTouch: o => A.playDribbleTouch?.(into(o)),
-      playFanfare: (voice, _customCtx, onNote, o) => A.playFanfare?.(voice, ctx, onNote || null, { ...o, loop: false })
+      playFanfare: (voice, _customCtx, onNote, o) => A.playFanfare?.(voice, ctx, onNote || null, { ...o, loop: Boolean(voice?.clip && o?.loop) })
     };
   }
 
@@ -289,8 +289,7 @@
       const reuseLive = Array.isArray(liveEntries) && liveEntries.length === orderedUbus.length && orderedUbus.every((u, i) => {
         const entry = liveEntries[i], art = entry?.model?.edition;
         return entry?.dna === u.dna && (entry?.equippedSuper?.id ?? null) === (u.super ?? null) &&
-          art?.name === u.edition?.name && art?.front === u.edition?.front && art?.back === u.edition?.back &&
-          JSON.stringify(art?.expressions) === JSON.stringify(u.edition?.expressions);
+          JSON.stringify(art && root.ubuEditions.appearance(art)) === JSON.stringify(u.edition);
       });
       const entries = reuseLive ? liveEntries.map((entry, i) => {
         const base = entry.key ? entry : { ...entry, key: `replay-${i}`, label: 'Replay ubu' };
@@ -754,7 +753,7 @@
       view.slice(0, skaterCount).forEach((b, i) => {
         const entry = th?.entries?.[i], liveEntry = fieldView.entries?.[i];
         const sprite = pres?.impactArt?.(th || fieldView, th?.fx || getFieldEffects(), i)
-          || ((!th || !entry || (liveEntry?.dna === entry.dna && liveEntry?.model?.edition?.front === entry.model?.edition?.front)) ? skaters?.[i]?.firstChild : null);
+          || ((!th || !entry || (liveEntry?.dna === entry.dna && root.ubuEditions.spriteKey(liveEntry?.model) === root.ubuEditions.spriteKey(entry.model))) ? skaters?.[i]?.firstChild : null);
         const size = 2 * b.radius * scale;
         v.save();
         v.globalAlpha = b.carded ? .3 : b.superActive === 'ghost' ? .45 : 1;

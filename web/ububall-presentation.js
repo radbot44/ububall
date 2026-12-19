@@ -953,6 +953,7 @@
     const doc = container.ownerDocument || document;
     return entries.map(entry => {
       const node = doc.createElement('div'); node.className = 'skater';
+      if (entry.model.voice?.clip) root.ubuAudio?.prepareClip(entry.model.voice.clip);
       if (typeof ubuRender.sprite === 'function') {
         node.append(ubuRender.spriteImg(entry.model, 'ball-ubu', 256));
         if (entry.model.edition?.expressions) prepareImpactSheet(entry.model, ubuRender, doc)?.then(() => {
@@ -1447,7 +1448,7 @@
 
     function entrySpriteKey(entry) {
       if (!entry) return null;
-      if (entry.dna && (!entry.model || entry.model.dna !== null)) return 'dna:' + entry.dna + ':' + (entry.model?.edition?.front || '');
+      if (entry.dna && (!entry.model || entry.model.dna !== null)) return 'dna:' + entry.dna + ':' + (root.ubuEditions?.spriteKey(entry.model) || '');
       const m = entry.model;
       if (!m || typeof m !== 'object') return entry.key || null;
       if (modelObjIds) {
@@ -1501,6 +1502,7 @@
         if (!entry?.model) continue;
         getOrBakeEntrySprite(entry);
         tasks.push(prepareImpactSheet(entry.model, ubuRenderApi, doc));
+        if (entry.model.voice?.clip) tasks.push(root.ubuAudio?.prepareClip(entry.model.voice.clip));
         const rec = entrySpriteCache.get(entrySpriteKey(entry));
         if (rec?.promise && !rec.canvas) tasks.append ? tasks.append(rec.promise) : tasks.push(rec.promise);
       }

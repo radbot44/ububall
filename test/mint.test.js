@@ -16,6 +16,35 @@ const mintID = 'A'.repeat(22);
 const owner = '123456789012345678';
 const request = n => `request_${String(n).padStart(12, '0')}`;
 
+test('edition design constrains finished parts and distinct materials without touching identity, gameplay or reserve', () => {
+  const E = require('../shared/editions.js');
+  const template = ubu.toCode(new Uint8Array(128).fill(255));
+  const materials = { total: [3, 3], distinct: [2, 2], repeat: true,
+    allow: [0, 7], parts: [0, 'special', 'matte', 'auto', 'auto'] };
+  const design = { values: { 64: 2, 218: -1, 534: 1, 553: 3, 559: 3 }, materials };
+  const rule = E.rule({ mode: 'fixed', template, design });
+  for (let i = 0; i < 16; i++) {
+    const dna = ubu.fromCode(E.roll(rule)), model = ubu.decode(dna);
+    for (let bit = 0; bit < 1024; bit++) {
+      if (bit < 64 || (bit >= 374 && bit < 534) || bit >= 662) assert.equal(ubu.read(dna, bit, 1), 1);
+    }
+    const textures = ubu.PARTS.map(key => model.attributes[key].texture);
+    assert.equal(textures[0], ubu.TEXTURES[0]);
+    assert.ok(textures[1]);
+    assert.equal(textures[2], null);
+    assert.equal(textures.filter(Boolean).length, 3);
+    assert.deepEqual(new Set(textures.filter(Boolean)), new Set([ubu.TEXTURES[0], ubu.TEXTURES[7]]));
+    assert.equal(model.voice.notes[0].duration, 3);
+    assert.equal(model.voice.tempo, 3);
+  }
+  for (const changes of [{ repeat: false }, { allow: [7] }, { distinct: [3, 3] }, { total: [5, 5] }]) {
+    assert.throws(() => E.design({ ...design, materials: { ...materials, ...changes } }));
+  }
+  for (const bit of [0, 63, 373, 374, 494, 510, 533, 662, 1014, 1023]) {
+    assert.throws(() => E.rule({ mode: 'random', design: { values: { [bit]: 0 } } }), /cosmetic/);
+  }
+});
+
 test('edition allocation recovers both signatures, enforces shared supply and signs stat provenance', async t => {
   const f = await fixture(t), m = new Mint(f.open(), f.options);
   const E = require('../shared/editions.js'), S = require('../server/editions.js');
@@ -48,7 +77,9 @@ test('edition allocation recovers both signatures, enforces shared supply and si
   }
   await assert.rejects(E.verify(verified[1], { ...result.editions[1], stats: 'random' }, resolveKey));
   await assert.rejects(E.verify(verified[1], result.editions[0], resolveKey));
-  const update = { action: 'revise', id: items[0], base: 1, front: 'a'.repeat(64), back: null, expressions: { goal: 'b'.repeat(64) } };
+  const update = { action: 'revise', id: items[0], base: 1, front: 'a'.repeat(64), back: null, expressions: { goal: 'b'.repeat(64) },
+    design: { values: { 64: -1, 72: 0, 553: 3 } }, coat: { material: 7, angle: 180, intensity: 35 },
+    clip: { hash: 'c'.repeat(64), loop: true } };
   const storage = { head: async () => ({}) };
   await assert.rejects(S.admin(m, { ...update, name: 'Rename' }, storage), /Only artwork/);
   await assert.rejects(S.admin(m, { ...update, expressions: { goal: 'external' } }, storage));
@@ -60,6 +91,20 @@ test('edition allocation recovers both signatures, enforces shared supply and si
   const change = copy.artwork.revision;
   const art = await E.applyRevision(copy.edition, change, resolveKey);
   assert.deepEqual(art.expressions, update.expressions);
+  const original = ubu.decode(ubu.fromCode(verified[0].dna)), revised = E.decorate(original, art);
+  assert.equal(ubu.toCode(revised.dna), verified[0].dna);
+  assert.deepEqual(revised.stats, original.stats);
+  assert.deepEqual(revised.voice.clip, update.clip);
+  assert.equal(revised.voice.tempo, 3);
+  assert.equal(revised.attributes.background.texture, null);
+  assert.deepEqual(rarity.scoreRarity(revised), rarity.scoreRarity(original));
+  assert.notEqual(rarity.appearanceRarity(revised).bits, rarity.scoreRarity(original).bits);
+  const roster = S.attach(m, [{ serial }], true)[0].edition;
+  assert.deepEqual(E.visual(revised).edition, roster);
+  assert.ok(roster.design.values[64] >= 0);
+  assert.deepEqual(E.decorate(original, roster).attributes, revised.attributes);
+  await assert.rejects(E.applyRevision(copy.edition, { ...change, design: { values: { 553: 4 } } }, resolveKey));
+  await assert.rejects(E.applyRevision(copy.edition, { ...change, clip: { ...update.clip, loop: false } }, resolveKey));
   await assert.rejects(E.applyRevision(result.editions[1], change, resolveKey));
   await assert.rejects(E.applyRevision(copy.edition, { ...change, version: 4 }, resolveKey));
   await assert.rejects(E.applyRevision(copy.edition, { ...change, expressions: { goal: update.front } }, resolveKey));
@@ -84,9 +129,9 @@ test('edition allocation recovers both signatures, enforces shared supply and si
   const first = await S.admin(m, { action: 'artwork', id: fresh.id });
   assert.equal(first.current, 1);
   assert.deepEqual(first.expressions, update.expressions);
-  const original = await S.admin(m, { action: 'artwork', id: items[0], version: 1 });
-  assert.equal(original.front, null);
-  assert.equal(original.current, 2);
+  const firstVersion = await S.admin(m, { action: 'artwork', id: items[0], version: 1 });
+  assert.equal(firstVersion.front, null);
+  assert.equal(firstVersion.current, 2);
   const locked = await S.admin(m, { ...code, text: 'personal', target: owner });
   await assert.rejects(S.redeem(m, '999', { open: true, code: 'personal' }), /unavailable/);
   m.deleteAccount(owner);

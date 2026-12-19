@@ -4,6 +4,7 @@ import { createTestHarness } from 'wrangler';
 import { login, callback, activityLogin, session as activitySession, revocationKey } from '../server/auth.mjs';
 import file from '../shared/ubu-file.js';
 import ubu from '../shared/ubu.js';
+import editions from '../shared/editions.js';
 import rules from '../shared/ububall-rules.js';
 
 test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { timeout: 60000 }, async t => {
@@ -273,6 +274,15 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const upload = h => fetch('/api/admin/art', { method: 'POST', headers: { ...h, 'Content-Type': 'image/png' }, body: png });
     assert.equal((await upload(headers)).status, 403);
     const { hash } = await (await upload(as(admin))).json();
+    const wav = Buffer.concat([editions.wavHeader(320), Buffer.alloc(1280)]);
+    const audio = (h, body = wav) => fetch('/api/admin/audio', {
+      method: 'POST', headers: { ...h, 'Content-Type': 'audio/wav' }, body
+    });
+    assert.equal((await audio(as(other))).status, 403);
+    assert.equal((await audio(as(admin), Buffer.alloc(wav.length))).status, 400);
+    const clip = { hash: (await (await audio(as(admin))).json()).hash, loop: false };
+    assert.equal(clip.hash, await editions.hash(wav));
+    assert.deepEqual(Buffer.from(await (await fetch('/api/audio/' + clip.hash)).arrayBuffer()), wav);
     assert.deepEqual(Buffer.from(await (await fetch('/api/art/' + hash)).arrayBuffer()), png);
     const { id } = await (await call({ action: 'edition', name: 'Frost', rule: { mode: 'random' }, supply: null, front: hash, back: null })).json();
     const { id: release } = await (await call({ action: 'pack', name: 'Snow', items: [id], wrapper: hash, cap: null, repeat: false })).json();
@@ -292,7 +302,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const opponent = winner === admin ? other : admin;
     const serial = list.ubus[0].serial;
     const choose = (player, version) => call({ serial, version }, as(player), '/api/edition-art');
-    const update = { action: 'revise', id, base: 1, front: hash, back: hash, expressions: { shoot: hash } };
+    const update = { action: 'revise', id, base: 1, front: hash, back: hash, expressions: { shoot: hash }, clip };
     assert.equal((await call(update, headers)).status, 403);
     assert.equal((await call(update)).status, 200);
     assert.equal((await choose(opponent, 1)).status, 400);
@@ -319,7 +329,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
       t.after(() => webSocket.close());
     }
     const view = await state();
-    assert.deepEqual(view.rosters[0][0].edition, { name: 'Frost', front: hash, back: hash, expressions: { shoot: hash } });
+    assert.deepEqual(view.rosters[0][0].edition, { name: 'Frost', front: hash, back: hash, expressions: { shoot: hash }, clip });
     assert.equal(view.rosters[0][0].serial, undefined);
   });
 

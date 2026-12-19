@@ -6,6 +6,9 @@
   <link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/admin.css">
   <script defer src="/game-ui.js"></script><script defer src="/ubu.js"></script>
   <script defer src="/ability.js"></script><script defer src="/editions.js"></script>
+  <script defer src="/ubu-file.js"></script><script defer src="/ubu-list.js"></script>
+  <script defer src="/rarity.js"></script><script defer src="/ubu-audio.js"></script>
+  <script defer src="/ububall-physics.js"></script><script defer src="/admin-designer.js"></script><script defer src="/admin-audio.js"></script>
   <script defer src="/ubu-render.js"></script><script defer src="/admin-art.js"></script><script defer src="/admin.js"></script>
 </head>
 <body>
@@ -18,9 +21,9 @@
     <article>
       <div id="revision" hidden>
         <small id="revision-label"></small><h2 id="revision-name"></h2>
-        <div class="row"><select id="revision-list" aria-label="Artwork history"></select><button class="quiet" id="revision-load">Load version</button></div>
-        <p>Publishing updates all copies following the latest artwork. Pinned copies and saved replays keep their images.</p>
-        <div class="row"><button class="quiet" id="revision-cancel">Back to draft</button><button class="primary" id="revision-save">Publish artwork</button></div>
+        <div class="row"><select id="revision-list" aria-label="Version history"></select><button class="quiet" id="revision-load">Load version</button></div>
+        <p>Publishing updates all copies following the latest version. Pinned copies and saved replays keep their designs and audio.</p>
+        <div class="row"><button class="quiet" id="revision-cancel">Back to draft</button><button class="primary" id="revision-save">Publish revision</button></div>
       </div>
       <div id="identity">
       <h2>Design a character</h2>
@@ -51,20 +54,81 @@
         <label>DNA template<textarea id="dna" rows="4" spellcheck="false"></textarea></label>
         <p>Paste DNA from the <a href="/demo.html" target="_blank" rel="noopener">trait designer</a> or edit a roll here.</p>
         <button id="fresh" class="quiet">Roll new template</button>
-        <details><summary>Edit visual and sound traits</summary><div id="traits"></div></details>
+        <button id="copy-template" class="quiet">Copy template DNA</button>
       </div>
-      <div id="stats" hidden></div>
+      <details id="gameplay"><summary>Stats, supers and personality</summary>
+        <p id="stat-help"></p><div id="stats"></div><p id="mastery"></p>
+      </details>
+      </div>
+      <div id="designer">
+        <h2>Appearance &amp; sound</h2>
+        <p id="trait-help">Auto follows the DNA template or the normal roll. Edit a field to lock it. Click its mode to cycle through Locked, Random per copy and Auto.</p>
+        <div class="row"><button id="lock-look" class="quiet">Lock preview</button><button id="clear-look" class="quiet">Reset traits</button></div>
+        <details id="materials"><summary>Colors &amp; materials</summary>
+          <p>Change a color or angle to lock it. Material counts apply to the five DNA parts, including the parts underneath custom art.</p>
+          <div id="parts"></div>
+          <label><input type="checkbox" id="use-counts"> Apply material rules</label>
+          <p>Set both limits to the same number for an exact count. For three finished parts using two materials, allow repeats.</p>
+          <div id="finish-rules">
+            <div class="line"><span>Finished parts</span><input type="number" min="0" max="5" id="total-min" aria-label="Minimum finished parts"> to <input type="number" min="0" max="5" id="total-max" aria-label="Maximum finished parts"></div>
+            <div class="line"><span>Distinct materials</span><input type="number" min="0" max="5" id="distinct-min" aria-label="Minimum distinct materials"> to <input type="number" min="0" max="5" id="distinct-max" aria-label="Maximum distinct materials"></div>
+            <label><input type="checkbox" id="repeat-material"> Allow the same material on multiple parts</label>
+            <details><summary>Allowed materials</summary><div class="row"><button id="allow-all" class="quiet">All</button><button id="allow-none" class="quiet">None</button></div><div id="allowed" class="pair"></div></details>
+          </div>
+        </details>
+        <details id="finish"><summary>Image overlay</summary>
+          <p>Apply one finish to uploaded fronts, backs and expressions. Transparent areas stay clear. This effect is separate from DNA and rink trails.</p>
+          <select id="coat-material" aria-label="Overlay material"></select>
+          <div class="line"><span>Intensity (%)</span><input id="coat-intensity" type="number" min="0" max="100" aria-label="Overlay intensity"></div>
+          <div class="line"><span>Angle (°)</span><input id="coat-angle" type="number" min="0" max="359" aria-label="Overlay angle"></div>
+        </details>
+        <details><summary>Eyes &amp; eyelids</summary><div id="eyes"></div></details>
+        <details><summary>Mouth &amp; corners</summary><div id="mouth"></div></details>
+        <details id="composer"><summary>Voice &amp; fanfare composer</summary>
+          <div class="row"><button id="tone" class="quiet">Play voice</button><button id="listen" class="quiet">Play song</button><label><input id="song-loop" type="checkbox"> Loop</label><button class="quiet" id="stop-song">Stop</button></div>
+          <div id="voice-fields"></div>
+          <details open><summary>Bar A · Call</summary><div id="bar-a"></div></details>
+          <details open><summary>Bar B · Answer</summary><div id="bar-b"></div></details>
+          <p>The phrase form shapes how the answer plays and selects the signature drop.</p>
+          <details><summary>Backing &amp; effects</summary><div id="band"></div></details>
+          <label>Copy sound from DNA<textarea id="sound-dna" rows="2" placeholder="Paste an Ubu’s DNA or choose its .ubu file"></textarea></label>
+          <div class="row"><button id="import-sound" class="quiet">Copy voice &amp; song</button><button id="pick-sound" class="quiet">Choose .ubu</button><input id="sound-file" type="file" accept=".ubu" hidden></div>
+        </details>
+        <details id="audio-panel"><summary>Custom goal audio</summary>
+          <p>Use a recording instead of the composed song. The song stays available as a fallback. Uploaded clips are public.</p>
+          <input type="file" accept="audio/*" hidden id="audio-file">
+          <div class="row"><button id="pick-audio" class="quiet">Choose audio</button><button class="quiet" id="edit-audio" hidden>Edit clip</button><button class="quiet" id="remove-audio" hidden>Remove</button></div>
+          <p id="audio-status" role="status"></p>
+          <div id="audio-edit" hidden>
+            <canvas id="wave" width="880" height="152" aria-label="Audio waveform and selected interval"></canvas>
+            <div class="pair">
+              <label>Start (seconds)<input type="number" min="0" step="any" id="clip-start"></label>
+              <label>End (seconds)<input type="number" min="0" step="any" id="clip-end"></label>
+              <label>Fade in (seconds)<input type="number" min="0" step="any" id="fade-in"></label>
+              <label>Fade out (seconds)<input type="number" min="0" step="any" id="fade-out"></label>
+            </div>
+            <label>Volume <output id="volume-display"></output><input id="clip-volume" type="range" min="0" max="200" value="100"></label>
+            <p id="selection"></p>
+            <div class="row"><button class="quiet" id="hear-cut">Preview cut</button><button class="primary" id="upload-audio">Apply &amp; upload</button><button class="quiet" id="cancel-audio">Cancel</button></div>
+          </div>
+          <label><input type="checkbox" id="clip-loop"> Loop during the celebration</label>
+          <div class="row"><button id="play-upload" class="quiet" hidden>Play upload</button><button id="stop-audio" class="quiet">Stop</button></div>
+        </details>
+      </div>
+      <div id="publish-actions">
       <div class="row"><button id="draft" class="quiet">Save draft</button><button id="publish" class="primary">Publish character</button></div>
       </div>
     </article>
     <aside>
       <article><small id="kind"></small><h2 id="preview-name"></h2>
         <div id="portraits"></div>
+        <div id="rarity-preview"></div><p id="material-preview"></p>
+        <div class="row"><button id="sample" class="quiet">Preview another</button><button class="quiet" id="show-base">Hide images</button><button class="quiet" id="copy-preview">Copy preview DNA</button></div>
         <div class="row"><select id="test-face" aria-label="Reaction"></select><button class="quiet" id="test-play">Play reaction</button></div>
         <p id="test-note" aria-live="polite"></p>
         <div id="sample-info"><strong id="scores"></strong>
         <p id="warnings"></p><div id="roll-stats"></div>
-        <div class="row"><button id="sample" class="quiet">Preview another</button><button id="keep" class="quiet">Use as fixed DNA</button></div>
+        <div class="row"><button id="keep" class="quiet">Use as fixed DNA</button></div>
         </div>
       </article>
       <article id="published"><h2>Published characters</h2><div id="catalog"></div></article>
@@ -87,6 +151,7 @@
     <article>
       <h2>Distribute a pack</h2>
       <div>Pack<select id="release-select" aria-label="Pack"></select></div>
+      <button class="quiet" id="download-wrapper" hidden>Download wrapper PNG</button>
       <p id="claims-left"></p>
       <label>Custom code<input id="code" maxlength="128" autocomplete="off" placeholder="Leave blank to generate codes"></label>
       <label><input id="sensitive" type="checkbox"> Case-sensitive</label>

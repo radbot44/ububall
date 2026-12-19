@@ -47,6 +47,7 @@ function generated() {
 async function validateArt(art, data) {
   const fields = validate(() => E.artworkFields(data));
   const keys = [fields.front, fields.back, ...Object.values(fields.expressions || {})].filter(Boolean).flatMap(side => side.split('.'));
+  if (fields.clip) keys.push('audio/' + fields.clip.hash);
   const unique = [...new Set(keys)];
   for (let i = 0; i < unique.length; i += 5) {
     const objects = await Promise.all(unique.slice(i, i + 5).map(key => art?.head(key)));
@@ -89,7 +90,7 @@ async function admin(m, d, art) {
     return { current, version, ...E.artworkFields(signed ? JSON.parse(signed) : row.spec) };
   }
   if (d.action === 'revise') {
-    requireThat(Object.keys(d).every(k => ['action', 'id', 'base', 'front', 'back', 'expressions'].includes(k)), 'Only artwork can change.');
+    requireThat(Object.keys(d).every(k => ['action', 'id', 'base', 'front', 'back', 'expressions', 'design', 'coat', 'clip'].includes(k)), 'Only artwork and sound can change.');
     const row = getSpec(m, 'editions', d.id);
     const fields = await validateArt(art, d);
     requireThat(Number.isSafeInteger(d.base) && d.base > 0);
@@ -123,7 +124,7 @@ async function admin(m, d, art) {
     requireThat(prepared, 'No matching roll. Check the Ability and trait ranges.');
     const key = id(), text = JSON.stringify(spec);
     const definition = await E.hash(text);
-    const signed = fields.expressions && await signedArt(m, key, definition, 1, fields);
+    const signed = (fields.expressions || fields.clip || fields.coat || fields.design) && await signedArt(m, key, definition, 1, fields);
     m.transaction(() => {
       m.exec('INSERT INTO editions(id,spec,digest,prepared) VALUES(?,?,?,?)', key, text, definition, prepared);
       if (signed) m.exec('INSERT INTO edition_art VALUES(?,?,?)', key, 1, signed);

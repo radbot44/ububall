@@ -2,7 +2,7 @@
 
 // One local editor for both disc faces and the pack wrapper. Keep the selected
 // File and crop per slot for re-editing, and decode only the currently open one.
-function createArtworkEditor({ upload, change }) {
+function createArtworkEditor({ upload, change, bindDownload }) {
   const $ = id => document.getElementById(id);
   const dialog = $('crop'), canvas = $('crop-view'), slider = $('zoom'), status = $('crop-status');
   const pixels = $('crop-pixels');
@@ -24,6 +24,8 @@ function createArtworkEditor({ upload, change }) {
     };
     const choose = button('Choose image', () => picker.click());
     const edit = button('Edit crop', () => open(slot, slot.source, slot.crop));
+    const download = button('Download PNG', null);
+    bindDownload(download, key);
     const remove = button('Remove', () => {
       slot.source = slot.crop = null;
       show(null);
@@ -35,7 +37,7 @@ function createArtworkEditor({ upload, change }) {
       slot.name = name;
       choose.textContent = name ? 'Replace' : 'Choose image';
       edit.hidden = !slot.source;
-      remove.hidden = !name;
+      download.hidden = remove.hidden = !name;
       thumb.hidden = !src;
       if (src) thumb.src = src;
       else thumb.removeAttribute('src');
