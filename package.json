@@ -29,7 +29,9 @@
   },
   "devDependencies": {
     "@discord/embedded-app-sdk": "2.5.0",
+    "@liquid-js/qrcode-generator": "1.1.10",
     "esbuild": "0.28.2",
+    "fflate": "0.8.4",
     "wrangler": "4.152.0"
   }
 }

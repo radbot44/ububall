@@ -1,5 +1,7 @@
 'use strict';
 const E = require('../shared/editions.js');
+const prints = require('./pack-releases.js');
+const { ubunym } = require('../shared/ubu/uburithm.js');
 const now = () => Math.floor(Date.now() / 1000);
 const id = () => crypto.randomUUID();
 const discord = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
@@ -10,6 +12,7 @@ function validate(fn) {
   try { return fn(); } catch (e) { throw new Problem(e.message); }
 }
 function init(m) {
+  prints.init(m);
   m.exec('CREATE TABLE IF NOT EXISTS editions (id TEXT PRIMARY KEY, spec TEXT NOT NULL, digest TEXT NOT NULL, minted INTEGER NOT NULL DEFAULT 0, prepared TEXT) STRICT');
   m.exec('CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, spec TEXT NOT NULL, opened INTEGER NOT NULL DEFAULT 0) STRICT');
   m.exec(`CREATE TABLE IF NOT EXISTS edition_codes (
@@ -41,8 +44,9 @@ function codeText(text) {
 }
 const digest = (m, text) => E.hash(m.mint + '\n' + text);
 function generated() {
-  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return 'UBU-' + Array.from(crypto.getRandomValues(new Uint8Array(20)), n => abc[n & 31]).join('').match(/.{5}/g).join('-');
+  // Only the six-letter core, without the optional surrounding words.
+  const seeds = crypto.getRandomValues(new BigUint64Array(3));
+  return Array.from(seeds, seed => ubunym(seed).nomen.toLowerCase()).join('-');
 }
 async function validateArt(art, data) {
   const fields = validate(() => E.artworkFields(data));
@@ -75,11 +79,44 @@ function chooseArt(m, owner, { serial, version }) {
     return { ok: true };
   });
 }
-async function admin(m, d, art) {
+async function admin(m, d, art, secret) {
+  if (d.action === 'recover') {
+    requireThat(uuid(d.release) && uuid(d.id));
+    return prints.recover(secret, m, d.release, d.id, requireThat);
+  }
+  if (d.action === 'restore-print') {
+    const release = getSpec(m, 'releases', d.release);
+    return m.transaction(() => {
+      const current = prints.version(m,release).version;
+      requireThat(d.base === current, 'Design changed. Reopen the latest version.');
+      requireThat(Number.isSafeInteger(d.version) && d.version >= 1 && d.version < current, 'Select an earlier version.');
+      const previous = prints.version(m, release, d.version);
+      prints.save(m, release.id, current+1, JSON.stringify(previous.print), previous.poster || '');
+      return { version: current+1 };
+    });
+  }
+  if (d.action === 'print' || d.action === 'revise-print') {
+    const release = getSpec(m, 'releases', d.release);
+    const current = prints.version(m, release).version;
+    if (d.action === 'print') {
+      requireThat(d.version == null || Number.isSafeInteger(d.version) && d.version >= 1 && d.version <= current);
+      return { current, ...prints.version(m, release, d.version) };
+    }
+    requireThat(Object.keys(d).every(k => ['action','release','base','print','poster'].includes(k)), 'Only the pack design can change.');
+    const settings = await prints.prepare(art,d,requireThat);
+    return m.transaction(() => {
+      requireThat(d.base === current && prints.version(m, release).version === current, 'Design changed. Reopen the latest version.');
+      prints.save(m, release.id, current + 1, settings, d.poster);
+      return { version: current + 1 };
+    });
+  }
   if (d.action === 'list') {
     return {
+      recovery: prints.configured(secret),
       editions: m.exec('SELECT id,spec,minted FROM editions ORDER BY rowid DESC').map(r => ({ ...r, spec: JSON.parse(r.spec) })),
-      releases: m.exec('SELECT id,spec,opened FROM releases ORDER BY rowid DESC').map(r => ({ ...r, spec: JSON.parse(r.spec) }))
+      releases: m.exec(`SELECT r.id,r.spec,r.opened,p.poster,COALESCE(p.version,1) version FROM releases r
+        LEFT JOIN release_prints p ON p.release=r.id AND p.version=(SELECT MAX(version) FROM release_prints WHERE release=r.id)
+        ORDER BY r.rowid DESC`).map(r => ({ ...r, spec: JSON.parse(r.spec) }))
     };
   }
   if (d.action === 'artwork') {
@@ -104,7 +141,7 @@ async function admin(m, d, art) {
   }
   if (d.action === 'history') {
     requireThat(uuid(d.release) && Number.isSafeInteger(d.offset) && d.offset >= 0);
-    const codes = m.exec('SELECT id,cap,uses,target,expires,disabled,sensitive FROM edition_codes WHERE release=? ORDER BY rowid DESC LIMIT 100 OFFSET ?', d.release, d.offset);
+    const codes = m.exec('SELECT id,cap,uses,target,expires,disabled,sensitive,EXISTS(SELECT 1 FROM edition_recovery r WHERE r.id=c.id) recoverable FROM edition_codes c WHERE release=? ORDER BY rowid DESC LIMIT 100 OFFSET ?', d.release, d.offset);
     const claims = m.exec('SELECT code,owner,claimed,pack FROM edition_claims WHERE release=? ORDER BY rowid DESC LIMIT 100 OFFSET ?', d.release, d.offset);
     for (const claim of claims) {
       claim.numbers = m.exec('SELECT edition,number FROM edition_copies WHERE pack=? ORDER BY rowid', claim.pack);
@@ -137,8 +174,15 @@ async function admin(m, d, art) {
     for (const item of d.items) getSpec(m, 'editions', item);
     const spec = validate(() => ({ name: E.name(d.name), wrapper: E.image(d.wrapper), items: d.items, cap: E.limit(d.cap), repeat: d.repeat }));
     if (spec.wrapper) requireThat(await art?.head(spec.wrapper), 'Upload the wrapper first.');
+    spec.preview = d.preview ?? false;
+    spec.social = d.social ?? 'generic';
+    requireThat(typeof spec.preview === 'boolean' && ['generic','pack','mystery'].includes(spec.social));
+    const settings = d.print ? await prints.prepare(art,d,requireThat) : null;
     const key = id();
-    m.exec('INSERT INTO releases(id,spec) VALUES(?,?)', key, JSON.stringify(spec));
+    m.transaction(() => {
+      m.exec('INSERT INTO releases(id,spec) VALUES(?,?)', key, JSON.stringify(spec));
+      if (settings) prints.save(m,key,1,settings,d.poster);
+    });
     return { id: key };
   }
   requireThat(d.action === 'codes');
@@ -147,10 +191,13 @@ async function admin(m, d, art) {
   requireThat((d.target === null || discord(d.target)) && (d.expires === null || (Number.isSafeInteger(d.expires) && d.expires > now())) &&
     typeof d.sensitive === 'boolean' && Number.isInteger(d.count) && d.count > 0 && d.count <= 100 && (!d.text || d.count === 1),
     'Check code count, Discord ID and expiry.');
+  requireThat(d.recover == null || typeof d.recover === 'boolean');
+  requireThat(!d.recover || prints.configured(secret), 'Set up a code recovery key before enabling recovery.');
   const codes = await Promise.all(Array.from({ length: d.count }, async () => {
     const text = d.text ? codeText(d.text) : generated();
     const folded = await digest(m, text.toLowerCase());
-    return { id: id(), text, folded, hash: d.sensitive ? await digest(m, text) : folded };
+    const key = id(), sealed = d.recover ? await prints.seal(secret,m,d.release,key,text) : null;
+    return { id: key, sealed, text, folded, hash: d.sensitive ? await digest(m, text) : folded };
   }));
   m.transaction(() => {
     for (const code of codes) {
@@ -158,17 +205,32 @@ async function admin(m, d, art) {
         'That code already exists or overlaps another code.');
       m.exec('INSERT INTO edition_codes(id,release,digest,folded,sensitive,cap,target,expires) VALUES(?,?,?,?,?,?,?,?)',
         code.id, d.release, code.hash, code.folded, +d.sensitive, cap, d.target, d.expires);
+      if (code.sealed) m.exec('INSERT INTO edition_recovery VALUES(?,?)',code.id,code.sealed);
     }
   });
   return { codes: codes.map(({ id, text }) => ({ id, text })) };
 }
 
+async function lookup(m, text) {
+  const [exact, folded] = await Promise.all([digest(m, text), digest(m, text.toLowerCase())]);
+  return () => one(m, 'SELECT * FROM edition_codes WHERE (digest=? AND sensitive=1) OR (digest=? AND sensitive=0)', exact, folded);
+}
+// Anonymous scans can only read the published preview, never claim, reserve or inspect a lineup.
+async function landing(m, input) {
+  const find = await lookup(m, codeText(input));
+  const c = find();
+  if (!c || c.disabled || (c.expires && c.expires <= now()) || (c.cap && c.uses >= c.cap)) return null;
+  const r = getSpec(m, 'releases', c.release), s = r.spec;
+  if (!s.preview && s.social !== 'pack' && s.social !== 'mystery') return null;
+  if (s.cap && r.opened >= s.cap) return null;
+  return { preview: !!s.preview, social: s.social, name: s.name, count: s.items.length, poster: prints.version(m, r).poster };
+}
+
 async function redeem(m, owner, input) {
   requireThat(discord(owner) && typeof input.open === 'boolean');
-  const text = codeText(input.code);
-  const [exact, folded] = await Promise.all([digest(m, text), digest(m, text.toLowerCase())]);
+  const find = await lookup(m, codeText(input.code));
   const result = m.transaction(() => {
-    const code = one(m, 'SELECT * FROM edition_codes WHERE (digest=? AND sensitive=1) OR (digest=? AND sensitive=0)', exact, folded);
+    const code = find();
     requireThat(code && (!code.target || code.target === owner), 'Code unavailable.');
     const request = 'edition:' + code.id;
     const rows = () => m.exec('SELECT * FROM issued WHERE owner=? AND request=? ORDER BY quintile', owner, request);
@@ -177,12 +239,15 @@ async function redeem(m, owner, input) {
       return { records: rows() };
     }
     requireThat(!code.disabled && (!code.expires || code.expires > now()) && (!code.cap || code.uses < code.cap), 'Code unavailable.');
-    const { spec, opened } = getSpec(m, 'releases', code.release);
+    const release = getSpec(m, 'releases', code.release);
+    const { spec, opened } = release;
     requireThat(!spec.cap || opened < spec.cap, 'Pack sold out.');
     requireThat(spec.repeat || !one(m, 'SELECT 1 FROM edition_claims WHERE owner=? AND release=?', owner, code.release), 'You already opened this pack.');
     const items = spec.items.map(key => getSpec(m, 'editions', key));
     requireThat(items.every(r => !r.spec.supply || r.minted < r.spec.supply), 'Edition fully claimed.');
-    if (!input.open) return { name: spec.name, wrapper: spec.wrapper, count: items.length };
+    const design = prints.version(m, release);
+    if (!input.open) return { name: spec.name, wrapper: spec.wrapper, count: items.length, ...design };
+    requireThat(input.version === undefined || input.version === design.version, 'Pack design changed. Check the code again.');
     const state = m.state(), pack = id(), time = now();
     requireThat(state.next_serial + items.length - 1 <= 999999999999, 'Serial range exhausted.');
     m.exec('INSERT INTO edition_claims VALUES(?,?,?,?,?)', code.id, code.release, owner, pack, time);
@@ -228,4 +293,4 @@ function attach(m, rows, publicOnly = false) {
     return { ...row, edition, artwork: { latest: record.latest || 1, pin: record.pin, revision } };
   });
 }
-module.exports = { init, admin, redeem, attach, chooseArt, Problem };
+module.exports = { init, admin, landing, redeem, attach, chooseArt, Problem };

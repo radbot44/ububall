@@ -5,6 +5,7 @@ import { login, callback, activityLogin, session as activitySession, revocationK
 import file from '../shared/ubu-file.js';
 import ubu from '../shared/ubu.js';
 import editions from '../shared/editions.js';
+import designs from '../shared/pack-design.js';
 import rules from '../shared/ububall-rules.js';
 
 test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { timeout: 60000 }, async t => {
@@ -20,7 +21,8 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
   const server = createTestHarness({ workers: [{ configPath: './wrangler.jsonc', vars: {
     UBU_ADMIN_IDS: '987001,987002', ORIGIN: env.ORIGIN, LEGACY_ORIGIN: env.LEGACY_ORIGIN, MINT_ID: env.MINT_ID, MINT_KEY_ID: env.MINT_KEY_ID, MINT_PUBLIC_KEYS: env.MINT_PUBLIC_KEYS,
     DISCORD_CLIENT_ID: env.DISCORD_CLIENT_ID, BATCH_SIZE: env.BATCH_SIZE, LIFETIME_MINT_LIMIT: env.LIFETIME_MINT_LIMIT
-  }, secrets: { SESSION_SECRET: env.SESSION_SECRET, MINT_PRIVATE_KEYS: env.MINT_PRIVATE_KEYS, DISCORD_CLIENT_SECRET: env.DISCORD_CLIENT_SECRET,
+  }, secrets: { PACK_RECOVERY_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64'),
+    SESSION_SECRET: env.SESSION_SECRET, MINT_PRIVATE_KEYS: env.MINT_PRIVATE_KEYS, DISCORD_CLIENT_SECRET: env.DISCORD_CLIENT_SECRET,
     DISCORD_ACTIVITY_BOT_TOKEN: env.DISCORD_ACTIVITY_BOT_TOKEN } }] });
   t.after(() => server.close());
   await server.listen();
@@ -285,11 +287,46 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.deepEqual(Buffer.from(await (await fetch('/api/audio/' + clip.hash)).arrayBuffer()), wav);
     assert.deepEqual(Buffer.from(await (await fetch('/api/art/' + hash)).arrayBuffer()), png);
     const { id } = await (await call({ action: 'edition', name: 'Frost', rule: { mode: 'random' }, supply: null, front: hash, back: null })).json();
-    const { id: release } = await (await call({ action: 'pack', name: 'Snow', items: [id], wrapper: hash, cap: null, repeat: false })).json();
+    const print = { ...designs.defaults(), layers: [{ ...designs.layer('image'), image: hash }] };
+    const pack = { action: 'pack', name: 'Snow', items: [id], wrapper: null, cap: null, repeat: false,
+      print, poster: hash, preview: true, social: 'pack' };
+    const { id: release } = await (await call(pack)).json();
     const spec = { action: 'codes', release, count: 1, cap: 1, target: null, expires: null, sensitive: false };
     const issueCode = async () => (await (await call(spec)).json()).codes[0].text;
-    const code = await issueCode();
-    const claim = (s, text = code) => call({ code: text.toLowerCase(), open: true }, as(s), '/api/redeem');
+    const [issued] = (await (await call({ ...spec, recover: true })).json()).codes;
+    const code = issued.text;
+    assert.match(code, /^[a-z]{6}(-[a-z]{6}){2}$/);
+    const recover = { action: 'recover', release, id: issued.id };
+    assert.equal((await call(recover, as(other))).status, 403);
+    assert.deepEqual(await (await call(recover)).json(), issued);
+    const publicPage = await fetch('/redeem/' + code);
+    assert.equal(publicPage.headers.get('Referrer-Policy'), 'no-referrer');
+    assert.match(publicPage.headers.get('Cache-Control'), /no-store/);
+    const html = await publicPage.text();
+    assert.ok(html.includes('Snow') && html.includes(hash) && !html.includes(code) && !html.includes(id));
+    const revision = { action: 'revise-print', release, base: 1, print: { ...print, shape: 'egg' }, poster: hash };
+    assert.equal((await call({ ...revision, items: [] })).status, 400);
+    assert.equal((await call({ ...revision, print: { ...print, audio: 'outside' } })).status, 400);
+    assert.equal((await call(revision)).status, 200);
+    assert.equal((await call(revision)).status, 400);
+    assert.deepEqual((await (await call({ action:'print',release,version:1 })).json()).print, print);
+    const preview = await (await call({ code, open:false }, as(other), '/api/redeem')).json();
+    assert.equal(preview.version,2);
+    assert.equal(preview.print.shape,'egg');
+    assert.equal((await call({ code, open:true, version:1 }, as(other), '/api/redeem')).status,400);
+    const restore = { action:'restore-print', release, base:2, version:1 };
+    assert.equal((await call(restore, as(other))).status,403);
+    assert.equal((await call(restore)).status,200);
+    assert.equal((await call(restore)).status,400);
+    const restored = await (await call({action:'print', release})).json();
+    assert.equal(restored.current,3);
+    assert.deepEqual(restored.print,print);
+    const hidden = await (await call({ ...pack, preview:false, social:'mystery' })).json();
+    const [secret] = (await (await call({ ...spec, release:hidden.id, text:'Snow / 100%?' })).json()).codes;
+    const hiddenPage = await (await fetch(new URL(designs.link(secret.text, env.ORIGIN)).pathname)).text();
+    assert.ok(hiddenPage.includes('Mystery pack') && !hiddenPage.includes(hash) && !hiddenPage.includes('Snow'));
+    assert.equal((await call({ ...recover, id:secret.id, release:hidden.id })).status,400);
+    const claim = (s, text = code) => call({ code: text.toUpperCase(), open: true }, as(s), '/api/redeem');
     const results = await Promise.all([claim(admin), claim(other)]);
     assert.deepEqual(results.map(r => r.status).sort(), [200, 400]);
     const winner = results[0].ok ? admin : other;

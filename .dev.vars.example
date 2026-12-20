@@ -5,6 +5,8 @@ UBU_ADMIN_IDS=""
 ORIGIN="http://127.0.0.1:8790"
 DISCORD_CLIENT_ID="<Discord application ID>"
 DISCORD_CLIENT_SECRET="<Discord application secret>"
+# Optional. Use a separate, stable key for admin recovery of opted-in codes.
+# PACK_RECOVERY_KEY="<standard padded base64 of 32 random bytes>"
 # Optional. Enable Activities with the bot token for the same application.
 # DISCORD_ACTIVITY_BOT_TOKEN="<Discord bot token>"
 SESSION_SECRET="<canonical base64url of 32 random bytes>"

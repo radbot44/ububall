@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import mintModule from './mint.js';
 import editions from './editions.js';
+import { redemptionPage } from './redemption.mjs';
 import editionData from '../shared/editions.js';
 const administrator = (env, owner) => Boolean(owner) && String(env.UBU_ADMIN_IDS || '').split(',').some(id => id.trim() === owner);
 import * as auth from './auth.mjs';
@@ -275,12 +276,16 @@ export class MintRegistry extends DurableObject {
     const entries = serials.map(serial => mint.exec('SELECT serial, dna FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL', owner, serial)[0]);
     return entries.every(Boolean) ? { entries: editions.attach(mint, entries, true) } : { error: 'Ubu not found in your collection.' };
   }
+  async publicPack(code) {
+    try { return await editions.landing(this.activeMint(), code); }
+    catch (error) { if (error instanceof editions.Problem) return null; throw error; }
+  }
   async editionAction(owner, admin, data, selecting = false) {
     if (admin && !administrator(this.env, owner)) return { error: 'Access denied.', status: 403 };
     try {
       const mint = this.activeMint();
       if (selecting) return editions.chooseArt(mint, owner, data);
-      if (admin) return await editions.admin(mint, data, this.env.EDITION_ART);
+      if (admin) return await editions.admin(mint, data, this.env.EDITION_ART, this.env.PACK_RECOVERY_KEY);
       return await this.trackSigning(owner, () => editions.redeem(mint, owner, data));
     } catch (error) {
       if (error instanceof editions.Problem) return { error: error.message, status: 400 };
@@ -303,6 +308,7 @@ export class MintRegistry extends DurableObject {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
+    if (path === '/redeem' || path.startsWith('/redeem/')) return redemptionPage(request, env, url);
     // Ubu Mint and Collection are screens of the single-page app at /.
     if (path === '/mint.html') return Response.redirect(new URL('/mint' + url.search, url), 301);
     if (path === '/mint' || path === '/collection') return env.ASSETS.fetch(new Request(new URL('/', url), request));
@@ -640,7 +646,7 @@ export default {
           }
         }
         let data;
-        try { data = await body(request, admin ? 8192 : 1024); } catch {}
+        try { data = await body(request, admin ? 65536 : 1024); } catch {}
         if (!data || typeof data !== 'object' || Array.isArray(data)) return reply({ error: 'Invalid request.' }, 400);
         const result = await registry.editionAction(session.owner, admin, data, path === '/api/edition-art');
         return reply(result, result.status || 200);

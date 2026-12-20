@@ -416,6 +416,9 @@
   }
   // The shop deals packs by itself; the one button only continues an unrevealed pack or retries.
   function updateEditionButtons() {
+    if (linkedReady && linkedCode && packKey && !pack && !busy && !revealOpen && session?.owner && location.pathname === '/mint') {
+      queueMicrotask(openLinkedCode);
+    }
     $('edition-actions').hidden = !session?.owner || !packKey || busy || revealOpen || !!pack || pendingSignupOpen;
     $('edition-admin').hidden = !session?.admin || window.ubuPlatform?.isNative;
   }
@@ -842,7 +845,8 @@
     const stage = rinkStageEl();
     if (!stage) return null;
     const stageRect = stage.getBoundingClientRect();
-    const packRect = (packCanvas.parentElement?.getBoundingClientRect ? packCanvas.parentElement : packCanvas).getBoundingClientRect();
+    const custom = packCanvas.id === 'redeem-print';
+    const packRect = (custom ? packCanvas : packCanvas.parentElement || packCanvas).getBoundingClientRect();
     if (!(stageRect.width > 0) || !(packRect.width > 0)) return null;
     const tokens = scene.getSilhouetteTokens(count);
     const xs = ubuPositions(count);
@@ -850,7 +854,7 @@
     const unit = packRect.width / 600;
     return tokens.map((tok, i) => {
       const startX = packRect.left + packRect.width * 0.5 + tok.x * unit;
-      const startY = packRect.top + packRect.height * 0.46 + tok.y * unit;
+      const startY = packRect.top + packRect.height * (custom ? .5 : .46) + tok.y * unit;
       const endX = stageRect.left + stageRect.width * (xs[i] / 100);
       const endY = stageRect.top + stageRect.height * 0.5;
       return {
@@ -2193,7 +2197,25 @@
   window.addEventListener('ubu:starter', () => { if (sessionChecked) syncDaily(); });
 
   const redeemDialog = $('redeem-dialog'), codeInput = $('redeem-input'), submitCode = $('redeem-submit');
-  let preview = null;
+  let linkedReady = false;
+  let linkedCode = location.pathname === '/mint' ? new URLSearchParams(location.hash.slice(1)).get('redeem') : null;
+  if (linkedCode) history.replaceState(history.state,'',location.pathname+location.search);
+  const printCanvas = $('redeem-print');
+  let preview = null, printed;
+  function openLinkedCode() {
+    if (!linkedCode || !packKey || pack || busy || revealOpen || !session?.owner || location.pathname !== '/mint') return;
+    $('redeem-code').click();
+    if (!redeemDialog.open) return;
+    codeInput.value = linkedCode; linkedCode = null;
+    $('redeem-form').requestSubmit();
+  }
+  const tapPack = () => {
+    if (printed?.tap() && !printed.awaitingTap()) {
+      submitCode.disabled = true;
+      $('redeem-note').textContent = 'Opening…';
+    }
+  };
+  printCanvas.onclick = tapPack;
   $('redeem-code').onclick = () => {
     if (busy || pack || !session?.owner) return;
     preview = null;
@@ -2202,23 +2224,26 @@
     submitCode.textContent = 'Check code';
     $('redeem-title').textContent = 'Redeem a pack';
     $('redeem-note').textContent = '';
-    $('redeem-wrapper').hidden = true;
+    $('redeem-wrapper').hidden = printCanvas.hidden = $('redeem-collection').hidden = true;
     redeemDialog.showModal();
     codeInput.focus();
   };
   $('redeem-close').onclick = () => redeemDialog.close();
-  redeemDialog.onclose = () => { codeInput.value = ''; preview = null; };
+  redeemDialog.onclose = () => { codeInput.value = ''; preview = null; printed?.reset(); };
+  redeemDialog.onkeydown = e => { if (e.key === 'Escape' && busy) e.preventDefault(); };
   redeemDialog.oncancel = e => { if (submitCode.disabled) e.preventDefault(); };
   $('redeem-form').onsubmit = async event => {
     event.preventDefault();
+    if (printed?.awaitingTap()) { tapPack(); return; }
     if (busy || pack || !session?.owner || submitCode.disabled) return;
+    $('redeem-collection').hidden = true;
     const gen = sessionGeneration, opening = Boolean(preview);
     submitCode.disabled = $('redeem-close').disabled = codeInput.readOnly = true;
     $('redeem-note').textContent = opening ? 'Opening…' : 'Checking…';
     busy = true;
     updatePackButton();
     try {
-      const result = await api('/api/redeem', post({ code: codeInput.value, open: opening }));
+      const result = await api('/api/redeem', post({ code: codeInput.value, open: opening, version: preview?.version }));
       if (gen !== sessionGeneration) return;
       if (!opening) {
         preview = result;
@@ -2227,8 +2252,18 @@
         const wrapper = $('redeem-wrapper'), image = wrapper.querySelector('img');
         wrapper.hidden = false;
         image.hidden = true;
-        if (result.wrapper) {
-          const src = await ubuEditions.artwork(result.wrapper);
+        if (result.print) {
+          try {
+            const prepared = await ubuPrint.prepare(result.print,result.name);
+            if (gen !== sessionGeneration || !redeemDialog.open) return;
+            printCanvas.hidden = false;
+            printed ||= createPackScene(printCanvas);
+            printed.setPrint(prepared, result.count);
+            wrapper.hidden = true;
+          } catch { printCanvas.hidden = true; }
+        }
+        if (!wrapper.hidden && (result.poster || result.wrapper)) {
+          const src = await ubuEditions.artwork(result.poster || result.wrapper);
           if (gen !== sessionGeneration) return;
           if (src) { image.src = src; image.hidden = false; }
         }
@@ -2239,15 +2274,32 @@
         if (gen !== sessionGeneration) return;
         pack = opened;
         try { savePack(); } catch (error) { pack = null; throw error; }
+        let emergeFrom;
+        if (!printCanvas.hidden && printed && redeemDialog.open) {
+          const done = printed.play(pack.items.length,pack.items.map(item=>item.model),{silhouette:true});
+          if (printed.awaitingTap()) {
+            $('redeem-note').textContent = 'Tap the egg three times to hatch it.';
+            submitCode.disabled = false;
+            submitCode.textContent = 'Crack egg';
+          }
+          await done;
+          if (gen !== sessionGeneration || !pack) return;
+          emergeFrom = capturePackEmergence(printed,printCanvas,pack.items.length);
+        }
         redeemDialog.close();
         status('');
         revealIndex = 0;
         busy = false;
-        if (onMintShot()) await beginStageReveal({ freshlyOpened: true });
+        if (onMintShot()) await beginStageReveal({ freshlyOpened: true, emergeFrom });
         else syncMintStage();
       }
     } catch (error) {
       $('redeem-note').textContent = error.message;
+      $('redeem-collection').hidden = !error.message.includes('already opened');
+      if (opening && !pack) {
+        preview = null; submitCode.textContent = 'Check code'; codeInput.hidden = false;
+        printCanvas.hidden = $('redeem-wrapper').hidden = true;
+      }
       if (opening) void collection({ refresh: true });
     } finally {
       submitCode.disabled = $('redeem-close').disabled = codeInput.readOnly = false;
@@ -2326,8 +2378,9 @@
       if (gen !== sessionGeneration) return;
       updatePackButton();
       packShop()?.classList.toggle('settled', Boolean(pack));
+      if (linkedCode && pack) status('Finish your current pack to continue with the redemption link.');
       const canOpen = pack || (config.ready && (config.lifetimeLimit || localStorage.getItem(pendingKey)));
-      status(canOpen ? '' : config.ready ? 'No packs are available for this account.' : 'Minting closed', true);
+      if (!(linkedCode && pack)) status(canOpen ? '' : config.ready ? 'No packs are available for this account.' : 'Minting closed', true);
       $('mint-recovery').hidden = Boolean(canOpen);
       if (config.ready) {
         try { await migrateBrowserFavorites(); } catch (error) { if (gen === sessionGeneration) status('Could not migrate browser favorites: ' + error.message); }
@@ -2368,6 +2421,8 @@
         initialSession = await (window.checkUbuSession ? window.checkUbuSession(false) : api('/api/session'));
       }
       await handleSession(initialSession);
+      linkedReady = true;
+      openLinkedCode();
     } catch {
       status('Could not connect to the mint. Try again.');
       $('mint-recovery').hidden = $('mint-retry').hidden = false;

@@ -35,6 +35,8 @@ To configure local login/minting, copy `.dev.vars.example` to ignored `.dev.vars
 | LOG_SQL_READS | Optional `1` logs mint SQL query shapes that read at least 100 rows; bound values are never logged |
 | LIFETIME_MINT_LIMIT | Configurable lifetime regular pack limit per Discord account (each pack contains 5 ubus; excludes starter packs); defaults to 0, so new issuance is closed |
 
+The special edition [pack designer and redemption links](special-editions.md#share-and-redeem) use the existing `EDITION_ART` bucket and mint registry. The Worker serves `/redeem` and `/redeem/<code>` with a noncached, read-only preview. Treat these paths as sensitive in logs. Scanning does not count as a claim. The optional `PACK_RECOVERY_KEY` belongs only in private settings under `secrets`. Supply a dedicated 32-byte random value encoded in standard padded base64 before enabling encrypted code recovery. Existing codes can still be checked without this secret.
+
 Secret values belong in ignored local configuration or Cloudflare secrets, never frontend assets, Git or public vars. The example is placeholders only. Tests create ephemeral credentials in memory; there is no automatic production key generation or test-login bypass in the application.
 
 ## Moving the web address without moving the mint

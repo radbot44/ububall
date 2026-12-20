@@ -41,7 +41,7 @@
     return loadedScripts.get(src);
   }
   function loadMintScripts() {
-    return Promise.all(['pack-scene.js', 'site.js'].map(loadScript));
+    return Promise.all(['pack-design.js', 'pack-print.js', 'pack-scene.js', 'site.js'].map(loadScript));
   }
   function loadMp4Script() {
     return loadScript('mp4.js');

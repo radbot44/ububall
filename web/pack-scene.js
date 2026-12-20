@@ -1,6 +1,6 @@
 'use strict';
 // Painted 2D wrappers (cellophane, foil, blob, gumball capsule, egg, gift box, fortune cookie,
-// wax-sealed envelope). No 3D engine or geometry.
+// wax-sealed envelope, horizontal foil and vertical booster). No 3D engine or geometry.
 (() => {
   const clamp = n => Math.max(0, Math.min(1, n));
   const ease = (a, b, t) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
@@ -75,6 +75,8 @@
     let previewDirty = true;
     const chargePower = () => CHARGE_POWER[packCharge] || 0;
     const chargePulse = (speed = .0052, shift = 0) => .84 + .16 * Math.sin(paintClock * speed + shift);
+    let print = null, snapshot = false, soundSource, generation = 0;
+    const ink = (target, x, y) => { if (print) ubuPrint.draw(print, target, pointer, x, y); };
     let color, candyColors, previousColor = -1, currentType = null;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const tokenCache = new Map();
@@ -357,18 +359,21 @@
           voltSeam(target, pts, pwr * .78, .72);
         }
       }
-      // A narrow printed band leaves the colored cellophane visible above and below.
-      target.fillStyle = gradient(target, 0, -29, 0, 29, [[0, '#101217b8'], [.5, '#101217e8'], [1, '#101217b8']]);
-      target.fillRect(-112, -29, 224, 58);
-      if (packCharge) {
-        const pwr = chargePower();
-        for (const y of [-29, 29]) voltSeam(target, [{ x: -108, y }, { x: 108, y }], pwr * .85, .62);
+      if (print) ink(target);
+      else {
+        // A narrow printed band leaves the colored cellophane visible above and below.
+        target.fillStyle = gradient(target, 0, -29, 0, 29, [[0, '#101217b8'], [.5, '#101217e8'], [1, '#101217b8']]);
+        target.fillRect(-112, -29, 224, 58);
+        if (packCharge) {
+          const pwr = chargePower();
+          for (const y of [-29, 29]) voltSeam(target, [{ x: -108, y }, { x: 108, y }], pwr * .85, .62);
+        }
+        target.strokeStyle = '#ffffff40'; target.lineWidth = .6;
+        for (const y of [-29, 29]) {
+          target.beginPath(); target.moveTo(-110, y); target.lineTo(110, y); target.stroke();
+        }
+        if (logo.complete && logo.naturalWidth) target.drawImage(logo, -82, -25.6, 164, 51.2);
       }
-      target.strokeStyle = '#ffffff40'; target.lineWidth = .6;
-      for (const y of [-29, 29]) {
-        target.beginPath(); target.moveTo(-110, y); target.lineTo(110, y); target.stroke();
-      }
-      if (logo.complete && logo.naturalWidth) target.drawImage(logo, -82, -25.6, 164, 51.2);
       // Continuous reflections sit over the ink as well as the film.
       target.fillStyle = gradient(target, shineX - 40, -135, shineX + 80, 135, [[0, '#ffffff00'], [.42, '#ffffff00'], [.46, '#ffffff38'], [.49, '#ffffff08'], [1, '#ffffff00']]);
       target.fillRect(-110, -135, 220, 270);
@@ -588,6 +593,7 @@
       foilContour(sheetCtx);
       sheetCtx.fillStyle = color; sheetCtx.fill(); sheetCtx.clip();
       hintColors(sheetCtx);
+      ink(sheetCtx);
 
       // 3D Spherical Volume Shading across circular candy
       const lx = -36 + pointer * 30, ly = -45 + pointerY * 28;
@@ -654,7 +660,7 @@
 
       // Tint the SVG alpha mask to the foil: offset light and shade form a relief,
       // while the face picks up the same directional metallic reflection.
-      if (mark.complete && mark.naturalWidth) {
+      if (!print && mark.complete && mark.naturalWidth) {
         ensureEmboss();
         sheetCtx.save();
         sheetCtx.translate(pointer * 9, pointerY * 8 - 3);
@@ -833,6 +839,7 @@
       starterShape(ctx); ctx.clip();
       ctx.fillStyle = gradient(ctx, -STARTER_W, -STARTER_H, STARTER_W, STARTER_H, [[0, tint(color, -.35)], [.3, color], [.48, tint(color, .34)], [.6, color], [1, tint(color, -.48)]]);
       ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
+      ink(ctx);
       // A band of light follows the pointer across the foil, and fine ridges catch it.
       const shine = pointer * 120;
       ctx.fillStyle = gradient(ctx, shine - 170, -STARTER_H, shine + 170, STARTER_H, [[0, '#ffffff00'], [.5, '#ffffff42'], [1, '#ffffff00']]);
@@ -847,6 +854,7 @@
       }
       ctx.fillStyle = gradient(ctx, 0, -STARTER_H, 0, STARTER_H, [[0, '#ffffff38'], [.14, '#ffffff00'], [.86, '#00000000'], [1, '#00000052']]);
       ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
+      if (print) { ctx.restore(); return; }
       if (ububallLogo.complete && ububallLogo.naturalWidth) {
         const width = 300, height = width * ububallLogo.naturalHeight / ububallLogo.naturalWidth;
         ctx.save(); ctx.shadowColor = '#00000070'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
@@ -909,7 +917,7 @@
         const angle = i * Math.PI * 2 / count - Math.PI / 2;
         return {
           x: mix(Math.cos(angle) * (48 + Math.sin(i * 3) * 12), (i - (count - 1) / 2) * 104, split),
-          y: mix(Math.sin(angle) * (43 + Math.cos(i * 2) * 12), 0, split) + Math.sin(t * 12 + i * 2) * 5 * Math.sin(split * Math.PI),
+          y: mix(print && count === 1 ? 0 : Math.sin(angle) * (43 + Math.cos(i * 2) * 12), 0, split) + Math.sin(t * 12 + i * 2) * 5 * Math.sin(split * Math.PI),
           invRadius2: 1 / (radius * mix(1 + Math.sin(i * 2 + .5) * .13, 1, split)) ** 2
         };
       });
@@ -946,6 +954,13 @@
           }
         }
         blobCtx.putImageData(blobPixels, 0, 0);
+        if (print) {
+          blobCtx.save(); blobCtx.globalCompositeOperation = 'source-atop';
+          blobCtx.setTransform(2/3,0,0,2/3,200,120);
+          blobCtx.globalAlpha = 1 - split;
+          ink(blobCtx);
+          blobCtx.restore();
+        }
         if (packHints?.some(h => h.textured)) {
           blobCtx.save(); blobCtx.globalCompositeOperation = 'source-atop';
           blobCtx.setTransform(2 / 3, 0, 0, 2 / 3, 200, 120);
@@ -968,6 +983,7 @@
         }
       }
       ctx.save(); ctx.globalAlpha = silhouetteReveal ? 1 : 1 - ease(.94, 1, t);
+      if (print) { const scale = 1-split/3; ctx.scale(scale,scale); }
       if (become < 1) {
         ctx.save(); ctx.globalAlpha *= 1 - become;
         ctx.drawImage(blobCanvas, -300, -180, 600, 360);
@@ -1036,6 +1052,7 @@
       ctx.save(); ctx.globalAlpha = 1 - away; ctx.translate(0, pop * 22 + away * 120);
       ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI); ctx.closePath();
       ctx.fillStyle = gradient(ctx, -R, 0, R * .6, R, [[0, tint(base, .3)], [.45, base], [1, tint(base, -.5)]]); ctx.fill();
+      if (print) { ctx.save(); ctx.clip(); ink(ctx); ctx.restore(); }
       if (special()) {
         for (const g of glitter) {
           const x = Math.cos(g.a) * g.d * R, y = Math.sin(g.a) * g.d * R;
@@ -1058,6 +1075,7 @@
       edgeCharge(ctx, -88, 0, 88, 0);
       ctx.beginPath(); ctx.arc(0, 0, R, Math.PI, Math.PI * 2); ctx.closePath();
       ctx.fillStyle = '#ffffff12'; ctx.fill();
+      if (print) { ctx.save(); ctx.clip(); ink(ctx); ctx.restore(); }
       ctx.strokeStyle = '#ffffff66'; ctx.lineWidth = 2.2; ctx.stroke();
       ctx.beginPath(); ctx.arc(-14 + pointer * 10, -6 + pointerY * 6, R * .78, Math.PI * 1.12, Math.PI * 1.42);
       ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
@@ -1101,6 +1119,7 @@
         ctx.fillRect(-100, -120, 200, 240);
       }
       ctx.restore();
+      if (print) { ctx.save(); eggPath(ctx); ctx.clip(); ink(ctx); ctx.restore(); }
       const shown = Math.min(1, eggTaps / 3), mid = (crack.length - 1) / 2;
       const chargeShown = packCharge ? Math.min(1, .18 + packCharge * .16 + shown * .45) : 0;
       const crackSpan = Math.max(shown, chargeShown);
@@ -1189,6 +1208,7 @@
         paper(fw, fh);
         shade(fw, fh, gradient(ctx, 0, 0, fw, fh, [[0, '#ffffff22'], [.5, '#ffffff00'], [1, '#00000030']]));
         if (ribbon) band(fw / 2 - 14, 0, 28, fh);
+        if (!top) ink(ctx,fw/2,fh/2);
       });
     }
     function renderGift(t) {
@@ -1303,6 +1323,7 @@
       }
       ctx.restore();
       ctx.restore();
+      if (print) { ctx.save(); cookiePath(ctx); ctx.clip(); ink(ctx); ctx.restore(); }
       // The pale curled lip ends in a thin toasted edge along the bottom of the wafer.
       ctx.beginPath(); ctx.moveTo(23, -77);
       ctx.bezierCurveTo(47, -99, 61, -71, 32, -47);
@@ -1434,7 +1455,7 @@
         const wax = ctx.createRadialGradient(-10 + pointer * 6, -12 + pointerY * 5, 3, 0, 0, 34);
         wax.addColorStop(0, light); wax.addColorStop(.5, mid); wax.addColorStop(1, dark);
         ctx.fillStyle = wax; ctx.fill();
-        sealMark();
+        if (!print || print.d.layers.some(l => l.kind === 'logo' && l.visible && l.opacity)) sealMark();
         ctx.restore();
       }
     }
@@ -1447,6 +1468,7 @@
       ctx.lineWidth = 7;
       for (let k = -12; k < 40; k++) { ctx.strokeStyle = hintHex(k % 5 < 0 ? k % 5 + 5 : k % 5); ctx.beginPath(); ctx.moveTo(x + k * 12, y + H + 10); ctx.lineTo(x + k * 12 + H + 20, y - 10); ctx.stroke(); }
       ctx.restore();
+      ink(ctx);
       // Side and bottom folds.
       ctx.strokeStyle = '#00000014'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(x + 9, y + H - 9); ctx.lineTo(0, 12); ctx.lineTo(x + W - 9, y + H - 9); ctx.stroke();
@@ -1462,6 +1484,7 @@
         ctx.beginPath(); ctx.moveTo(-W / 2, top); ctx.lineTo(W / 2, top); ctx.lineTo(0, tipY); ctx.closePath();
         ctx.fillStyle = inside ? gradient(ctx, 0, top, 0, tipY, [[0, '#d9cdb8'], [1, '#efe6d6']]) : gradient(ctx, 0, top, 0, tipY, [[0, '#f7f0e2'], [1, '#e6dbc7']]);
         ctx.fill(); ctx.strokeStyle = '#00000020'; ctx.lineWidth = 1.2; ctx.stroke();
+        if (print && !inside) { ctx.save(); ctx.clip(); ink(ctx); ctx.restore(); }
         edgeCharge(ctx, -W * .43, mix(top, tipY, .14), 0, tipY);
         edgeCharge(ctx, 0, tipY, W * .43, mix(top, tipY, .14), 1);
       };
@@ -1470,6 +1493,7 @@
       // before the envelope's panel, so the part still inside stays hidden behind it.
       if (rise) {
         ctx.save(); ctx.translate(0, -drop); ctx.globalAlpha = silhouetteReveal ? 1 : 1 - ease(.96, 1, t);
+        if (print) ctx.scale(2/3,2/3);
         const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Math.abs(b - (count - 1) / 2) - Math.abs(a - (count - 1) / 2));
         for (const i of order) {
           const slot = i - (count - 1) / 2;
@@ -1492,7 +1516,37 @@
 
     // Each wrapper's animation length (ms), when the ubus begin to fan out (null: it shows them
     // itself), and when the wrapper stops drawing.
-    const duration = () => currentType?.duration || 3600;
+    function renderBooster(t) {
+      // Both torn pieces use the same print coordinates and jagged seam.
+      const rip = ease(.05,.32,t), drop = ease(.28,.74,t);
+      for (const top of [false,true]) {
+        ctx.save();
+        ctx.globalAlpha *= 1 - (top ? ease(.23,.5,t) : ease(.62,.8,t));
+        if (top) { ctx.translate(64*rip,-96*rip); ctx.rotate(.46*rip); }
+        else ctx.translate(0,210*drop);
+        ctx.beginPath(); ctx.moveTo(-106,top ? -160 : 160);
+        for (let i=0; i<=30; i++) ctx.lineTo(-106+212*i/30,-122+Math.sin(i*4.6)*3);
+        ctx.lineTo(106,top ? -160 : 160); ctx.closePath(); ctx.clip();
+        ctx.beginPath();
+        for (const s of [-1,1]) for (let i=0;i<=60;i++) ctx.lineTo(s*(105-i*3.5),s*(156-(i%2)*3));
+        ctx.closePath(); ctx.clip();
+        ink(ctx);
+        ctx.fillStyle = grainPattern; ctx.fillRect(-105,-156,210,312);
+        for (const s of [-1,1]) {
+          ctx.save(); ctx.scale(1,s);
+          ctx.fillStyle = gradient(ctx,0,126,0,156,[[0,'#0000'],[.24,'#0006'],[.32,'#fff5'],[.6,'#0003'],[1,'#fff4']]);
+          ctx.fillRect(-105,126,210,30);
+          for (let x=-104;x<105;x+=3) {
+            ctx.fillStyle = '#fff4'; ctx.fillRect(x,136,1,20);
+            ctx.fillStyle = '#0004'; ctx.fillRect(x+1,136,1,20);
+          }
+          ctx.fillStyle = gradient(ctx,84,0,105,0,[[0,'#0000'],[.45,'#fff3'],[1,'#0007']]);
+          ctx.fillRect(84,-156,21,312); ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+    const duration = () => (currentType?.duration || 3600) * 100 / (print?.d.speed || 100);
 
     // Available pack types: randomly chosen when generated
     const PACK_TYPES = [
@@ -1504,6 +1558,7 @@
       { id: 'gift', separationStart: .28, name: 'Gift Box', setup: setupGift, render: renderGift, duration: 3000, reveal: .38, end: .96 },
       { id: 'cookie', separationStart: .26, name: 'Fortune Cookie', setup: setupCookie, render: renderCookie, duration: 3200, reveal: .68, end: .96 },
       { id: 'envelope', separationStart: .18, name: 'Wax-Sealed Envelope', setup: setupEnvelope, render: renderEnvelope, duration: 3000, reveal: null, end: 1 },
+      { id: 'booster', separationStart: .05, setup: setupStarter, render: renderBooster, duration: 2600, reveal: .26, end: .96, sound: 'foil' },
       { id: 'starter', separationStart: .05, name: 'Starter Pack', setup: setupStarter, render: renderStarter, duration: 2600, reveal: .26, end: .96, sound: 'foil' }
     ];
 
@@ -1529,7 +1584,7 @@
         currentType = PACK_TYPES.find(t => t.id === packTypeId) || PACK_TYPES[0];
       } else {
         const roll = crypto.getRandomValues(new Uint32Array(1))[0];
-        currentType = PACK_TYPES[roll % (PACK_TYPES.length - 1)]; // Starter packs are never dealt.
+        currentType = PACK_TYPES[roll % (PACK_TYPES.length - 2)]; // Starter packs are never dealt.
       }
       canvas.dataset.pack = currentType.id;
       currentType.setup();
@@ -1647,10 +1702,10 @@
       const settling = Math.abs(pointer - aimX) + Math.abs(pointerY - aimY) > .001;
       if (!settling) { pointer = aimX; pointerY = aimY; }
       if (finish) progress = clamp((now - started) / duration());
-      const host = canvas.offsetParent === canvas.parentElement && canvas.parentElement?.clientWidth > 0 && canvas.parentElement?.clientHeight > 0
+      const host = !print && canvas.offsetParent === canvas.parentElement && canvas.parentElement?.clientWidth > 0 && canvas.parentElement?.clientHeight > 0
         ? canvas.parentElement
         : null;
-      const dpr = Math.min(devicePixelRatio || 1, 2), width = Math.round(canvas.clientWidth * dpr), height = Math.round(canvas.clientHeight * dpr);
+      const dpr = Math.min(devicePixelRatio || 1, 2), width = snapshot ? 1024 : Math.round(canvas.clientWidth * dpr), height = snapshot ? 1024 : Math.round(canvas.clientHeight * dpr);
       if (!width || !height) {
         if (!finish) {
           aimX = aimY = pointer = pointerY = 0;
@@ -1664,16 +1719,28 @@
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       ctx.resetTransform(); ctx.clearRect(0, 0, width, height);
       // Center on the .candy-pack button even when the canvas overflows it so opening fragments stay unclipped.
-      const scale = (host ? host.clientWidth * dpr : width) / 600;
+      const scale = print ? Math.min(width / (print.d.shape === 'starter' ? 600 : 400),height / 400) : (host ? host.clientWidth * dpr : width) / 600;
       const originX = host ? (host.clientWidth * .5 - canvas.offsetLeft) * dpr : width / 2;
-      const originY = host ? (host.clientHeight * .46 - canvas.offsetTop) * dpr : height * .46;
+      const originY = host ? (host.clientHeight * .46 - canvas.offsetTop) * dpr : height * (print ? .5 : .46);
       ctx.setTransform(scale, 0, 0, scale, originX, originY);
 
       const revealStart = currentType?.reveal ?? null;
+      if (print) {
+        const d = print.d;
+        if (!progress && (d.glow || d.shadow)) {
+          const light = ctx.createRadialGradient(0,0,8,0,0,192);
+          light.addColorStop(0,d.fxColor); light.addColorStop(1,d.fxColor + '00');
+          ctx.save(); ctx.globalAlpha = d.glow/100; ctx.fillStyle = light; ctx.fillRect(-192,-192,384,384);
+          ctx.globalAlpha = d.shadow/100; ctx.fillStyle = '#000'; ctx.filter = 'blur(10px)';
+          ctx.beginPath(); ctx.ellipse(0,print.h/2+9,print.w*.44,9,0,0,Math.PI*2); ctx.fill(); ctx.restore();
+        }
+        ubuPrint.particles(ctx,d,(progress-.12)/.8);
+      }
       if (revealStart !== null && progress > revealStart) {
         const reveal = ease(revealStart, revealStart + .14, progress);
         const fan = ease(.36, .78, progress);
         ctx.save();
+        if (print && print.d.shape !== 'starter') ctx.scale(2/3,2/3);
         ctx.globalAlpha = silhouetteReveal ? reveal : reveal * (1 - ease(.96, 1, progress));
         const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Math.abs(b - (count - 1) / 2) - Math.abs(a - (count - 1) / 2));
         for (const i of order) {
@@ -1707,6 +1774,7 @@
 
     if (!preview) {
       canvas.parentElement.addEventListener('pointermove', event => {
+        if (print && canvas.id === 'pack-preview') return;
         if (reduced.matches || event.pointerType === 'touch' || finish) return;
         const box = canvas.parentElement.getBoundingClientRect ? canvas.parentElement : canvas;
         const r = box.getBoundingClientRect();
@@ -1744,18 +1812,55 @@
         paint(still ? 1200 : time);
         previewDirty = false;
       },
+      setPrint(prepared, amount) {
+        generation++;
+        soundSource?.stop(); soundSource = null;
+        if (print?.d.shape !== prepared.d.shape) recolor(prepared.d.shape);
+        else {
+          settlePending(); progress = 0; eggTaps = 0; knockAt = -1e9;
+        }
+        print = prepared;
+        count = amount;
+        color = print.d.base;
+        candyColors = [color,print.d.accent,color,print.d.accent,color];
+        packHints = candyColors.map(background => ({background}));
+        blobColors = candyColors.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
+        if (print.clip && !preview) ubuAudio.prepareClip(print.clip);
+        requestPaint();
+      },
+      snapshot() {
+        snapshot = true; pointer = pointerY = aimX = aimY = progress = 0;
+        paint(1200); snapshot = false;
+      },
       async play(amount = 5, models = [], options = {}) {
+        const ticket = generation;
         count = amount; aimX = aimY = pointer = pointerY = 0;
         silhouetteReveal = Boolean(options?.silhouette);
         if (reduced.matches) return Promise.resolve();
-        if (currentType?.id === 'starter') candyColors = models.map(model => model.attributes.background.hex);
+        if (!print && currentType?.id === 'starter') candyColors = models.map(model => model.attributes.background.hex);
         if (currentType?.id === 'blob' && !silhouetteReveal) blobFaces = await prepareBlobFaces(models);
         // Tap-to-open wrappers wait here until the player has tapped enough times.
         if (currentType?.taps && eggTaps < currentType.taps) await new Promise(resolve => { awaitTap = resolve; requestPaint(); });
-        if (reduced.matches) return;
+        if (reduced.matches || generation !== ticket) return;
+        const custom = print?.clip && await ubuAudio.prepareClip(print.clip);
+        if (generation !== ticket) return;
         started = performance.now(); progress = 0;
         // The opening sounds share this start, so each lands on its step of the animation.
-        if (navigator.userActivation?.hasBeenActive) globalThis.ubuAudio?.playUnwrap?.(currentType?.sound || currentType?.id, duration() / 1000);
+        if (navigator.userActivation?.hasBeenActive && print?.d.sound !== 'silent') {
+          const sound = print?.d.sound;
+          const ac = custom && ubuAudio.getAudioContext();
+          if (ac) {
+            const gain = ac.createGain();
+            gain.gain.value = .65 * ubuAudio.getSoundVolume();
+            soundSource = ac.createBufferSource();
+            soundSource.buffer = custom; soundSource.connect(gain); gain.connect(ac.destination);
+            soundSource.onended = () => gain.disconnect();
+            soundSource.start(0,0,Math.min(custom.duration,duration()/1000));
+          } else {
+            const type = !sound || ['default','custom'].includes(sound) ? currentType?.sound || currentType?.id : sound;
+            globalThis.ubuAudio?.playUnwrap?.(['starter','booster'].includes(type) ? 'foil' : type, duration()/1000);
+          }
+        }
         return new Promise(resolve => { finish = resolve; requestPaint(); });
       },
       // True while a tap-to-open wrapper is waiting for the player.
@@ -1763,12 +1868,13 @@
       tap() {
         if (!awaitTap) return false;
         eggTaps++; knockAt = performance.now();
-        if (navigator.userActivation?.hasBeenActive) globalThis.ubuAudio?.playPack?.('crack', { stage: eggTaps });
+        if (navigator.userActivation?.hasBeenActive && print?.d.sound !== 'silent') globalThis.ubuAudio?.playPack?.('crack', { stage: eggTaps });
         if (eggTaps >= currentType.taps) { const resolve = awaitTap; awaitTap = null; resolve(); }
         requestPaint();
         return true;
       },
       reset(newColor = false, packTypeId) {
+        generation++; soundSource?.stop(); soundSource = null;
         settlePending();
         progress = 0; count = 5; eggTaps = 0; silhouetteReveal = false;
         if (newColor) recolor(packTypeId);
@@ -1797,7 +1903,7 @@
         return Array.from({ length: amount }, (_, i) => {
           const slot = i - (amount - 1) / 2;
           if (isBlob) return { x: slot * 104, y: 0, diameter: 84 };
-          return { x: slot * (amount === 3 ? 165 : 88), y: -26 + Math.abs(slot) * 14, diameter: 208 };
+          return { x: slot * (amount === 3 && (!print || currentType.id !== 'envelope') ? 165 : 88), y: -26 + Math.abs(slot) * 14, diameter: 208 };
         });
       },
       getType() { return currentType ? currentType.id : null; }

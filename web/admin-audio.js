@@ -1,5 +1,15 @@
 'use strict';
 
+function packWav(audio) {
+  const bytes = new Uint8Array(44 + audio.length * 4), view = new DataView(bytes.buffer);
+  bytes.set(ubuEditions.wavHeader(audio.length));
+  for (let c = 0; c < 2; c++) {
+    const samples = audio.getChannelData(c);
+    for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 4 + c * 2, Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), true);
+  }
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
 function createAudioEditor({ upload, notify, run }) {
   const E = ubuEditions, A = ubuAudio, $ = id => document.getElementById(id);
   const rate = E.sampleRate, canvas = $('wave'), ctx = canvas.getContext('2d');
@@ -85,15 +95,6 @@ function createAudioEditor({ upload, notify, run }) {
     }
     return output;
   }
-  function wav(audio) {
-    const bytes = new Uint8Array(44 + audio.length * 4), view = new DataView(bytes.buffer);
-    bytes.set(E.wavHeader(audio.length));
-    for (let c = 0; c < 2; c++) {
-      const samples = audio.getChannelData(c);
-      for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 4 + c * 2, Math.min(32767, Math.round(samples[i] * 32768)), true);
-    }
-    return new Blob([bytes], { type: 'audio/wav' });
-  }
   $('pick-audio').onclick = () => $('audio-file').click();
   $('audio-file').onchange = event => {
     const file = event.target.files[0];
@@ -126,7 +127,7 @@ function createAudioEditor({ upload, notify, run }) {
   });
   run($('upload-audio'), async () => {
     stop();
-    const data = wav(cut()), token = generation;
+    const data = packWav(cut()), token = generation;
     $('audio-panel').inert = true;
     $('audio-status').textContent = 'Uploading clip…';
     try {

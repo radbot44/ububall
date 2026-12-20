@@ -13,12 +13,12 @@ mkdirSync(targetAssets, { recursive: true });
 // Explicit public files only; repository contents and secrets are never an asset root.
 const webFiles = [
   'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-stats.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js', 'ububall-tournament-store.js', 'ububall-tournament-ui.js',
-  'admin.html', 'admin.js', 'admin-art.js', 'admin-designer.js', 'admin-audio.js', 'admin.css', 'index.html', 'platform.js', 'app.js', 'site.css', 'site.js', 'site-header.js', 'pack-scene.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
+  'redeem.js', 'pack-print.js', 'pack-studio.js', 'distribution.js', 'admin.html', 'admin.js', 'admin-art.js', 'admin-designer.js', 'admin-audio.js', 'admin.css', 'index.html', 'platform.js', 'app.js', 'site.css', 'site.js', 'site-header.js', 'pack-scene.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html',
   'favicon.svg', 'favicon.ico', 'apple-touch-icon.png'
 ];
 const sharedFiles = [
-  'editions.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js', 'ububall-sim.js', 'ububall-tournament.js', 'ububall-team-words.js'
+  'pack-design.js', 'editions.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js', 'ububall-sim.js', 'ububall-tournament.js', 'ububall-team-words.js'
 ];
 const optionalAssets = ['ububall-net-standard.bin', 'ububall-net-pulse.bin', 'ububall-net.bin', 'ububall-net-custom.bin']
   .filter(name => existsSync(join(root, 'web', 'assets', name)));
@@ -36,7 +36,15 @@ const topFiles = [...webFiles, ...sharedFiles, 'terms.html', 'privacy.html', 'di
 for (const name of readdirSync(target)) if (!topFiles.includes(name)) rmSync(join(target, name), { recursive: true, force: true });
 for (const name of readdirSync(targetAssets)) if (!assetFiles.includes(name)) rmSync(join(targetAssets, name), { recursive: true, force: true });
 
-for (const name of webFiles) copyFileSync(join(root, 'web', name), join(target, name));
+for (const name of webFiles) {
+  const source = join(root, 'web', name), outfile = join(target, name);
+  if (name === 'distribution.js') {
+    const notices = ['@liquid-js/qrcode-generator','fflate'].map(pkg =>
+      readFileSync(join(root,'node_modules',pkg,'LICENSE'),'utf8').replaceAll('*/','* /'));
+    buildSync({ entryPoints: [source], outfile, bundle: true, format: 'iife',
+      banner: { js: '/*!\n' + notices.join('\n') + '\n*/' } });
+  } else copyFileSync(source, outfile);
+}
 renderLegalPages(root, target);
 const bundledShared = new Set(['ubu.js', 'ubu-render.js', 'ubu-audio.js', 'ububall-physics.js', 'ububall-cpu.js']);
 for (const name of sharedFiles) {

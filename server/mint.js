@@ -43,6 +43,7 @@ function purgeOwnerStorage(storage, owner) {
       if (tables.has(table)) exec(`DELETE FROM ${table} WHERE owner=?`, owner);
     }
     if (tables.has('edition_claims')) exec('DELETE FROM edition_claims WHERE owner=?', owner);
+    if (tables.has('edition_recovery')) exec('DELETE FROM edition_recovery WHERE id IN (SELECT id FROM edition_codes WHERE target=?)', owner);
     if (tables.has('edition_codes')) exec('UPDATE edition_codes SET disabled=1,target=NULL WHERE target=?', owner);
     let dissociated = 0;
     if (tables.has('issued')) {

@@ -9,7 +9,9 @@
   <script defer src="/ubu-file.js"></script><script defer src="/ubu-list.js"></script>
   <script defer src="/rarity.js"></script><script defer src="/ubu-audio.js"></script>
   <script defer src="/ububall-physics.js"></script><script defer src="/admin-designer.js"></script><script defer src="/admin-audio.js"></script>
-  <script defer src="/ubu-render.js"></script><script defer src="/admin-art.js"></script><script defer src="/admin.js"></script>
+  <script defer src="/ubu-render.js"></script><script defer src="/admin-art.js"></script>
+  <script defer src="/pack-design.js"></script><script defer src="/pack-print.js"></script><script defer src="/pack-scene.js"></script>
+  <script defer src="/pack-studio.js"></script><script defer src="/distribution.js"></script><script defer src="/admin.js"></script>
 </head>
 <body>
 <svg hidden><symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></symbol></svg>
@@ -136,16 +138,47 @@
   </section>
   <section id="packs" hidden>
     <article>
+      <div id="pack-identity">
       <h2>Build a pack</h2>
       <div class="pair"><label>Pack name<input id="release-name" maxlength="64"></label><label>Maximum claims<input id="pack-cap" type="number" min="1" placeholder="Unlimited"></label></div>
-      <div class="art-slot" id="wrapper"><strong>Wrapper artwork</strong></div>
       <label><input type="checkbox" id="repeat"> Allow more than one code per account for this pack</label>
+      <label><input type="checkbox" id="public-pack"> Show wrapper, name and count before sign-in</label>
+      <label>Link preview<select id="pack-social" aria-label="Link preview"><option value="generic">UbuBall</option><option value="mystery">Mystery pack</option><option value="pack">Pack artwork, name and count</option></select></label>
+      <p id="social-warning" hidden>Anyone with the link can see the pack details in its social preview, even before sign-in.</p>
+      <details open><summary>Pack contents</summary>
       <p>Each code works once per account. The first character you select is revealed first.</p>
-      <div id="pick"></div>
-      <button id="release" class="primary">Publish pack</button>
+      <div id="pick"></div></details></div>
+      <div id="print-history" hidden><h2 id="print-name"></h2>
+      <div class="row"><select id="past-print" aria-label="Design history"></select><button class="quiet" id="load-print">Load version</button><button class="quiet" id="restore-print">Restore version</button><button class="quiet" id="exit-print">Back to draft</button></div>
+      <p>Publishing creates another version. Pack contents, visibility and claim rules stay the same.</p></div>
+      <h2>Wrapper studio</h2>
+      <div id="surface-fields"></div>
+      <details open><summary>Print layers</summary>
+      <div class="art-slot" id="wrapper"><strong>Image or custom logo</strong><p>Upload a crop, then add it as a layer or background. Repeat for more layers. Files are public.</p></div>
+      <div class="row"><button id="insert-art" class="quiet">Add image</button><button id="insert-bg" class="quiet">Use as background</button>
+      <button id="insert-logo" class="quiet">UbuBall logo</button><button id="insert-title" class="quiet">Pack name</button><button id="insert-text" class="quiet">Text</button></div>
+      <div id="print-layers"></div>
+      <div id="layer-tools" hidden>
+      <div class="row"><button id="layer-up" class="quiet">Raise</button><button id="layer-down" class="quiet">Lower</button>
+      <button id="layer-copy" class="quiet">Duplicate</button><button id="layer-delete" class="quiet">Remove</button><button id="layer-export" class="quiet">Download PNG</button></div>
+      <div id="layer-fields"></div></div></details>
+      <details><summary>Lighting &amp; opening</summary><div id="effect-fields"></div>
+      <p>Choose a sound or upload a clip up to 30 seconds long. The sound ends with the animation.</p>
+      <input id="open-sound" type="file" accept="audio/*" hidden>
+      <div class="row"><button id="choose-sound" class="quiet">Upload sound</button><button id="clear-sound" class="quiet">Remove sound</button></div></details>
+      <details><summary>Templates</summary>
+      <label>Template name<input id="template-title" maxlength="64"></label>
+      <div class="row"><button class="quiet" id="save-print">Save on device</button><button class="quiet" id="export-print">Export template</button>
+      <button class="quiet" id="import-print">Import template</button><input id="print-file" type="file" hidden accept=".json"></div>
+      <div id="print-templates"></div></details>
+      <button id="release" class="primary">Publish pack</button><button id="save-revision" class="primary" hidden>Publish design</button>
     </article>
-    <aside><article><small>Pack preview</small><h2 id="pack-name"></h2><img id="wrapper-preview" hidden alt="Wrapper">
-      <ol id="order"></ol><p id="remaining"></p></article></aside>
+    <aside><article><small>Pack preview</small><h2 id="pack-name"></h2>
+      <div id="print-board"><canvas id="pack-preview"></canvas><canvas id="print-guides"></canvas></div>
+      <div class="row"><button id="undo-print" class="quiet">Undo</button><button id="redo-print" class="quiet">Redo</button><button id="test-open" class="primary">Test opening</button></div>
+      <p id="board-info">Drag layers to move them. Drag the corner to resize and the top handle to rotate.</p>
+      <ol id="order"></ol><p id="remaining"></p></article>
+      <article><h2>Published packs</h2><div id="pack-list"></div></article></aside>
   </section>
   <section id="codes" hidden>
     <article>
@@ -153,14 +186,15 @@
       <div>Pack<select id="release-select" aria-label="Pack"></select></div>
       <button class="quiet" id="download-wrapper" hidden>Download wrapper PNG</button>
       <p id="claims-left"></p>
-      <label>Custom code<input id="code" maxlength="128" autocomplete="off" placeholder="Leave blank to generate codes"></label>
+      <label>Custom code<input id="code" maxlength="128" autocomplete="off" placeholder="Leave blank for three hyphenated ubunyms"></label>
       <label><input id="sensitive" type="checkbox"> Case-sensitive</label>
       <div class="pair"><label>Number of codes<input id="count" type="number" value="1" min="1" max="100"></label>
         <label>Uses per code<input id="uses" type="number" min="1" value="1" placeholder="Unlimited"></label></div>
       <label>Restrict to Discord ID<input id="target" inputmode="numeric" placeholder="Anyone"></label>
       <label>Expires in your local time<input id="expiry" type="datetime-local"></label>
+      <label><input type="checkbox" id="recover-code"> Keep an encrypted copy for admin recovery</label><p id="recovery-info"></p>
       <button id="generate" class="primary">Create codes</button>
-      <div id="output" hidden><p>Copy these codes now. Only their hashes are saved.</p>
+      <div id="output" hidden><p id="save-warning"></p><div id="share-tools" class="row"></div><div id="share-codes"></div>
         <textarea id="generated" readonly rows="5"></textarea><p id="code-ids"></p>
         <button id="copy" class="quiet">Copy codes</button><button id="clear" class="quiet">Hide codes</button></div>
     </article>
@@ -170,6 +204,8 @@
     </article></aside>
   </section>
 </main>
+<dialog id="share-dialog" class="game-dialog"><h2>Share a pack</h2><div id="share-art"></div><div class="row" id="share-actions"></div><form method="dialog"><button class="quiet">Close</button></form></dialog>
+<div id="sheets" hidden></div>
 <dialog id="crop" class="game-dialog" aria-labelledby="crop-title" aria-describedby="crop-help">
   <h2 id="crop-title"></h2>
   <p id="crop-source"></p>

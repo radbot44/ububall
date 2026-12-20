@@ -35,6 +35,7 @@
   }
   function page(id) {
     audio.stop();
+    if (id !== 'packs') studio.stop(); else studio.render();
     for (const button of document.querySelectorAll('[data-page]')) {
       const active = id === button.dataset.page;
       button.setAttribute('aria-pressed', active);
@@ -270,8 +271,7 @@
       if (field === 'wrapper') {
         art.wrapper = reference;
         if (held) held.art.wrapper = reference;
-        $('wrapper-preview').hidden = !reference;
-        $('wrapper-preview').src = thumbnail || '';
+        if (reference) notify('Image ready. Choose Add image or Use as background.');
       } else {
         art[field] = reference;
         if (E.reactions.includes(field)) selectReaction(field);
@@ -298,11 +298,17 @@
     Object.assign(ranges, saved.rule.ranges);
     controls();
   }
+  const sharing = createDistribution({run,notify});
+  const studio = createPackStudio({api,notify,run,refresh,getImage:()=>art.wrapper,downloadPNG,getCount:()=>selected.length});
   const select = gameUi.select($('release-select'));
   async function refresh(release = $('release-select').value) {
     const data = await api({ action: 'list' });
     catalog = data.editions;
     releases = data.releases;
+    studio.catalog(releases);
+    $('recover-code').disabled = !data.recovery;
+    if (!data.recovery) $('recover-code').checked = false;
+    $('recovery-info').textContent = data.recovery ? 'Leave unchecked for one-time display.' : 'Encrypted recovery needs a server recovery key. Only hashes will be saved.';
     $('catalog').replaceChildren(...catalog.map(r => {
       const edit = node('button', 'Edit design');
       edit.className = 'quiet';
@@ -404,25 +410,28 @@
     return counts.length ? Math.min(...counts) + ' remaining' : 'Unlimited claims';
   }
   function packPreview() {
-    $('pack-name').textContent = value('release-name') || 'New pack';
+    studio.render();
     $('order').replaceChildren(...selected.map(key => node('li', find(key).spec.name)));
     $('remaining').textContent = selected.length ? available(selected, limit('pack-cap')) : 'Choose one to five characters.';
   }
   $('release-name').oninput = $('pack-cap').oninput = packPreview;
   run($('release'), async () => {
     const spec = { action: 'pack', name: E.name(value('release-name')), items: selected, cap: limit('pack-cap'),
-      repeat: $('repeat').checked, wrapper: art.wrapper || null };
+      repeat: $('repeat').checked, wrapper: null, preview: $('public-pack').checked, social: value('pack-social') };
     if (!selected.length) throw Error('Choose at least one character.');
     if (!await gameUi.confirm({ title: 'Publish ' + spec.name + '?', message: $('remaining').textContent +
-      '. This locks the lineup, wrapper and account rules.', confirmLabel: 'Publish pack' })) return;
-    const result = await api(spec);
+      '. This locks the lineup, visibility and account rules. The wrapper stays editable.', confirmLabel: 'Publish pack' })) return;
+    $('packs').inert = true;
+    let result;
+    try { result = await api({...spec,...await studio.fields(spec.name)}); }
+    finally { $('packs').inert = false; }
     selected = [];
     await refresh(result.id);
     page('codes');
     notify('Pack published.');
   });
 
-  function hideCodes() { $('output').hidden = true; $('generated').value = ''; }
+  function hideCodes() { sharing.clear(); $('output').hidden = true; $('generated').value = ''; }
   $('clear').onclick = hideCodes;
   $('code').oninput = () => {
     $('count').disabled = Boolean(value('code'));
@@ -430,25 +439,24 @@
   };
   $('release-select').onchange = () => { hideCodes(); offset = 0; history().catch(e => notify(e.message)); };
   run($('generate'), async () => {
-    const result = await api({ action: 'codes', release: value('release-select'), cap: limit('uses'), count: limit('count'),
+    const release = value('release-select'), recover = $('recover-code').checked;
+    const result = await api({ action: 'codes', release, recover, cap: limit('uses'), count: limit('count'),
       sensitive: $('sensitive').checked, text: value('code'), target: value('target') || null,
       expires: value('expiry') ? Math.floor(Date.parse(value('expiry')) / 1000) : null });
     $('code').value = '';
     $('count').disabled = false;
-    $('generated').value = result.codes.map(c => c.text).join('\n');
-    $('code-ids').textContent = 'Code IDs in the same order · ' + result.codes.map(c => c.id.slice(0, 8)).join(' · ');
-    $('output').hidden = false;
+    sharing.show(releases.find(r=>r.id===release),result.codes,recover);
     offset = 0;
     await history();
   });
   run($('copy'), async () => { await navigator.clipboard.writeText($('generated').value); notify('Codes copied.'); });
   run($('download-wrapper'), () => {
     const pack = releases.find(r => r.id === value('release-select'));
-    return downloadPNG(pack.spec.wrapper, pack.spec.name, 'wrapper');
+    return downloadPNG(pack.poster || pack.spec.wrapper, pack.spec.name, 'wrapper');
   });
   async function history() {
     const release = value('release-select'), pack = releases.find(r => r.id === release);
-    $('download-wrapper').hidden = !pack?.spec.wrapper;
+    $('download-wrapper').hidden = !pack?.poster && !pack?.spec.wrapper;
     $('generate').disabled = !pack;
     $('claims-left').textContent = pack ? pack.opened + ' opened · ' + available(pack.spec.items, pack.spec.cap, pack.opened) : 'Publish a pack first.';
     if (!pack) return;
@@ -464,7 +472,19 @@
       });
       const info = [c.id.slice(0, 8), c.uses + ' / ' + size(c.cap), c.target, c.sensitive ? 'Case-sensitive' : '',
         c.expires && new Date(c.expires * 1000).toLocaleString()].filter(Boolean);
-      return line(node('span', info.join(' · ')), button);
+      const row = line(node('span', info.join(' · ')), button);
+      if (c.recoverable) {
+        const recover = node('button','Recover');
+        recover.className = 'quiet';
+        run(recover,async () => {
+          const code = await api({action:'recover',release,id:c.id});
+          if (release !== value('release-select')) return;
+          sharing.show(pack,[code],true);
+          $('output').scrollIntoView({block:'center'});
+        });
+        row.append(recover);
+      }
+      return row;
     }));
     $('history').replaceChildren(...result.claims.map(c => line(node('span', [
       c.code.slice(0, 8), c.owner, new Date(c.claimed * 1000).toLocaleString(),

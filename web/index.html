@@ -177,6 +177,8 @@
       <h2 id="redeem-title">Redeem a pack</h2>
       <input id="redeem-input" class="game-dialog-input" aria-label="Pack code" placeholder="Enter a code" maxlength="128" required autocomplete="off" autocapitalize="off" spellcheck="false">
       <div id="redeem-wrapper" hidden><img alt="" hidden><strong>Special Edition</strong></div>
+      <canvas id="redeem-print" hidden aria-label="Pack preview"></canvas>
+      <a class="button quiet" href="/collection" id="redeem-collection" hidden>View collection</a>
       <p id="redeem-note" role="status"></p>
       <div class="game-dialog-actions"><button class="button quiet" type="button" id="redeem-close">Cancel</button>
         <button class="primary" id="redeem-submit">Check code</button></div>

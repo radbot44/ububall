@@ -59,6 +59,12 @@ function validate(s) {
   }
   if (!/^[1-9][0-9]{0,19}$/.test(String(v.DISCORD_CLIENT_ID || ''))) throw Error('A Discord application ID is required.');
   for (const name of secretNames) if (!s.secrets[name] || s.secrets[name].includes('<')) throw Error(`Missing saved secret: ${name}`);
+  if (Object.hasOwn(v, 'PACK_RECOVERY_KEY')) throw Error('Store PACK_RECOVERY_KEY under secrets.');
+  if (Object.hasOwn(s.secrets, 'PACK_RECOVERY_KEY')) {
+    const k = s.secrets.PACK_RECOVERY_KEY;
+    if (typeof k !== 'string' || Buffer.from(k,'base64').length !== 32 || Buffer.from(k,'base64').toString('base64') !== k)
+      throw Error('PACK_RECOVERY_KEY must be 32 bytes in canonical base64.');
+  }
   if (Object.hasOwn(v, activityToken)) throw Error(`Store ${activityToken} under secrets.`);
   const token = s.secrets[activityToken];
   if (Object.hasOwn(s.secrets, activityToken) && (typeof token !== 'string' || !token || token.includes('<'))) {
@@ -104,7 +110,7 @@ try {
     for (const name of ['name', 'account_id', 'routes', 'workers_dev', 'preview_urls']) if (local[name] !== undefined) s[name] = local[name];
     s.vars = { ...env, ...local.vars };
     s.secrets = {};
-    for (const name of [...secretNames, activityToken]) {
+    for (const name of [...secretNames, activityToken, 'PACK_RECOVERY_KEY']) {
       if (s.vars[name]) s.secrets[name] = s.vars[name];
       delete s.vars[name];
     }
