@@ -61,6 +61,11 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
   material. If that finish repeats, the tint uses the mean of those parts' RGB colors.
   `web/ububall-material-trails.js` draws the same short paths under players and the ball
   in WebGL and Canvas for all 32 finishes. Different finishes on one ubu share a path.
+  Each six-segment section tapers two segments into each neighbour. Spin steers the
+  overlapping ends in opposite directions. Compare the same three finishes with
+  opposite spins at `/effects?trail=circuitry&mode=weave`.
+  Trails fade over 420 ms. Brushes draw at 90% scale, with 80% opacity for trails
+  and 85% for impact effects. Both dim further above five active material emitters.
   Reduced motion suppresses material trails and impact effects.
 
 ## Decisions (owner, 2026-11-11)

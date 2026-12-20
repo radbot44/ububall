@@ -117,7 +117,8 @@
   }));
   const trailModes = [
     { id: 'solo', label: 'Solo' }, { id: 'compare', label: 'Before / after' },
-    { id: 'colors', label: 'Compare colors' }, { id: 'mixed', label: 'Mixed rink' }
+    { id: 'colors', label: 'Compare colors' }, { id: 'weave', label: 'Opposite spins' },
+    { id: 'mixed', label: 'Mixed rink' }
   ];
   const EFFECT_GROUPS = [
     {
@@ -2074,7 +2075,7 @@
     {
       id: 'material-trails',
       title: '11. Material Trails',
-      summary: 'Try all 32 finishes, compare colors on the same part or watch six skaters share the mixed rink.',
+      summary: 'Try all 32 finishes, compare colors or watch spin steer the weave. Trails fade in 420 ms and dim further when six or more skaters leave trails.',
       items: trailFinishes.map(([key, title, visual]) => ({
         id: 'trail-' + key, title, visual, variants: trailModes,
         when: 'Skating · Turns and impacts',
@@ -2240,6 +2241,11 @@
       if (preview) {
         for (const attr of Object.values(clonedAttrs)) attr.texture = null;
         if (preview.combo) clonedAttrs.pupils.texture = preview.combo;
+        if (preview.weave) {
+          const others = ['satin', 'iridescent', 'circuitry'].filter(key => key !== materialKey);
+          clonedAttrs.pupils.texture = others[0];
+          clonedAttrs.mouth.texture = others[1];
+        }
       }
       if (preview?.colors && index < 2) {
         const color = Number($(index ? 'trail-second' : 'trail-first').value);
@@ -2924,10 +2930,11 @@
     }
 
     function runMaterialTrail(key, mode) {
-      const colors = mode === 'colors', compare = mode === 'compare' || colors, mixed = mode === 'mixed';
+      const colors = mode === 'colors', weave = mode === 'weave', mixed = mode === 'mixed';
+      const compare = mode === 'compare' || colors || weave;
       const lineup = trailSets.find(set => set.bodies.includes(key) || set.pupils === key);
       const keys = mixed ? lineup.bodies : [key, compare ? key : null];
-      resetStage({ phase: 'play', trail: { keys, compare, mixed, colors, pupils: mixed && lineup.pupils } });
+      resetStage({ phase: 'play', trail: { keys, compare, mixed, colors, weave, pupils: mixed && lineup.pupils } });
       if (mixed) {
         for (let i = 0; i < 6; i++) {
           const dir = i < 3 ? 1 : -1, row = i % 3;
@@ -2940,12 +2947,12 @@
         for (let i = 2; i < 6; i++) place(i, i < 4 ? 134 : 866, i % 2 ? 492 : 108);
         if (!compare) place(1, 500, 492);
         place(6, 500, 96);
-        const glide = { vx: 720, vy: -128, omega: 7 };
+        const glide = { vx: 720, vy: weave ? 0 : -128, omega: weave ? 10 : 7 };
         place(0, 145, compare ? 215 : 300, glide);
         if (compare) {
-          place(1, 145, 439, glide);
-          // Keep the geometry identical so color is the only difference between lanes.
-          if (colors) fx.materialEmitters[1].wake.seed = fx.materialEmitters[0].wake.seed;
+          place(1, 145, 439, weave ? { ...glide, omega: -glide.omega } : glide);
+          // Keep sample ids aligned so only the selected comparison changes.
+          if (colors || weave) fx.materialEmitters[1].wake.seed = fx.materialEmitters[0].wake.seed;
           else fx.materialEmitters = createMaterialEmitters(view.entries, MATERIAL_STYLES, 0);
         }
       }
@@ -2964,6 +2971,12 @@
     }
 
     function updateTrailCaption() {
+      const name = id => trailFinishes.find(([key]) => key === id)[1];
+      if (activeVariant === 'weave') {
+        const names = fx.materialEmitters[0].wake.materials.map(name);
+        $('trail-caption').textContent = names.join(' · ') + (view.portrait ? ' — Opposite spins left and right' : ' — Opposite spins above and below');
+        return;
+      }
       if (activeVariant === 'colors') {
         const a = $('trail-first').selectedOptions[0].text, b = $('trail-second').selectedOptions[0].text;
         $('trail-caption').textContent = view.portrait ? `${a} left · ${b} right` : `${a} above · ${b} below`;
@@ -2972,7 +2985,6 @@
       if (activeVariant === 'mixed') {
         const [first, second] = view.portrait ? ['Bottom', 'Top'] : ['Left', 'Right'];
         const { bodies, pupils } = trailSets[$('trail-set').selectedIndex];
-        const name = id => trailFinishes.find(([key]) => key === id)[1];
         const names = bodies.map(name);
         $('trail-caption').textContent = `${first} · ${names.slice(0, 3).join(', ')}. ${second} · ${names.slice(3).join(', ')} with ${name(pupils)} pupils.`;
         return;
@@ -3013,7 +3025,9 @@
 
       // Restore clean materials unless overridden by scenario
       view.entries.forEach((entry, i) => {
-        if (trail) setSkaterMaterial(i, trail.keys[i], { compare: trail.compare, colors: trail.colors, combo: i === 5 && trail.pupils });
+        if (trail) setSkaterMaterial(i, trail.keys[i], {
+          compare: trail.compare, colors: trail.colors, weave: i < 2 && trail.weave, combo: i === 5 && trail.pupils
+        });
         else setSkaterMaterial(i, i === 0 ? selectedMaterial : null);
       });
 

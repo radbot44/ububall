@@ -2,7 +2,8 @@
 (function (root) {
   'use strict';
 
-  const lifetime = .49;
+  const lifetime = .42, animationPeriod = .49;
+  const brushScale = .9;
   const unit = n => Math.max(0, Math.min(1, n));
   // Stable per-sample variation keeps the shapes anchored to the ice as the tail fades.
   function noise(n) {
@@ -112,14 +113,17 @@
     const speed = Math.hypot(b.vx, b.vy);
     if (speed < 25) return;
     if (last) {
-      const d = Math.hypot(b.x - last.x, b.y - last.y);
+      const d = Math.hypot(b.x - last.iceX, b.y - last.iceY);
       if (d < 9) return;
       if (d > 65) reset(wake);
     }
     const id = last ? last.id + 1 : wake.seed;
     const spin = Math.max(-1, Math.min(1, (b.omega || 0) / 10));
     points.push({
-      x: b.x, y: b.y, nx: -b.vy / speed, ny: b.vx / speed,
+      // Sample in rink units. Counter-scale only the anchors so the brush
+      // transform shrinks ribbons, strokes and particles around the same path.
+      iceX: b.x, iceY: b.y, x: b.x / brushScale, y: b.y / brushScale,
+      nx: -b.vy / speed, ny: b.vx / speed,
       width: Math.min(19, Math.max(10, b.radius * .48)) * (.56 + .44 * unit(speed / 450)),
       id, age: 0, spin, jitter: noise(id), power: .42 + .58 * unit(speed / 420)
     });
@@ -128,7 +132,7 @@
 
   function impact(wake, x, y, angle, speed) {
     if (!wake || speed < 155 || wake.hits.some(h => h.age < .11)) return;
-    wake.hits.push({ x, y, angle, power: unit(speed / 570), age: 0 });
+    wake.hits.push({ x: x / brushScale, y: y / brushScale, angle, power: unit(speed / 570), age: 0 });
   }
 
   // Use the same geometry for the batched WebGL scene and the canvas fallback.
@@ -245,7 +249,7 @@
     const path = g.paths.get(rail);
     const last = path?.at(-1);
     const start = { x: p.x, y: p.y, color, width, alpha };
-    const end = { x: q.x, y: q.y, color, width, alpha };
+    const end = { x: q.x, y: q.y, color, width, alpha: g.fadeTip ? 0 : alpha };
     if (last && last.x === p.x && last.y === p.y) {
       path[path.length - 1] = start;
       path.push(end);
@@ -753,7 +757,9 @@
     // Signed width swaps the lit face and underside as the ribbon turns edge-on.
     const turn = s => s.id * .29 - s.t * 2.7 + s.spin * 2;
     const start = turn(p), end = turn(q);
-    const u = .84 * Math.sin(start), v = .84 * Math.sin(end);
+    // Bring the twisting crest back to the shared path at the tapered tips.
+    const u = .84 * Math.sin(start) * (1 - (p.taper || 0));
+    const v = .84 * Math.sin(end) * (1 - (q.taper || 0));
     const w = 1.36 * Math.cos(start), z = 1.36 * Math.cos(end);
     // Shade both ends from the same continuous fold. Split at zero width
     // so neither triangle crosses over the other as the underside turns up.
@@ -763,7 +769,8 @@
     const mid = { x: mix(p.x, q.x), y: mix(p.y, q.y), w: mix(p.w, q.w),
       nx: mix(p.nx, q.nx), ny: mix(p.ny, q.ny), opacity: mix(a, q.opacity) };
     const angle = mix(start, end);
-    const center = .84 * Math.sin(angle), width = crosses ? 0 : 1.36 * Math.cos(angle);
+    const center = .84 * Math.sin(angle) * (1 - mix(p.taper || 0, q.taper || 0));
+    const width = crosses ? 0 : 1.36 * Math.cos(angle);
     fold(p, mid, u, center, w, width);
     fold(mid, q, center, v, width, z);
 
@@ -1099,41 +1106,88 @@
     }
   }
 
+  const section = 6, overlap = 2;
+
+  // Extend each end two samples into its neighbour. Narrow the silhouette
+  // before fading the detail, so the two finishes interleave at full colour.
+  function taperedPoint(out, point, offset) {
+    Object.assign(out, point);
+    const edge = Math.min(offset, section - offset);
+    const t = unit((overlap + .5 - edge) / (2 * overlap + .5));
+    const taper = t * t * (3 - 2 * t);
+    const shift = (offset < section / 2 ? 1 : -1) * point.spin * point.w * taper * .54;
+    out.x += point.nx * shift;
+    out.y += point.ny * shift;
+    out.taper = taper;
+    // Leather measures stitches in widths and band() uses an opacity ratio.
+    out.w *= 1 - .97 * taper;
+    out.opacity *= Math.max(.001, 1 - taper ** 3);
+    return out;
+  }
+
+  function drawWake(g, wake) {
+    const { points, materials, colors } = wake;
+    if (points.length < 2) return;
+    if (materials.length === 1) {
+      const key = materials[0];
+      for (let i = 1; i < points.length; i++) {
+        const p = points[i - 1];
+        if (p.opacity >= .02) painters[key](g, p, points[i], p.opacity, colors[key]);
+      }
+      finishPaths(g);
+      return;
+    }
+    const first = points[0].id;
+    const scratch = [{}, {}];
+    // Anchor sections to recorded ids, even as old points leave the tail.
+    // Finish each set of rails before drawing the overlapping material.
+    const last = points.at(-1).id;
+    for (let run = Math.floor((first - overlap) / section); run * section < last + overlap; run++) {
+      const start = run * section - first;
+      const from = Math.max(0, start - overlap);
+      const to = Math.min(points.length - 1, start + section + overlap);
+      const key = materials[run % materials.length];
+      let p = taperedPoint(scratch[from % 2], points[from], from - start);
+      for (let i = from + 1; i <= to; i++) {
+        const q = taperedPoint(scratch[i % 2], points[i], i - start);
+        g.fadeTip = i === start + section + overlap;
+        if (points[i - 1].opacity >= .02) painters[key](g, p, q, p.opacity, colors[key]);
+        p = q;
+      }
+      finishPaths(g);
+    }
+    g.fadeTip = false;
+  }
+
   function draw(emitters, gpu, ctx) {
     let active = 0;
     for (const { wake } of emitters) if (wake && (wake.points.length || wake.hits.length)) active++;
     if (!active) return;
-    if (ctx) ctx.save();
+    if (gpu) gpu.pushTransform();
+    else ctx.save();
+    (gpu || ctx).scale(brushScale, brushScale);
     const g = Object.create(gpu ? gpu.materialBrush : canvasBrush(ctx));
     g.paths = new Map();
-    const opacity = Math.min(1, Math.sqrt(6 / active));
+    const crowd = Math.min(1, Math.sqrt(5 / active));
     for (const { wake } of emitters) {
       if (!wake) continue;
       const { materials, points } = wake;
-      // A multi-finish skater leaves one path. Give each finish a section of it.
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
-        p.t = unit(p.age / lifetime);
+        // Fade earlier without speeding up folds, pulses or particle motion.
+        p.t = unit(p.age / animationPeriod);
         p.w = p.width * (1 - .61 * p.t);
-        p.opacity = opacity * p.power * (1 - p.t ** 1.65) * Math.min(1, (i + 1) / 3);
+        const age = unit(p.age / lifetime);
+        p.opacity = .8 * crowd * p.power * (1 - age ** 1.65) * Math.min(1, (i + 1) / 3);
       }
-      let previous;
-      for (let i = 1; i < points.length; i++) {
-        const p = points[i - 1], q = points[i];
-        const a = p.opacity;
-        if (a < .02) continue;
-        const key = materials[Math.floor(p.id / 6) % materials.length];
-        if (previous && previous !== key) finishPaths(g);
-        previous = key;
-        painters[key](g, p, q, a, wake.colors[key]);
-      }
-      finishPaths(g);
+      drawWake(g, wake);
       for (const hit of wake.hits) {
-        drawHit(g, hit, materials[0], opacity, wake.colors[materials[0]]);
+        drawHit(g, hit, materials[0], .85 * crowd, wake.colors[materials[0]]);
         finishPaths(g);
       }
     }
-    if (ctx) ctx.restore();
+    if (gpu) gpu.popTransform();
+    else ctx.restore();
   }
 
   const api = { create, reset, advance, record, impact, draw };
