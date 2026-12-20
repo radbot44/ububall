@@ -1,8 +1,6 @@
 'use strict';
-// New match's setup board. Every way to play a local match is the same screen: each slot on each side is You, CPU
-// or off, and the rules stay in view beside them. A slot names its ubu and super, and its colour says who plays it.
-// The owner button changes control. A player's name and art both open the picker.
-// An online room is the same board with seats: each row is an ubu a player brought, and the server decides the rows.
+// Match setup. Both teams share a size control. Players can override the size or controller
+// on one side and mix human and CPU slots. Online rooms take their slots from the server.
 (function(root) {
   const KEY = 'ububall-setup', SLOTS = 8, GOALS = [1, 3, 5, 7, 10], KINDS = ['you', 'cpu', 'off'];
   const freshSlots = () => Array.from({ length: SLOTS * 2 }, (_, i) => i < 3 ? 'you' : i >= SLOTS && i < SLOTS + 3 ? 'cpu' : 'off');
@@ -34,12 +32,8 @@
     const lineup = side => inSide(side).filter(s => s.kind !== 'off');
     const humans = side => inSide(side).filter(s => s.kind === 'you');
     const counts = () => [0, 1].map(side => lineup(side).length);
-    // Rows stay on the board once shown, so a slot turned off can be tapped back on. A new visit drops the empty tail.
-    const shown = [0, 0];
-    const trimRows = () => { for (const side of [0, 1]) shown[side] = inSide(side).reduce((last, s, n) => s.kind === 'off' ? last : n + 1, 1); };
-    trimRows();
     // A room may still be waiting for someone on a side; its rink is sized as if they'd brought one ubu.
-    // A tournament being set up fixes every side's size instead (ixCount).
+    // A tournament being set up fixes every side's size instead (fixCount).
     let fixed = null;
     const sizedCounts = () => fixed ? [fixed, fixed] : counts().map(count => room ? Math.max(1, count) : count);
     const fits = (mode, id) => {
@@ -70,7 +64,6 @@
       });
       owners = rows.flatMap(list => [...list.slice(0, SLOTS), ...Array(SLOTS - Math.min(SLOTS, list.length)).fill(null)]);
       slots = owners.map(row => row?.kind ?? 'off');
-      for (const side of [0, 1]) shown[side] = Math.min(SLOTS, rows[side].length);
       choice.size = room.rink.size; choice.target = room.rink.goals;
     }
     const roomSpace = () => SLOTS - lineup(room.sides[room.seat]).length;
@@ -92,47 +85,115 @@
       setSlot(i, kind);
       changed();
     }
-    function controlButton(i, who) {
-      const button = node('button', { type: 'button', className: 'board-who' }, who);
+    const teamNames = ['Saffron', 'Amethyst'];
+    const menu = $('board-control');
+    const button = (label, onclick, className = '') => node('button', { type: 'button', className, onclick }, label);
+    function dropdown(trigger, items) {
+      gameUi.dropdown(trigger, menu, { prepare: () => menu.replaceChildren(...items()) });
+      return trigger;
+    }
+    function item(label, act, selected = false, disabled = false) {
+      const b = button(label, () => { menu.hidePopover(); act(); });
+      b.disabled = disabled;
+      if (selected) b.append(gameUi.icon('check'));
+      return b;
+    }
+    const heading = text => node('strong', { className: 'board-menu-heading', textContent: text });
+    const role = (side, kind) => kind === 'you' ? friend === side ? 'Friend' : 'You' : kind === 'cpu' ? 'CPU' : 'Off';
+    const control = side => humans(side).length === 0 ? 'CPU' : humans(side).length === lineup(side).length ? role(side, 'you') : 'Mixed';
+    // A friend always plays across the rink. Switching a side to CPU ends hot-seat.
+    function setControl(side, who) {
+      if (room) return;
+      const previous = friend;
+      friend = who === 'Friend' ? side : who === 'CPU' || friend === side ? null : friend;
+      if (friend !== null && !humans(1 - friend).length) {
+        for (const { i } of lineup(1 - friend)) setSlot(i, 'you');
+      }
+      for (const { i } of lineup(side)) setSlot(i, who === 'CPU' ? 'cpu' : 'you');
+      if (friend !== previous) hooks.friendChanged();
+      changed();
+    }
+    function showChoices(...items) {
+      menu.replaceChildren(...items);
+      gameUi.place(menu, menu.anchor);
+    }
+    function lineupChoices(side) {
+      return [heading(teamNames[side]), ...lineup(side).map(({ i, kind }, n) => {
+        const entry = kind === 'cpu' ? hooks.cpuEntry(i) : hooks.entry(side, humans(side).findIndex(s => s.i === i));
+        return node('button', { type: 'button', onclick: () => showChoices(...slotChoices(i)) },
+          sprite(entry), node('span', { textContent: entry?.model?.parts.fullName || 'Player ' + (n + 1) }), role(side, kind));
+      })];
+    }
+    function sideControl(side) {
+      const current = control(side);
+      const b = button(current, null, 'board-controller');
+      b.append(gameUi.icon('chevron-down'));
+      b.ariaLabel = teamNames[side] + ' controls · ' + current;
+      return dropdown(b, () => [
+        heading('Whole team'),
+        ...['You', 'Friend', 'CPU'].map(who => item(who, () => setControl(side, who), current === who)),
+        button('Mixed · Edit players', () => showChoices(...lineupChoices(side)))
+      ]);
+    }
+    function slotChoices(i) {
+      const side = sideOf(i), place = humans(side).findIndex(s => s.i === i);
+      const entry = place >= 0 ? hooks.entry(side, place) : hooks.cpuEntry(i);
+      const options = [heading(entry?.model?.parts.fullName || teamNames[side])];
+      if (place >= 0) options.push(item('Edit lineup', () => hooks.pick(side, place)));
       if (room) {
-        button.disabled = mine < 2;
-        button.ariaLabel = 'Remove this ubu from your lineup';
-        if (!button.disabled) button.append(gameUi.icon('x'));
-        button.onclick = () => { if (mine > 1) changeMine(mine - 1, humans(sideOf(i)).findIndex(s => s.i === i)); };
-        return button;
-      }
-      button.ariaLabel = who + ' · Change control';
-      button.append(gameUi.icon('chevron-down'));
-      const menu = $('board-control');
-      gameUi.dropdown(button, menu, { prepare: () => {
-        menu.replaceChildren(...KINDS.map(kind => {
-          const label = kind === 'you' ? friend === sideOf(i) ? 'Friend' : 'You' : kind === 'cpu' ? 'CPU' : 'Off';
-          return node('button', { type: 'button', disabled: !canAssign(i, kind),
-            onclick: () => { menu.hidePopover(); assign(i, kind); }
-          }, label, ...(kind === slots[i] ? [gameUi.icon('check')] : []));
-        }));
-      } });
-      return button;
-    }
-    function addSlot(side) {
-      if (room) { changeMine(mine + 1, mine); return; }
-      const at = inSide(side)[shown[side]];
-      if (!at) return;
-      setSlot(at.i, 'cpu');
-      shown[side]++;
-      changed();
-    }
-    function toggleFriend(side) {
-      if (friend === side) {
-        friend = null;
-        for (const { i } of humans(side)) setSlot(i, 'cpu');
+        options.push(item('Remove ubu', () => changeMine(mine - 1, place), false, mine < 2));
       } else {
-        friend = side;
-        for (const team of [0, 1]) if (!humans(team).length) setSlot(lineup(team)[0].i, 'you');
+        options.push(...KINDS.map(kind => item(role(side, kind), () => assign(i, kind), kind === slots[i], !canAssign(i, kind))));
       }
-      hooks.friendChanged();
+      return options;
+    }
+    function wireToken(token, i) {
+      dropdown(token, () => slotChoices(i));
+    }
+    // Resize in one pass. A human side takes its bench first. Keep the last human on each hot-seat side.
+    function fitCounts(sizes) {
+      for (const side of [0, 1]) {
+        const list = inSide(side), adding = humans(side).length ? 'you' : 'cpu';
+        let spare = lineup(side).length - sizes[side];
+        for (const kind of ['cpu', 'you']) {
+          for (const slot of list.slice().reverse()) {
+            if (spare > 0 && slot.kind === kind && canAssign(slot.i, 'off')) {
+              setSlot(slot.i, 'off');
+              spare--;
+            }
+          }
+        }
+        for (const slot of list) {
+          if (spare < 0 && slot.kind === 'off') {
+            setSlot(slot.i, adding);
+            spare++;
+          }
+        }
+      }
+    }
+    function resize(sizes) {
+      if (room || fixed || sizes.some(n => n < 1 || n > SLOTS)) return;
+      fitCounts(sizes);
       changed();
     }
+    $('size-less').onclick = () => resize(counts().map(n => n - 1));
+    $('size-more').onclick = () => resize(counts().map(n => n + 1));
+    function sizeMenu() {
+      const sizes = counts();
+      const presets = node('div', { className: 'board-presets' });
+      for (let n = 1; n <= SLOTS; n++) {
+        const b = item(n + 'v' + n, () => resize([n, n]));
+        b.setAttribute('aria-pressed', String(sizes.every(v => v === n)));
+        presets.append(b);
+      }
+      return [heading('Match size'), presets, ...teamNames.map((name, side) =>
+        stepper(name, Array.from({ length: SLOTS }, (_, i) => ({ value: i + 1, label: i + 1 })), sizes[side], value => {
+          sizes[side] = value;
+          resize(sizes);
+          menu.replaceChildren(...sizeMenu());
+        }, 'Fewer on ' + name, 'More on ' + name))];
+    }
+    dropdown($('size-pick'), sizeMenu);
     const sprite = entry => entry?.model ? hooks.sprite(entry.model) : node('span', { className: 'board-art-empty' });
     // A room's row for someone else: a teammate's ubu shows, and an opponent's is a silhouette until kickoff.
     function roomRow({ kind, i }) {
@@ -150,25 +211,27 @@
       if (room.hostSeat === room.seat && n === 0) row.append(Object.assign(node('button', { type: 'button', className: 'board-remove', onclick: () => hooks.roomRemove(seat, name) }, gameUi.icon('x')), { ariaLabel: `Remove ${name} from this room` }));
       return row;
     }
-    function slotRow({ kind, i }) {
+    function slotRow({ kind, i }, n) {
       if (kind === 'mate' || kind === 'foe') return roomRow({ kind, i });
-      const side = sideOf(i), who = kind === 'off' ? 'Off' : kind === 'cpu' ? 'CPU' : friend === side ? 'Friend' : 'You';
-      const place = humans(side).findIndex(s => s.i === i);
-      const entry = kind === 'you' ? hooks.entry(side, place) : kind === 'cpu' ? hooks.cpuEntry(i) : null;
-      const title = entry?.model?.parts.fullName ?? '', power = entry?.model ? hooks.superOf(entry, lineup(side).findIndex(s => s.i === i)) : null;
-      const art = kind === 'you'
-        ? Object.assign(node('button', { type: 'button', className: 'board-pick', onclick: () => hooks.pick(side, place) }, sprite(entry)), { ariaLabel: `Choose the ubu for this ${who} slot` })
-        : kind === 'cpu' ? sprite(entry) : node('span', { className: 'board-art-empty' });
-      const text = node(kind === 'you' ? 'button' : 'div', { className: 'board-cycle' }, node('strong', { textContent: title }),
-        ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : []));
-      if (kind === 'you') {
-        text.type = 'button';
-        text.onclick = () => hooks.pick(side, place);
-      }
-      const control = controlButton(i, who);
-      const row = node('div', { className: 'board-row' }, art, text, control);
+      const side = sideOf(i), who = role(side, kind), place = humans(side).findIndex(s => s.i === i);
+      const entry = kind === 'you' ? hooks.entry(side, place) : hooks.cpuEntry(i);
+      const title = entry?.model?.parts.fullName || 'Choose ubu';
+      const power = entry?.model ? hooks.superOf(entry, n) : null;
+      const compact = !room && lineup(side).length > 4;
+      const row = node('button', { type: 'button', className: 'board-row', ariaLabel: title + ' · ' + who }, sprite(entry));
       row.dataset.kind = kind === 'you' && friend === side ? 'friend' : kind;
-      if (kind === 'you' && place === 0 && room?.avatars?.[room.seat]) control.prepend(window.ubuAvatar.image(room.avatars[room.seat], who));
+      if (!compact) {
+        const label = node('span', { className: 'board-cycle' }, node('strong', { textContent: title }));
+        if (power) label.append(node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName })));
+        row.append(label);
+      }
+      if (room || control(side) === 'Mixed') {
+        const owner = node('span', { className: 'board-who', textContent: who });
+        if (place === 0 && room?.avatars?.[room.seat]) owner.prepend(window.ubuAvatar.image(room.avatars[room.seat], who));
+        row.append(owner);
+      }
+      if (!compact) row.append(gameUi.icon('chevron-down'));
+      wireToken(row, i);
       return row;
     }
     // A side's CPU: Brain is how well it plays, Brawn how good its generated ubus are (a change rerolls them).
@@ -178,62 +241,115 @@
       return node('div', { className: 'board-level' }, node('small', { className: 'board-level-name', textContent: name }),
         button('chevron-left', less, -1), node('span', { textContent: list[at].label }), button('chevron-right', more, 1));
     }
-    const cpuSteppers = side => node('div', { className: 'board-cpu' },
-      stepper('Brain', hooks.levels(), levelOf(side), value => { levels[side] = value; changed(); }, 'Easier CPU', 'Harder CPU'),
-      stepper('Brawn', hooks.brawns(), brawns[side], value => { brawns[side] = value; hooks.brawnChanged(side); changed(); }, 'Weaker CPU ubus', 'Stronger CPU ubus'));
+    function cpuPicker(side) {
+      const brain = hooks.levels().find(l => l.value === levelOf(side)).label;
+      const brawn = hooks.brawns().find(l => l.value === brawns[side]).label;
+      const b = node('button', { type: 'button', className: 'board-brain', ariaLabel: 'CPU settings · ' + brain + ' · ' + brawn },
+        node('strong', { textContent: brain }), node('small', { textContent: brawn }), gameUi.icon('chevron-down'));
+      function update() {
+        changed();
+        menu.anchor = $('board-cols').children[side].querySelector('.board-brain');
+        menu.anchor.setAttribute('aria-expanded', 'true');
+        menu.replaceChildren(...options());
+      }
+      const options = () => [heading(teamNames[side] + ' CPU'),
+        stepper('Brain', hooks.levels(), levelOf(side), value => { levels[side] = value; update(); }, 'Easier CPU', 'Harder CPU'),
+        stepper('Brawn', hooks.brawns(), brawns[side], value => { brawns[side] = value; hooks.brawnChanged(side); update(); }, 'Weaker CPU ubus', 'Stronger CPU ubus')];
+      return dropdown(b, options);
+    }
+    function roomMembers(side) {
+      const seats = room.sides.flatMap((s, seat) => s === side ? [seat] : []);
+      const b = button(node('span', { textContent: seats.map(seat => seat === room.seat ? 'You' : room.names[seat] || 'Guest').join(', ') }), null, 'board-members');
+      for (const seat of seats.slice(0, 2).reverse()) {
+        if (room.avatars?.[seat]) b.prepend(window.ubuAvatar.image(room.avatars[seat], room.names[seat]));
+      }
+      b.append(gameUi.icon('chevron-down'));
+      return dropdown(b, () => [heading(teamNames[side]), ...seats.map(seat => {
+        const name = room.names[seat] || 'Guest';
+        const label = node('div', { className: 'board-member' }, node('span', { textContent: name }),
+          node('small', { textContent: !room.connected[seat] ? 'Offline' : seat === room.hostSeat ? 'Host' : seat === room.seat ? 'You' : '' }));
+        if (room.avatars?.[seat]) label.prepend(window.ubuAvatar.image(room.avatars[seat], name));
+        if (seat !== room.seat && room.hostSeat === room.seat) {
+          const remove = item(gameUi.icon('x'), () => hooks.roomRemove(seat, name));
+          remove.ariaLabel = 'Remove ' + name;
+          label.append(remove);
+        }
+        return label;
+      })]);
+    }
     function render() {
-      const [left, right] = counts();
-      $('board-cols').replaceChildren(...[0, 1].map(side => {
-        const picker = humans(side).length ? hooks.teamPicker(side) : null;
-        const col = node('div', { className: 'board-col' }, ...(picker ? [picker] : []), ...inSide(side).slice(0, shown[side]).map(slotRow));
+      const sizes = counts();
+      $('size-less').disabled = sizes.includes(1);
+      $('size-more').disabled = sizes.includes(SLOTS);
+      $('size-count').textContent = sizes.join('v');
+      $('size-pick').ariaLabel = 'Match size · ' + sizes.join('v');
+      $('board-heading').textContent = room ? sizes.includes(0) ? 'Invite room' : 'Room · ' + sizes.join('v') : 'Tournament';
+      $('board-cols').replaceChildren(...teamNames.map((name, side) => {
+        const title = node('strong', { textContent: name });
+        const head = node('div', { className: 'board-head' }, title, room ? node('small', { textContent: sizes[side] }) : sideControl(side));
+        const col = node('div', { className: 'board-col' }, head);
         col.dataset.side = String(side);
+        const players = lineup(side);
+        const human = humans(side).length;
+        const picker = human ? hooks.teamPicker(side) : null;
+        if (picker) col.append(picker);
+        if (players.some(s => s.kind === 'cpu')) col.append(cpuPicker(side));
+        const rows = node('div', { className: 'board-rows' }, ...players.map(slotRow));
+        rows.classList.toggle('many', players.length > 4);
+        if (!room && !human) {
+          const edit = node('button', { type: 'button', className: 'board-edit cpu-edit' }, gameUi.icon('edit'), 'Edit lineup');
+          col.append(dropdown(edit, () => lineupChoices(side)));
+        }
+        col.append(rows);
         if (room) {
+          if (players.length) col.append(roomMembers(side));
+          else col.append(button('Invite friend', () => $('room-invite').click(), 'board-add board-invite'));
           const on = side === room.sides[room.seat];
-          if (!on && room.sides.filter(s => s === side).length < SLOTS) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => hooks.roomSide(side) }, gameUi.icon('arrows-shuffle'), node('span', { textContent: 'Switch to this side' })));
-          if (on && roomSpace() > 0 && hooks.canAdd(side)) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => addSlot(side) }, gameUi.icon('plus'), node('span', { textContent: 'Add' })));
-        } else if (shown[side] < SLOTS) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => addSlot(side) }, gameUi.icon('plus'), node('span', { textContent: 'Add' })));
-        if (lineup(side).some(s => s.kind === 'cpu')) col.append(cpuSteppers(side));
+          if (!on && room.sides.filter(s => s === side).length < SLOTS) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => hooks.roomSide(side) }, gameUi.icon('arrows-shuffle'), 'Switch sides'));
+          if (on && roomSpace() > 0 && hooks.canAdd(side)) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => changeMine(mine + 1, mine) }, gameUi.icon('plus'), 'Add ubu'));
+        }
         return col;
-      }));
-      $('board-heads').replaceChildren(...[[0, 'Saffron', left], [1, 'Amethyst', right]].map(([side, name, count]) => {
-        const title = node('div', { className: 'board-title' }, node('strong', { textContent: name }), node('small', { textContent: String(count) }));
-        const friendButton = node('button', { type: 'button', className: 'board-friend', textContent: 'Friend', onclick: () => toggleFriend(side) });
-        friendButton.setAttribute('aria-pressed', String(friend === side));
-        const head = room ? node('div', { className: 'board-head' }, title) : node('div', { className: 'board-head' }, title, friendButton);
-        head.dataset.side = String(side);
-        return head;
       }));
       renderRules();
     }
-    function renderRules() {
-      const mode = hooks.mode(), custom = hooks.custom(), current = rinkSize();
-      $('rules-setup').hidden = custom;
-      $('rink-auto').setAttribute('aria-pressed', String(choice.size === 'auto'));
-      $('rink-sizes').replaceChildren(...Object.entries(Rules.RINK_SIZES).map(([id, s], n) => {
-        const button = node('button', { type: 'button', disabled: !fits(mode, id), onclick: () => { choice.size = id; changed(); pushRules(); } },
-          node('strong', { textContent: s.name }), node('small', { textContent: `${n * 2 + 1}–${n * 2 + 2} a side` }));
-        button.setAttribute('aria-pressed', String(id === current));
-        return button;
-      }));
-      $('goal-value').textContent = String(goals());
-      const at = GOALS.indexOf(goals());
-      $('goal-less').disabled = at <= 0;
-      $('goal-more').disabled = at < 0 || at >= GOALS.length - 1;
+    function matchup(side) {
+      const who = control(side);
+      return who === 'Mixed' ? role(side, 'you') + ' + ' + (lineup(side).length - humans(side).length) + ' CPU' : who;
     }
-    const pushRules = () => { if (room) hooks.roomRules({ size: choice.size, goals: choice.target }); };
-    $('rink-auto').onclick = () => { choice.size = choice.size === 'auto' ? rinkSize() : 'auto'; changed(); pushRules(); };
-    const stepGoal = by => { const at = GOALS.indexOf(goals()); choice.target = GOALS[Math.max(0, Math.min(GOALS.length - 1, at + by))]; changed(); pushRules(); };
-    $('goal-less').onclick = () => stepGoal(-1);
-    $('goal-more').onclick = () => stepGoal(1);
+    function renderRules() {
+      const current = rinkSize(), custom = hooks.custom();
+      $('rules-setup').hidden = custom;
+      $('custom-edit').hidden = !custom;
+      $('custom-open').setAttribute('aria-pressed', String(custom));
+      $('rink-label').textContent = choice.size === current ? 'Rink' : 'Auto rink';
+      $('rink-value').textContent = Rules.RINK_SIZES[current].name;
+      $('goal-value').textContent = goals() + (choice.target == null ? ' · Auto' : '');
+      $('board-summary').textContent = room ? room.canChangeRules ? 'You’re hosting' : 'Host sets the rules'
+        : matchup(0) + ' vs ' + matchup(1) + (custom ? ' · Custom' : ' · First to ' + goals());
+    }
+    function updateChoice(key, value) {
+      if (room && !room.canChangeRules) return;
+      choice[key] = value;
+      changed();
+      if (room) hooks.roomRules({ size: choice.size, goals: choice.target });
+    }
+    dropdown($('rink-pick'), () => [heading('Rink size'),
+      item('Auto', () => updateChoice('size', 'auto'), choice.size === 'auto'),
+      ...Object.entries(Rules.RINK_SIZES).map(([id, r], n) =>
+        item(r.name + ' · ' + (n * 2 + 1) + '–' + (n * 2 + 2) + ' a side', () => updateChoice('size', id), choice.size === id, !fits(hooks.mode(), id)))]);
+    dropdown($('goal-pick'), () => [heading('First to'), ...[null, ...GOALS].map(n =>
+      item(n == null ? 'Auto · ' + Rules.RINK_SIZES[rinkSize()].goals : String(n), () => updateChoice('target', n), choice.target === n))]);
 
     return {
-      counts, humans, lineup, assign, rules, render, renderRules, rinkSize, goals,
+      counts, humans, lineup, assign, wireToken, rules, render, renderRules, rinkSize, goals,
       inRoom: () => Boolean(room),
       // Who a room's row belongs to, with their ubu when this player may see it.
       rowOwner: i => owners[i] ? { name: room.names[owners[i].seat] || 'Guest', entry: owners[i].kind === 'mate' ? hooks.mateEntry(room.rosters[owners[i].seat]?.[owners[i].n]) : null } : null,
       // Shows a room's seats, with this player bringing count ubus. The local board comes back on leaving.
       setRoom(view, count) {
-        if (!room) { saved = { slots, friend, shown: [...shown], size: choice.size, target: choice.target }; friend = null; }
+        if (!room) { saved = { slots, friend, size: choice.size, target: choice.target }; friend = null; }
+        // A new server snapshot may reassign seats or change the host.
+        if (menu.matches(':popover-open')) menu.hidePopover();
         room = view; mine = count;
         layRoom();
       },
@@ -244,7 +360,6 @@
         if (!room) return;
         room = null; owners = [];
         ({ slots, friend } = saved);
-        shown.splice(0, 2, ...saved.shown);
         choice.size = saved.size; choice.target = saved.target;
         saved = null;
       },
@@ -258,20 +373,10 @@
       open(level) {
         if (!seeded && level) levels = [level, level];
         seeded = true;
-        trimRows();
         render();
       },
       // Rules with their own team sizes (custom rules brought back) set how many ubus each side fields.
-      fitCounts(sizes) {
-        for (const side of [0, 1]) {
-          const list = inSide(side);
-          let spare = lineup(side).length - sizes[side];
-          for (const { kind, i } of [...list].reverse()) if (spare > 0 && kind === 'cpu') { setSlot(i, 'off'); spare--; }
-          for (const { kind, i } of [...list].reverse()) if (spare > 0 && kind === 'you' && legal(slots.map((k, n) => n === i ? 'off' : k), friend)) { setSlot(i, 'off'); spare--; }
-          for (const { kind, i } of list) if (spare < 0 && kind === 'off') { setSlot(i, 'cpu'); spare++; }
-        }
-        trimRows();
-      },
+      fitCounts,
       // Sized rules being reopened bring their rink and goal choices with them.
       pin(from) { choice.size = from.size; choice.target = from.goals === Rules.RINK_SIZES[from.size].goals ? null : from.goals; },
       remember() { if (room) return; try { localStorage.setItem(KEY, JSON.stringify({ slots, levels, brawns, friend, size: choice.size, target: choice.target })); } catch {} }

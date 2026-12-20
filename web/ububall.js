@@ -2316,15 +2316,18 @@
       const name = owner && !mine ? owner.name : !mine ? 'CPU' : board.friendSide() === side ? 'Friend' : 'You';
       // Who plays an ubu is only worth saying on a pickup side, where people and the CPU share it (or in a room).
       const mixed = owner || new Set(board.lineup(side).map(s => s.kind)).size > 1;
-      const token = node('button', { type: 'button', className: 'board-token' }, entry?.model ? ubuRender.spriteImg(entry.model, 'board-token-art', 128) : kind === 'foe' ? node('i', { className: 'board-token-art' }) : '',
-        ...(mixed ? [node('span', { textContent: name })] : []));
+      const shortName = entry?.model?.parts.fullName?.split(' ')[0];
+      const caption = mixed ? name : shortName;
+      const token = node('button', { type: 'button', className: 'board-token' },
+        entry?.model ? ubuRender.spriteImg(entry.model, 'board-token-art', 128) : node('i', { className: 'board-token-art' }),
+        ...(caption && board.lineup(side).length <= 4 ? [node('span', { className: mixed ? 'token-owner' : 'token-name', textContent: caption })] : []));
       token.dataset.kind = kind; token.dataset.side = String(side);
-      token.disabled = !mine || onTeamStep;
-      token.setAttribute('aria-label', mine ? name + ': edit position' : name);
+      token.disabled = onTeamStep || Boolean(owner && !mine);
+      token.ariaLabel = [name, entry?.model?.parts.fullName, token.disabled ? '' : 'Player options'].filter(Boolean).join(' · ');
       token.style.setProperty('--x', ((sp.x - f.x) / f.w) * 100 + '%');
       token.style.setProperty('--y', ((sp.y - f.y) / f.h) * 100 + '%');
       token.style.setProperty('--r', (W.option('ubu.radius', ububallRules.UBU_RADIUS) * 200) / f.w);
-      token.onclick = () => pickFor(side, place);
+      if (!token.disabled) board.wireToken(token, i);
       out.push(token);
     });
     return out;
@@ -2613,11 +2616,11 @@
   const savedChoices = () => state.savedTeams.teams.map(t => ({ label: t.name, team: restoreTeam(t.slots).team }));
   function teamPicker(side) {
     const { current, edited } = teamStatus(side);
-    const edit = node('button', { type: 'button', className: 'board-edit', ariaLabel: 'Edit team', onclick: () => pickFor(side, 0) }, gameUi.icon('edit'), 'Edit team');
+    const edit = node('button', { type: 'button', className: 'board-edit', ariaLabel: 'Edit lineup', onclick: () => pickFor(side, 0) }, gameUi.icon('edit'), 'Edit lineup');
     const row = node('div', { className: 'board-team-row' }, edit);
     if (fixedTeam() || !state.savedTeams?.teams.length) return row;
     const button = node('button', { type: 'button', className: 'board-team' },
-      node('span', { textContent: current ? current.name + (edited ? ' *' : '') : 'Choose team' }), gameUi.icon('chevron-down'));
+      node('span', { textContent: current ? current.name + (edited ? ' *' : '') : 'Teams' }), gameUi.icon('chevron-down'));
     row.prepend(button);
     teamMenu(button, $('board-menu'), savedChoices, () => teamIndexOf(side), async i => {
       if (side !== setupSideIndex()) swapSetupSide(side);
@@ -3162,7 +3165,7 @@
   // scrolls. Online play borrows the mode screen, and its lobby is the same team screen with the
   // invite on top and Ready in place of Start.
   const chosenMode = () => ububallMatch.RULES.filter(rule => $('rule-' + rule).checked).join('-') || 'standard';
-  // Custom (CPU matches only) replaces the three rules with the rules editor.
+  // Custom layers a local ruleset over the current mode and modifiers.
   const customToggle = $('rule-custom'), customBox = $('custom-rules');
   const customOn = () => state.setupFor === 'cpu' && customToggle.checked;
   const editorRadii = s => {
@@ -3305,13 +3308,11 @@
       else list.splice(place, 1);
       rosterSlot = 0;
     },
-    // A friend's side names its own team; hot-seat starts from the last lineups played.
+    // Changing control mid-setup keeps the teams already on the board.
     friendChanged() {
       state.setupKind = board.friendSide() == null ? 'cpu' : 'hotseat';
-      if (state.setupKind === 'hotseat') {
-        if (state.setupSide) swapSetupSide(0);
-        loadHotseatSetup();
-      } else state.setupNames = ['Saffron', 'Amethyst'];
+      const names = state.setupKind === 'hotseat' ? readLastHotseat()?.names : null;
+      state.setupNames = [0, 1].map(side => playerName(names?.[side], side));
     },
     changed() {
       if (!board.humans(state.setupSide ? 1 : 0).length) swapSetupSide(board.homeSide());
@@ -3321,7 +3322,7 @@
     }
   } });
   // ---- Tournaments (docs/tournaments.md): the Tournament side of this board, the bracket on the ice and its matches. ----
-  let setupGame = localStorage.getItem('ububall-setup-game') === 'tournament' ? 'tournament' : 'match';
+  let setupGame = 'match';
   const tournamentSetup = () => setupGame === 'tournament' && state.setupFor === 'cpu' && !board.inRoom();
   // A tournament's rules: the rule card's mode with the board's rink and goal target at the tournament's team
   // size (the board holds it through `fixCount`), unless Custom sets a size of its own.
@@ -3352,7 +3353,7 @@
     custom: () => customOn(),
     // The Team size stepper: every side of the board takes that size, so the rink and goal target follow it.
     teamSizeChanged(n) { board.fixCount(n); syncSetupLineup(); },
-    openSetup: () => openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, state.roster),
+    openSetup: () => openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, state.roster, undefined, 'tournament'),
     showBracket(on) {
       if (on) {
         if (sheetOpen()) closeSheet();
@@ -3404,12 +3405,8 @@
   const exitReplay = $('replay-exit').onclick;
   $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : exitReplay?.(event);
   $('replay-skip').onclick = () => skipLive();
-  function setSetupGame(kind) {
-    setupGame = kind;
-    try { localStorage.setItem('ububall-setup-game', kind); } catch {}
+  function showSetupGame() {
     const on = tournamentSetup();
-    $('kind-match').setAttribute('aria-pressed', String(!on));
-    $('kind-tournament').setAttribute('aria-pressed', String(on));
     $('roster-dialog').dataset.game = on ? 'tournament' : 'match';
     $('tournament-setup').hidden = !on;
     $('tournament-trophies').hidden = !on;
@@ -3418,8 +3415,6 @@
     syncSetupLineup();
     startLabel();
   }
-  $('kind-match').onclick = () => setSetupGame('match');
-  $('kind-tournament').onclick = () => setSetupGame('tournament');
   $('tournament-trophies').onclick = () => tournaments.openTrophies();
   $('trophies-close').onclick = () => $('trophies-dialog').close();
   // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain, including
@@ -3501,11 +3496,6 @@
   if ($('cpu-watch-leave')) {
     $('cpu-watch-leave').onclick = () => leaveMatchMenu($('cpu-watch-leave'), false);
   }
-  // The rink keeps clear of the rules strip as Custom grows it.
-  new ResizeObserver(() => {
-    const height = document.querySelector('.rules-panel').offsetHeight;
-    if (height) document.body.style.setProperty('--board-strip', `${height}px`);
-  }).observe(document.querySelector('.rules-panel'));
   const baseOf = mode => ({ rules: ububallRules.builtIn(mode), name: mode === 'standard' ? 'Standard' : ububallMatch.modeName(mode) });
   const rulesEditor = ububallRulesEditor.createRulesEditor({
     host: customBox, Rules: ububallRules, drawPreview: drawRulesPreview, getRadii: editorRadii,
@@ -3518,13 +3508,19 @@
     if (managing()) return sizedTeamRules(chosenMode(), desiredTeamSize());
     if (state.setupFor !== 'cpu') return ububallRules.builtIn(chosenMode());
     if (!customOn()) return board.rules(chosenMode());
+    if (tournamentSetup()) return tournamentRules();
     const rules = rulesEditor.rules();
-    return rules && boardSetup() ? ububallRules.withRoster(rules, ...board.counts()) : rules;
+    if (!rules) return null;
+    // A custom rink may not fit a newly enlarged lineup. Keep the editor available to fix it.
+    try { return ububallRules.withRoster(rules, ...board.counts()); } catch { return null; }
   };
   const modeSummary = () => {
     const rules = chosenRules();
     const fitBad = rules && state.setupFor === 'cpu' ? setupRosterProblems(rules, state.draft).length > 0 : false;
-    $('mode-summary').textContent = rules && !fitBad ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
+    const summary = rules && !fitBad ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
+    $('mode-summary').textContent = summary;
+    if (customOn()) $('custom-edit').querySelector('span').textContent = rules && !fitBad
+      ? (rulesEditor.name || summary) + ' · Edit rules' : 'Check rink and lineup · Edit rules';
     board.renderRules();
     // Standard or Pulse: the board's big switch is the Pulse rule's own checkbox.
     for (const b of $('play-style').children) b.setAttribute('aria-pressed', String((b.dataset.style === 'pulse') === $('rule-pulse').checked));
@@ -3540,15 +3536,46 @@
     const canStart = !room || (room.hostSeat === room.seat && [0, 1].every(side => room.sides.some((s, i) => s === side && room.connected[i])));
     // Whoever isn't here when the match starts doesn't play.
     const playing = room ? [0, 1].map(side => room.sides.reduce((sum, s, i) => s === side && room.connected[i] ? sum + (i === room.seat ? board.humans(side).length : room.counts[i]) : sum, 0)) : board.counts();
-    $('sheet-start-label').textContent = canStart ? `Start ${playing.join('v')}` : room.hostSeat !== room.seat ? `Waiting for ${room.names[room.hostSeat] || 'the host'}` : 'Waiting for players';
+    const watching = !room && !board.humans(0).length && !board.humans(1).length;
+    $('sheet-start-label').textContent = canStart ? `${watching ? 'Watch' : 'Start'} ${playing.join('v')}` : room.hostSeat !== room.seat ? `Waiting for ${room.names[room.hostSeat] || 'the host'}` : 'Waiting for players';
     if (!canStart) $('sheet-start').disabled = true;
   }
-  customToggle.addEventListener('change', () => {
-    if (customToggle.checked) rulesEditor.load(board.rules(chosenMode()));
-    customBox.hidden = !customToggle.checked;
+  const customSheet = $('custom-sheet');
+  function editRules() {
+    if (board.inRoom()) return;
+    if (!customOn()) {
+      customToggle.checked = true;
+      rulesEditor.load(board.rules(chosenMode()));
+    }
+    if (!tournamentSetup()) {
+      const current = chosenRules();
+      const { left, right } = rulesEditor.settings().roster;
+      if (current && (left.count !== board.counts()[0] || right.count !== board.counts()[1])) {
+        rulesEditor.load(current, rulesEditor.name);
+      }
+    }
+    // The guided tour keeps its own controls above this stop.
+    if (state.tourStop) customSheet.show();
+    else customSheet.showModal();
+    rulesEditor.refresh();
     syncSetupLineup();
     if (tournamentSetup()) tournaments.renderSetup();
-  });
+  }
+  $('custom-open').onclick = $('custom-edit').onclick = editRules;
+  $('custom-off').onclick = () => {
+    customToggle.checked = false;
+    customSheet.close();
+    board.render();
+    syncSetupLineup();
+    if (tournamentSetup()) tournaments.renderSetup();
+  };
+  $('custom-done').onclick = () => customSheet.close();
+  customSheet.onclose = () => {
+    if (!sheetOpen() || !customOn()) return;
+    board.render();
+    syncSetupLineup();
+    if (tournamentSetup()) tournaments.renderSetup();
+  };
   // The rink of rules being edited, with its kickoff spots (and interactive drag feedback).
   function drawRulesPreview(canvas, rules, meta = null) {
     const s = meta?.settings ?? rules?.settings;
@@ -3676,7 +3703,8 @@
   };
   // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
   function openSetup(step, purpose = 'cpu', mode = state.cpuRules || !state.lastCpuSetup?.rules ? state.cpuMode : state.lastCpuSetup.mode, level = state.cpuLevel,
-    team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null) {
+    team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null, game = 'match') {
+    setupGame = game;
     setQuickPlayStatus('');
     state.setupFor = purpose; resetSetupSlots();
     state.setupKind = purpose === 'cpu' && board.friendSide() != null ? 'hotseat' : 'cpu';
@@ -3700,7 +3728,6 @@
       }
     }
     customToggle.checked = Boolean(rules) && !sizedRules && purpose === 'cpu';
-    customBox.hidden = !customToggle.checked;
     if (customToggle.checked) rulesEditor.load(rules);
     modeSummary();
     $('rules-status').textContent = '';
@@ -3723,7 +3750,7 @@
       syncBoardDrafts();
       matchSavedTeams();
       board.open(level);
-      setSetupGame(setupGame);
+      showSetupGame();
       if (signedIn()) void Promise.all([loadTeams(), ubuList.load()]).then(() => { if (boardSetup() && sheetOpen()) { matchSavedTeams(); board.render(); } }).catch(() => {});
     }
     $('roster-scroll').scrollTop = 0;
@@ -4078,7 +4105,7 @@
       $('pause-menu').close();
       board.remember();
       // A side commanded whole against a CPU side, or a whole side each on one device, is the classic game.
-      if (friend == null && noneAway && whole(home)) startCpuMatch(teams[home], mode, levels[1 - home], custom, custom ? teams[1 - home] : null, home);
+      if (friend == null && noneAway && whole(home)) startCpuMatch(teams[home], mode, levels[1 - home], custom, teams[1 - home], home);
       else if (friend != null && whole(0) && whole(1)) startHotseatMatch(teams[0], teams[1], mode, custom);
       else startMixedMatch(teams, mode, rules, friend != null);
     } finally { button.disabled = false; }
@@ -4150,7 +4177,7 @@
       setQuickSetup({ mode, level, rules, side: side ? 1 : 0, team: state.draft.map(savedEntry),
         teamName: state.savedTeams?.teams[activeIndex(state.draft)]?.name });
     } else oneGame.playing = true;
-    newMatch(true, state.draft, { opponents });
+    newMatch(true, state.draft, { opponents, side });
     enterMatch();
     state.online?.contextChanged();
     if (!state.firstTurnSeen) {
@@ -4215,7 +4242,7 @@
   $('pause-leave').onclick = () => leaveMatchMenu($('pause-leave'), false);
   $('pause-end-match').onclick = () => leaveMatchMenu($('pause-end-match'), true);
   $('home-end-match').onclick = () => leaveForHome($('home-end-match'), true);
-  async function openNewMatch(event) {
+  async function openNewMatch(event, game = 'match') {
     const button = event.currentTarget;
     button.disabled = true;
     leaveMixed();
@@ -4225,7 +4252,7 @@
       const tempTeam = onGuestTeam() || state.roster.some(entry => !entry?.key || entry.key.startsWith('replay-'));
       if (state.online?.active || (signedIn() && tempTeam)) team = signedIn() ? await accountTeam() : guestTeam;
       if (location.pathname === '/' && !sheetOpen()) {
-        openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null]);
+        openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null], undefined, game);
       }
     } catch (error) {
       await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
@@ -4918,7 +4945,7 @@
     return run === tourRun;
   }
   function openTourStop(stop) {
-    if (stop.open === 'custom') { $('rule-custom').checked = true; $('rule-custom').dispatchEvent(new Event('change')); }
+    if (stop.open === 'custom') editRules();
     else if (stop.open === 'online') $('online-open').click();
     else if (stop.open === 'replays') $('replays-open').click();
   }
@@ -5267,9 +5294,8 @@
   async function openLobbySetup(event, game, pulse) {
     leaveLobbyPreview();
     if (game === 'tournament' && lobby.tournament) { await tournaments.resume(); return; }
-    await openNewMatch(event);
+    await openNewMatch(event, game);
     if (!sheetOpen()) return;
-    setSetupGame(game);
     const box = $('rule-pulse');
     if (pulse !== null && box.checked !== pulse) { box.checked = pulse; box.dispatchEvent(new Event('change')); }
   }

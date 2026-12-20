@@ -973,18 +973,18 @@
           // Tour stops: the card on a real screen, with rings around what it's about (`spots`, CSS selectors).
           {
             id: 'modes-board', kind: 'stop', title: 'New match',
-            text: 'New match sets up a game against the CPU. Pick Standard or [[pulse]], then turn [[classic]] and [[blitz]] on to mix them in, or leave them off. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. [[add]] puts more ubus on a side, and [[easier]] [[harder]] under the CPU team set how hard it plays.',
-            stop: { screen: 'play', board: true, spots: ['#play-style', '.mode-options', '#rules-setup'] }
+            text: 'New match sets up a game against the CPU. Pick Standard or [[pulse]], then turn [[classic]] and [[blitz]] on to mix them in, or leave them off. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. Use [[fewer]] and [[add]] to resize both teams, or tap the match size to set them separately. Tap the CPU difficulty to change its Brain and Brawn.',
+            stop: { screen: 'play', board: true, spots: ['#board-size', '#play-style', '.mode-options', '#rules-setup'] }
           },
           {
             id: 'modes-custom', kind: 'stop', title: 'Custom rules',
             text: '[[custom]] opens the rules editor, where you can change almost anything: the rink, the goals, the physics, the fouls, stats and supers. The Supers lessons ran on custom rules: equal stats, with supers on.',
-            stop: { screen: 'play', board: true, open: 'custom', spots: ['.mode-option[data-rule="custom"]'], shownSpots: ['#custom-rules'] }
+            stop: { screen: 'play', board: true, open: 'custom', spots: ['#custom-open'], shownSpots: ['#custom-rules'] }
           },
           {
             id: 'modes-friends', kind: 'stop', title: 'Play a friend',
-            text: 'Press [[friend]] on a side to play someone on this device. You each plan in secret, one after the other. Lay the device flat between you and turn on Tabletop with [[tabletop]] (above the rink, in a friend match): the controls turn to face whoever is planning, so nobody has to pass it around.',
-            stop: { screen: 'play', board: true, spots: ['.board-friend'] }
+            text: 'Open a side’s controls and choose [[friend]] to play someone on this device. You each plan in secret, one after the other. Lay the device flat between you and turn on Tabletop with [[tabletop]] (above the rink, in a friend match): the controls turn to face whoever is planning, so nobody has to pass it around.',
+            stop: { screen: 'play', board: true, spots: ['.board-controller'] }
           },
           {
             id: 'modes-online', kind: 'stop', title: 'Play online',

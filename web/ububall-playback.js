@@ -4762,6 +4762,8 @@
       const sheet = $('roster-dialog');
       if (!sheet) return;
       if (!sheetOpen()) { state.handoffToMatch = false; return; }
+      if ($('custom-sheet')?.open) $('custom-sheet').close();
+      for (const id of ['board-menu', 'board-control']) if ($(id)?.matches(':popover-open')) $(id).hidePopover();
       if ($('team-choices')?.matches?.(':popover-open')) $('team-choices').hidePopover();
       if ($('team-menu')?.matches?.(':popover-open')) $('team-menu').hidePopover();
       sheet.classList.remove('open');

@@ -1501,27 +1501,14 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 .team-sheet-foot button { width: 100%; min-height: 3.5rem; border-radius: 1rem; font-size: 1.25rem; }
 #sheet-start { display: grid; justify-items: center; align-content: center; gap: .25rem; line-height: 1.15; }
 
-/* Mode screen: the logo across the sheet, then the three rules (any combination) in their colours,
-   and Custom, which replaces them with the rules editor. */
+/* Shared mode choices for the setup board and online challenges. */
 /* Safe centring: when the step overflows it scrolls from the top, so the logo is never cut off. */
 .mode-step { justify-content: safe center; gap: .875rem; overflow-y: auto; overscroll-behavior: contain; padding-block: .75rem; container-type: inline-size; }
 .mode-logo { margin: 0; padding: 0 2.75rem; }
 .mode-logo img { display: block; width: 100%; max-height: clamp(4rem, calc(100dvh * 0.15), 13.75rem); object-fit: contain; }
 .mode-intro { margin: 0; color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: clamp(.875rem, calc(100vw * 0.024), 1.125rem); text-align: center; }
 .mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .625rem; margin: 0; padding: 0; border: 0; }
-.team-sheet:not([data-for="cpu"]) .mode-option[data-rule="custom"] { display: none; }
 .team-sheet:not([data-for="cpu"]) .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.mode-option[data-rule="custom"] { --mode: #2FBF9B; --mode-ink: #052b21; }
-/* With Custom on, the cards shrink to a strip of switches: the rules stay live and set the base
-   the editor below starts from. */
-.mode-step:has(#rule-custom:checked) { justify-content: flex-start; }
-.mode-step:has(#rule-custom:checked) :is(.mode-intro, .mode-option small) { display: none; }
-.mode-step:has(#rule-custom:checked) .mode-logo img { max-height: clamp(2.5rem, calc(100dvh * 0.09), 4.5rem); }
-.mode-step:has(#rule-custom:checked) .mode-option { padding: .5rem .25rem; border-radius: .875rem; }
-.mode-step:has(#rule-custom:checked) .mode-option strong { font-size: clamp(1rem, 16cqi, 1.5rem); }
-@media (max-width: 520px), (max-height: 520px) {
-  .team-sheet .mode-step:has(#rule-custom:checked) .mode-logo img { max-height: 2rem; }
-}
 .mode-option[data-rule="classic"] { --mode: #E8CA48; --mode-ink: #1d1600; }
 .mode-option[data-rule="pulse"] { --mode: #DA4DB5; --mode-ink: #fff; }
 .mode-option[data-rule="blitz"] { --mode: #0066FF; --mode-ink: #fff; }
@@ -2713,25 +2700,18 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 .team-sheet:not([data-for="cpu"]) .board, .team-sheet:not([data-for="cpu"]) .rules-setup { display: none; }
 .team-sheet[data-for="cpu"] :is(.mode-logo, .mode-intro) { display: none; }
 .team-sheet[data-for="cpu"][data-step="mode"] #sheet-next { display: none; }
-.team-sheet[data-for="cpu"]:not(:has(#rule-custom:checked)) .mode-summary { display: none; }
+.team-sheet[data-for="cpu"] .mode-summary { display: none; }
 .team-sheet[data-for="cpu"] :is([data-rule="roster.left.count"], [data-rule="roster.right.count"]) { display: none; }
 .board { display: flex; flex-direction: column; gap: .5rem; }
-.board-heads, .board-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .board-col { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
 .board-head { display: flex; align-items: center; gap: .375rem; min-width: 0; color: var(--team-home); font-family: var(--font-display); font-weight: 700; }
-.board-head[data-side="1"] { color: var(--team-away); }
 .board-title { flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: .375rem; min-width: 0; padding: 0 .25rem; }
 .board-title strong { font-size: 1.0625rem; }
 .board-title small { font-size: .875rem; color: var(--muted); }
-.board-friend { flex: none; min-height: 2rem; padding: 0 .625rem; border: .125rem solid var(--border); border-radius: .625rem; background: var(--elevated); color: var(--text); font: inherit; font-size: .8125rem; }
-.board-friend[aria-pressed="true"] { border-color: currentColor; background: var(--primary); color: #1f1206; }
-/* The colour says who plays a slot: You, a friend, a CPU; an open slot is only an outline. */
-.board-row { --slot: var(--primary); display: flex; align-items: center; gap: .25rem; min-height: 2.875rem; padding: .125rem; border: .125rem solid var(--slot); border-radius: .75rem; background: color-mix(in srgb, var(--elevated), var(--slot) 26%); }
+.board-row { --slot: var(--primary); display: flex; align-items: center; gap: .25rem; min-height: 2.875rem; }
 .board-row[data-kind="friend"] { --slot: var(--secondary); }
-.board-row[data-kind="cpu"] { --slot: #5F8FB8; border-color: color-mix(in srgb, var(--border), var(--slot) 45%); background: color-mix(in srgb, var(--elevated), var(--slot) 12%); }
-.board-row[data-kind="off"] { --slot: var(--border); border-style: dashed; background: transparent; }
-.board-pick { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; min-height: 0; padding: 0; border: 0; border-radius: .5rem; background: none; box-shadow: none; }
-.board-pick:hover { background: color-mix(in srgb, transparent, var(--slot) 40%); }
+.board-row[data-kind="cpu"] { --slot: #70a4d6; }
+.board-row > .icon { width: .875rem; height: .875rem; margin-right: .375rem; color: var(--muted); flex: none; }
 .board-row > .board-art, .board-row > .board-art-empty { margin-inline: .125rem; }
 .board-art, .board-art-empty { flex: none; width: 2rem; height: 2rem; }
 .board-cycle { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .375rem; justify-content: stretch; align-content: center; justify-items: start; gap: .0625rem; min-width: 0; min-height: 2.25rem; padding: 0 .25rem; border: 0; background: none; box-shadow: none; color: var(--text); font-family: var(--font-display); font-weight: 700; text-align: left; }
@@ -2743,7 +2723,6 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 .board-who { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--slot); font-size: .75rem; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-who .ubu-avatar { display: inline-block; vertical-align: middle; margin-right: .25rem; width: 1.375rem; height: 1.375rem; }
 .board-row[data-kind="cpu"] .board-who { color: color-mix(in srgb, var(--slot), var(--text) 35%); }
-.board-row[data-kind="off"] .board-who { color: var(--muted); }
 .board-row[data-kind="mate"] { --slot: var(--secondary); }
 .board-row[data-kind="foe"] { --slot: var(--border); background: color-mix(in srgb, var(--elevated), var(--slot) 12%); }
 .board-row[data-kind="foe"] .board-who { color: var(--text); }
@@ -2752,145 +2731,260 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 .board-remove { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border: 0; border-radius: .5rem; background: none; box-shadow: none; color: var(--muted); }
 .board-remove:hover { background: color-mix(in srgb, transparent, var(--slot) 40%); color: var(--text); }
 .board-remove .icon { width: 1rem; height: 1rem; }
-.team-sheet[data-room] .mode-option[data-rule="custom"] { display: none; }
-.team-sheet[data-room] .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.team-sheet[data-room] .team-sheet-foot { display: flex; flex-direction: column; gap: .375rem; }
-#room-invite { min-height: 2.5rem; font-size: 1rem; }
 .board-add { display: flex; align-items: center; gap: .375rem; min-height: 2.25rem; padding: 0 .5rem; border: .125rem dashed var(--border); border-radius: .75rem; background: transparent; box-shadow: none; color: var(--muted); font-family: var(--font-display); font-weight: 700; font-size: .875rem; }
 .board-add .icon { width: 1rem; height: 1rem; }
-.board-cpu { display: grid; gap: .125rem; margin-top: .125rem; }
 .board-level-name { grid-column: 1 / -1; color: var(--muted); font-size: .6875rem; text-transform: uppercase; letter-spacing: .06em; text-align: left; }
 .board-level { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem; align-items: center; gap: .25rem; margin-top: .125rem; font-family: var(--font-display); font-weight: 700; font-size: .875rem; text-align: center; }
 .board-level button { display: grid; place-items: center; width: 2.5rem; height: 2.25rem; min-height: 0; padding: 0; border: .125rem solid var(--border); border-radius: .625rem; background: var(--elevated); color: var(--text); }
 .board-level .icon { width: 1rem; height: 1rem; }
-.rules-setup { display: flex; flex-direction: column; gap: .5rem; }
-.rules-row-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-family: var(--font-display); font-size: 1.0625rem; }
-.rink-auto { min-height: 2.25rem; padding: 0 .875rem; border: .125rem solid var(--border); border-radius: .75rem; background: var(--elevated); color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: .9375rem; }
-.rink-auto[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: #1f1206; }
-.rink-sizes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; }
-.rink-sizes button { display: grid; justify-items: center; gap: .0625rem; min-height: 2.75rem; padding: .125rem; border: .125rem solid var(--border); border-radius: .75rem; background: var(--elevated); color: var(--text); font-family: var(--font-display); font-weight: 700; }
-.rink-sizes strong { font-size: .9375rem; }
-.rink-sizes small { font-size: .6875rem; color: var(--muted); }
-.rink-sizes [aria-pressed="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--elevated), var(--primary) 22%); }
-.rink-sizes [aria-pressed="true"] small { color: var(--text); }
-.rink-sizes button:disabled { opacity: .45; }
-.goal-stepper { display: flex; align-items: center; gap: .25rem; }
-.goal-stepper button { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; min-height: 0; border: .125rem solid var(--border); border-radius: .75rem; background: var(--elevated); color: var(--text); }
-.goal-stepper .icon { width: 1.125rem; height: 1.125rem; }
-.goal-stepper span { min-width: 2.25rem; text-align: center; font-size: 1.25rem; }
-/* The whole rink stands between the two sides' slots, with the rules in a strip under them. The sheet itself lets
-   clicks through to the ubus on the ice. */
-@media not ((orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
-  /* Wide setup already has the site wordmark. */
-  .team-sheet .mode-logo { display: none; }
-  /* On the body itself, so the sheet keeps its shape while it fades out. The slots stay beside the rink and the
-     rules under it, however large the screen. */
-  body {
-    --board-col: clamp(11rem, 16vw, 15rem);
-    --board-height: calc(100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px)));
-    --board-tabs: 3.125rem;
-    --board-rink: min(calc(min(114rem, 100vw) - 2 * var(--board-col) - 2rem), calc((var(--board-height) - var(--board-tabs) - var(--board-strip, 11.25rem) - .5rem) * 5 / 3));
-    /* A side with all eight slots (header, team picker, slots, CPU level) stands centered beside the rink; shorter sides start level with it. */
-    --board-lift: max(0px, calc((var(--board-rink) * 3 / 5 - 32.25rem) / 2));
-  }
-  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"]) .stadium-stage-area {
-    align-items: flex-start; padding-top: var(--board-tabs); padding-inline: calc(var(--board-col) + 1rem); padding-bottom: calc(var(--board-strip, 11.25rem) + .5rem);
-  }
-  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"]) .rink-stage {
-    width: min(100%, var(--board-rink));
-    margin-block: 0 auto;
-  }
-  .team-sheet[data-for="cpu"][data-step="mode"] {
-    left: max(1rem, var(--safe-left, 0px), calc(50% - 57rem)); right: max(1rem, var(--safe-right, 0px), calc(50% - 57rem)); translate: 0 0;
-    bottom: auto; height: min(var(--board-height), calc(var(--board-tabs) + var(--board-rink) * 3 / 5 + var(--board-strip, 11.25rem) + .5rem));
-    opacity: 0; transition: opacity .2s, display .2s allow-discrete;
-    display: none; grid-template: auto minmax(0, 1fr) auto / var(--board-col) minmax(0, 1fr) var(--board-col); gap: .375rem 1rem;
-    overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; pointer-events: none;
-  }
-  .team-sheet[data-for="cpu"][data-step="mode"].open { display: grid; opacity: 1; }
-  @media (prefers-reduced-motion: reduce) { .team-sheet[data-for="cpu"][data-step="mode"] { transition: none; } }
-  @starting-style { .team-sheet[data-for="cpu"][data-step="mode"].open { translate: 0 0; opacity: 0; } }
-  .team-sheet[data-for="cpu"][data-step="mode"] :is(.mode-step, .board, .board-heads, .board-cols) { display: contents; }
-  .team-sheet[data-for="cpu"][data-step="mode"] :is(.team-sheet-close, .board-head, .board-col, .rules-panel, .team-sheet-foot) { pointer-events: auto; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .board-head { grid-row: 1; grid-column: 1; margin-top: var(--board-lift); }
-  .team-sheet[data-for="cpu"][data-step="mode"] .board-head[data-side="1"] { grid-column: 3; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .board-col { grid-row: 2; grid-column: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .board-col[data-side="1"] { grid-column: 3; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .team-sheet-close {
-    position: relative; inset: auto; grid-row: 3; grid-column: 3; justify-self: start; align-self: end; width: 2.75rem; min-height: 3.5rem; height: 100%; max-height: 7.625rem; padding: 0;
-  }
-  .team-sheet[data-for="cpu"][data-step="mode"] .rules-panel {
-    grid-row: 3; grid-column: 1 / 3; min-height: 0; max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; padding: .5rem .75rem;
-    border: .0625rem solid var(--border); border-radius: 1rem; background: var(--card); box-shadow: var(--panel-shadow);
-  }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
-  .team-sheet[data-room][data-step="mode"] .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .team-sheet[data-for="cpu"][data-step="mode"] .rules-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-content: start; gap: .5rem .75rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .rules-panel > :not(.play-style, .mode-options) { grid-column: 1 / -1; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .play-style button { min-height: 0; padding: .25rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .play-style strong { font-size: 1.5rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option { padding: .25rem .5rem .375rem; gap: .0625rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option strong { font-size: 1.5rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option small { font-size: .75rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .rules-setup { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem .75rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .rules-setup[hidden] { display: none; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .team-sheet-foot {
-    grid-row: 3; grid-column: 3; align-self: stretch; display: grid; padding: 0 0 0 3.25rem; border: 0; background: none;
-  }
-  .team-sheet[data-for="cpu"][data-step="mode"] #sheet-start { align-self: end; min-height: 3.5rem; height: 100%; max-height: 7.625rem; }
-  .team-sheet[data-room][data-step="mode"] #sheet-start { flex: 1; min-height: 2.75rem; }
+/* One live rink. The sheet puts its controls in the same grid as the stage. */
+body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-step="mode"]) {
+  --wing: clamp(13rem, 18vw, 18rem);
+  display: grid; grid-template-columns: var(--wing) minmax(0,1fr) var(--wing);
+  grid-template-rows: auto minmax(0,1fr) auto;
+  grid-template-areas: "bar bar bar" "left ice right" "rules rules start";
+  gap: clamp(.625rem,1.6dvh,1.25rem) 1rem; align-items: stretch;
+  height: min(calc(100dvh - var(--setup-top, 5rem) - max(1rem,var(--safe-bottom))), 55rem);
+  &::before { display: none; }
+  & .arena-layout { grid-area: ice; container-type: size; align-self: stretch; display: grid; align-items: center; }
+  & .stadium-stage-area { min-height: 0; }
+  & .rink-stage { width: min(100%, calc(100cqh * 5 / 3)); margin: auto; }
 }
+.team-sheet[data-for="cpu"][data-step="mode"] {
+  &.open, & :is(.mode-step,.board), &[data-game="match"] .board-cols { display: contents; }
+  & .team-sheet-close { position: static; grid-area: bar; place-self: center end; height: 2.75rem; width: 2.75rem; }
+  & .team-sheet-foot { grid-area: start; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 0; background: none; border: none; min-width: 0; }
+  & #sheet-start { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 4rem; font: 800 clamp(1.125rem,1.6vw,1.5rem) var(--font-display); }
+  & #sheet-start .icon { width: 1.125rem; height: 1.125rem; flex: none; }
+  & #sheet-start:disabled .icon { display: none; }
+  & #sheet-start:disabled { font-size: 1rem; }
+  & .rules-panel {
+    grid-area: rules; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); gap: .5rem .75rem;
+    min-width: 0; padding: .625rem; border-radius: 1.125rem; border: 1px solid var(--border); background: var(--card); box-shadow: var(--panel-shadow);
+  }
+  & .play-style { grid-row: 1 / 3; min-width: 0; }
+  & .play-style button { padding: .25rem; min-height: 2.75rem; }
+  & .play-style strong { font-size: clamp(1rem,1.6vw,1.5rem); }
+  & .play-style small { font-size: .75rem; }
+  & :is(.mode-options,.rules-setup) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; min-width: 0; }
+  & .mode-option[data-rule="blitz"] { --mode: #82baff; }
+  & .mode-option { grid-template-columns: 1fr auto; align-items: center; align-content: center; justify-items: start; text-align: left; gap: .125rem; padding: .375rem .625rem; border-radius: .75rem; min-height: 3.125rem; }
+  & .mode-option strong { font-size: 1.0625rem; }
+  & .mode-option small { font-size: .75rem; grid-column: 1; }
+  & .mode-check { position: static; grid-column: 2; grid-row: 1 / 3; width: 2.125rem; height: 1.25rem; border-radius: 2rem; scale: none; background: var(--background); box-shadow: inset 0 1px 2px #0006; align-content: center; justify-items: start; padding: .1875rem; }
+  & .mode-check .icon { display: none; }
+  & .mode-check::after { content: ''; width: .875rem; height: .875rem; border-radius: 50%; background: var(--muted); }
+  & .mode-option:has(:checked) .mode-check { background: var(--mode); justify-items: end; }
+  & .mode-option:has(:checked) .mode-check::after { background: var(--background); }
+  & .mode-option:has(:checked) { box-shadow: var(--bevel); }
+  & #rules-status { grid-column: 1 / -1; }
+  & .tournament-setup:not([hidden]) { display: contents; }
+  & :is(.t-entries,.t-settings) { grid-area: left; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  & .t-settings { grid-area: right; }
+}
+#board-summary { display: none; color: var(--muted); text-align: center; font: 700 .8125rem var(--font-display); }
+.team-sheet[data-for="cpu"][data-step="mode"][data-game="match"] #board-summary { display: block; }
+.board-bar { grid-area: bar; display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); min-width: 0; }
+.board-brand, #board-heading, .team-sheet:is([data-game="tournament"],[data-room]) #board-size, .team-sheet[data-room] #custom-open { display: none; }
+.team-sheet:is([data-game="tournament"],[data-room]) #board-heading { display: block; grid-column: 2; font: 800 1.5rem var(--font-display); }
+#board-size { grid-column: 2; display: flex; align-items: center; gap: .25rem; padding: .25rem; background: var(--background); border: 1px solid var(--border); border-radius: 1rem; }
+#board-size button { min-height: 2.5rem; min-width: 2.625rem; padding: .25rem; border-radius: .75rem; }
+#board-size #size-pick { color: var(--text); font: 800 1.625rem var(--font-display); gap: .625rem; min-width: 6.75rem; box-shadow: none; background: transparent; }
+#size-pick .icon { color: var(--muted); width: 1rem; }
+#custom-open, #room-invite { grid-column: 3; justify-self: end; margin-right: 3.25rem; gap: .375rem; font: 700 .9375rem var(--font-display); min-height: 2.75rem; padding: .375rem .875rem; }
+#custom-open, #custom-edit { color: #57ddba; }
+#custom-open[aria-pressed="true"], #custom-edit { background: #173b32; border-color: #367a69; }
+#custom-open .icon, #custom-edit .icon { width: 1rem; height: 1rem; }
+#custom-sheet { border: 1px solid var(--border); border-radius: 1.125rem; background: var(--card); color: var(--text); box-shadow: var(--panel-shadow); width: min(74rem,calc(100vw - 1rem)); max-width: none; max-height: calc(100dvh - 2rem); padding: 1rem; pointer-events: auto; }
+#custom-sheet::backdrop { background: rgb(4 6 10 / .85); backdrop-filter: blur(.5rem); }
+#custom-sheet[open] { display: flex; flex-direction: column; gap: .75rem; }
+#custom-sheet:not(:modal) { position: fixed; inset: 0; margin: auto; z-index: 45; }
+#custom-rules { overflow-y: auto; padding: .25rem; overscroll-behavior: contain; scrollbar-width: thin; }
+#custom-sheet footer { display: flex; justify-content: space-between; gap: .5rem; }
+#custom-sheet footer button { min-height: 2.75rem; }
+#custom-done { min-width: 35%; }
+#custom-edit span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#custom-edit .icon { flex: none; }
+#rules-setup button, #custom-edit { min-height: 2.75rem; min-width: 0; gap: .375rem; padding: .25rem .625rem; font: 700 .9375rem var(--font-display); border-radius: .75rem; }
+#rules-setup small { flex: 1; text-align: left; color: var(--muted); font-size: .8125rem; }
+#rules-setup .icon { width: .875rem; height: .875rem; }
+.board-col {
+  --team: var(--team-home); grid-area: left; align-self: center; min-height: 0; max-height: 100%;
+  overflow: auto; scrollbar-width: thin; gap: .625rem; padding: .75rem; border-radius: 1.125rem;
+  background: linear-gradient(150deg,color-mix(in srgb,var(--card),var(--team) 10%),var(--card) 55%);
+  border: 1px solid var(--border); border-top: .25rem solid var(--team); box-shadow: var(--panel-shadow);
+}
+.board-col[data-side="1"] { grid-area: right; --team: var(--team-away); }
+.board-head { justify-content: space-between; color: var(--team); font-size: clamp(1rem,1.35vw,1.375rem); letter-spacing: -.025em; }
+.board-controller, .board-brain, .board-members { gap: .375rem; padding: .25rem .5rem; font: 700 .875rem var(--font-display); border-radius: .625rem; min-height: 2.5rem; }
+.board-controller { background: var(--background); box-shadow: none; font-size: .8125rem; gap: .125rem; }
+.board-brain strong, .board-members span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-brain small { color: var(--muted); }
+.board-col :is(.board-controller,.board-brain,.board-members) .icon { width: .875rem; height: .875rem; flex: none; }
+.board-rows { display: grid; gap: .4375rem; }
+.board-col .board-row { background: var(--elevated); border: 1px solid var(--border); border-radius: .75rem; padding: .375rem .25rem; min-width: 0; }
+.board-col .board-cycle strong { font-size: .875rem; }
+.board-col .board-cycle small { margin-top: .125rem; }
+.board-col .board-who { font-size: .6875rem; }
+.board-col .board-team-row { display: contents; }
+.board-col .board-edit { order: 4; border: 1px dashed var(--border); background: transparent; box-shadow: none; color: var(--muted); min-height: 2.5rem; }
+.board-col .board-team { min-height: 2.5rem; font-size: .875rem; }
+.team-sheet:not([data-room]) .board-rows.many { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.team-sheet:not([data-room]) .board-rows.many .board-row { flex-direction: column; gap: .25rem; padding: .375rem 0; }
+.board-col button.board-row:hover { background: var(--hover); }
+.board-col .board-edit.cpu-edit { display: flex; }
+.board-members { display: none; }
+.board-member { display: flex; gap: .375rem; align-items: center; padding: .25rem; }
+.board-member .ubu-avatar, .board-members .ubu-avatar { width: 1.5rem; height: 1.5rem; }
+.board-member .ubu-avatar + .ubu-avatar, .board-members .ubu-avatar + .ubu-avatar { margin-left: -.875rem; }
+.board-menu-heading { color: var(--muted); padding: .5rem; font: 700 .875rem var(--font-display); }
+#board-control { min-width: 13rem; max-height: min(28rem,calc(100dvh - 1.25rem)); }
+#board-control .board-level { grid-template-columns: 2.75rem 1fr 2.75rem; margin: .25rem; }
+#board-control .board-level button, #board-control .board-presets button { justify-content: center; background: var(--elevated); min-height: 2.75rem; min-width: 2.75rem; padding: .25rem; }
+#board-control .board-level-name { text-align: center; font-size: .8125rem; }
+.board-presets { display: grid; grid-template-columns: repeat(4,1fr); gap: .375rem; padding: .25rem; }
+#board-control .board-presets button[aria-pressed="true"] { background: var(--primary); color: var(--background); }
 .board-token {
-  --art: calc(var(--r, 5) * 1cqw);
+  --art: min(8.75cqw, calc(var(--r, 5) * 1.5cqw));
   position: absolute; left: var(--x); top: var(--y); translate: -50% calc(var(--art) / -2);
   display: grid; justify-items: center; gap: .0625rem; padding: 0; min-height: 0; border: 0; background: none; box-shadow: none; pointer-events: auto; color: var(--text); font-family: var(--font-display); font-weight: 700;
 }
 .board-token-art { width: var(--art); height: var(--art); border-radius: 50%; }
 .board-token[data-kind="foe"] .board-token-art { background: color-mix(in srgb, var(--muted), transparent 55%); }
-.board-token[data-kind="mate"] .board-token-art { box-shadow: 0 0 0 .125rem var(--secondary); }
-.board-token[data-kind="cpu"] .board-token-art { box-shadow: 0 0 0 .125rem #5F8FB8; }
-.board-token[data-kind="you"] .board-token-art { box-shadow: 0 0 0 .1875rem var(--primary); }
 .board-token span { padding: 0 .25rem; border-radius: .25rem; background: rgb(16 18 23 / .8); font-size: .6875rem; line-height: 1.3; }
-/* Narrow screens keep Saffron's slots on the left and Amethyst's on the right, with the rules below them. */
+.board-token .token-name { display: none; }
+.board-token[data-side="0"] .board-token-art { box-shadow: 0 0 0 .1875rem var(--team-home), 0 .375rem .5rem #0007; }
+.board-token[data-side="1"] .board-token-art { box-shadow: 0 0 0 .1875rem var(--team-away), 0 .375rem .5rem #0007; }
+.board-token .board-token-art { background-color: var(--background); }
+.board-token:enabled:hover .board-token-art { outline: .125rem solid var(--text); }
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  .team-sheet[data-for="cpu"] .mode-step { justify-content: flex-start; }
-  .board-head[data-side="1"] { padding-right: 2.25rem; }
-  .board-friend { min-height: 2.25rem; padding: 0 .375rem; }
-  .board-title { padding-inline: .125rem; }
-  .board-title small { display: none; }
-  .board-title strong { font-size: .9375rem; }
-  .board-cycle strong { font-size: .8125rem; }
-  .board-cycle small { font-size: .6875rem; }
-  .board-row { min-height: 2.625rem; }
-  .board-token[data-kind="cpu"] span { display: none; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-options { gap: .25rem; }
-  .team-sheet[data-room][data-step="mode"] .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option { padding: .25rem .125rem .375rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option strong { font-size: clamp(.9375rem, 4.4vw, 1.5rem); }
-  .team-sheet[data-for="cpu"][data-step="mode"] .mode-option small { font-size: .6875rem; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .team-sheet-foot { display: block; }
+  body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-step="mode"]) {
+    width: min(100%, 42rem); height: 100dvh; align-content: center;
+    padding: max(.5rem,var(--safe-top)) max(.5rem,var(--safe-right)) max(.75rem,var(--safe-bottom)) max(.5rem,var(--safe-left));
+    gap: clamp(.5rem,1.5dvh,1rem) .5rem;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    grid-template-rows: auto max-content minmax(7rem, min(64vw,27rem)) auto auto;
+    grid-template-areas: "bar bar" "left right" "ice ice" "rules rules" "start start";
+    overflow-y: auto;
+    & .arena-layout { min-height: 0; }
+    &:has([data-room]) { grid-template-rows: auto max-content minmax(7rem,1fr) auto auto; }
+    &:has([data-game="tournament"]) { grid-template-rows: auto minmax(6rem,1fr) min(24dvh,15rem) auto auto; row-gap: .5rem; }
+  }
+  .board-brand { display: block; width: min(100%,5rem); }
+  #custom-open, #room-invite { font-size: .75rem; margin-right: 2.75rem; min-height: 2.625rem; padding: .25rem .5rem; }
+  #custom-open .icon { display: none; }
+  #board-size { padding: .125rem; gap: .125rem; }
+  #board-size button { min-width: 2.625rem; min-height: 2.625rem; }
+  #board-size #size-pick { font-size: 1.25rem; gap: .1875rem; min-width: 4.125rem; }
+  .team-sheet:is([data-game="tournament"],[data-room]) #board-heading { font-size: 1rem; }
+  .team-sheet[data-for="cpu"][data-step="mode"] {
+    & .team-sheet-close { width: 2.5rem; height: 2.625rem; }
+    & .board-bar { grid-template-columns: minmax(0,1fr) auto minmax(0,1.3fr); gap: .25rem; }
+    & .board-col { min-height: max-content; max-height: none; align-self: stretch; gap: .375rem; padding: .375rem .5rem .5rem; border-radius: .875rem; overflow: visible; }
+    & :is(.board-rows, .cpu-edit) { display: none; }
+    & .board-head { font-size: clamp(.8125rem,3.8vw,1.125rem); gap: .125rem; }
+    & .board-controller { min-height: 2.5rem; padding-inline: .375rem; font-size: .75rem; }
+    & .board-team-row { display: flex; gap: .25rem; }
+    & :is(.board-brain,.board-team,.board-edit,.board-add,.board-members) { flex: 1; min-height: 2.625rem; font-size: .8125rem; padding: .25rem .5rem; }
+    & .board-team-row:has(.board-team) .board-edit { flex: none; font-size: 0; width: 2.5rem; gap: 0; }
+    & .board-members { display: flex; }
+    & .rules-panel { grid-template-columns: 1fr; gap: .4375rem; padding: .5rem; }
+    & .play-style { grid-row: auto; padding: .1875rem; }
+    & .play-style small { display: none; }
+    & .play-style strong { font-size: 1.0625rem; }
+    & .mode-option { padding: .375rem .5rem; }
+    & .mode-option strong { font-size: .9375rem; }
+    & .mode-option small { font-size: .6875rem; }
+    & .mode-check { width: 1.75rem; height: 1rem; }
+    & .mode-check::after { width: .625rem; height: .625rem; }
+    & #rules-setup button { padding: .25rem .5rem; font-size: .875rem; gap: .25rem; }
+    & #rules-setup small { font-size: .75rem; }
+    & #sheet-start { min-height: 3.25rem; font-size: 1.25rem; }
+    & .team-sheet-foot { gap: .375rem; }
+    &[data-game="tournament"] .team-sheet-foot { flex-direction: row; }
+    & #tournament-trophies { width: auto; }
+  }
+  .board-token .token-name { display: block; }
+  .board-token span { max-width: 18cqw; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; pointer-events: none; }
+  .board-token { --art: clamp(1.5rem,calc(var(--r,5) * 1.55cqw),9cqw); }
+  .board-token::after { content: ''; position: absolute; top: calc(var(--art) / 2); left: 50%; translate: -50% -50%; width: min(11cqw,2.75rem); aspect-ratio: 1; border-radius: 50%; }
+  #custom-sheet { padding: .5rem; }
+  .team-sheet[data-for="cpu"][data-step="mode"] .board-members, .team-sheet[data-for="cpu"][data-step="mode"] .board-add { flex: none; }
+  .team-sheet[data-for="cpu"][data-step="mode"] .board-invite { flex: 1; color: var(--primary); }
+  .team-sheet[data-for="cpu"][data-step="mode"] .board-controller { min-width: 2.75rem; }
+  #sheet-start:disabled { opacity: .75; }
 }
-/* A portrait window gives the rink the height the rules don't need. */
-@media (orientation: portrait) {
-  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"]) .rink-stage { width: min(100%, calc(46dvh * 5 / 3)); }
-  .team-sheet[data-for="cpu"][data-step="mode"], .team-sheet[data-for="cpu"][data-step="mode"] .mode-step { flex: 0 1 auto; }
+@media (max-width: 23.5rem) {
+  .team-sheet[data-for="cpu"][data-step="mode"] {
+    & .board-col { padding-inline: .3125rem; }
+    & .board-brain small { display: none; }
+    & .board-controller { padding-inline: .25rem; font-size: .6875rem; }
+    & .board-controller .icon { width: .6875rem; }
+    & .mode-option { padding-inline: .375rem; }
+    & .mode-option small { font-size: .625rem; }
+    & #rules-setup button { font-size: .8125rem; }
+    & #size-pick { min-width: 3.25rem; }
+    & #size-pick .icon { display: none; }
+    & #board-size button { min-width: 2.25rem; }
+    & #custom-open { padding: .25rem; }
+  }
 }
-/* A long side on a narrow screen: smaller slots and rink, and the rink's choices share a line, so the rules stay in reach. */
-@media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  body:is([data-shot="team"], [data-shot="rules"]):has(.team-sheet[data-for="cpu"][data-step="mode"] .board-col > .board-row:nth-of-type(6)) .rink-stage { width: min(78%, calc(46dvh * 5 / 3)); }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-col { gap: .125rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-row { min-height: 2.125rem; padding: 0 .125rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-pick { width: 1.75rem; height: 1.75rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) :is(.board-art, .board-art-empty) { width: 1.5rem; height: 1.5rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-cycle { min-height: 1.75rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-cycle strong { font-size: .75rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .board-cycle small { font-size: .625rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .rules-setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .75rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .rules-setup[hidden] { display: none; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .rink-sizes { grid-column: 1 / -1; grid-row: 2; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .goal-row { grid-column: 2; grid-row: 1; white-space: nowrap; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .goal-stepper button { width: 2rem; height: 2rem; }
-  .team-sheet:has(.board-col > .board-row:nth-of-type(6)) .goal-stepper span { min-width: 1.5rem; }
+@media (orientation: landscape) and (width < 56rem), (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
+  body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-step="mode"]) {
+    width: 100%; gap: .375rem .5rem;
+    grid-template-columns: repeat(2,minmax(0,1fr)) minmax(17rem,38%);
+    grid-template-areas: "bar bar bar" "left right rules" "ice ice rules" "ice ice start";
+    &, &:has([data-room]), &:has([data-game="tournament"]) { grid-template-rows: auto auto minmax(3rem,1fr) auto; }
+    &:has([data-game="tournament"]) { grid-template-rows: auto minmax(6rem,1.2fr) 0 minmax(5rem,1fr); }
+  }
+  .team-sheet[data-for="cpu"][data-step="mode"] {
+    & .board-col { min-height: 0; max-height: 9rem; overflow-y: auto; gap: .125rem; padding: .125rem .375rem .25rem; }
+    & .board-head { font-size: .875rem; }
+    & .board-controller, & :is(.board-team,.board-brain,.board-edit,.board-add,.board-members) { min-height: 2.25rem; font-size: .75rem; }
+    & .rules-panel { align-self: center; gap: .375rem; padding: .375rem; }
+    & .mode-option small { font-size: .625rem; }
+    & #rules-setup button { font-size: .75rem; padding-inline: .25rem; }
+    & #rules-setup small { font-size: .6875rem; }
+    & #sheet-start { min-height: 2.75rem; font-size: 1.0625rem; }
+  }
+  .board-token .token-name { display: none; }
+  .team-sheet[data-for="cpu"][data-step="mode"] .board-head { min-height: 2.5rem; }
+  .team-sheet[data-for="cpu"][data-step="mode"] .board-team-row { min-height: 2.5rem; }
+  .team-sheet[data-for="cpu"][data-step="mode"] .board-brain { min-height: 2.5rem; }
+}
+@media (max-width: 22rem) {
+  .team-sheet[data-for="cpu"][data-step="mode"] {
+    & .board-bar { grid-template-columns: minmax(0,1fr) auto minmax(0,1.6fr); }
+    & .board-brand { max-width: 3.25rem; }
+    & .board-controller { font-size: .6875rem; }
+    & #custom-open { font-size: 0; min-width: 2.5rem; gap: 0; }
+    & #custom-open .icon { display: block; }
+    & #rules-setup small { font-size: .625rem; }
+    & .mode-option small { line-height: 1.1; }
+    & .mode-option { padding-inline: .25rem; }
+    & #rules-setup button { padding-inline: .25rem; }
+    & #room-invite { padding: .25rem; font-size: .6875rem; }
+  }
+}
+@media (orientation: portrait) and (max-height: 42rem) {
+  body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-step="mode"]) { row-gap: .375rem; align-content: safe center; }
+  .team-sheet[data-for="cpu"][data-step="mode"] {
+    & .board-col { gap: .1875rem; padding-block: .1875rem .375rem; }
+    & .rules-panel { padding: .3125rem; gap: .3125rem; }
+    & #sheet-start { min-height: 2.75rem; }
+    & .team-sheet-foot { gap: .1875rem; }
+  }
+  .board-token .token-name { display: none; }
+}
+@media (orientation: portrait) and (max-height: 37rem) {
+  #roster-dialog[data-for="cpu"][data-step="mode"] #board-summary { display: none; }
+  .board-token { --art: min(8.25cqw,calc(var(--r,5) * 1.55cqw)); }
+}
+@media (orientation: landscape) and (min-width: 56rem) and (max-height: 45rem) {
+  .board-col { padding: .5rem; gap: .375rem; }
+  .board-col .board-rows { gap: .25rem; }
+  .board-col .board-row { min-height: 2.5rem; padding-block: .125rem; }
+  .board-col :is(.board-brain,.board-controller,.board-edit,.board-team) { min-height: 2.25rem; }
 }
 /* A side's saved team, under its name. */
 .board-team { display: flex; align-items: center; justify-content: space-between; gap: .375rem; min-height: 2.25rem; padding: 0 .625rem; border: .125rem solid var(--border); border-radius: .625rem; background: var(--elevated); color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: .8125rem; }
@@ -2960,8 +3054,6 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 .board-team-row .board-team { flex: 1; min-width: 0; }
 .board-edit { flex: none; min-height: 2.125rem; padding: .25rem .5rem; font-size: .75rem; }
 .board-edit .icon { width: 1rem; height: 1rem; }
-.board-row > button.board-who { flex: none; display: flex; gap: .125rem; min-height: 2rem; padding: .25rem .375rem; border-radius: .5rem; box-shadow: none; background: #10121899; }
-.board-who .icon { width: .875rem; height: .875rem; }
 .board-menu { max-width: calc(100vw - 1rem); }
 .board-menu .team-faces { flex: none; display: flex; align-items: center; width: 5.5rem; }
 .board-menu .team-face { width: 2rem; height: 2rem; margin-right: -.375rem; }
@@ -3035,7 +3127,7 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
   .board-team-row { gap: .25rem; }
   .board-team-row .board-team { padding: .25rem .375rem; }
   .board-team-row:has(.board-team) .board-edit { font-size: 0; padding: .25rem; gap: 0; width: 2.25rem; }
-  .board-row > button.board-who { padding: .125rem .25rem; font-size: .6875rem; }
+
   #roster-options .ubu-tile-main[data-position]:not([data-position=""])::after { font-size: .5625rem; }
 }
 @media (orientation: landscape) and (max-height: 600px) {
@@ -3163,14 +3255,11 @@ body.touring .stadium-actions #pause { visibility: visible; }
 }
 
 /* ---- Tournaments (docs/tournaments.md, decisions 23–27) ---- */
-.board-kind { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; width: min(20rem, 100%); margin: 0 auto .5rem; padding: .25rem; border-radius: .875rem; background: var(--card); }
-.board-kind button { min-height: 2.25rem; border-radius: .625rem; border: 0; background: transparent; box-shadow: none; color: var(--muted); font-family: var(--font-display); font-weight: 700; }
-.board-kind button[aria-pressed="true"] { background: var(--elevated); color: var(--text); box-shadow: var(--bevel); }
-.team-sheet[data-game="tournament"] :is(#board-heads, #board-cols) { display: none; }
+#roster-dialog[data-game="tournament"] #board-cols { display: none; }
 .tournament-setup { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: .75rem; align-items: start; }
 .tournament-setup[hidden] { display: none; }
 .t-entries, .t-settings { display: flex; flex-direction: column; gap: .375rem; min-width: 0; }
-.t-entries .board-title, .t-settings .board-title { display: flex; align-items: baseline; gap: .5rem; }
+.t-entries .board-title { display: flex; align-items: baseline; gap: .5rem; }
 .t-entries .board-title small { color: var(--muted); }
 .t-entry { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .375rem; padding: .375rem .5rem; border: .125rem solid var(--border); border-radius: .75rem; background: var(--elevated); }
 .t-entry[data-control="human"] { border-color: color-mix(in srgb, var(--primary), var(--border) 40%); }
@@ -3303,14 +3392,13 @@ body[data-tournament][data-shot="home"] .scoreboard { visibility: hidden; }
 .t-entry .t-source { grid-area: source; }
 .t-entry .t-control { grid-area: control; }
 .t-entry .t-remove { grid-area: remove; }
-@media not ((orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
-  .team-sheet[data-for="cpu"][data-step="mode"] .board-kind { position: relative; z-index: 2; grid-row: 1; grid-column: 2; place-self: start center; margin: 0; pointer-events: auto; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .tournament-setup:not([hidden]) { display: contents; }
-  .team-sheet[data-for="cpu"][data-step="mode"] :is(.t-entries, .t-settings) { grid-row: 1 / 3; grid-column: 1; margin-top: var(--board-lift); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; pointer-events: auto; }
-  .team-sheet[data-for="cpu"][data-step="mode"] .t-settings { grid-column: 3; }
+.t-entries .board-title { flex: none; }
+.t-settings > *, .t-entries > * { flex-shrink: 0; }
+@media (orientation: portrait), (width < 56rem) {
+  .t-settings { gap: .25rem; }
+  .t-settings .board-level { gap: .125rem; margin: 0; }
+  .t-settings .t-choice-row button { font-size: .75rem; }
 }
-.team-sheet:not([data-for="cpu"]) .board-kind { display: none; }
-.t-entries .board-title, .t-settings .board-title { flex: none; }
 body:has(.team-sheet[data-game="tournament"].open) #roster-slots { display: none; }
 .t-name:hover { background: none; color: var(--primary); }
 /* The display face's capitals reach past their box; room inside the clip keeps the first letter whole. */

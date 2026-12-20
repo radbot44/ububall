@@ -96,7 +96,6 @@
           setup.entries.length < setup.size ? node('button', { type: 'button', className: 'board-add', onclick: addEntry }, gameUi.icon('plus'), node('span', { textContent: 'Add a team' })) : '',
           node('p', { className: 't-hint', textContent: `CPU teams fill the other ${setup.size - setup.entries.length} places.` })),
         node('div', { className: 't-settings' },
-          node('div', { className: 'board-title' }, node('strong', { textContent: 'Tournament' })),
           choices('Teams', T.SIZES.map(n => ({ value: n, label: String(n) })), setup.size, value => { setup.size = value; setup.entries.length = Math.min(setup.entries.length, value); remember(); renderSetup(); }),
           stepper('Team size', TEAM_SIZES.map(n => ({ value: n, label: `${n} a side` })), setup.teamSize,
             value => { setup.teamSize = value; remember(); hooks.teamSizeChanged(value); renderSetup(); },

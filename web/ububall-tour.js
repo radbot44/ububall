@@ -60,14 +60,15 @@
   // ---- The tour itself. ----
   // Buttons named in the copy are drawn as small copies of the real ones: `[[launch]]`, `[[guard]]`,
   // `[[super:cannonball]]` and so on (CHIPS). Not pressable; just so you know what to look for.
-  const MODE_COLOURS = { classic: '#E8CA48', pulse: '#DA4DB5', blitz: '#0066FF', custom: '#2FBF9B' };
+  const MODE_COLOURS = { classic: '#E8CA48', pulse: '#DA4DB5', blitz: '#82baff', custom: '#57ddba' };
   const CHIPS = {
     launch: { label: 'Launch', kind: 'primary' },
     guard: { label: 'Guard', icon: 'shield' },
     spin: { label: 'Spin', knob: true },
     tabletop: { icon: 'picnic-table', kind: 'tool', title: 'Tabletop' },
     friend: { label: 'Friend' },
-    add: { label: 'Add', icon: 'plus', kind: 'quiet' },
+    add: { icon: 'plus', kind: 'tool', title: 'More players' },
+    fewer: { icon: 'minus', kind: 'tool', title: 'Fewer players' },
     easier: { icon: 'chevron-left', kind: 'tool', title: 'Easier CPU' },
     harder: { icon: 'chevron-right', kind: 'tool', title: 'Harder CPU' },
     close: { icon: 'x', kind: 'tool', title: 'Close' },
