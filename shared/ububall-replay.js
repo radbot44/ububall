@@ -548,8 +548,8 @@
         while (t.saves[saveIndex]?.tick === k) tickSaves.push(t.saves[saveIndex++]);
         if (tickSaves.length) {
           const point = where(ball);
-          M.recordSaves(sim, play, engine, tickSaves, incomingBig, (save, shooter, _big, shotType) => {
-            add('Save', save.index, point, { label: save.iron ? 'Iron save' : null, path: path(shooter === null ? incoming : origins[shooter], point) });
+          M.recordSaves(sim, play, engine, tickSaves, incomingBig, (save, shooter, big, shotType) => {
+            add('Save', save.index, point, { label: save.iron ? 'Iron save' : big ? 'Big save' : null, path: path(shooter === null ? incoming : origins[shooter], point) });
             if (shooter !== null && (shotType || (lastPost?.actor === shooter && lastPost.outcome === 'Post'))) {
               shot(shooter, point, 'Saved', !shotType);
             }

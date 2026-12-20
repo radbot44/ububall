@@ -795,7 +795,7 @@
       teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
       drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded, peek, unpeek,
-      active: () => current,
+      roundName, active: () => current,
       refresh: () => (current ? advance() : null)
     };
   }

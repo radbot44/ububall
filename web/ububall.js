@@ -239,7 +239,7 @@
     PRESENTATION_KEYS, stripPresentation, onlineOrder, viewIndex, applySeatTransform,
     transformSimSeat, viewFouls: projectFouls, createMatchSession, resolveEquippedSuper: calcEquippedSuper,
     formatDrawerSuperStatus, restoreEntry: decodeSavedEntry, createBodyProjector, createPlaybackDriver,
-    createMeterController, createPlanClockController, createFrameLoop, createSummaryController,
+    createMeterController, createPlanClockController, createFrameLoop,
     createCpuTurnPlanner, createBannerController, bindMatchShortcuts, bindSpinSlider, createDemoFingerController,
     createGoalReplayController, createMatchLifecycleController, createOnlineMatchController,
     createStageController, ownsUbu: ownsUbuOf, plannerIndices: plannerIndicesOf, visiblePlans: visiblePlansOf
@@ -555,7 +555,8 @@
     const { tally: t, scores: sc } = viewTally(), h = ububallMatch.honours(t, sc, winner);
     return (h.comeback ? ' A comeback from 3 down!' : '') + (h.shutout ? ' A shutout!' : '');
   }
-  const { closeSummary, openSummary } = createSummaryController({ state });
+  function closeSummary() { results.close(); }
+  function openSummary() { results.open(); }
   function say(message) { $('game-status').textContent = message; }
   function aimHelp() {
     return state.pullBehind
@@ -1051,7 +1052,7 @@
     $('handoff').hidden = state.phase !== 'handoff';
     const lockStep = planning && state.hotseat && ububallPlayback.planningOrder(state).some(id => id !== state.planner && !state.locked.includes(id));
     document.querySelector('.stadium')?.classList.toggle('goal-phase', isGoal);
-    $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? (state.tournamentMatch ? 'Back to bracket' : 'New match') : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : state.phase === 'reveal' ? 'Get ready…' : lockStep ? 'Lock in moves' : own.length === 1 ? 'Launch' : 'Launch team';
+    $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? 'View results' : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : state.phase === 'reveal' ? 'Get ready…' : lockStep ? 'Lock in moves' : own.length === 1 ? 'Launch' : 'Launch team';
     const selPlan = state.plans[state.selected];
     const hasResettablePlan = Boolean(selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
     const guardEnabled = state.fieldView.rules.settings.mechanics?.guard.enabled !== false;
@@ -1896,7 +1897,9 @@
   // Rematch: the finished match again, with the same teams, rules, sides, names and CPU level.
   function rematch() {
     const human = state.players.find(p => p.kind === 'human');
+    const series = state.resultsSeries;
     newMatch(true, state.roster.map(selectedArtwork), { opponents: state.otherTeam.map(selectedArtwork), rules: state.fieldView.rules, side: state.hotseat ? 0 : human?.team ?? 0 });
+    state.resultsSeries = series;
   }
   const {
     replayStats, renderStats, openMatchStats, openStats, downloadReplay, openReplay, openReplays, listReplays
@@ -1923,8 +1926,7 @@
       return;
     }
     if (state.phase === 'over') {
-      if (state.tournamentMatch) { $('summary-bracket').click(); return; }
-      openSetup('mode'); return;
+      finishGoalReplay(); return;
     }
     gameAudio()?.getAudioContext();
     if (state.phase === 'goal') {
@@ -2052,15 +2054,16 @@
     if (!state.goalReplay || state.demo) return;
     if (state.online?.active) {
       try { await state.online.skipReplay(); } catch (error) { say(error.message); }
-    } else if (state.phase === 'over') {
-      endGoalReplay();
-      stopFanfare();
-      gameAudio()?.stop();
-      openSummary();
-    } else {
-      $('launch').click();
-    }
+    } else if (state.phase === 'over') finishGoalReplay();
+    else $('launch').click();
   };
+  function finishGoalReplay() {
+    state.postGoal = null;
+    endGoalReplay();
+    stopFanfare();
+    gameAudio()?.stop();
+    openSummary();
+  }
   const { postGoalState, frame } = createFrameLoop({ state });
   state.postGoalState = postGoalState;
   // The team screen: positions in kickoff formation (Back/Top/Bottom for 3v3, Slot 1..N for custom counts),
@@ -3402,8 +3405,38 @@
     if (history.state?.match) await new Promise(resolve => { addEventListener('popstate', resolve, { once: true }); setTimeout(resolve, 600); history.back(); });
     await tournaments.back();
   }
+  const results = ububallResults.create({
+    $, node, gameUi, state, viewTally, sideName, sideWins, updateRematch,
+    statsController, replayStore, theaterController, tournaments, watchFinishedMatch
+  });
+
+  // Replay playback uses the same stage as the match. Keep the finished match intact
+  // so returning restores its results, rematch lineups and tournament context.
+  function watchFinishedMatch(replay, resume) {
+    if (state.online?.active || state.theater || state.phase !== 'over') return;
+    const fields = ['tally', 'scores', 'turn', 'fouls', 'plans', 'guide', 'stats', 'phase', 'selected',
+      'matchTicks', 'matchOvertime', 'play', 'roundTurns', 'simBodies', 'scoringPlayer', 'cpuMatchSeed'];
+    const finished = Object.fromEntries(fields.map(key => [key, state[key]]));
+    const { entries, bodies } = state.fieldView;
+    state.fieldView.bodies = [];
+    watchReplay(replay, null);
+    $('replay-exit').textContent = 'Back to results';
+    state.theater.returnToResults = () => {
+      clearReplayViewer(false);
+      Object.assign(state, finished);
+      state.syncShownScores(state.scores);
+      Object.assign(state.fieldView, { entries, bodies });
+      showTeamLabels();
+      buildTeam();
+      enterMatch('match');
+      sync();
+      draw();
+      resume();
+    };
+  }
+
   const exitReplay = $('replay-exit').onclick;
-  $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : exitReplay?.(event);
+  $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : state.theater?.returnToResults ? state.theater.returnToResults() : exitReplay?.(event);
   $('replay-skip').onclick = () => skipLive();
   function showSetupGame() {
     const on = tournamentSetup();

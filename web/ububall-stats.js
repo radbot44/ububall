@@ -3,6 +3,7 @@
 (function (root) {
   'use strict';
 
+  const MAP_HINT = 'Tap a marker or event to pin it. Tap again to clear.';
   const STATS_MAJOR = new Set(['Goal', 'Shot', 'Save', 'Foul']);
 
   function matchMvp(s) {
@@ -130,7 +131,6 @@
     const getTheater = deps.getTheater ?? (s ? () => s.theater : act.getTheater);
     const getRecording = deps.getRecording ?? (s ? () => s.recording : act.getRecording);
     const getLastCompletedReplay = deps.getLastCompletedReplay ?? (s ? () => s.lastCompletedReplay : act.getLastCompletedReplay);
-    const getLastSaved = deps.getLastSaved ?? (s ? () => s.lastSaved : act.getLastSaved);
     const getShot = deps.getShot ?? (s ? () => s.shot : act.getShot);
     const getCameraMove = deps.getCameraMove ?? (s ? () => s.cameraMove : act.getCameraMove);
     const replayStore = deps.replayStore ?? act.replayStore;
@@ -475,7 +475,7 @@
         currentCtx.pinned = currentCtx.pinned.filter(event => visible.includes(event));
         preview = [];
         hovered = null;
-        detail.textContent = 'Hover to preview. Click to pin or unpin.';
+        detail.textContent = MAP_HINT;
         if (reuseRows) {
           updateMarks();
           return;
@@ -568,7 +568,7 @@
           preview = closest ? visible.filter(event =>
             Math.hypot(event.x - closest.x, event.y - closest.y) <= radius(event) + radius(closest)
           ) : [];
-          detail.textContent = preview.length ? preview.map(event => `${statsEventText(event, currentCtx.names)} · ${statsEventTime(event, P.DT)}`).join('\n') : 'Hover to preview. Click to pin or unpin.';
+          detail.textContent = preview.length ? preview.map(event => `${statsEventText(event, currentCtx.names)} · ${statsEventTime(event, P.DT)}`).join('\n') : MAP_HINT;
           if (pointer.type === 'click') {
             pin(preview);
             const row = rows.get(preview[0]);
@@ -587,7 +587,7 @@
         hovered = null;
         preview = [];
         updateMarks();
-        detail.textContent = 'Hover to preview. Click to pin or unpin.';
+        detail.textContent = MAP_HINT;
       };
       highlights.onclick = () => { currentCtx.highlights = !currentCtx.highlights; updateLog(); };
       const syncTrailControls = [];
@@ -778,7 +778,7 @@
       const matchDraw = replayFinal ? replayFinal.winner === null : isGame &&
         (online?.active ? online.state.game?.phase === 'over' && online.state.winner === null : getPhase() === 'over' && scores[0] === scores[1]);
       $('stats-title').textContent = matchDraw ? 'Game stats · Draw' : 'Game stats';
-      $('stats-watch-replay').hidden = !isGame || online?.active;
+      $('stats-watch-replay').hidden = !isGame || online?.active || !ctx.replay;
 
       const honoursEl = $('stats-honours');
       if (isGame && (!online?.active || online.state.game.winner != null)) {
@@ -891,7 +891,7 @@
       $('stats-note').textContent = "Top shot is the ball speed off that ubu's fastest touch. Distance is in rink lengths. Shots on goal include goals, saved attempts and high-power strikes off the post. Checks are hard hits inflicting daze or stuns. Fouls are yellow cards.";
     }
 
-    function openMatchStats(type) {
+    function openMatchStats(type, tab = 'box', stats = null) {
       if (type === 'replay') {
         const th = getTheater();
         if (!th || th.exporting) return;
@@ -913,8 +913,8 @@
         if (!$('stats-dialog').open) $('stats-dialog').showModal();
         return;
       }
-      const replay = type === 'pause' && getPhase() !== 'over' ? getRecording() : getLastCompletedReplay();
-      renderStats({ type, replay });
+      const replay = getOnline()?.spectating ? null : type === 'pause' && getPhase() !== 'over' ? getRecording() : getLastCompletedReplay();
+      renderStats({ type, replay, tab, stats });
       if (!$('stats-dialog').open) $('stats-dialog').showModal();
       syncStatsTableScroll();
     }
@@ -1099,15 +1099,11 @@
         if (th.stats) { renderStats(activeStatsContext); syncStatsTableScroll(); return; }
         startReplayStatsSync(th, activeStatsContext);
       };
-      $('stats-watch-replay').onclick = async () => {
-        const id = await getLastSaved();
-        if (id) {
-          closeSummary();
-          openReplay(id);
-        }
+      $('stats-watch-replay').onclick = () => {
+        $('stats-dialog').close();
+        $('summary-replay')?.click();
       };
       $('match-summary').addEventListener('cancel', event => event.preventDefault());
-      $('summary-stats').onclick = () => openMatchStats('game');
       $('summary-play-again').onclick = () => {
         closeSummary();
         act.openSetup();
@@ -1187,6 +1183,7 @@
     return {
       replayStats,
       transformReplayStats,
+      getStatsClient,
       cancelReplayStats,
       updateStatsRinkWidth,
       getStatsForContext,

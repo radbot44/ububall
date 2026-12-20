@@ -211,6 +211,9 @@
       { roster, otherTeam, side = 0, hotseat = false, names = null, leftCount, simBodies, scores, turn, fouls, roundTurns, recording, progress },
       { ububallMatch, syncViewBodies } = {}
     ) => {
+      state.resultsSeries = null;
+      state.tournamentMatch = null;
+      state.mixed = null;
       state.roster = roster;
       if (otherTeam) state.otherTeam = otherTeam;
       state.hotseat = Boolean(hotseat);
@@ -1270,57 +1273,6 @@
     return { postGoalState, frame, wakeFrame };
   }
 
-  function createSummaryController(deps = {}) {
-    const { state, fn, $ } = makeLookup(deps);
-    const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
-
-    function closeSummary() {
-      if ($('stats-dialog')?.open) $('stats-dialog').close();
-      if ($('match-summary')?.open) $('match-summary').close();
-    }
-
-    function openSummary() {
-      const summary = $('match-summary');
-      if (state.demo || summary.open) return;
-      const s = state.online?.state;
-      const scores = state.scores;
-      const winner = s ? s.winner ?? null
-        : (scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1);
-      const winnerName = winner === null ? null : $(winner ? 'opponent-label' : 'home-label').textContent;
-      const { tally: t } = fn('viewTally')();
-      const ububallMatch = getMatch();
-      const h = winner === null ? { comeback: false, shutout: false } : ububallMatch.honours(t, scores, winner);
-      const matchMvpFn = fn('matchMvp');
-      const mvp = matchMvpFn({ ...t, topShot: t.topSpeed });
-      $('summary-score').textContent = scores.join(' – ');
-      root.ubuAvatar?.results(s?.room || s);
-      const progress = $('summary-progress'), rules = state.fieldView.rules;
-      if (progress && rules) {
-        const clock = s?.game?.clock ?? state.matchTicks;
-        const turns = s?.game ? s.game.turn - 1 : state.turn;
-        const lines = ububallMatch.victoryActive(rules) ? ububallMatch.victoryLabels(rules, scores, clock, turns, state.matchOvertime, { winner }).slice(0, -1) : [];
-        progress.hidden = !lines.length;
-        progress.textContent = lines.join(' · ');
-      }
-      $('summary-winner').textContent = winner === null ? 'Draw' : !s ? fn('sideWins')(winner) : winner === s.seat && !s.spectator ? 'You win!' : `${winnerName} wins!`;
-      $('summary-honours').textContent = s && s.game.winner == null ? (s.left?.some(Boolean) ? 'Opponent left' : 'Won by forfeit') :
-        [h.comeback && 'Comeback from 3 down!', h.shutout && 'Shutout!'].filter(Boolean).join(' ');
-      $('summary-mvp').textContent = mvp === null ? 'No MVP awarded' : `MVP · ${state.fieldView.entries[mvp].model.parts.fullName}`;
-      // Local matches offer Rematch (same teams, rules, sides and names) beside New match.
-      $('summary-play-again').hidden = Boolean(s);
-      if (s) fn('updateRematch')(s);
-      else $('summary-rematch-status').textContent = '';
-      // A tournament match goes back to its bracket instead of a rematch or a new match.
-      const tournament = Boolean(state.tournamentMatch) && !s;
-      if ($('summary-bracket')) $('summary-bracket').hidden = !tournament;
-      if (!s) $('summary-rematch').hidden = tournament;
-      if (tournament) $('summary-play-again').hidden = true;
-      summary.showModal();
-    }
-
-    return { closeSummary, openSummary };
-  }
-
   function createCpuTurnPlanner(deps = {}) {
     const { state, fn } = makeLookup(deps);
     const MATE_PREPLAN_DEBOUNCE_MS = 120;
@@ -2150,7 +2102,7 @@
   }
 
   function createGoalReplayController(deps = {}) {
-    const { state, fn, getPerf } = makeLookup(deps);
+    const { state, fn, $, getPerf } = makeLookup(deps);
     const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     let replayTickStruck = false;
@@ -2296,6 +2248,10 @@
       };
       state.scoringPlayer = viewBodies[scorer] || null;
       restartGoalReplay();
+      // The server honours the request only after the first online replay cycle.
+      if (state.online?.active && !state.online.spectating && state.online.state?.game?.phase === 'over') {
+        state.online.skipReplay().catch(error => fn('say')(error.message));
+      }
       fn('draw')();
     }
 
@@ -2308,7 +2264,7 @@
       if (clockNow < (state.hitStopUntil || 0)) { fn('draw')(); return; }
       const now = getPerf()?.now?.() ?? 0;
       if (state.online?.active ? (r.doneAt && now >= r.doneAt) : (r.doneHoldMs > 0 && (r.doneHoldMs -= delta * 1000) <= 0)) {
-        if (!state.online?.active && isCpuSpectateState(state) && !$('pause-menu')?.open && state.shot === 'match') {
+        if (!state.online?.active && !state.demo && (state.phase === 'over' || isCpuSpectateState(state)) && !$('pause-menu')?.open && state.shot === 'match') {
           if (state.phase === 'over') {
             endGoalReplay();
             fn('stopFanfare')();
@@ -2643,6 +2599,7 @@
         state.turn = saved.turn;
         state.fouls = { ...ububallMatch.newFouls(), ...saved.fouls };
         state.tally = saved.tally?.goals?.length === L.skaters ? saved.tally : ububallMatch.newTally(L.skaters);
+        state.resultsSeries = null;
         state.recording = saved.recording || ububallReplay.create({
           rules: state.fieldView.rules,
           names: [teamLabel(state, 0), teamLabel(state, 1)],
@@ -2763,6 +2720,8 @@
       if (Array.isArray(state.shownScores)) { state.shownScores[0] = 0; state.shownScores[1] = 0; }
       const active = !state.demo && !standby;
       if (active) {
+        state.resultsSeries = null;
+        state.lastCompletedReplay = null;
         state.recording = ububallReplay.create({
           rules: state.fieldView.rules,
           names: [teamLabel(state, 0), teamLabel(state, 1)],
@@ -3261,6 +3220,7 @@
       editRules(mode) { fn('openSetup')('mode', 'rules', mode); },
       onNewGame() {
         fn('saveRecording')();
+        state.lastCompletedReplay = null;
         state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
         state.postGoal = null; state.onlinePhase = ''; state.onlinePlanFouls = null;
         fn('closeSummary')(); fn('endGoalReplay')(); fn('stopFanfare')();
@@ -3288,7 +3248,7 @@
         const fresh = state.onlineTurn !== s.turn || state.onlineDisconnected || (s.phase === 'plan' && state.onlinePhase !== 'plan') || heldKey !== (state.onlineHeld ?? '');
         state.onlineHeld = heldKey;
         fn('adoptRoomState')(s);
-        const justFinished = s.phase === 'over' && state.onlinePhase !== 'over' && s.winner !== null;
+        const justFinished = s.phase === 'over' && state.onlinePhase !== 'over' && (s.winner != null || s.game.phase === 'over');
         state.onlinePhase = s.phase;
         state.onlineDisconnected = false;
         const viewBodies = state.fieldView.bodies || [];
@@ -4171,11 +4131,11 @@
       }
       if (replaySkip.hidden) replaySkip.hidden = false;
       const requested = state.online?.active && state.online.state?.playUntil !== null;
-      const final = state.online?.active ? state.online.state?.game?.winner !== null : state.phase === 'over';
+      const final = state.online?.active ? state.online.state?.game?.phase === 'over' : state.phase === 'over';
       const label = requested ? 'Continuing after replay…' : final ? 'Tap for results' : 'Tap for next round';
       const now = getPerf()?.now?.() ?? 0;
       const shownMs = state.online?.active ? now - replay.started : (replay.elapsedMs ?? (now - replay.started));
-      const hideHint = !requested && replay.loops < 2 && shownMs < 3000;
+      const hideHint = !final && !requested && replay.loops < 2 && shownMs < 3000;
       if (replaySkipHint && replaySkipHint.hidden !== hideHint) replaySkipHint.hidden = hideHint;
       if (replaySkipHint && replaySkipHint.textContent !== label) replaySkipHint.textContent = label;
     }
@@ -5279,7 +5239,6 @@
     createPlanClockController,
     stepFrameEffects,
     createFrameLoop,
-    createSummaryController,
     createCpuTurnPlanner,
     positionSpinControl,
     computeAimLoupeLayout,

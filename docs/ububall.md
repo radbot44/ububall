@@ -453,7 +453,9 @@ During a blink, a line replaces each iris and pupil. Blink lines and spirals use
 - The scorebug's event tab calls each card, new warning and corner reset. It also calls a power play for the side with more ubus on the ice while the other sits out cards.
 - The match summary counts each ubu's yellow cards as Fouls. A goal replay shows an ubu carded during it faded with its card.
 
-**Goal replays and full time:** goal replays loop until a player taps the rink to continue. A prompt appears after one cycle or three seconds, whichever comes first. Online, either player can request to continue, and both advance once the first cycle is complete. Continuing after the winning goal opens the full-time screen with the score, winner, MVP, and actions to play again or rematch, leave, or open the box score and game log.
+**Goal replays and full time:** During play, tap the rink to continue from a goal replay. A prompt appears after one cycle or three seconds, whichever comes first. The final goal plays once before results open. View results opens them early locally. Online the server holds both players through the first cycle.
+
+Three stars shows the MVP and up to two other unique leaders (saves, goals, assists, checks or shot speed). The box score compares teams and expands each ubu for details. Moments uses the replay’s sampled paths to show goals, saves and shots off the post. From here you can open the complete game log. Local matches also offer moment export and full replay with a return to results. Pin replay keeps an automatic save in the library. Tournament recordings stay in the bracket. Consecutive rematches count series wins for this session.
 
 ## Other DNA fields
 

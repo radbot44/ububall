@@ -24,10 +24,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="assets/UburoomSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css">
+  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-results.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script>
   <script src="ubu-avatar.js" defer></script>
-  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
+  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
@@ -507,24 +507,32 @@
   <div id="handoff" class="handoff" role="group" aria-labelledby="handoff-title" hidden>
     <div class="handoff-card"><strong id="handoff-title"></strong><p id="handoff-note"></p><button id="handoff-ready" class="primary" type="button"></button></div>
   </div>
-  <dialog id="match-summary" class="export-dialog" aria-labelledby="summary-title">
-    <h2 id="summary-title">Full time</h2>
-    <div class="summary-result">
-      <div id="summary-left" class="summary-avatars" hidden></div>
-      <p id="summary-score" class="summary-score"></p>
-      <div id="summary-right" class="summary-avatars" hidden></div>
-    </div>
-    <p id="summary-winner" class="summary-winner"></p>
-    <p id="summary-progress" class="summary-honours" hidden></p>
-    <p id="summary-honours"></p>
-    <p id="summary-mvp"></p>
-    <p id="summary-rematch-status" class="summary-rematch-status" role="status"></p>
-    <div class="summary-actions">
-      <button id="summary-bracket" class="primary" type="button" hidden>Back to bracket</button>
-      <button id="summary-rematch" class="primary" type="button">Rematch</button>
-      <button id="summary-play-again" type="button">New match</button>
-      <button id="summary-leave" type="button">Leave match</button>
-      <button id="summary-stats" type="button">Stats</button>
+  <dialog id="match-summary" aria-labelledby="summary-winner">
+    <div class="result-board">
+      <header class="result-top">
+        <img src="assets/ububall-logo.svg" alt="ububall">
+        <span id="summary-title"></span>
+        <button type="button" id="summary-pin" class="quiet" aria-pressed="false" hidden><i data-icon="pin"></i>Pin replay</button>
+      </header>
+      <div id="summary-score">
+        <div class="result-side" data-team="0"><div><b></b><small></small><div id="summary-left" class="summary-avatars" hidden></div></div><strong></strong></div>
+        <h2 id="summary-winner" tabindex="-1" autofocus></h2>
+        <div class="result-side" data-team="1"><div><b></b><small></small><div id="summary-right" class="summary-avatars" hidden></div></div><strong></strong></div>
+      </div>
+      <p id="summary-honours"></p>
+      <nav aria-label="Results">
+        <button type="button" id="summary-stars">Three stars</button>
+        <button type="button" id="summary-stats">Box score</button>
+        <button type="button" id="summary-moments">Moments</button>
+      </nav>
+      <div id="summary-content"></div>
+      <p id="summary-rematch-status" role="status"></p>
+      <div class="summary-actions">
+        <button id="summary-leave" class="quiet" type="button">Home</button>
+        <button id="summary-bracket" class="primary" type="button" hidden>Back to bracket</button>
+        <button id="summary-rematch" class="primary" type="button">Rematch</button>
+        <button id="summary-play-again" type="button">New match</button>
+      </div>
     </div>
   </dialog>
   <dialog id="trophies-dialog" class="export-dialog trophies-dialog" aria-labelledby="trophies-title">

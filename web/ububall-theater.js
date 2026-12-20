@@ -1190,13 +1190,15 @@
       status.textContent = `${status.textContent.startsWith('This browser') ? status.textContent + ' ' : ''}Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB).`;
     }
 
+    // A moment can be exported from the results board without leaving the match.
+    let momentSource = null;
     function exportRange(range) {
-      const th = getTheater(), last = th.replay.turns.length - 1;
+      const th = momentSource || getTheater(), last = th.replay.turns.length - 1;
       return range === 'match' ? [0, last] : range === 'round' ? ububallReplay.roundRange(th.replay, th.index) : [th.index, th.index];
     }
 
     function exportSlice(range, hidden) {
-      const th = getTheater(), r = th.replay;
+      const th = momentSource || getTheater(), r = th.replay;
       hidden &&= !r.anonymous;
       const names = hidden ? ububallReplay.ANONYMOUS : th.seat ? [...r.names].reverse() : r.names;
       if (range === 'highlights') {
@@ -1210,15 +1212,19 @@
       return { replay: hidden ? ububallReplay.anonymize(replay, title) : replay, file: whole && !hidden ? th.file : null, hidden };
     }
 
-    function openExport(kind) {
-      const th = getTheater();
+    function openExport(kind, moment = null) {
+      const th = moment ? { replay: moment, seat: moment.seat, index: 0 } : getTheater();
       if (!th || isExporting()) return;
       if (kind === 'video' && window?.loadMp4Script) void window.loadMp4Script();
+      momentSource = moment ? th : null;
       exportKind = kind;
       $('export-title').textContent = kind === 'video' ? 'Export video' : 'Export replay';
       $('export-note').textContent = kind === 'video' ? 'Saves an MP4 video with sound.' : 'Saves a .ububall file to watch in ububall.';
       const highlights = kind === 'video' && ububallReplay.highlightTurns ? ububallReplay.highlightTurns(th.replay) : null;
       for (const button of $('export-options').querySelectorAll('button')) {
+        button.hidden = Boolean(moment && button.dataset.range !== 'match');
+        if (button.hidden) continue;
+        if (button.dataset.range === 'match') button.querySelector('strong').textContent = moment ? 'Export moment' : 'Export match';
         if (button.dataset.range === 'highlights') {
           const show = Boolean(highlights && highlights.indices.length >= 1 && highlights.indices.length < th.replay.turns.length);
           button.hidden = !show;
@@ -1459,9 +1465,10 @@
       $('export-private').onchange = event => {
         try { localStorage.setItem('ububall-export-private', event.target.checked ? 'on' : 'off'); } catch {}
       };
+      $('export-dialog').addEventListener('close', () => { momentSource = null; });
       $('export-options').onclick = async event => {
         const range = event.target.closest('button')?.dataset.range;
-        if (!range || !getTheater()) return;
+        if (!range || !(momentSource || getTheater())) return;
         $('export-options').hidden = true;
         const slice = exportSlice(range, $('export-private').checked);
         if (exportKind === 'video') { await exportVideo(slice); return; }

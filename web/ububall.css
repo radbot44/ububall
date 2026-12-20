@@ -2462,18 +2462,6 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 .stats-player { display: inline-flex; align-items: center; gap: .25em; padding: 0 .45em 0 .2em; border-radius: 1em; white-space: nowrap; }
 .stats-player img { display: block; width: 1em; height: 1em; }
 .stats-note { margin: .5rem 0 0; color: var(--muted); font-size: .6875rem; }
-#match-summary { text-align: center; }
-#match-summary p { margin: .25rem 0; }
-#match-summary p:empty { display: none; }
-.summary-result { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .75rem; }
-.summary-score { grid-area: 1 / 2; font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 9vmin, 4rem); line-height: 1.1; }
-.summary-avatars { display: flex; flex-wrap: wrap; gap: .125rem; }
-#summary-left { grid-area: 1 / 1; justify-content: end; }
-#summary-right { grid-area: 1 / 3; }
-.summary-avatars > span { width: min(23%, 1.75rem); aspect-ratio: 1; }
-.summary-avatars > span:only-child { width: min(100%, 3.5rem); }
-.summary-winner { font-family: var(--font-display); font-weight: 700; font-size: 1.375rem; overflow-wrap: anywhere; }
-.summary-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 @media (orientation: portrait) and (max-width: 420px) {
   .stats-dialog { padding: 1rem; }
   .stats-table th, .stats-table td { padding: .375rem .1875rem; }

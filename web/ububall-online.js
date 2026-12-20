@@ -888,7 +888,7 @@ function ububallOnline(hooks) {
     }
   }
   return {
-    get active() { return Boolean(id) && !outdated; }, get state() { return state; }, get spectating() { return Boolean(watchKey); },
+    get matchId() { return id; }, get active() { return Boolean(id) && !outdated; }, get state() { return state; }, get spectating() { return Boolean(watchKey); },
     contextChanged() { if (!disposed && !outdated && lobby) renderLobby(lobby); },
     leave,
     // Locks in a team: owned seats send serials in Back, Top, Bottom order; every seat sends supers.

@@ -1939,7 +1939,7 @@
           id: 'goal-replay-voice',
           title: 'Goal Replay Slow-Motion & Ubu Signature Voice',
           when: 'Post-goal instant replay (`ububallMatch.replaySpeed` ramp) and Ubu voice call (`playVoice`).',
-          visual: 'Re-simulates the scoring play ramping smoothly into 0.25x-0.5x slow motion with top `REPLAY · SLOW MOTION` watermark.',
+          visual: 'Re-simulates the scoring play ramping smoothly into 0.25x-0.5x slow motion with top `REPLAY · SLOW MOTION` watermark. In a match the final replay leads into the results board, where the score pops in and the MVP portrait springs into place. Reduced motion skips both entrance animations.',
           soundLabel: 'Play Ubu voice',
           duration: 4.2,
           playSound: ctx => ctx.audio()?.playVoice(ctx.voice()),
