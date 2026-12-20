@@ -29,10 +29,9 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
   rinks every card still stands on its real kickoff spot; when cards would overlap, `fitSlots` sheds
   detail for all of them (compact, tight without slot labels, then art only). All legacy modal setup fallbacks (`canDock`,
   `sheetDocked`, `showModal`) and CSS half-rink `.formation` rules are removed.
-- `.site-header` is styled as the arena's overhead scoreboard strip: a 3-zone beveled slate gantry
-  with Saffron home and Amethyst away end-caps and a recessed centre tab bay over the rink on
-  landscape screens, pairing with a compact top strip and docked bottom `.site-nav` bar on portrait
-  phones.
+- `.site-header` places slanted arcade tabs between the ububall logo and the account button.
+  Portrait screens keep the logo and account at the top and dock `.site-nav` at the bottom.
+  Compact setup hides navigation and keeps a wordmark above the rink or in the mode sheet.
 - Phones (portrait and short/narrow landscape, standalone and Discord Activity) use stacked variants
   across every shot on the persistent stage and cut cleanly between shots (`compactPhoneStage()`),
   preserving isolated portrait-play orientation (`match` and `replay`) and full touch aiming/overlay
@@ -101,7 +100,7 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
 6. **Phones.** Agent's call; the site must work on phones. Phones may skip the camera moves.
 7. **Discord Activity** stays level with the site, including working Mint and Collection. It uses
    the same stage with its own layout (lobby beside the rink, see AGENTS.md).
-8. **Navigation** stays at the top, styled as an arena scoreboard strip with Saffron/Amethyst end-caps and a recessed centre tab bay (portrait phones keep the compact top strip and bottom tab bar; confirmed 2026-11-12).
+8. **Navigation** (owner, 2026-12-20). Arcade tabs sit directly over the arena background with an orange active tab. Only the backplates slant. Portrait phones keep bottom navigation. Home and the Discord lobby show the wordmark in the header. Matches and replays hide the header and show the wordmark beside the score. The faint centre-ice mark stays in place.
 9. **Scatter and lineup arrival** (confirmed 2026-11-12). Cast scatter flies each ubu and the ball straight out radially from centre ice with staggered spin (`castTo`); the Choose Team lineup skates in from the home goal into `.roster-slots` kickoff position cards (`Back`, `Top`, `Bottom`) over the real kickoff spots.
 10. **Effects catalog** (confirmed 2026-11-12). Stage cast scatter/return, lineup skate-in/out and Ubu Mint spotlight/scamper choreography live in a 9th `EFFECT_GROUPS` section (`9. Stage & Mint`) in `web/effects.html`.
 11. **Either side** (owner, 2026-12-09). The team being chosen stands on its own half: Saffron's on the left with the panel over the right half, Amethyst's on the right with the panel docked over the left half (`data-side` on `#roster-dialog` and `#roster-slots`; phones mirror the lineup cards). New match offers **Opponent** (CPU, or Friend on this device for hot-seat) and, against the CPU, **Play as** Saffron or Amethyst. Hot-seat chooses Saffron's team, then **Next: Amethyst's team**. During a hot-seat match a hand-over screen (`#handoff`) covers the rink and the controls between one player's locked plans and the next player's. Planning highlights use the planning side's colour (`--team-active`). Online, the invitee's lineup stands on the right. The mode step fits without scrolling down to a 650 px tall window (1080p at 125%, the Discord Activity): with room, each option row's label sits beside its buttons, and short screens get a smaller logo, tighter gaps and no intro line. The step centres safely, so an overflowing step scrolls from the logo. The CPU's choices (Play as, CPU level) and the hot-seat note share one space and the footer keeps its height, so choosing an opponent never moves the sheet.

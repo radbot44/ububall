@@ -49,7 +49,6 @@ body {
   background: radial-gradient(ellipse 90% 60% at 50% -10%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 70%) no-repeat;
 }
 @media (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
-  .site-header { width: min(114rem, calc(100% - 3rem)); }
   .viewer { width: min(60rem, calc(100% - 2rem)); height: min(54rem, calc(100dvh - 2rem)); }
 }
 /* Faint ice scratches under a vignette, fixed across the viewport as screens scroll. */
@@ -87,116 +86,103 @@ a { color: inherit; text-decoration: none; }
   border: 0;
 }
 
-/* Arena scoreboard strip header: 3-zone broadcast gantry (Home Saffron cap left, recessed tab bay
-   dead-centre over the rink, Away Amethyst cap right). */
+/* Arcade tabs. Only the backplates lean, so the artwork, text and hit areas stay level. */
 .site-header {
   position: relative;
   z-index: 35;
-  width: min(95rem, calc(100% - 1.5rem));
+  width: min(114rem, calc(100% - 3rem));
   margin: .5rem auto .625rem;
-  padding: .3125rem .75rem .375rem;
+  padding: .25rem .375rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: .5rem .875rem;
-  border: .0625rem solid var(--border);
-  border-radius: .9375rem;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--elevated) 76%, var(--card)) 0%, var(--card) 58%, color-mix(in srgb, var(--background) 42%, var(--card)) 100%);
-  box-shadow:
-    inset 0 .0625rem 0 rgb(255 255 255 / .11),
-    inset 0 -.1875rem 0 rgb(0 0 0 / .36),
-    0 .625rem 1.5rem rgb(0 0 0 / .38);
+  gap: .875rem;
 }
-.site-header::before {
-  content: '';
-  position: absolute;
-  inset: .3125rem .375rem .4375rem;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, var(--team-home), color-mix(in srgb, var(--team-home) 62%, #000)) left center / .25rem 100% no-repeat,
-    linear-gradient(180deg, var(--team-away), color-mix(in srgb, var(--team-away) 62%, #000)) right center / .25rem 100% no-repeat;
-  border-radius: .25rem;
-  opacity: .92;
-}
-.site-brand {
-  grid-column: 1;
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  padding: .125rem .375rem;
-  text-decoration: none;
-  flex-shrink: 0;
-}
+.site-brand { justify-self: start; display: inline-flex; align-items: center; min-height: 2.75rem; }
 .site-brand img {
-  height: 1.6875rem;
+  height: 2.25rem;
   width: auto;
   display: block;
   filter: drop-shadow(0 .125rem .25rem rgb(0 0 0 / .45));
   transition: scale .14s ease;
 }
 .site-brand:hover img { scale: 1.03; }
-
-/* Recessed scoreboard cell bay */
 .site-nav {
-  grid-column: 2;
-  justify-self: center;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: .1875rem;
-  background: color-mix(in srgb, var(--background) 78%, var(--card));
-  padding: .1875rem;
-  border: .0625rem solid color-mix(in srgb, var(--border) 82%, #000);
-  border-radius: .6875rem;
-  box-shadow: inset 0 .125rem .3125rem rgb(0 0 0 / .55), 0 .0625rem 0 rgb(255 255 255 / .05);
-  min-width: 0;
+  justify-self: center;
+  gap: .4375rem;
 }
-.site-nav a, .site-nav button {
+.site-header-actions { justify-self: end; display: flex; min-width: 0; }
+.site-nav :is(a, button), .site-header-actions :is(#login, #identity) {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: .375rem;
-  padding: .375rem .875rem;
-  min-height: 2.0625rem;
+  padding: .375rem clamp(.875rem, 1.8vw, 1.25rem) .625rem;
+  min-height: 2.625rem;
   border: 0;
-  border-radius: .5rem;
+  border-radius: .4375rem;
   background: none;
+  box-shadow: none;
   color: var(--muted);
-  font-size: .84375rem;
-  letter-spacing: .02em;
-  text-decoration: none;
-  transition: color .15s ease, background .15s ease, box-shadow .15s ease;
+  font-size: .875rem;
+  line-height: 1.2;
   white-space: nowrap;
+  transition: color .15s ease, translate .08s ease;
 }
-.site-nav svg {
+.site-nav svg, #identity svg {
   width: 1.0625rem; height: 1.0625rem; flex: none;
   fill: currentColor; fill-rule: evenodd; stroke: none;
 }
-.site-nav a:hover, .site-nav button:hover {
+.site-header-actions :is(#login, #identity) {
   color: var(--text);
-  background: color-mix(in srgb, var(--elevated) 78%, transparent);
+  font-size: .8125rem;
+  padding-inline: .875rem;
+  min-width: 0;
 }
-.site-nav a[aria-current="page"],
-.site-nav .active {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--primary), white 15%), var(--primary));
-  color: #1d1208;
-  box-shadow: var(--bevel), 0 0 .875rem color-mix(in srgb, var(--primary) 30%, transparent);
+#identity svg { color: var(--muted); }
+/* Centre icons on the capitals. The clipped account name still needs room for descenders. */
+.site-nav span, #identity .identity-name { text-box: trim-both cap alphabetic; }
+@supports not (text-box: trim-both cap alphabetic) {
+  .site-nav span, #identity .identity-name { margin-top: .3em; }
 }
+.site-nav a[href="/collection"] svg { translate: 0 -4%; }
+#identity .identity-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; padding-block: .25em; }
+#identity::after {
+  content: ''; flex: none; width: .3125rem; height: .3125rem; margin: -.1875rem 0 0 .25rem;
+  border: solid var(--muted); border-width: 0 .125rem .125rem 0; transform: rotate(45deg);
+}
+.site-nav :is(a, button):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--text); }
+.site-header :is(.site-nav a, button)::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  transform: skewX(-11deg); background: color-mix(in srgb, var(--card), var(--elevated) 40%);
+  box-shadow: var(--bevel);
+  transition: background .15s ease, box-shadow .08s ease;
+}
+.site-header :is(.site-nav a, button):is(:hover, :focus-visible, [aria-expanded="true"])::before { background: var(--hover); }
+.site-nav :is(a[aria-current="page"], .active) { color: #2B1608; }
+.site-header .site-nav :is(a[aria-current="page"], .active)::before { background: var(--primary); }
+.site-header :is(.site-nav a, button):active { translate: 0 .125rem; }
+.site-header-actions :is(#login, #identity):active { transform: none; box-shadow: none; }
+.site-header :is(.site-nav a, button):active::before { box-shadow: var(--bevel-pressed); }
 /* Ubu Mint calls from the nav: a light sweeps round its tab's outline, faster while a Bonus Pack waits. */
 @property --mint-sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-.site-nav a[href="/mint"]:not([aria-current="page"]) { position: relative; isolation: isolate; }
-.site-nav a[href="/mint"]:not([aria-current="page"])::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; padding: .125rem; border-radius: inherit; pointer-events: none;
+.site-nav a[href="/mint"]:not([aria-current="page"]) span::before {
+  content: ''; position: absolute; inset: 0; padding: .125rem; border-radius: .4375rem; pointer-events: none;
+  transform: skewX(-11deg);
   background: conic-gradient(from var(--mint-sweep), transparent 0 55%, color-mix(in srgb, var(--primary) 35%, transparent) 72%, var(--primary) 86%, #fff 89%, transparent 93%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   animation: mint-sweep 3.2s linear infinite;
 }
-.site-nav a[href="/mint"].has-notice:not([aria-current="page"]) { color: var(--text); box-shadow: 0 0 .875rem color-mix(in srgb, var(--primary) 35%, transparent); }
-.site-nav a[href="/mint"].has-notice:not([aria-current="page"])::before { animation-duration: 1.4s; }
+.site-nav a[href="/mint"].has-notice:not([aria-current="page"]) { color: var(--text); }
+.site-nav a[href="/mint"].has-notice:not([aria-current="page"]) span::before { animation-duration: 1.4s; }
 @keyframes mint-sweep { to { --mint-sweep: 360deg; } }
 @media (prefers-reduced-motion: reduce) {
-  .site-nav a[href="/mint"]:not([aria-current="page"])::before { animation: none; background: color-mix(in srgb, var(--primary) 55%, transparent); }
+  .site-nav a[href="/mint"]:not([aria-current="page"]) span::before { animation: none; background: color-mix(in srgb, var(--primary) 55%, transparent); }
 }
 .more-menu {
   position: fixed; inset: auto; margin: 0;
@@ -207,84 +193,61 @@ a { color: inherit; text-decoration: none; }
 .more-menu a { padding: .625rem .875rem; border-radius: .625rem; color: var(--muted); }
 .more-menu a:hover, .more-menu a[aria-current="page"] { background: var(--elevated); color: var(--text); }
 
-@media (orientation: landscape) and (max-width: 52rem) {
-  .site-header { grid-template-columns: auto 1fr auto; gap: .375rem .5rem; padding: .25rem .625rem .3125rem; }
-  .site-brand img { height: 1.3125rem; }
-  .site-nav a, .site-nav button { gap: .25rem; padding: .25rem .5rem; min-height: 1.8125rem; font-size: .75rem; }
-  .site-header-actions #login, #identity { min-height: 1.875rem; padding: .25rem .625rem .375rem; font-size: .75rem; }
+@media (orientation: landscape) and (max-width: 56rem) {
+  .site-header { width: calc(100% - 1.5rem); gap: .625rem; padding-block: .125rem; }
+  .site-brand { min-height: 2.25rem; }
+  .site-brand img { height: 1.75rem; }
+  .site-nav :is(a, button), .site-header-actions :is(#login, #identity) {
+    gap: .25rem; padding: .25rem .625rem .4375rem; min-height: 2.25rem; font-size: .75rem;
+  }
+  #identity .identity-name { max-width: 10ch; }
+}
+@media (orientation: landscape) and (max-width: 44rem) {
+  .site-nav svg, #identity::after { display: none; }
+  .site-brand img { height: 1.375rem; }
+  .site-nav :is(a, button) { padding-inline: .4375rem; }
+  #identity .identity-name { max-width: 7ch; }
+}
+@media (orientation: landscape) and (max-width: 36rem) {
+  .site-header { grid-template-columns: auto 1fr auto; }
+}
+@media (orientation: landscape) and (max-width: 30rem) {
+  .site-header { grid-template-columns: 1fr auto; gap: .25rem; }
+  .site-nav { grid-area: 2 / 1 / 3 / -1; }
 }
 
-/* Portrait screens (phones, narrow windows): compact scoreboard strip on top, docked tab bar at bottom. */
+/* The text-only sign-in button has no flex item to trim. */
+.site-header-actions #login { padding-block: .375rem; }
+
+/* Portrait screens keep the compact brand and account above the rink and navigation below. */
 @media (orientation: portrait) {
   body { padding-bottom: calc(4.25rem + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .site-header {
     width: calc(100% - 1rem);
     margin: .375rem auto .5rem;
-    padding: .3125rem .6875rem .375rem;
+    padding: 0 .5rem;
     display: flex;
     justify-content: space-between;
-    flex-wrap: nowrap;
-    border-radius: .875rem;
   }
-  .site-brand img { height: 1.5rem; }
+  .site-brand img { height: clamp(1.5rem, 8.5vw, 2.25rem); }
+  .site-header-actions :is(#login, #identity) { padding-inline: .75rem; font-size: .75rem; }
   .discord-activity .site-header { justify-content: center; }
   .site-nav {
     position: fixed; inset: auto 0 0; width: 100%; justify-self: stretch; z-index: 50;
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .125rem;
     padding: .375rem max(.5rem, var(--safe-right, env(safe-area-inset-right))) calc(.375rem + var(--safe-bottom, env(safe-area-inset-bottom))) max(.5rem, var(--safe-left, env(safe-area-inset-left)));
-    border-width: .0625rem 0 0; border-color: var(--border); border-radius: 0;
+    border-top: .0625rem solid var(--border);
     background: linear-gradient(180deg, color-mix(in srgb, var(--elevated) 72%, var(--card) 94%), color-mix(in srgb, var(--card) 96%, #000));
     box-shadow: inset 0 .0625rem 0 rgb(255 255 255 / .1), 0 -.5rem 1.5rem rgb(0 0 0 / .45);
     backdrop-filter: blur(.75rem);
   }
-  .site-nav a, .site-nav button { flex-direction: column; gap: .1875rem; min-height: 3.375rem; padding: .375rem .125rem; font-size: .6875rem; }
+  .site-nav :is(a, button) { flex-direction: column; gap: .1875rem; min-height: 3.375rem; padding: .375rem .125rem; font-size: .6875rem; }
+  .site-header .site-nav :is(a, button)::before { content: none; }
+  .site-nav a[href="/mint"]:not([aria-current="page"]) span::before { transform: none; }
   .site-nav svg { width: 1.5rem; height: 1.5rem; }
-  .site-nav a[aria-current="page"], .site-nav .active { background: none; color: var(--primary); box-shadow: none; }
-  .site-nav a[aria-current="page"] svg, .site-nav .active svg { filter: drop-shadow(0 0 .5rem color-mix(in srgb, var(--primary) 60%, transparent)); }
+  .site-nav :is(a[aria-current="page"], .active) { color: var(--primary); }
+  .site-nav :is(a[aria-current="page"], .active) svg { filter: drop-shadow(0 0 .5rem color-mix(in srgb, var(--primary) 60%, transparent)); }
   .discord-activity .site-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-.site-header-actions {
-  grid-column: 3;
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  gap: .5rem;
-  padding-right: .25rem;
-  flex-shrink: 0;
-}
-.site-header-actions #login {
-  min-height: 2.0625rem;
-  padding: .3125rem .75rem .5rem;
-  border-radius: .5625rem;
-  font-size: .8125rem;
-  white-space: nowrap;
-}
-
-#identity .identity-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#identity {
-  display: inline-flex;
-  align-items: center;
-  gap: .4375rem;
-  min-height: 2.0625rem;
-  padding: .3125rem .75rem .4375rem;
-  border: .0625rem solid var(--border);
-  border-radius: .5625rem;
-  background: var(--elevated);
-  color: var(--text);
-  font-size: .8125rem;
-  font-weight: 700;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-#identity:hover {
-  background: var(--hover);
-  border-color: color-mix(in srgb, var(--border), var(--text) 20%);
-}
-#identity svg {
-  width: 1.125rem;
-  height: 1.125rem;
-  color: var(--muted);
 }
 
 /* Account popup dialog matching uburoom */

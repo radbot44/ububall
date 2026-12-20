@@ -203,6 +203,9 @@ html:not(.discord-activity) .home-ubu small img { flex: none; }
   content: ''; position: absolute; top: .25rem; right: .25rem; width: .625rem; height: .625rem; border-radius: 50%;
   background: var(--primary); box-shadow: 0 0 0 .125rem var(--card), 0 0 .5rem var(--primary);
 }
+@media (orientation: landscape) {
+  .site-nav .has-notice::after { top: .125rem; right: 0; width: .5rem; height: .5rem; }
+}
 @media (orientation: portrait) and (max-width: 640px) {
   .home-team { padding: .875rem .625rem; }
   .home-lineup { gap: .375rem; }
@@ -1720,6 +1723,12 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
   body:is([data-shot="team"], [data-shot="rules"]) { height: 100dvh; overflow: hidden; padding-bottom: 0; }
   body:is([data-shot="team"], [data-shot="rules"]) :is(.site-header, .site-nav) { display: none; }
+  /* When setup takes over the screen, leave just the wordmark above the rink. */
+  body[data-shot="team"] .ball-page::before,
+  body[data-shot="rules"]:has(.team-sheet[data-for="cpu"]) .ball-page::before {
+    content: ''; order: -2; flex: 0 0 1.375rem; width: 4.25rem;
+    background: url('assets/ububall-logo.svg') center / contain no-repeat;
+  }
   body:is([data-shot="team"], [data-shot="rules"]) .ball-page {
     display: flex; flex-direction: column; align-items: center; gap: .3125rem;
     width: min(55rem, calc(100% - .5rem)); height: 100dvh; margin: 0 auto;
@@ -2259,6 +2268,7 @@ body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layou
 .scoreboard .bug-home { border-radius: .625rem 0 0 .625rem; }
 .scoreboard .bug-away { border-radius: 0 .625rem .625rem 0; }
 body:is([data-shot="home"], [data-shot="lobby"]) .scoreboard { padding-inline: .25rem; }
+body:is([data-shot="home"], [data-shot="lobby"]) .bug-brand { display: none; }
 body:is([data-shot="match"], [data-shot="replay"]) .stadium-actions :is(.stadium-super-btn, #launch) { font-size: .9375rem; }
 body:is([data-shot="match"], [data-shot="replay"]) #launch { height: 3rem; font-size: 1.0625rem; }
 body:is([data-shot="match"], [data-shot="replay"]) .shot-buttons button { font-size: .8125rem; padding-inline: .375rem; }
@@ -2853,6 +2863,8 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 /* The whole rink stands between the two sides' slots, with the rules in a strip under them. The sheet itself lets
    clicks through to the ubus on the ice. */
 @media not ((orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
+  /* Wide setup already has the site wordmark. */
+  .team-sheet .mode-logo { display: none; }
   /* On the body itself, so the sheet keeps its shape while it fades out. The slots stay beside the rink and the
      rules under it, however large the screen. */
   body {
