@@ -67,6 +67,10 @@ Guarding is an explicit choice: tap the selected ubu again (or use Guard) to gua
 
 When the turn starts, a guarding ubu brakes sharply. It keeps 25% of its velocity and spin (`mechanics.guard.brake`), then holds its Guard bonuses for the turn (see [Guard and Iron Guard](#guard-and-iron-guard)). An ubu with no launch and no guard coasts. A stunned (knocked-out) ubu is frozen for its turn and cannot guard or arm a super.
 
+### Changing a local game's rules
+
+Between turns, `ububallMatch.reconfigure(P, state, rules, skaters)` returns the next planning state for the supplied resolved rules and lineup. Pass skaters in the same order and format as `kickoffBodies`. Team and slot identify a returning player. Changing rink size scales positions, keeping velocity, score, clock and turn. Removed slots lose their touch and assist references. New slots start near their formation spots. The home demo uses this operation. Recorded matches and online rooms keep their original rules.
+
 ### Pulse turns
 
 A Pulse turn ends after 1 s of simulation, or earlier on a goal or a settled field. Without a goal, everything keeps moving into the next turn. With a goal, play returns to kickoff as usual.

@@ -17,6 +17,40 @@ function pulseState(mode) {
   return { version: M.VERSION, rules: Rules.builtIn(mode), bodies, stats: [], scores: [0, 0], turn: 1, play: M.newPlay() };
 }
 
+test('changing rules between turns preserves motion and relocates ownership by team slot', () => {
+  const state = pulseState('pulse');
+  state.tally = M.newTally();
+  state.tally.goals[4] = 2;
+  state.scores[1] = 2;
+  state.play.last = 4;
+  state.play.credit = { 4: 1 };
+  state.play.lastPass = { from: 5, to: 4 };
+  state.fouls = { ...M.newFouls(), cards: [4] };
+  Object.assign(state.bodies[4], { meter: 77, vx: 131 });
+  state.bodies[6].vy = -120;
+  const original = structuredClone(state);
+  const skaters = Array.from({ length: 7 }, () => ({ stats: {} }));
+  const rules = Rules.sized('standard', { left: 5, right: 2, size: 'large' });
+  const next = M.reconfigure(P, state, rules, skaters);
+  assert.deepEqual(state, original);
+  assert.equal(next.bodies[6].vx, 131);
+  assert.equal(next.bodies[6].meter, 77);
+  assert.equal(next.bodies[7].vy, -120);
+  assert.equal(next.bodies[7].x, M.physics(P, rules).rink.cx);
+  assert.equal(next.play.last, 6);
+  assert.equal(next.play.lastPass, null);
+  assert.deepEqual(next.play.credit, { 6: 1 });
+  assert.deepEqual(next.fouls.cards, [6]);
+  assert.equal(next.tally.goals[6], 2);
+  assert.deepEqual(next.scores, [0, 2]);
+  assert.equal(next.turn, state.turn);
+  const again = M.reconfigure(P, next, state.rules, skaters.slice(0, 6));
+  assert.equal(again.play.last, 4);
+  assert.equal(again.bodies[4].x, state.bodies[4].x);
+  const turn = () => M.resolveTurn(P, again, Array.from({ length: 6 }, idle));
+  assert.deepEqual(turn(), turn());
+});
+
 function shotState(ball, place = {}, extra = {}) {
   const bodies = P.kickoff();
   bodies.slice(0, 6).forEach(b => { P.applyStats(b); b.meter = 0; });

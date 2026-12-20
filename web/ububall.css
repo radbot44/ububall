@@ -40,7 +40,7 @@
    what it names. The slant is drawn by the bar's backing (::before), so the bar itself never skews: its text
    stays upright and pressing it only nudges it down. Hover or keyboard focus fills it with its colour and runs
    a glint across it. */
-.lobby-menu { display: flex; flex-direction: column; gap: .5rem; padding-left: .5rem; }
+.lobby-menu { container: menu / inline-size; display: flex; flex-direction: column; gap: .5rem; padding-left: .5rem; }
 .lobby-row { display: flex; gap: .625rem; width: 90%; transition: width .18s ease; }
 .lobby-row:has(> .lobby-bar:is(:hover, :focus-visible):not(:disabled)) { width: 100%; }
 .lobby-row > .lobby-bar, .lobby-row > .lobby-bar:is(:hover, :focus-visible):not(:disabled) { width: auto; }
@@ -68,7 +68,7 @@
 .lobby-bar:is(:hover, :focus-visible):not(:disabled) { width: 100%; color: var(--pick-ink); }
 .lobby-bar:is(:hover, :focus-visible):not(:disabled)::before {
   background: var(--pick);
-  box-shadow: inset 0 .0625rem 0 rgb(255 255 255 / .3), inset 0 -.3125rem 0 rgb(0 0 0 / .25), 0 0 1.5rem color-mix(in srgb, var(--pick) 45%, transparent), 0 .3rem .8rem rgb(0 0 0 / .3);
+  box-shadow: inset 0 .0625rem 0 rgb(255 255 255 / .3), inset 0 -.3125rem 0 rgb(0 0 0 / .25), 0 0 1.25rem color-mix(in srgb, var(--pick) 36%, transparent), 0 0 6rem 1.5rem color-mix(in srgb, var(--pick) 17%, transparent), 0 .3rem .8rem rgb(0 0 0 / .3);
 }
 .lobby-bar:is(:hover, :focus-visible):not(:disabled)::after { opacity: 1; animation: lobby-glint .6s ease-out forwards; }
 @keyframes lobby-glint { to { background-position: -30% 0; } }
@@ -79,12 +79,33 @@
 /* The bar the rink is showing keeps a wider edge in its colour once the pointer moves on. */
 .lobby-bar[data-shown]:not(:hover, :focus-visible)::before { box-shadow: inset .75rem 0 0 var(--pick), inset 0 .0625rem 0 rgb(255 255 255 / .07), inset 0 -.3125rem 0 rgb(0 0 0 / .3), 0 .3rem .8rem rgb(0 0 0 / .3); }
 .lobby-bar:disabled { opacity: .6; cursor: progress; }
+.lobby-bar > .lobby-emblem {
+  position: absolute; top: 50%; right: .85rem; width: 3.6rem; height: 3.6rem; translate: 0 -54%;
+  color: var(--pick); opacity: .74; pointer-events: none; transition: color .15s, opacity .15s;
+}
+.lobby-bar:not(.lobby-end) { padding-right: 4.8rem; }
+.lobby-bar:is(:hover, :focus-visible):not(:disabled) > .lobby-emblem { color: #101217; opacity: .85; }
+.lobby-bar.lobby-end { padding-right: 2.625rem; }
+.lobby-end > .lobby-emblem { width: 1.6rem; height: 1.6rem; }
 .lobby-bar strong { display: block; font-family: var(--font-display); font-weight: 800; font-size: 1.625rem; line-height: 1.05; }
 .lobby-bar small { display: block; font-size: .8125rem; font-weight: 700; opacity: .72; }
 .lobby-bar small[hidden] { display: none; }
 .lobby-end, .lobby-end:hover { flex: none; width: auto; min-width: 5.5rem; align-items: center; padding-inline: 1rem; }
 .lobby-end:is(:hover, :focus-visible):not(:disabled) { width: auto; }
 .lobby-end[hidden] { display: none; }
+.lobby-row:has(.lobby-end:not([hidden])) { width: 100%; }
+@container menu (width < 24rem) {
+  .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar { padding-inline: 1rem 2.625rem; }
+  .lobby-row:has(.lobby-end:not([hidden])) .lobby-emblem { right: .625rem; width: 1.65rem; height: 1.65rem; }
+  .lobby-row:has(.lobby-end:not([hidden])) .lobby-end { min-width: 5rem; }
+}
+@container menu (width < 20rem) {
+  .lobby-menu .lobby-bar:not(.lobby-end) { padding-inline: 1.25rem 3.5rem; }
+  .lobby-menu .lobby-bar:not(.lobby-end) > .lobby-emblem { right: .625rem; width: 2.625rem; height: 2.625rem; }
+  .lobby-menu .lobby-bar:not(.lobby-end) strong { font-size: 1.25rem; }
+  .lobby-menu .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar strong { font-size: 1.125rem; }
+  .lobby-menu .lobby-row:has(.lobby-end:not([hidden])) .lobby-emblem { width: 1.5rem; }
+}
 @media (prefers-reduced-motion: reduce) {
   .lobby-bar, .lobby-bar::before { transition: none; }
   .lobby-bar:is(:hover, :focus-visible)::after { animation: none; opacity: 0; }
@@ -506,19 +527,27 @@ body:is([data-shot="home"], [data-shot="lobby"]) .play-home { grid-area: 1 / 2; 
   html:not(.discord-activity) body[data-shot="home"] .lobby-bar { min-height: 3.25rem; padding-block: .125rem .375rem; }
   html:not(.discord-activity) body[data-shot="home"] .lobby-bar strong { font-size: 1.375rem; }
   html:not(.discord-activity) body[data-shot="home"] .lobby-bar small { font-size: .75rem; }
+  .lobby-bar:not(.lobby-end) > .lobby-emblem { width: 2.8rem; height: 2.8rem; }
+  .lobby-bar:not(.lobby-end) { padding-right: 4rem; }
   html:not(.discord-activity) body[data-shot="home"] .home-ubu-art { width: min(3.5rem, 100%); }
 }
-/* Pulse on show: the rink glows pink. */
+/* Pulse backdrop behind the rink. */
 body[data-shot="home"] .stadium-stage-area { isolation: isolate; }
 .stadium-stage-area::before { content: ''; position: absolute; inset: -8% -4%; z-index: -1; border-radius: 50%; background: radial-gradient(closest-side, rgb(218 77 181 / .3), transparent); opacity: 0; transition: opacity .5s; pointer-events: none; }
 body[data-shot="home"][data-lobby="pulse"] .stadium-stage-area::before { opacity: 1; }
 /* The lobby's look at Tournament: the bracket lies on the ice to see, not to use. */
-body[data-shot="home"][data-lobby="tournament"]:not([data-tournament]) .tournament-bracket[data-preview] { display: block; pointer-events: none; }
-body[data-shot="home"][data-lobby="tournament"] .scoreboard { visibility: hidden; }
+body[data-shot="home"][data-preview="tournament"]:not([data-tournament]) .tournament-bracket[data-preview] { display: block; pointer-events: none; }
+body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidden; }
 /* Phones keep the rink flat over the bars, which sit a line each, and the dock under them. */
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
   body[data-shot="home"] .lobby-menu { gap: .375rem; }
-  body[data-shot="home"] .lobby-bar { flex-direction: row; justify-content: flex-start; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .25rem .875rem .375rem 1.375rem; }
+  body[data-shot="home"] .lobby-bar { flex-direction: row; justify-content: flex-start; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .25rem 3.25rem .375rem 1.375rem; }
+  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar { padding-inline: .75rem 2.25rem; }
+  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-emblem { right: .5rem; width: 1.5rem; }
+  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) strong { font-size: clamp(.95rem, 4.5vw, 1.25rem); }
+  body[data-shot="home"] .lobby-bar .lobby-emblem { width: 2.25rem; height: 2.25rem; }
+  body[data-shot="home"] .lobby-end small { display: none; }
+  body[data-shot="home"] .lobby-end { min-width: 4.75rem; }
   body[data-shot="home"] .lobby-bar :is(strong, small) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body[data-shot="home"] .lobby-bar strong { flex: none; font-size: 1.375rem; }
   body[data-shot="home"] .lobby-info { min-height: 4.5rem; }
@@ -1970,7 +1999,37 @@ body.demo-match[data-shot="home"] .rink-stage > .demo-badge {
   display: none; position: absolute; inset: 0; z-index: 6; flex-direction: column; align-items: center; justify-content: space-between; min-height: 0; padding: 0;
   border: 0; border-radius: inherit; background: none; box-shadow: none; cursor: pointer; pointer-events: auto;
 }
-body.demo-match[data-shot="home"] .demo-play { display: flex; }
+body.demo-match[data-shot="home"] .demo-play,
+body[data-shot="home"]:not([data-tournament]) .demo-play[data-rejoin] { display: flex; }
+body[data-shot="home"][data-preview] .rink-stage > :is(.demo-play, .demo-badge, .demo-finger, .field-banner),
+body[data-shot="home"] .rink-stage:has(.demo-play[data-rejoin]) > :is(#skip-goal-replay, .field-banner) { display: none; }
+#lobby-preview { position: absolute; inset: 0; z-index: 6; pointer-events: none; color: #6fa4ff; }
+.preview-ice { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 3; }
+.preview-link { stroke-dasharray: 8 10; animation: connect-line .9s linear infinite; }
+@keyframes connect-line { to { stroke-dashoffset: -36; } }
+.online-ring { opacity: .7; }
+.online-dot { fill: #53f0ba; stroke: #101217; }
+.online-hub { fill: #112344; filter: drop-shadow(0 0 14px #6fa4ff80); }
+.preview-caption {
+  position: absolute; bottom: 14%; left: 50%; translate: -50% 0; white-space: nowrap; font: 800 3.8cqmin/1.2 var(--font-display);
+  color: var(--text); padding: .36em .95em; background: #101217ed; border-radius: .35em; border-bottom: .13em solid #6fa4ff;
+}
+[data-preview="tour"] .preview-caption { border-color: #c9ced8; }
+.tour-ring, .tour-arrow { stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.tour-arrow { animation: grow-aim 2.6s ease-in-out infinite; }
+.tour-hand { fill: white; stroke: #101217; stroke-width: 1.5; paint-order: stroke fill; animation: drag-aim 2.6s ease-in-out infinite; }
+@keyframes grow-aim { 0%, 16%, 100% { transform: scaleX(0); } 60%, 90% { transform: scaleX(1); } }
+@keyframes drag-aim { 0%, 16%, 100% { translate: 0 0; } 60%, 90% { translate: var(--aim-x) var(--aim-y); } }
+[data-preview="replays"] .preview-caption { border-color: var(--secondary); }
+.preview-track { display: none; position: absolute; left: 18%; right: 18%; bottom: 10%; background: #101217; border-radius: 1rem; height: 1cqmin; }
+[data-preview="replays"] .preview-track { display: block; }
+.preview-track div { position: relative; height: 100%; background: var(--secondary); border-radius: inherit; }
+.preview-track div::after { content: ''; position: absolute; right: 0; top: 50%; translate: 50% -50%; background: white; width: 2cqmin; aspect-ratio: 1; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) {
+  .preview-link, .tour-arrow, .tour-hand { animation: none; }
+  .tour-hand { translate: var(--aim-x) var(--aim-y); }
+  .lobby-bar > .lobby-emblem { transition: none; }
+}
 .demo-play:hover { background: none; }
 .demo-play:focus-visible { outline: .1875rem solid var(--primary); outline-offset: -.1875rem; }
 .demo-hook, .demo-cta {

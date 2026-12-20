@@ -1367,6 +1367,97 @@
     return { state: next, replay: { version: VERSION, turn: state.turn, plans, ticks, goal, scorer: call.scorer, assist: call.assist,
       label: call.label, saves: saved, struck, stops, initialBodies } };
   }
+  // Change a local game's rules between turns. Identity follows (team, slot), never the
+  // absolute index: adding a left skater shifts every right skater and the ball.
+  // Skaters describe the destination lineup, just as in kickoffBodies.
+  function reconfigure(P, state, rules, skaters) {
+    if (state.version !== VERSION || (state.phase && state.phase !== 'plan')) throw new Error('Change rules between turns.');
+    checkRules(rules);
+    const before = rosterLayout(state.rules), after = rosterLayout(rules);
+    if (state.bodies.length !== before.total || skaters.length !== after.skaters) throw new Error('Roster does not match rules.');
+    const W = physics(P, rules), from = physics(P, state.rules).rink, to = W.rink;
+    const x = v => to.left + (v - from.left) * ((to.right - to.left) / (from.right - from.left));
+    const y = v => to.top + (v - from.top) * ((to.bottom - to.top) / (from.bottom - from.top));
+    const bodies = kickoffBodies(P, rules, skaters);
+    const source = bodies.slice(0, -1).map(b => b.slot < before.counts[b.team] ? b.slot + (b.team ? before.counts[0] : 0) : null);
+    const destination = new Map();
+    source.forEach((j, i) => { if (j != null) destination.set(j, i); });
+    const index = i => destination.get(i) ?? null;
+    const placed = [], liveBall = structuredClone(state.bodies[before.skaters]);
+    for (const key of ['radius', 'mass', 'friction', 'grip', 'maxSpin']) liveBall[key] = bodies[after.skaters][key];
+    bodies[after.skaters] = liveBall;
+    if (liveBall.strikerSlot >= after.counts[liveBall.strikerTeam]) W.clearStriker(liveBall);
+    function constrain(b) {
+      // Resize into the rounded boards without bouncing, scoring or imparting speed.
+      const r = b.radius, c = Math.max(to.corner, r);
+      const cx = Math.max(to.left + c, Math.min(to.right - c, b.x));
+      const cy = Math.max(to.top + c, Math.min(to.bottom - c, b.y));
+      const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy);
+      if (d > c - r) { b.x = cx + dx * (c - r) / d; b.y = cy + dy * (c - r) / d; }
+    }
+    function place(b) {
+      if (from !== to) { b.x = x(b.x); b.y = y(b.y); constrain(b); }
+      placed.push(b);
+    }
+    place(liveBall);
+    source.forEach((j, i) => {
+      const fresh = bodies[i], s = skaters[i];
+      fresh.personality = s.personality ?? null;
+      if (j === null) return;
+      const old = state.bodies[j];
+      const b = bodies[i] = { ...old, equippedSuper: fresh.equippedSuper, superBonusTicks: fresh.superBonusTicks,
+        superBonusRefund: fresh.superBonusRefund, personality: fresh.personality, superArm: false };
+      if (b.superActive && (b.superActive !== b.equippedSuper?.key || !W.superEnabled(b.superActive))) W.endSuper(b, bodies);
+      applyStats(W, b, s.stats, rules);
+      place(b);
+    });
+    const holder = W.holder(bodies);
+    if (!holder && W.holder(state.bodies)) { liveBall.stickOffset = null; liveBall.stuckTicks = 0; }
+    if (holder && liveBall.stickOffset && from !== to) {
+      liveBall.x = holder.x + liveBall.stickOffset.x;
+      liveBall.y = holder.y + liveBall.stickOffset.y;
+      constrain(liveBall);
+      liveBall.stickOffset = { x: liveBall.x - holder.x, y: liveBall.y - holder.y };
+    }
+    // Arrivals have no collision path. Find an unoccupied landing near the formation spot.
+    source.forEach((j, i) => {
+      if (j !== null) return;
+      const b = bodies[i], ox = b.x, oy = b.y;
+      for (let n = 1; n <= 512 && placed.some(p => Math.hypot(p.x - b.x, p.y - b.y) < p.radius + b.radius); n++) {
+        const d = Math.sqrt(n) * b.radius;
+        b.x = ox + Math.cos(n * 2.4) * d; b.y = oy + Math.sin(n * 2.4) * d;
+        constrain(b);
+      }
+      placed.push(b);
+    });
+
+    const play = newPlay(state.play, before.skaters);
+    play.last = index(play.last);
+    play.lastTouch = play.lastTouch.map(index);
+    play.assist = play.assist.map(index);
+    play.shotX = play.shotX.map(v => v == null ? null : x(v));
+    play.credit = Object.fromEntries(Object.entries(play.credit).filter(([i]) => index(+i) != null).map(([i, v]) => [index(+i), v]));
+    play.checks = source.map(j => {
+      const check = play.checks[j], checker = index(check?.checker);
+      return checker == null ? null : { ...check, checker };
+    });
+    for (const [key, fields] of [['lastPass', ['from', 'to']], ['passOrigin', ['from']], ['selfSnap', ['scorer']]]) {
+      for (const field of fields) {
+        if (!play[key]) break;
+        const next = index(play[key][field]);
+        if (next == null) play[key] = null;
+        else play[key][field] = next;
+      }
+    }
+    const tally = newTally(after.skaters);
+    if (state.tally) {
+      for (const key of Object.keys(tally)) tally[key] = key === 'deficit' ? [...state.tally.deficit] : source.map(j => state.tally[key][j] ?? 0);
+    }
+    const fouls = structuredClone(state.fouls ?? newFouls());
+    fouls.cards = fouls.cards.map(index).filter(i => i != null);
+    return { ...state, rules, bodies, stats: skaters.map(s => s.stats), play, fouls, tally, scores: [...state.scores] };
+  }
+
   // Fast-forwards a locked turn into the public state of the next playable turn (or post-goal kickoff),
   // returning null when the turn ends the match.
   function advanceTurnState(P, state, moves, skaters = null) {
@@ -1393,6 +1484,6 @@
     }
     return next;
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn, advanceTurnState, idlePlan };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

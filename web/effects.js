@@ -1953,13 +1953,13 @@
     {
       id: 'stage',
       title: '9. Stage & Mint',
-      summary: 'Persistent rink cast scatter & return, Choose Team kickoff arrival, Ubu Mint spotlight reveal & scamper, and the tournament bracket on the ice.',
+      summary: 'Home menu previews, cast scatter and return, team arrivals, Ubu Mint spotlight and the tournament bracket on the ice.',
       items: [
         {
           id: 'stage-cast-scatter',
           title: 'Cast Scatter & Return (`castTo`)',
           when: 'Entering or leaving `rules`, `team`, `mint`, or `collection` (`castTo(true)` / `castTo(false)`).',
-          visual: 'Display-only skater & ball cast flies straight out from centre ice `(500, 300)` (`820 px` quadratic ease, `50ms` per-body stagger, `±5 rad` spin) without altering simulation bodies, then skates back to exact positions on return.',
+          visual: 'Display-only skater & ball cast flies straight out from centre ice `(500, 300)` (`820 px` quadratic ease, `50ms` per-body stagger, `±5 rad` spin) without altering simulation bodies, then skates back to exact positions on return. On Home, Tournament holds the demo during the bracket. Online links skaters to a globe, Replays rewinds the last play and Tour shows a drag to aim. The hovered button glows in its own color and its emblem darkens.',
           variants: [
             { id: 'scatter-return', label: 'Scatter Out + Return' },
             { id: 'scatter', label: 'Scatter Off Ice' },
@@ -1989,7 +1989,7 @@
           id: 'stage-lineup-arrival',
           title: 'Choose Team Lineup Skate-In & Skate-Out (`skateLineup`)',
           when: 'Opening or closing the docked Choose Team / Rules panel (`openSheet`, `skateLineup(true/false)`).',
-          visual: 'Active match or demo cast scatters off the ice while your three home ubus (`Back`, `Top`, `Bottom`) glide in from the home goal (`-45cqw → 0`, `480ms` after `240ms` lead) inside on-ice kickoff position cards; closing skates the lineup back out (`260ms`) as the cast returns. On the New match board both teams stand on the ice, and each skates from its own goal (Saffron from the left, Amethyst from the right).',
+          visual: 'Switching rink sizes on Home moves skaters with the ice. Departures take 240 ms and arrivals glide through the play over 460 ms. Active match or demo cast scatters off the ice while your three home ubus (`Back`, `Top`, `Bottom`) glide in from the home goal (`-45cqw → 0`, `480ms` after `240ms` lead) inside on-ice kickoff position cards; closing skates the lineup back out (`260ms`) as the cast returns. On the New match board both teams stand on the ice, and each skates from its own goal (Saffron from the left, Amethyst from the right).',
           variants: [
             { id: 'arrive', label: 'Scatter + Lineup Skate-In' },
             { id: 'depart', label: 'Lineup Skate-Out + Cast Return' }

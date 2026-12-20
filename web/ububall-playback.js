@@ -1005,7 +1005,7 @@
       const doc = getDoc();
       const isHome = fn('isHomeShot');
       const rosterDlg = $('roster-dialog');
-      return (state.shot !== 'match' && state.shot !== 'replay' && !(state.demo && isHome())) ||
+      return (state.demo && state.demoHeld) || (state.shot !== 'match' && state.shot !== 'replay' && !(state.demo && isHome())) ||
         Boolean(doc?.hidden) ||
         Boolean(rosterDlg?.classList?.contains?.('open') || rosterDlg?.open) ||
         Boolean($('pause-menu')?.open) ||
@@ -2109,7 +2109,7 @@
       const perf = getPerf();
       const raf = getRaf();
       const setT = getSetTimeout();
-      const began = perf.now(), ms = 900;
+      let previous = perf.now(), elapsed = 0;
       const useRaf = typeof raf === 'function';
       const nextTick = useRaf ? raf : stepFn => setT(stepFn, 16);
       const canvas = state.fieldView?.canvas;
@@ -2120,12 +2120,16 @@
         const step = () => {
           const now = perf.now();
           if (run !== state.demoRun || !current()) { resolve(); return; }
+          const dt = now - previous;
+          previous = now;
+          if (state.demoHeld) { nextTick(step); return; }
+          elapsed += dt;
           if (state.layoutDirty || !rects) {
             rects = fingerEl?.parentElement
               ? { stage: fingerEl.parentElement.getBoundingClientRect(), canvas: canvas.getBoundingClientRect() }
               : null;
           }
-          const k = Math.min(1, (now - began) / ms), eased = 1 - (1 - k) ** 3;
+          const k = Math.min(1, elapsed / 900), eased = 1 - (1 - k) ** 3;
           state.plans[i] = { ...target, power: target.power * eased };
           const arrow = fn('impulseGeometry')(b, state.plans[i]);
           placeFinger(arrow.x, arrow.y, rects);
@@ -4174,6 +4178,7 @@
     function setShot(next, { keepPortrait = false, beforeLayout = null } = {}) {
       const d = getDoc();
       if (!beforeLayout && state.shot === next && d?.body?.dataset?.shot === next) return;
+      if (state.shot === 'home' && next !== 'home') state.leaveLobbyPreview?.();
       if (state.drag !== null && next !== 'match') endCanvasDrag();
       const prevShot = state.shot;
       camera(() => {
@@ -5126,7 +5131,7 @@
       return true;
     };
 
-    const demoPaused = () => !isHomeShot() || getLoc()?.pathname !== '/' || Boolean(getDoc()?.hidden) || Boolean(state.foulInfo) || Boolean(getDoc()?.querySelector?.('dialog[open]'));
+    const demoPaused = () => state.demoHeld || !isHomeShot() || getLoc()?.pathname !== '/' || Boolean(getDoc()?.hidden) || Boolean(state.foulInfo) || Boolean(getDoc()?.querySelector?.('dialog[open]'));
 
     const ctrl = {
       homeShot,

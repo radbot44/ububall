@@ -46,7 +46,9 @@
   const cpuClient = createCPUClient();
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
   // Counts demo games, so a demo turn still planning for an earlier game is dropped.
-  let demoGame = 0;
+  let demoGame = 0, demoAimed = 0;
+  let demoTeams, demoTransition, previewBodies;
+  const demoFrames = [];
   const demoClient = createCPUClient(), DEMO_STOP = Symbol('demo stopped');
   let soundVolume = 80;
   let musicVolume = 80;
@@ -403,6 +405,8 @@
     ububallReplay,
     state,
     // In the tour your scripted teammates' plans show too (a pass you have to meet), though only yours take input.
+    getPhase: () => state.cast || previewBodies || state.demoHeld ? 'cast' : state.phase,
+    getView: () => previewBodies ? { ...state.fieldView, bodies: previewBodies } : state.fieldView,
     getPlans: () => state.phase === 'reveal' && state.reveal ? state.reveal.plans
       : state.touring ? (state.plans || []).map((p, i) => ['you', 'tour-team'].includes(state.control?.[i]) ? p : undefined)
       : visiblePlansOf(state),
@@ -617,9 +621,10 @@
     planBanner = p ? banner(`${p.name} plans…`, 1300, p.team ? 'away' : 'home') : banner('Plan your shot…', 1300, 'plan');
     if (p) say(`${p.name}, plan your shot.`);
   }
-  function resetPlans(keepGuard = false) {
+  function resetPlans(keepGuard = false, changingRules = false) {
     cancelAutoIdleTurn();
     cancelAutoCpuTurn();
+    if (!changingRules) demoAimed = 0;
     dirtyPrediction();
     startPlanClock();
     // Hot-seat: a new turn starts unlocked, planned first by whoever this turn's order puts first.
@@ -633,7 +638,7 @@
     const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
     // Pulse skips the generic prompt between pulses; the hot-seat planner's name always shows, since the
     // same player can plan twice running.
-    if (!state.online?.active && !isCpuSpectate() && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
+    if (!changingRules && !state.online?.active && !isCpuSpectate() && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
     state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan(i));
     prepareCPU(); // Snapshot before any human planning input.
     sync();
@@ -1404,7 +1409,9 @@
       select.onclick = () => { if (!ownsUbu(i)) return; state.selected = i; sync(); draw(); };
       column(i).append(button);
     });
-    state.fieldView.entries.slice(0, leftCount).forEach((entry, i) => {
+    const lineupEntries = state.demo ? demoTeams[state.lastCpuSetup?.side ?? 0].slice(0, state.lastCpuSetup?.team.length ?? 3)
+      : state.fieldView.entries.slice(0, leftCount);
+    lineupEntries.forEach((entry, i) => {
       const lineup = document.createElement('div'); lineup.className = 'home-ubu';
       const homeArch = archetypeOfModel(entry.model);
       lineup.append(ubuRender.spriteImg ? ubuRender.spriteImg(entry.model, 'home-ubu-art', 256) : ubuRender(entry.model, 'home-ubu-art'),
@@ -1650,6 +1657,13 @@
     }
     if (!state.fieldView.field) { positionSpinControl(); updateYouMarker(); }
     themeColors = presenter.getThemeColors();
+    if (state.demo && state.phase === 'play' && !state.demoHeld && !state.cast && !state.fieldView.field) {
+      const now = performance.now();
+      if (!demoFrames.length || now - demoFrames.at(-1).time >= 32) {
+        demoFrames.push({ time: now, pose: state.fieldView.bodies.map(({ x, y, rotation }) => ({ x, y, rotation })) });
+        if (demoFrames.length > 90) demoFrames.shift();
+      }
+    }
     presenter.drawScene();
     if (!state.fieldView.field) {
       updateFoulInfo();
@@ -1703,6 +1717,11 @@
       if (away ? state.cast.t < 1 : state.cast.t > 0) { castPose(state.cast.t); draw(); state.cast.frame = requestAnimationFrame(step); return; }
       castHome(); state.cast = null;
       state.fieldView.castHidden = away; rinkWrap.classList.toggle('cast-away', away);
+      if (!away && state.demo && state.shot === 'home') {
+        const kind = document.body.dataset.preview;
+        if (kind) previewIce(kind);
+        else { state.demoHeld = false; applyDemoSetup(); }
+      }
       draw();
     };
     step(last);
@@ -1930,6 +1949,9 @@
       state.phase = 'cpu-wait'; sync();
       say('CPU is finishing its plan…');
       await Promise.all([state.cpuReady, planTeammates()]);
+      if (state.demo && state.demoHeld) {
+        try { await demoWait(state.demoRun, 0); } catch (error) { if (error === DEMO_STOP) return; throw error; }
+      }
       if (generation !== state.cpuGeneration || state.phase !== 'cpu-wait' || state.online?.active) return;
     }
     if ($('field-spin').contains(document.activeElement)) document.activeElement.blur();
@@ -1945,6 +1967,7 @@
     }
     state.fieldView.bodies.slice(0, layout.skaters).forEach(b => { b.superArm = false; });
     if (state.tourTurn) state.tourTurn.plans = turnPlans;
+    if (state.demo && !state.roundTurns) demoFrames.length = 0;
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
     if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
     saveActiveMatch({ bodies: state.simBodies, turnPlans });
@@ -4257,18 +4280,136 @@
   // Waits count only while the demo is on screen; a stopped demo ends its walkthrough.
   async function demoWait(run, ms, until = null) {
     let left = ms;
-    while (until ? !until() : left > 0) {
+    if (run !== state.demoRun) throw DEMO_STOP;
+    while (demoPaused() || (until ? !until() : left > 0)) {
       await new Promise(resolve => setTimeout(resolve, 100));
       if (run !== state.demoRun) throw DEMO_STOP;
       if (!demoPaused()) left -= 100;
     }
   }
+  function demoSetup(kind) {
+    const saved = state.lastCpuSetup;
+    const rules = kind === 'quick' ? setupRules(saved) : ububallRules.builtIn(kind === 'pulse' ? 'pulse' : 'standard');
+    const { counts } = ububallMatch.rosterLayout(rules);
+    const teams = demoTeams.map((pool, side) => pool.slice(0, counts[side]));
+    const levels = ['medium', 'hard'];
+    if (kind === 'quick') levels[saved?.side ? 0 : 1] = saved?.level ?? 'easy';
+    return { rules, teams, levels };
+  }
   function newDemoGame(team = state.roster) {
-    state.demoLevels = Math.random() < .5 ? ['hard', 'medium'] : ['medium', 'hard'];
-    // With Pulse picked on the lobby, the demo plays Pulse.
-    demoGame++; hideFinger(); newMatch(false, team, state.demoPulse ? { rules: ububallRules.builtIn('pulse') } : {});
+    if (state.demoHeld) leaveLobbyPreview();
+    const saved = state.lastCpuSetup, side = saved?.side ?? 0;
+    const last = team === state.roster ? saved?.team.map(restoredEntry) : null;
+    if (last?.every(Boolean) && !(signedIn() && saved.team.every(e => e.key.startsWith('guest-')))) team = last;
+    const poolSize = Math.max(3, ...ububallMatch.rosterLayout(setupRules(saved)).counts);
+    demoTeams = [fitRoster(team, poolSize), starterEntries('cpu', 'CPU ubu', poolSize)];
+    if (side) demoTeams.reverse();
+    const { rules, teams, levels } = demoSetup(lobby.shown);
+    state.demoLevels = levels;
+    demoFrames.length = 0;
+    demoGame++; hideFinger();
+    newMatch(false, teams[0], { rules, opponents: teams[1] });
+    const quick = demoSetup('quick').teams;
+    state.roster = quick[side];
+    state.otherTeam = quick[1 - side];
     $('home-label').textContent = 'Saffron'; $('opponent-label').textContent = 'Amethyst';
-    showMode(state.fieldView.rules);
+    showMode(rules);
+    refreshRinkAction();
+  }
+  function demoSnapshot() {
+    return { version: ububallMatch.VERSION, phase: state.phase, rules: state.fieldView.rules, bodies: state.simBodies,
+      stats: state.stats, scores: state.scores, turn: state.turn, fouls: state.fouls, clock: state.matchTicks,
+      overtime: state.matchOvertime, roundTurns: state.roundTurns, play: ububallMatch.newPlay(state.play, matchLayout().skaters), tally: state.tally };
+  }
+  // A hover during a launch is picked up at the next plan. A hover during planning
+  // invalidates both CPU searches, including any hand animation awaiting a result.
+  function applyDemoSetup(departed = false) {
+    if (!state.demo || state.demoHeld || state.phase !== 'plan' || state.shot !== 'home' || state.cast) return;
+    const { rules, teams, levels } = demoSetup(lobby.shown);
+    const view = state.fieldView;
+    if (rules === view.rules || ububallRules.same(rules, view.rules)) {
+      const [left, right] = state.demoLevels;
+      state.demoLevels = levels;
+      if (left !== levels[0]) { demoGame++; demoClient.cancel(); hideFinger(); }
+      if (right !== levels[1]) prepareCPU();
+      return;
+    }
+    const entries = teams.flat(), old = view.bodies, from = ububallMatch.physics(P, view.rules).rink;
+    const leaves = b => b.team >= 0 && b.slot >= teams[b.team].length;
+    // Keep the old artwork and rink mounted until the outgoing skaters are clear.
+    if (!departed && !reducedMotion.matches && old.some(leaves)) {
+      animateDemoLineup(240, t => {
+        previewBodies = old.map(b => leaves(b) ? { ...b, x: b.x + (b.team ? 1 : -1) * from.frame.w * t * t } : b);
+      }, () => applyDemoSetup(true));
+      return;
+    }
+    const skaters = entries.map((entry, i) => ({
+      stats: ububallMatch.equalStats(rules) ? normalStats() : entry.model.stats,
+      supers: entry.model.supers, rating: entry.model.rating, personality: entry.model.personality,
+      superId: resolveEquippedSuper(entry, i).id
+    }));
+    const next = ububallMatch.reconfigure(P, demoSnapshot(), rules, skaters);
+    demoGame++; demoClient.cancel(); hideFinger(); clearPose();
+    state.demoLevels = levels;
+    state.play = next.play; state.tally = next.tally; state.fouls = next.fouls;
+    state.stats = next.stats; state.simBodies = next.bodies;
+    // Goal replays cannot simulate an earlier lineup with this world's rules.
+    state.playSegments = [];
+    view.rules = rules; view.mode = ububallMatch.builtInId(rules); view.entries = entries;
+    const layout = matchLayout();
+    ububallPlayback.setPlayers(state, state.players, layout.counts[0], layout.skaters, 'saffron');
+    state.selected = 0;
+    document.body.classList.toggle('classic-match', classicMode());
+    view.bodies = [];
+    syncViewBodies(next.bodies, 0);
+    clearEffects();
+    buildTeam(); showMode(rules);
+    // Replan against the new world without replaying the start-of-turn announcement.
+    resetPlans(false, true);
+    refreshRinkAction();
+    const to = ububallMatch.physics(P, rules).rink;
+    if (from !== to || old.length !== view.bodies.length || old.some((b, i) => b.team !== view.bodies[i]?.team)) {
+      demoFrames.length = 0;
+      if (!reducedMotion.matches) {
+        const sources = view.bodies.map(b => old.find(p => p.team === b.team && (b.team === -1 || p.slot === b.slot)));
+        const a = from.frame, z = to.frame;
+        animateDemoLineup(460, u => {
+          const t = u * u * (3 - 2 * u);
+          view.rinkOverride = ububallPresentation.lerpRink(from, to, t);
+          const frame = view.rinkOverride.frame;
+          previewBodies = view.bodies.map((b, i) => {
+            const p = sources[i], x0 = p ? (p.x - a.x) / a.w : b.team ? 1.08 : -.08;
+            const y0 = p ? (p.y - a.y) / a.h : .5;
+            return { ...b, x: frame.x + frame.w * (x0 * (1 - t) + (b.x - z.x) / z.w * t),
+              y: frame.y + frame.h * (y0 * (1 - t) + (b.y - z.y) / z.h * t) };
+          });
+        });
+      }
+    }
+    draw();
+  }
+  // Only display copies move. Arrivals pass freely through the play.
+  function animateDemoLineup(duration, pose, done) {
+    const start = performance.now();
+    state.demoHeld = true;
+    function step(now) {
+      const u = Math.max(0, (now - start) / duration);
+      if (u >= 1) {
+        finishDemoTransition();
+        done?.();
+      } else {
+        pose(u);
+        demoTransition = requestAnimationFrame(step);
+      }
+      draw();
+    }
+    step(start);
+  }
+  function finishDemoTransition() {
+    if (!demoTransition) return;
+    cancelAnimationFrame(demoTransition);
+    demoTransition = null; previewBodies = null; state.fieldView.rinkOverride = null;
+    state.demoHeld = false;
   }
   function startDemo() {
     if (state.demo || !isHomeShot() || matchInProgress() || state.online?.active || 'tournament' in document.body.dataset) return;
@@ -4278,7 +4419,10 @@
   }
   function stopDemo() {
     if (!state.demo) return;
-    state.demo = false; state.demoRun++; demoClient.cancel(); demoClient.releaseIdle?.(); hideFinger();
+    state.demo = false;
+    leaveLobbyPreview();
+    demoFrames.length = 0;
+    state.demoRun++; demoClient.cancel(); demoClient.releaseIdle?.(); hideFinger();
     document.body.classList.remove('demo-match');
     showTeamLabels();
   }
@@ -4581,7 +4725,8 @@
     tour: { icon: 'help', kicker: 'New here?', title: 'Tour', desc: 'Short lessons on the rink: aiming, spin, supers and more.',
       tags: () => ['Learn by playing', 'Bonus Pack at the end'] }
   };
-  const lobby = { shown: 'quick', tournament: null, timer: 0 };
+  const lobby = { shown: 'quick', tournament: null, timer: 0, previewFrame: 0 };
+  const preview = $('lobby-preview');
   const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
   // The banner, in the colour of the bar it describes.
   function fillLobbyInfo(kind) {
@@ -4596,29 +4741,134 @@
     $('lobby-desc').textContent = info.desc;
     $('lobby-tags').replaceChildren(...info.tags().map(text => node('li', { textContent: text })));
   }
+  function refreshRinkAction() {
+    const action = $('demo-play'), active = lobbyActive();
+    const watching = state.online?.spectating || isCpuSpectate();
+    const title = state.online?.active ? (watching ? 'Spectating live' : 'Online match in progress')
+      : active ? (watching ? 'Spectating · Paused' : 'Match paused')
+      : matchLayout().counts.join('v') + ' turn-based hockey';
+    const cta = active ? 'Click or tap to rejoin' : 'Click or tap to play';
+    action.toggleAttribute('data-rejoin', active);
+    action.querySelector('.demo-hook').textContent = title;
+    action.querySelector('.demo-cta').textContent = cta;
+    action.setAttribute('aria-label', active ? title + '. Rejoin' : 'Quick play');
+  }
   function refreshLobby() {
+    refreshRinkAction();
     document.body.dataset.lobby = lobby.shown;
     for (const bar of $('lobby-menu').querySelectorAll('[data-lobby]')) bar.toggleAttribute('data-shown', bar.dataset.lobby === lobby.shown);
     $('lobby-tournament-sub').textContent = lobby.tournament ? `In progress · ${lobby.tournament.round}` : '8 to 64 teams';
     fillLobbyInfo(lobby.shown);
   }
   state.refreshLobby = refreshLobby;
-  // What the rink shows for a bar. The demo swaps to a Pulse game (or back out of it); the bracket clears the ice.
+  // A short pose history is enough to rewind the live demo without seeking the
+  // simulation. Before the first launch, show a sample shot with the same lineup.
+  function previewReplay() {
+    let frames = demoFrames.map(f => f.pose);
+    if (frames.length < 3) {
+      preview.querySelector('.preview-caption').textContent = 'Sample replay';
+      const sim = structuredClone(state.simBodies), W = ububallMatch.physics(P, state.fieldView.rules);
+      const moves = sim.slice(0, -1).map(b => ({ ...idlePlan(0), angle: Math.atan2(W.rink.cy - b.y, W.rink.cx - b.x), power: .75 }));
+      W.startTurn(sim, moves);
+      frames = [];
+      for (let i = 0; i < 480; i++) {
+        if (!(i % 8)) frames.push(sim.map(({ x, y, rotation }) => ({ x, y, rotation })));
+        if (W.step(sim) != null || W.settled(sim)) break;
+      }
+    }
+    const start = performance.now(), progress = preview.querySelector('.preview-track div');
+    function step(now) {
+      const ms = (now - start) % 5200;
+      const t = reducedMotion.matches ? .6 : ms < 850 ? 1 - ms / 850 : Math.min(1, (ms - 850) / 4000);
+      const pos = t * (frames.length - 1), i = Math.floor(pos), u = pos - i;
+      const a = frames[i], b = frames[i + 1] || a;
+      previewBodies = state.fieldView.bodies.map((body, j) => {
+        const mix = key => a[j][key] + (b[j][key] - a[j][key]) * u;
+        return { ...body, x: mix('x'), y: mix('y'), rotation: mix('rotation') };
+      });
+      progress.style.width = t * 100 + '%';
+      draw();
+      if (!reducedMotion.matches) lobby.previewFrame = requestAnimationFrame(step);
+    }
+    step(start);
+  }
+  function previewIce(kind) {
+    const svg = preview.querySelector('svg');
+    svg.replaceChildren();
+    const add = (tag, attrs, parent = svg) => {
+      const el = document.createElementNS(svg.namespaceURI, tag);
+      for (const [key, v] of Object.entries(attrs)) el.setAttribute(key, v);
+      parent.append(el);
+      return el;
+    };
+    const { frame } = ububallMatch.physics(P, state.fieldView.rules).rink;
+    const scale = 1000 / frame.w;
+    const players = state.fieldView.bodies.filter(b => b.team >= 0 && !b.carded).map(b => ({
+      x: (b.x - frame.x) * scale, y: (b.y - frame.y) * scale, r: b.radius * scale + 8, team: b.team
+    }));
+    if (kind === 'online') {
+      for (const { x, y, r } of players) {
+        const dx = 500 - x, dy = 300 - y, d = Math.hypot(dx, dy);
+        if (d > r + 42) add('line', { x1: x + dx * r / d, y1: y + dy * r / d, x2: 500, y2: 300, class: 'preview-link' });
+        add('circle', { cx: x, cy: y, r, class: 'online-ring' });
+        add('circle', { cx: x + r * .707, cy: y - r * .707, r: 7, class: 'online-dot' });
+      }
+      add('circle', { cx: 500, cy: 300, r: 43, class: 'online-hub' });
+      add('use', { href: '#icon-world', x: 472, y: 272, width: 56, height: 56 });
+    } else if (kind === 'tour' && players.length) {
+      const { x, y, r } = players.reduce((a, b) => a.x < b.x ? a : b);
+      const dx = x < 500 ? 210 : -210, dy = y > 300 ? -80 : 80;
+      add('circle', { cx: x, cy: y, r, class: 'tour-ring' });
+      const arrow = add('g', { transform: 'translate(' + x + ' ' + y + ') rotate(' + Math.atan2(dy, dx) * 180 / Math.PI + ')' });
+      add('path', { d: 'M0 0 H225 M200 -18 L225 0 L200 18', class: 'tour-arrow' }, arrow);
+      const hand = add('g', { transform: 'translate(' + x + ' ' + y + ')' });
+      hand.style.setProperty('--aim-x', dx + 'px');
+      hand.style.setProperty('--aim-y', dy + 'px');
+      add('use', { href: '#icon-hand-finger-down', x: -28, y: -66, width: 72, height: 72, class: 'tour-hand' }, hand);
+    }
+    preview.querySelector('.preview-caption').textContent = {
+      online: 'Invite friends or find a 1v1', tour: 'Drag from an ubu to aim', replays: 'Instant replay'
+    }[kind];
+    preview.hidden = false;
+    if (kind === 'replays') previewReplay();
+    else draw();
+  }
+  function clearLobbyPreview() {
+    finishDemoTransition();
+    cancelAnimationFrame(lobby.previewFrame);
+    preview.hidden = true;
+    previewBodies = null;
+    if (document.body.dataset.preview === 'tournament') tournaments.unpeek();
+    delete document.body.dataset.preview;
+    state.demoHeld = false;
+  }
+  function leaveLobbyPreview() {
+    clearTimeout(lobby.timer);
+    const wasBracket = document.body.dataset.preview === 'tournament';
+    clearLobbyPreview();
+    if (wasBracket) castTo(false);
+    lobby.shown = 'quick';
+    refreshLobby();
+  }
+  state.leaveLobbyPreview = leaveLobbyPreview;
   async function showLobbyRink(prev, next) {
-    if (prev === 'tournament' && next !== 'tournament') { tournaments.unpeek(); castTo(false); }
-    if (next === 'tournament' && prev !== 'tournament') {
-      stopDemo();
+    if (!state.demo) return;
+    clearLobbyPreview();
+    if (prev === 'tournament') castTo(false);
+    if (['quick', 'match', 'pulse'].includes(next)) {
+      if (state.cast) state.demoHeld = true;
+      else applyDemoSetup();
+      draw(); return;
+    }
+    state.demoHeld = true;
+    document.body.dataset.preview = next;
+    if (next === 'tournament') {
       castTo(true);
-      lobby.tournament = await tournaments.peek();
+      const tournament = await tournaments.peek();
+      if (document.body.dataset.preview !== next) return;
+      lobby.tournament = tournament;
       refreshLobby();
-      return;
-    }
-    const wantPulse = next === 'pulse';
-    if (Boolean(state.demoPulse) !== wantPulse) {
-      state.demoPulse = wantPulse;
-      if (state.demo) newDemoGame();
-    }
-    if (prev === 'tournament') startDemo();
+    } else if (!state.cast) previewIce(next);
   }
   // The banner follows at once; the rink waits for the pointer to rest, so sweeping across the bars doesn't churn it.
   function showLobby(kind, delay) {
@@ -4636,6 +4886,9 @@
   }
   const menu = $('lobby-menu');
   for (const bar of menu.querySelectorAll('[data-lobby]')) {
+    const icon = gameUi.icon(LOBBY[bar.dataset.lobby].icon);
+    icon.classList.add('lobby-emblem');
+    bar.append(icon);
     bar.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showLobby(bar.dataset.lobby, 220); });
     bar.addEventListener('focus', () => { if (bar.matches(':focus-visible')) showLobby(bar.dataset.lobby, 220); });
   }
@@ -4643,14 +4896,8 @@
   menu.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) showLobby('quick', 450); });
   // New match, opened on the board's Match or Tournament side; Pulse turns its rule on.
   async function openLobbySetup(event, game, pulse) {
-    clearTimeout(lobby.timer);
-    if (lobby.shown === 'tournament') tournaments.unpeek();
-    const prev = lobby.shown;
-    lobby.shown = 'quick';
-    refreshLobby();
-    if (state.demoPulse) { state.demoPulse = false; if (state.demo) newDemoGame(); }
+    leaveLobbyPreview();
     if (game === 'tournament' && lobby.tournament) { await tournaments.resume(); return; }
-    if (prev === 'tournament') { castTo(false); startDemo(); }
     await openNewMatch(event);
     if (!sheetOpen()) return;
     setSetupGame(game);
@@ -4667,7 +4914,10 @@
     try {
       for (;;) {
         await demoWait(run, 100);
-        if (state.phase === 'plan') await demoPlanTurn(run);
+        if (state.phase === 'plan') {
+          applyDemoSetup();
+          if (!state.demoHeld) await demoPlanTurn(run);
+        }
         else if (state.phase === 'goal' || state.phase === 'over') await demoAfterGoal(run);
       }
     } catch (error) { if (error !== DEMO_STOP) throw error; }
@@ -4687,18 +4937,26 @@
   // A walkthrough belongs to one turn of one game. If the game is replaced underneath it (say,
   // the player's own ubus arrive after sign-in), it stops and the loop starts the new turn's.
   async function demoPlanTurn(run) {
-    const game = demoGame, t = state.turn, current = () => game === demoGame && state.phase === 'plan' && state.turn === t;
-    const planning = demoClient.plan({ version: ububallMatch.VERSION, rules: state.fieldView.rules, bodies: state.simBodies, stats: state.stats, scores: state.scores, turn: state.turn, fouls: state.fouls, clock: state.matchTicks, roundTurns: state.roundTurns, play: ububallMatch.newPlay(state.play, matchLayout().skaters) },
+    const game = demoGame, t = state.turn, current = () => run === state.demoRun && game === demoGame && state.phase === 'plan' && state.turn === t;
+    const planning = demoClient.plan(demoSnapshot(),
       { level: state.demoLevels[0], seed: state.turn }, 0);
     // Pulse keeps moving: after its first turn, no Launch! call and short pauses.
     const quick = pulseMode() && state.roundTurns > 0;
-    await planBanner; await demoWait(run, quick ? 150 : 600);
+    await planBanner;
+    if (!current()) return;
+    await demoWait(run, quick ? 150 : 600);
     const result = await planning;
     if (run !== state.demoRun) throw DEMO_STOP;
+    await demoWait(run, 0);
     if (!result || result.error || !current()) return;
-    for (let i = 0; i < result.plans.length; i++) {
+    // Refresh the arrows already demonstrated instead of replaying the hand from slot one.
+    demoAimed = Math.min(demoAimed, result.plans.length);
+    for (let i = 0; i < demoAimed; i++) state.plans[i] = { ...result.plans[i] };
+    if (demoAimed) { sync(); draw(); }
+    for (let i = demoAimed; i < result.plans.length; i++) {
       await demoAim(run, i, result.plans[i], current);
       if (!current()) return;
+      demoAimed = i + 1;
     }
     await demoWait(run, quick ? 100 : 500);
     if (!current()) return;
