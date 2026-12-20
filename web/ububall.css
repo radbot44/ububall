@@ -89,6 +89,7 @@
 .lobby-bar strong { display: block; font-family: var(--font-display); font-weight: 800; font-size: 1.625rem; line-height: 1.05; }
 .lobby-bar small { display: block; font-size: .8125rem; font-weight: 700; opacity: .72; }
 .lobby-bar small[hidden] { display: none; }
+#quick-play-compact { display: none; }
 /* Both buttons share the row's extra width. End takes it only when End itself is active. */
 .lobby-row:has(.lobby-end:not([hidden])) { --grow: 1rem; --end-size: 7rem; width: calc(100% - var(--grow)); }
 .lobby-row > .lobby-end {
@@ -119,45 +120,23 @@
 .lobby-menu .quick-play-status { padding-left: 1.25rem; }
 .lobby-menu .quick-play-status:not(.has-status) { display: none; }
 
-/* The banner under the rink: a broadcast lower-third for whatever the pointer rests on. A slanted emblem in the
-   bar's colour, the name in display type, a line about it and its tags. It only describes; the bars act. */
+/* A tip under the rink follows the menu colour. Reserve two lines so longer tips never move the rink. */
 .lobby-info {
-  --pick: var(--primary); --pick-ink: #1d1000;
-  position: relative; isolation: isolate; align-items: stretch; gap: 1.25rem; min-height: 5.75rem; padding-right: 2rem;
+  display: none; position: relative; align-items: center; justify-content: center; min-height: 3rem; padding-inline: 2.5rem;
+  color: color-mix(in srgb, var(--text) 86%, transparent); font: 700 clamp(.9375rem, 1.25vw, 1.125rem)/1.3 var(--font-display);
+  text-align: center; text-wrap: balance;
 }
-.lobby-info::before {
-  content: ''; position: absolute; inset: 0 0 0 1.5rem; z-index: -1; border-radius: .75rem; transform: skewX(-14deg);
-  background:
-    repeating-linear-gradient(-76deg, rgb(255 255 255 / .022) 0 .125rem, transparent .125rem .5rem),
-    linear-gradient(90deg, color-mix(in srgb, var(--pick) 24%, var(--card)), var(--card) 55%);
-  box-shadow: inset 0 -.25rem 0 var(--pick), inset 0 .0625rem 0 rgb(255 255 255 / .08), 0 .75rem 2rem rgb(0 0 0 / .4);
-  transition: background .25s ease, box-shadow .25s ease;
+.lobby-hint-text { display: flex; align-items: center; gap: .625rem; }
+.lobby-hint-text::before {
+  content: ''; flex: none; width: .375rem; height: 1.05em; border-radius: .125rem;
+  transform: skewX(-14deg); background: var(--pick, var(--primary));
 }
-.lobby-info-emblem { position: relative; isolation: isolate; flex: none; display: grid; place-items: center; width: 5.75rem; color: var(--pick-ink); }
-.lobby-info-emblem::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: .75rem; transform: skewX(-14deg); background: var(--pick);
-  box-shadow: inset 0 .0625rem 0 rgb(255 255 255 / .35), inset 0 -.3125rem 0 rgb(0 0 0 / .22), 0 0 1.75rem color-mix(in srgb, var(--pick) 50%, transparent);
-  transition: background .25s ease, box-shadow .25s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .lobby-hint-text { animation: lobby-hint-in .28s ease-out; }
 }
-.lobby-info-emblem .icon { width: 2.5rem; height: 2.5rem; }
-.lobby-info-text { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; padding-block: .5rem; }
-.lobby-kicker { color: var(--pick); font-size: .75rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
-.lobby-title { font-family: var(--font-display); font-weight: 800; font-size: 2.125rem; line-height: 1; }
-.lobby-desc { margin-top: .25rem; color: color-mix(in srgb, var(--text) 78%, transparent); font-size: .875rem; line-height: 1.3; }
-.lobby-tags { display: flex; flex-wrap: wrap; align-content: center; justify-content: flex-end; gap: .5rem .875rem; max-width: 45%; margin: 0; padding: 0; list-style: none; }
-.lobby-tags li {
-  position: relative; isolation: isolate; padding: .3125rem .875rem .375rem; font-family: var(--font-display); font-weight: 700; font-size: .8125rem;
-  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
-}
-.lobby-tags li::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: .375rem; transform: skewX(-14deg); background: rgb(0 0 0 / .35); box-shadow: inset 0 -.125rem 0 color-mix(in srgb, var(--pick) 75%, transparent); }
-.lobby-info.swap :is(.lobby-info-text, .lobby-tags) { animation: lobby-swap .28s cubic-bezier(.2, .8, .2, 1); }
-.lobby-info.swap .lobby-info-emblem .icon { animation: lobby-pop .32s cubic-bezier(.2, 1.6, .4, 1); }
-@keyframes lobby-swap { from { opacity: 0; translate: -.75rem 0; } }
-@keyframes lobby-pop { from { scale: .5; } }
-@media (prefers-reduced-motion: reduce) { .lobby-info.swap :is(.lobby-info-text, .lobby-tags), .lobby-info.swap .lobby-info-emblem .icon { animation: none; } }
-/* The banner belongs under a wide screen's rink, and needs a pointer to follow. Elsewhere the bars speak for
-   themselves. */
-.lobby-info { display: none; }
+@keyframes lobby-hint-in { from { opacity: 0; translate: 0 .375rem; } }
+#lobby-hint-toggle { position: absolute; right: 0; background: none; box-shadow: none; color: var(--muted); }
+.lobby-info:not(:hover, :focus-within, [data-paused]) #lobby-hint-toggle { opacity: 0; }
 @media (min-width: 56rem) and (orientation: landscape) and (hover: hover) and (not ((pointer: coarse) and (max-height: 600px))) {
   html:not(.discord-activity) body[data-shot="home"]:not([data-tournament]) .lobby-info { display: flex; }
 }
@@ -277,7 +256,7 @@ body[data-shot="mint"] .mint-head { grid-row: 1; width: 100%; }
 body[data-shot="mint"] .arena-layout { grid-row: 2; display: block; width: 100%; margin: 0; }
 body[data-shot="mint"] .mint-foot { grid-row: 3; width: 100%; }
 body[data-shot="mint"] :is(.team-column, .scoreboard, .match-tools, .stadium-toolbar, #game-status, .stadium-actions, #field-spin, #skip-goal-replay, #roster-slots),
-body[data-shot="mint"] .rink-stage > :is(.demo-badge, .demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
+body[data-shot="mint"] .rink-stage > :is(.demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
 body[data-shot="mint"] .stadium-stage-area { touch-action: pan-y; }
 @media (min-width: 48rem) and (min-height: 37.5625rem) {
   body[data-shot="mint"] .stadium-stage-area {
@@ -398,7 +377,7 @@ body[data-shot="collection"] .arena-layout { grid-row: 2; display: block; width:
 html:has(body[data-shot="collection"]) { overflow-x: clip; }
 body[data-shot="collection"] { overflow-x: clip; }
 body[data-shot="collection"] :is(.team-column, .scoreboard, .match-tools, .stadium-toolbar, #game-status, .stadium-actions, #field-spin, #skip-goal-replay, #skaters, .field-badges, #roster-slots),
-body[data-shot="collection"] .rink-stage > :is(.demo-badge, .demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
+body[data-shot="collection"] .rink-stage > :is(.demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
 body[data-shot="collection"] :is(.stadium, .stadium-stage-area) {
   display: block;
   width: 100%;
@@ -516,15 +495,15 @@ body:is([data-shot="home"], [data-shot="lobby"], [data-shot="team"], [data-shot=
 body:is([data-shot="home"], [data-shot="lobby"], [data-shot="team"], [data-shot="rules"]) :is(.team-column, .match-tools, .stadium-toolbar, #game-status, .stadium-actions, #field-spin, #skip-goal-replay) { display: none; }
 body:is([data-shot="home"], [data-shot="lobby"]) .play-home { grid-area: 1 / 2; width: 100%; margin: 0; }
 /* The lobby on a wide screen: the bars on the left with your team under them, the rink level on the right with
-   the banner under it, sized so the banner stays in view. */
+   a single hint below it. */
 @media (min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
   html:not(.discord-activity) body[data-shot="home"] .ball-page { grid-template-columns: clamp(17rem, 28%, 26rem) minmax(0, 1fr); grid-template-rows: max-content 1fr; gap: 1rem 2.5rem; align-items: start; }
   html:not(.discord-activity) body[data-shot="home"] .play-home { grid-area: 1 / 1 / 3 / 2; gap: 1rem; }
-  html:not(.discord-activity) body[data-shot="home"] .arena-layout { grid-area: 1 / 2; justify-self: center; width: min(100%, calc((100dvh - 16.5rem) * 1000 / 570)); }
+  html:not(.discord-activity) body[data-shot="home"] .arena-layout { grid-area: 1 / 2; justify-self: center; width: min(100%, calc((100dvh - 13.75rem) * 1000 / 570)); }
   html:not(.discord-activity) body[data-shot="home"] .lobby-info { grid-area: 2 / 2; }
   html:not(.discord-activity) body[data-shot="home"] .lobby-bar small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* A shorter wide window: slimmer bars, so the bars and your team stay beside the rink and banner. */
+/* A shorter wide window: slimmer bars, so the bars and your team stay beside the rink. */
 @media (min-width: 56rem) and (orientation: landscape) and (max-height: 58rem) and (not ((pointer: coarse) and (max-height: 600px))) {
   html:not(.discord-activity) body[data-shot="home"] .lobby-menu { gap: .375rem; }
   html:not(.discord-activity) body[data-shot="home"] .lobby-bar { min-height: clamp(3rem, 5dvh + .75rem, 3.25rem); padding-block: .125rem .375rem; }
@@ -560,10 +539,14 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
   body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) { --end-size: 5.25rem; --grow: .5rem; }
   body[data-shot="home"] .lobby-bar :is(strong, small) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body[data-shot="home"] .lobby-bar strong { flex: none; font-size: 1.375rem; }
-  body[data-shot="home"] .lobby-info { min-height: 4.5rem; }
-  body[data-shot="home"] .lobby-info-emblem { width: 4.25rem; }
-  body[data-shot="home"] .lobby-title { font-size: 1.5rem; }
-  body[data-shot="home"] .lobby-tags { display: none; }
+  /* Let the whole setup drop below the title if it cannot fit beside it. */
+  #quick-play-setup { display: none; }
+  body[data-shot="home"] #home-play:has(#quick-play-setup:not([hidden])) {
+    flex-wrap: wrap; align-content: center; row-gap: 0;
+  }
+  body[data-shot="home"] #quick-play-setup:not([hidden]) + #quick-play-compact {
+    display: block; font-size: .75rem; white-space: normal; text-wrap: balance;
+  }
 }
 @media (orientation: portrait), (orientation: landscape) and (width < 42rem) {
   body[data-shot="home"] .ball-page { display: flex; flex-direction: column; width: min(95rem, calc(100% - 1.5rem)); }
@@ -613,7 +596,7 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
 .discord-activity :is(.nav-more, .site-header-actions),
 .discord-activity .play-home > :not(.activity-play, .home-team),
 .discord-activity #signed-out-panel a[href="/"],
-body[data-shot="lobby"] .rink-stage > :is(.demo-badge, .demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
+body[data-shot="lobby"] .rink-stage > :is(.demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
 html:is(.discord-activity, .capacitor-native) body .site-header {
   margin-top: max(.375rem, calc(var(--safe-top, 0px) + .25rem));
   width: min(114rem, calc(100% - 1.5rem - var(--safe-left, 0px) - var(--safe-right, 0px)));
@@ -1715,7 +1698,7 @@ body:not([data-shot="collection"]):has(.stadium.camera-moving) { overflow-y: cli
 body:is([data-shot="team"], [data-shot="rules"]) { overflow: hidden; }
 body:is([data-shot="team"], [data-shot="rules"]) .arena-layout { grid-column: 1 / -1; }
 body:is([data-shot="team"], [data-shot="rules"]) :is(.play-home, .scoreboard),
-body:is([data-shot="team"], [data-shot="rules"]) .rink-stage > :is(.demo-badge, .demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
+body:is([data-shot="team"], [data-shot="rules"]) .rink-stage > :is(.demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
 body:is([data-shot="team"], [data-shot="rules"]) .stadium-stage-area { min-height: calc(100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px))); }
 body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, calc((100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px))) * 5 / 3)); }
 /* Phones and narrow screens stack the rink above the docked team sheet and keep the three kickoff
@@ -1987,19 +1970,15 @@ body.tabletop[data-shot="match"]:is([data-tabletop-turn="90"], [data-tabletop-tu
   85% { opacity: 1; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.04); }
 }
-/* The demo's flashing tag and the pointer that acts out Saffron's planning. */
-.demo-badge {
-  display: none; position: absolute; left: 50%; bottom: 3%; z-index: 5; transform: translateX(-50%); pointer-events: none;
-  font-family: var(--font-display); font-weight: 700; font-size: clamp(.8125rem, 3.4cqmin, 1.375rem); letter-spacing: .2em; color: var(--text);
-  animation: demo-flash 1.4s ease-in-out infinite;
-}
-body.demo-match[data-shot="home"] .rink-stage > .demo-badge {
-  display: block; top: 22%; right: 9%; bottom: auto; left: auto; transform: none;
-}
+/* Only the skip prompt flashes. The demo label stays with the scoreboard. */
 #skip-goal-replay {
   position: absolute; inset: 0; z-index: 6; width: 100%; border: 0; background: transparent; box-shadow: none;
 }
-#skip-goal-replay .demo-badge { display: block; width: max-content; max-width: 95%; letter-spacing: .06em; text-shadow: 0 .125rem .25rem #000; }
+#skip-goal-replay .demo-badge {
+  position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); width: max-content; max-width: 95%;
+  font: 700 clamp(.8125rem, 3.4cqmin, 1.375rem)/1.2 var(--font-display); letter-spacing: .06em;
+  color: var(--text); text-shadow: 0 .125rem .25rem #000; animation: demo-flash 1.4s ease-in-out infinite;
+}
 #skip-goal-replay:focus-visible .demo-badge { animation: none; }
 @keyframes demo-flash { 50% { opacity: .2; } }
 .demo-finger {
@@ -2017,7 +1996,8 @@ body.demo-match[data-shot="home"] .rink-stage > .demo-badge {
 }
 body.demo-match[data-shot="home"] .demo-play,
 body[data-shot="home"]:not([data-tournament]) .demo-play[data-rejoin] { display: flex; }
-body[data-shot="home"][data-preview] .rink-stage > :is(.demo-play, .demo-badge, .demo-finger, .field-banner),
+body[data-shot="home"][data-preview] :is(.demo-play, .bug-demo) { visibility: hidden; }
+body[data-shot="home"][data-preview] .rink-stage > :is(.demo-finger, .field-banner),
 body[data-shot="home"] .rink-stage:has(.demo-play[data-rejoin]) > :is(#skip-goal-replay, .field-banner) { display: none; }
 #lobby-preview { position: absolute; inset: 0; z-index: 6; pointer-events: none; color: #6fa4ff; }
 .preview-ice { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 3; }
@@ -2054,7 +2034,11 @@ body[data-shot="home"] .rink-stage:has(.demo-play[data-rejoin]) > :is(#skip-goal
 }
 .demo-hook { margin-top: 5%; font-size: clamp(1.375rem, 7.5cqmin, 3.25rem); }
 .demo-cta { margin-bottom: 5%; font-size: clamp(1rem, 4.5cqmin, 2rem); }
-.demo-play:hover .demo-hook { scale: 1.04; }
+.demo-play:not([data-rejoin]) .demo-hook { animation: demo-intro .5s ease-out 4s forwards; }
+@keyframes demo-intro { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .demo-play:not([data-rejoin]) .demo-hook { animation-duration: 0s; }
+}
 @media (prefers-reduced-motion: reduce) { .field-banner.show { opacity: 1; } }
 
 /* Scorebug, broadcast style (see index.html). The score cells sit centred over the rink, the logo and
@@ -2073,6 +2057,16 @@ body[data-shot="home"] .rink-stage:has(.demo-play[data-rejoin]) > :is(#skip-goal
 }
 .match-tools { display: flex; gap: .375rem; position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); }
 .bug-left { justify-self: end; display: flex; min-width: 0; }
+.bug-demo { display: none; font: 700 .8125rem/1 var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+body.demo-match[data-shot="home"] .bug-left { align-items: center; min-width: max-content; }
+body.demo-match[data-shot="home"] .bug-demo { display: block; padding-right: .5rem; }
+@container (max-width: 38rem) {
+  body.demo-match[data-shot="home"] .bug-left { flex-direction: column; gap: .25rem; margin-right: .5rem; }
+  body.demo-match[data-shot="home"] .bug-demo { padding: 0; font-size: .6875rem; }
+  body.demo-match[data-shot="home"] .bug-modes { height: auto; padding: 0; }
+  body.demo-match[data-shot="home"] .bug-mode:only-child span { display: inline; font-size: .6875rem; }
+  body.demo-match[data-shot="home"] .bug-mode:only-child b { display: none; }
+}
 .bug-center { display: flex; }
 .bug-right { justify-self: start; display: flex; }
 .bug-brand, .bug-modes, .bug-team, .bug-status { position: relative; z-index: 1; display: flex; align-items: center; height: 2.5rem; box-sizing: border-box; overflow: hidden; }
@@ -2269,6 +2263,17 @@ body:is([data-shot="match"], [data-shot="replay"]) :where(.scoreboard[data-layou
 .scoreboard .bug-away { border-radius: 0 .625rem .625rem 0; }
 body:is([data-shot="home"], [data-shot="lobby"]) .scoreboard { padding-inline: .25rem; }
 body:is([data-shot="home"], [data-shot="lobby"]) .bug-brand { display: none; }
+/* A narrow demo needs room on both sides of the score, even with a Blitz clock. */
+@container (max-width: 24rem) {
+  body.demo-match[data-shot="home"] .scoreboard[data-size="tiny"] {
+    .bug-team { font-size: .75rem; }
+    .bug-team > span:not(.bug-score) { width: auto; }
+    .bug-score { min-width: 1.625rem; padding: 0 .25rem; }
+    .bug-status { display: grid; align-content: center; justify-items: center; padding-inline: .25rem; font-size: .6875rem; }
+    #blitz-clock { grid-area: 1 / 2; margin: 0; }
+    #phase { grid-row: 2; grid-column: 1 / span 2; }
+  }
+}
 body:is([data-shot="match"], [data-shot="replay"]) .stadium-actions :is(.stadium-super-btn, #launch) { font-size: .9375rem; }
 body:is([data-shot="match"], [data-shot="replay"]) #launch { height: 3rem; font-size: 1.0625rem; }
 body:is([data-shot="match"], [data-shot="replay"]) .shot-buttons button { font-size: .8125rem; padding-inline: .375rem; }

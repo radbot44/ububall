@@ -334,6 +334,7 @@
     returnShot: inDiscord ? 'lobby' : 'home',
     pullBehind: storedIs('ububall-aim-style', 'pull'),
     firstTurnSeen: storedIs(firstTurnKey, 'seen'),
+    playedMatch: storedIs('ububall-played-match', 'yes'),
     spinSlider: storedIs('ububall-spin-slider', 'on'),
     touchAim: readTouchAim(),
     cpuMatchSeed: (Math.random() * 0x100000000) >>> 0,
@@ -3130,7 +3131,7 @@
       } else {
         delete document.body.dataset.tournament;
         castTo(false);
-        if (lobby.shown === 'tournament') { lobby.shown = 'quick'; refreshLobby(); }
+        if (lobby.shown === 'tournament') { lobby.shown = 'quick'; refreshLobby('quick'); }
         startDemo();
       }
     },
@@ -4710,45 +4711,140 @@
     }
   });
   $('tour-open').onclick = () => tourUi.openMenu();
-  // ---- The lobby (docs/rink-stage.md, decision 16). Each bar starts what it names. Hovering or focusing one shows
-  // it: the bar lights, the banner under the rink describes it and, once the pointer rests, the rink answers:
-  // the demo plays Pulse, or the skaters scatter for the bracket. ----
-  const tagsOf = text => text.split(' · ').filter(Boolean);
+  // ---- Lobby (docs/rink-stage.md, decision 16). Hints follow the menu immediately.
+  // The rink waits for the pointer to settle before changing its preview. ----
   const LOBBY = {
-    quick: { icon: 'player-play', kicker: 'Jump straight in', title: 'Quick play', desc: 'Straight onto the ice with your last setup.',
-      tags: () => tagsOf($('quick-play-setup').textContent) },
-    resume: { icon: 'player-play', kicker: 'In progress', title: 'Resume match', desc: 'Pick up your match where you left off.',
-      tags: () => [`${$('home-label').textContent} ${$('home-score').textContent} – ${$('away-score').textContent} ${$('opponent-label').textContent}`, `Turn ${$('turn-label').textContent}`] },
-    end: { icon: 'x', kicker: 'Done with it?', title: 'End match', desc: 'Ends the match in progress.', tags: () => [] },
-    pulse: { icon: 'activity', kicker: 'Nothing stops', title: 'Pulse', desc: 'Every turn lasts one second, and everything keeps moving into the next.',
-      tags: () => ['1-second turns', 'Momentum carries'] },
-    match: { icon: 'arrows-left-right', kicker: 'Your rules', title: 'Match', desc: 'Pick sides, teams, CPU levels and the rink.',
-      tags: () => ['CPU or a friend', '1 to 8 a side'] },
-    tournament: { icon: 'trophy', kicker: 'Knockout', title: 'Tournament', desc: 'Your team in a bracket. Play your way to the trophy.',
-      tags: () => lobby.tournament ? ['In progress', lobby.tournament.round] : ['8 to 64 teams', 'Instant or real CPU matches'] },
-    online: { icon: 'world', kicker: 'Play anyone', title: 'Online', desc: 'Open a room for friends, or find a 1v1 match.',
-      tags: () => ['Invite link', '1v1 matchmaking'] },
-    replays: { icon: 'movie', kicker: 'Watch it again', title: 'Replays', desc: 'Your latest matches, kept automatically.',
-      tags: () => ['Last 25 kept', 'Pin favorites'] },
-    tour: { icon: 'help', kicker: 'New here?', title: 'Tour', desc: 'Short lessons on the rink: aiming, spin, supers and more.',
-      tags: () => ['Learn by playing', 'Bonus Pack at the end'] }
+    quick: { icon: 'player-play', hints: [
+      'Drag farther for more power. A short arrow gives you a softer touch.',
+      'Grab the arrowhead to fine-tune a launch.',
+      'Both teams launch at once. Aim where the ball is going.',
+      'Tap your selected ubu to guard.',
+      'Leave someone back to cover a rebound.',
+      'If the middle is crowded, bank a shot off the boards.',
+      'Try a little spin to bend your run around a defender.',
+      'Meet a moving pass for a one-timer.',
+      'Guard squarely in front of a fireball for a chance at an Iron Save.',
+      'A short launch can keep a loose ball close for the next turn.',
+      'A fireball keeps its speed when it bounces off the boards.',
+      'Send one ubu after the ball and another to the far post.',
+      'A glancing check can spin an opponent off course.',
+      'Quick play remembers your last CPU setup.',
+      'Prefer to pull back to aim? Switch to Pull back in the pause menu.',
+      'Click the demo rink to start a match.'
+    ] },
+    pulse: { icon: 'activity', hints: [
+      'Each turn lasts one second. Momentum carries into the next.',
+      'Leave a moving ubu without an arrow to let it coast.',
+      'Guard to brake sharply before the next hit.',
+      'Already moving? A new arrow steers your ubu.',
+      'A pass can start this turn and reach a teammate next turn.',
+      'Aim ahead of a moving ball to meet it on the way.',
+      'A burning ball can stay lit between turns.',
+      'Pair Pulse with Blitz for five seconds to plan each turn.'
+    ] },
+    match: { icon: 'arrows-left-right', hints: [
+      'Try an uneven matchup. Each side can have one to eight ubus.',
+      'Classic gives every ubu equal stats and turns off supers.',
+      'Blitz gives you five seconds to plan each turn.',
+      'Mix Classic, Pulse and Blitz in the same match.',
+      'Auto picks a rink that fits the larger team.',
+      'Choose Friend to take turns planning on one device.',
+      'Tabletop turns the controls to face whoever is planning.',
+      'Brain sets how the CPU plays. Brawn sets how strong its ubus are.'
+    ] },
+    tournament: { icon: 'trophy', hints: [
+      'Start with eight teams for a three-win run to the trophy.',
+      'A 64-team bracket takes six straight wins to conquer.',
+      'Lose once and you’re out. Every round is a knockout.',
+      'Pass the device around to play a tournament with friends.',
+      'Let the CPU coach one of your saved teams.',
+      'Fill the open spots in your bracket with CPU teams.',
+      'Choose Instant to skip the wait between CPU matches.',
+      'Choose Real to let CPU matches play out while you play yours.'
+    ] },
+    online: { icon: 'world', hints: [
+      'Send a room link to play with friends.',
+      'Try 1v1 matchmaking to find a new opponent.',
+      'Invite rooms can fit up to 16 players.',
+      'Your opponents can’t see your arrows while you plan.',
+      'The other team’s lineup stays hidden until kickoff.',
+      'Watch the clock. When it runs out, your latest moves launch.',
+      'Plan your most important shot first in case time runs out.',
+      'Leave a defender back while a teammate goes for the ball.'
+    ] },
+    replays: { icon: 'movie', hints: [
+      'Your latest 25 matches are saved automatically.',
+      'Pin a favorite replay to keep it.',
+      'Turn on Moves to see the launch arrows for both teams.',
+      'Turn on Trails to trace each ubu’s path.',
+      'Try quarter speed to see who got the last touch.',
+      'Use Play from here to try a different shot on the same turn.',
+      'Use the left and right arrow keys to step between turns.',
+      'Export an MP4 to share a goal with friends.'
+    ] },
+    tour: { icon: 'help', hints: [
+      'Watch a move in a drill, then try it yourself.',
+      'Use Continue to pick up where you left off.',
+      'Already passed a drill? You can skip it on your next visit.',
+      'Practice curving around a defender in the Spin chapter.',
+      'Try the one-timer drill to get the timing of a pass just right.',
+      'Learn to bend a fireball with a light touch.',
+      'Try steering an ubu that’s already moving in the Pulse drills.',
+      'Finish every chapter to earn a Bonus Pack in Ubu Mint.'
+    ] },
+    resume: { hints: [
+      'Click the rink to rejoin your match.',
+      'Check the score and turn above the rink before you jump back in.',
+      'Look for an open lane along the boards before you launch.'
+    ] },
+    end: { icon: 'x', hints: ['End closes the current match. Choose Resume to keep playing.'] }
   };
   const lobby = { shown: 'quick', tournament: null, timer: 0, previewFrame: 0 };
   const preview = $('lobby-preview');
   const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
-  // The banner, in the colour of the bar it describes.
-  function fillLobbyInfo(kind) {
-    const key = kind === 'quick' && lobbyActive() ? 'resume' : kind, info = LOBBY[key], box = $('lobby-info');
-    if (box.dataset.kind !== kind) {
-      box.dataset.kind = kind;
-      box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');
-    }
-    $('lobby-info-icon').setAttribute('href', `#icon-${info.icon}`);
-    $('lobby-kicker').textContent = info.kicker;
-    $('lobby-title').textContent = kind === 'quick' ? $('home-play-label').textContent : info.title;
-    $('lobby-desc').textContent = info.desc;
-    $('lobby-tags').replaceChildren(...info.tags().map(text => node('li', { textContent: text })));
+  const hintBox = $('lobby-info'), hintToggle = $('lobby-hint-toggle');
+  let hintKey, hintTimer, hintVisible = false;
+
+  // Draw without replacement per menu item, including when the pointer leaves and comes back.
+  function nextLobbyHint() {
+    const group = LOBBY[hintKey];
+    if (!group.remaining?.length) group.remaining = [...group.hints];
+    const pool = group.remaining;
+    let i = Math.floor(Math.random() * pool.length);
+    if (pool[i] === group.last) i = (i + 1) % pool.length;
+    group.last = pool.splice(i, 1)[0];
+    $('lobby-hint').replaceChildren(node('span', { className: 'lobby-hint-text', textContent: group.last }));
+    scheduleLobbyHint();
   }
+
+  function scheduleLobbyHint() {
+    clearTimeout(hintTimer);
+    if (hintVisible && !document.hidden && !hintBox.hasAttribute('data-paused') && LOBBY[hintKey].hints.length > 1) {
+      hintTimer = setTimeout(nextLobbyHint, 5000);
+    }
+  }
+
+  function fillLobbyInfo(kind) {
+    const key = kind === 'quick' && lobbyActive() ? 'resume' : kind;
+    if (hintKey === key) return;
+    hintKey = key;
+    hintBox.dataset.kind = kind;
+    hintToggle.hidden = LOBBY[key].hints.length === 1;
+    nextLobbyHint();
+  }
+
+  // The same rink moves between screens. Only rotate hints when the strip is on screen.
+  new IntersectionObserver(entries => {
+    hintVisible = entries.at(-1).isIntersecting;
+    scheduleLobbyHint();
+  }).observe(hintBox);
+  document.addEventListener('visibilitychange', scheduleLobbyHint);
+  hintToggle.onclick = () => {
+    const paused = hintBox.toggleAttribute('data-paused');
+    hintToggle.setAttribute('aria-label', paused ? 'Resume hints' : 'Pause hints');
+    hintToggle.querySelector('use').setAttribute('href', paused ? '#icon-player-play' : '#icon-player-pause');
+    scheduleLobbyHint();
+  };
   function refreshRinkAction() {
     const action = $('demo-play'), active = lobbyActive();
     const watching = state.online?.spectating || isCpuSpectate();
@@ -4761,12 +4857,12 @@
     action.querySelector('.demo-cta').textContent = cta;
     action.setAttribute('aria-label', active ? title + '. Rejoin' : 'Quick play');
   }
-  function refreshLobby() {
+  function refreshLobby(kind = hintBox.dataset.kind || 'quick') {
     refreshRinkAction();
     document.body.dataset.lobby = lobby.shown;
     for (const bar of $('lobby-menu').querySelectorAll('[data-lobby]')) bar.toggleAttribute('data-shown', bar.dataset.lobby === lobby.shown);
     $('lobby-tournament-sub').textContent = lobby.tournament ? `In progress · ${lobby.tournament.round}` : '8 to 64 teams';
-    fillLobbyInfo(lobby.shown);
+    fillLobbyInfo(kind);
   }
   state.refreshLobby = refreshLobby;
   // A short pose history is enough to rewind the live demo without seeking the
@@ -4856,7 +4952,7 @@
     clearLobbyPreview();
     if (wasBracket) castTo(false);
     lobby.shown = 'quick';
-    refreshLobby();
+    refreshLobby('quick');
   }
   state.leaveLobbyPreview = leaveLobbyPreview;
   async function showLobbyRink(prev, next) {
@@ -4878,10 +4974,9 @@
       refreshLobby();
     } else if (!state.cast) previewIce(next);
   }
-  // The banner follows at once; the rink waits for the pointer to rest, so sweeping across the bars doesn't churn it.
   function showLobby(kind, delay) {
     clearTimeout(lobby.timer);
-    const banner = kind;
+    if (state.shot === 'home') fillLobbyInfo(kind);
     if (kind === 'end') kind = 'quick';
     lobby.timer = setTimeout(() => {
       if (state.shot !== 'home' || 'tournament' in document.body.dataset || kind === lobby.shown) return;
@@ -4890,7 +4985,6 @@
       refreshLobby();
       void showLobbyRink(prev, kind);
     }, delay);
-    if (state.shot === 'home') fillLobbyInfo(banner);
   }
   const menu = $('lobby-menu');
   for (const bar of menu.querySelectorAll('[data-lobby]')) {

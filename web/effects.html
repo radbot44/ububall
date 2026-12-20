@@ -40,6 +40,7 @@
           <div class="bug-main">
             <div class="bug-left">
               <img class="bug-logo" src="assets/ububall-logo.svg" alt="Ububall">
+              <span class="bug-demo">Demo</span>
               <div id="mode-tags" class="bug-modes"></div>
             </div>
             <div class="bug-center">
@@ -69,6 +70,10 @@
               <div id="skaters"></div>
             </div>
             <div id="fx-lineup" class="roster-slots" aria-hidden="true"></div>
+            <div id="fx-demo-intro" class="demo-play" hidden>
+              <span class="demo-hook">3v3 turn-based hockey</span>
+              <span class="demo-cta">Click or tap to play</span>
+            </div>
             <div id="fx-mint" class="mint-world" hidden aria-hidden="true">
               <canvas id="fx-mint-lights" class="mint-lights"></canvas>
               <div id="fx-mint-packs"></div>
@@ -88,6 +93,7 @@
           </section>
         </div>
 
+        <aside id="fx-lobby-hint" class="lobby-info" data-kind="pulse" aria-label="Game tip" hidden></aside>
         <div class="effects-meters" aria-label="Home team super meters">
           <div class="meter-cell">
             <div class="meter-head"><span id="meter-name-0">Skater 1</span><b id="super-pct-0">0%</b></div>

@@ -2099,12 +2099,15 @@
         return;
       }
       state.plans[i] = { ...target, power: 0 };
-      placeFinger(b.x, b.y);
-      const fingerEl = $('demo-finger');
-      fingerEl.toggleAttribute('hidden', false);
+      // Keep drawing the plan at the same pace after the lobby hand retires.
+      const fingerEl = !state.firstTurnSeen && !state.playedMatch ? $('demo-finger') : null;
+      if (fingerEl) {
+        placeFinger(b.x, b.y);
+        fingerEl.toggleAttribute('hidden', false);
+      }
       await demoWait(run, 350);
       if (!current()) { hideFinger(); return; }
-      fingerEl.classList.add('pressed');
+      fingerEl?.classList.add('pressed');
       await demoWait(run, 200);
       const perf = getPerf();
       const raf = getRaf();
@@ -2113,9 +2116,7 @@
       const useRaf = typeof raf === 'function';
       const nextTick = useRaf ? raf : stepFn => setT(stepFn, 16);
       const canvas = state.fieldView?.canvas;
-      let rects = !state.layoutDirty && fingerEl?.parentElement
-        ? { stage: fingerEl.parentElement.getBoundingClientRect(), canvas: canvas.getBoundingClientRect() }
-        : null;
+      let rects;
       await new Promise(resolve => {
         const step = () => {
           const now = perf.now();
@@ -2124,15 +2125,13 @@
           previous = now;
           if (state.demoHeld) { nextTick(step); return; }
           elapsed += dt;
-          if (state.layoutDirty || !rects) {
-            rects = fingerEl?.parentElement
-              ? { stage: fingerEl.parentElement.getBoundingClientRect(), canvas: canvas.getBoundingClientRect() }
-              : null;
-          }
           const k = Math.min(1, elapsed / 900), eased = 1 - (1 - k) ** 3;
           state.plans[i] = { ...target, power: target.power * eased };
-          const arrow = fn('impulseGeometry')(b, state.plans[i]);
-          placeFinger(arrow.x, arrow.y, rects);
+          if (fingerEl) {
+            if (state.layoutDirty || !rects) rects = { stage: fingerEl.parentElement.getBoundingClientRect(), canvas: canvas.getBoundingClientRect() };
+            const arrow = fn('impulseGeometry')(b, state.plans[i]);
+            placeFinger(arrow.x, arrow.y, rects);
+          }
           if (useRaf) state.dragDirty = true; else { fn('sync')(); fn('draw')(); }
           if (k < 1) nextTick(step); else resolve();
         };
@@ -2432,6 +2431,11 @@
       if (!r) return state.lastSaved;
       r.turns = r.turns.filter(t => t.ticks);
       if (!r.turns.length) return state.lastSaved;
+      // Hot-seat and online matches can be played without ever seeing the CPU guide.
+      if (!state.firstTurnSeen && !state.playedMatch && !state.online?.spectating && !isCpuSpectateState(state)) {
+        state.playedMatch = true;
+        try { getStorage()?.setItem('ububall-played-match', 'yes'); } catch {}
+      }
       state.lastCompletedReplay = r;
       // A tournament match's replay is kept with its tournament (docs/tournaments.md), not in the replay list.
       if (state.tournamentMatch) { if (r.final) state.tournamentMatch.recording = r; return state.lastSaved; }
@@ -4929,14 +4933,21 @@
       if (endMatchBtn) endMatchBtn.hidden = !active || Boolean(state.online?.spectating);
       const qSetup = $('quick-play-setup');
       if (qSetup) qSetup.hidden = Boolean(active);
-      const { mode, level, team } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
+      const { mode, level, team, rules } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
       // The home team panel wears the colour of the side last played against the CPU.
       const homeTeam = $('home-team');
       if (homeTeam) homeTeam.dataset.side = String(state.lastCpuSetup?.side ? 1 : 0);
       if (qSetup) {
         const levelLabel = level === 'ballistic' && !state.ballisticAvailable ? 'Choose CPU' : level[0].toUpperCase() + level.slice(1);
-        qSetup.textContent = [state.lastCpuSetup?.rules ? ububallMatch.rulesName(state.lastCpuSetup.rules) : ububallMatch.modeName(mode), levelLabel,
+        const name = rules ? ububallMatch.rulesName(rules) : ububallMatch.modeName(mode);
+        qSetup.textContent = [name, levelLabel,
           team ? 'Last team' : fn('signedIn')() ? 'Your team' : 'Guest team'].join(' · ');
+        const compact = $('quick-play-compact');
+        if (compact) {
+          const size = ububallMatch.rosterLayout(rules).counts.join('v');
+          const shortName = name.split(' · ')[0].replace('Standard ububall', 'Standard').replace('Custom rules', 'Custom');
+          compact.textContent = [size, levelLabel, shortName].join(' · ');
+        }
       }
       state.refreshLobby?.();
     }

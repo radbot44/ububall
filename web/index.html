@@ -128,7 +128,11 @@
          lights it and shows it on the rink and in the banner under the rink. -->
     <nav id="lobby-menu" class="lobby-menu" aria-label="Play">
       <div class="lobby-row">
-        <button id="home-play" class="lobby-bar" type="button" data-lobby="quick"><strong id="home-play-label">Quick play</strong><small id="quick-play-setup">Standard · Easy · Guest team</small></button>
+        <button id="home-play" class="lobby-bar" type="button" data-lobby="quick">
+          <strong id="home-play-label">Quick play</strong>
+          <small id="quick-play-setup">Standard · Easy · Guest team</small>
+          <small id="quick-play-compact">3v3 · Easy · Standard</small>
+        </button>
         <button id="home-end-match" class="lobby-bar lobby-end" type="button" data-lobby="end" hidden><strong>End</strong><small>match</small></button>
       </div>
       <button id="lobby-pulse" class="lobby-bar" type="button" data-lobby="pulse"><strong>Pulse</strong><small>1-second turns</small></button>
@@ -149,10 +153,11 @@
     </div>
     <section id="tournament-panel" class="tournament-panel" aria-label="Tournament"></section>
   </section>
-  <aside id="lobby-info" class="lobby-info" aria-hidden="true">
-    <span class="lobby-info-emblem"><svg class="icon" aria-hidden="true"><use id="lobby-info-icon" href="#icon-player-play"/></svg></span>
-    <div class="lobby-info-text"><span id="lobby-kicker" class="lobby-kicker"></span><strong id="lobby-title" class="lobby-title"></strong><span id="lobby-desc" class="lobby-desc"></span></div>
-    <ul id="lobby-tags" class="lobby-tags"></ul>
+  <aside id="lobby-info" class="lobby-info" aria-label="Game tip">
+    <div id="lobby-hint"></div>
+    <button id="lobby-hint-toggle" class="quiet icon-button" type="button" aria-label="Pause hints">
+      <svg class="icon" aria-hidden="true"><use href="#icon-player-pause"/></svg>
+    </button>
   </aside>
   </main>
   <main data-screen="mint" hidden>
@@ -212,7 +217,11 @@
           <button id="match-stats" class="stadium-tool-btn" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg></button>
         </div>
         <!-- Broadcast-style scorebug: the score sits centred over the rink, the logo and rules to its left, turn and phase to its right. -->
-        <div class="bug-left"><div class="bug-brand"><img src="assets/ububall-logo.svg" alt="ububall"></div><div id="mode-tags" class="bug-modes"></div></div>
+        <div class="bug-left">
+          <div class="bug-brand"><img src="assets/ububall-logo.svg" alt="ububall"></div>
+          <span class="bug-demo">Demo</span>
+          <div id="mode-tags" class="bug-modes"></div>
+        </div>
         <div class="bug-center">
           <div class="bug-team bug-home"><span id="home-label">You</span><span class="bug-score"><strong id="home-score">0</strong></span></div>
           <div class="bug-team bug-away"><span class="bug-score"><strong id="away-score">0</strong></span><span id="opponent-label">CPU</span></div>
@@ -272,7 +281,6 @@
           <div id="field-banner" class="field-banner" role="status" aria-live="polite"></div>
           <div id="room-banner" class="room-banner" role="status" aria-live="polite" hidden></div>
           <div id="mate-tags" class="mate-tags" aria-hidden="true"></div>
-          <div class="demo-badge" aria-hidden="true">DEMO</div>
           <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" hidden><span class="demo-badge"></span></button>
           <div id="lobby-preview" aria-hidden="true" hidden>
             <svg viewBox="0 0 1000 600" class="preview-ice"></svg>

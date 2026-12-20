@@ -1956,6 +1956,29 @@
       summary: 'Home menu previews, cast scatter and return, team arrivals, Ubu Mint spotlight and the tournament bracket on the ice.',
       items: [
         {
+          id: 'stage-demo-intro',
+          title: 'Lobby headline fade',
+          when: 'The home rink starts a demo.',
+          visual: 'The headline stays for four seconds, then fades over half a second. With reduced motion it disappears without fading. Demo stays beside the score and the play prompt stays on the rink.',
+          duration: 5,
+          run: ctx => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.showDemoIntro();
+          }
+        },
+        {
+          id: 'stage-lobby-hint',
+          title: 'Lobby menu hints',
+          when: 'Hover or focus a lobby menu option on a wide screen.',
+          visual: 'A coloured slash and a short tip fade and rise together. The next tip appears after five seconds. Reduced motion skips the transition.',
+          duration: 6,
+          run: ctx => {
+            ctx.resetStage({ phase: 'plan', mode: 'pulse' });
+            ctx.showLobbyHint('Each turn lasts one second. Momentum carries into the next.');
+            ctx.after(5, () => ctx.showLobbyHint('Leave a moving ubu without an arrow to let it coast.'));
+          }
+        },
+        {
           id: 'stage-cast-scatter',
           title: 'Cast Scatter & Return (`castTo`)',
           when: 'Entering or leaving `rules`, `team`, `mint`, or `collection` (`castTo(true)` / `castTo(false)`).',
@@ -2468,6 +2491,8 @@
 
     function clearStageLayers() {
       castState = null;
+      $('fx-demo-intro').hidden = true;
+      $('fx-lobby-hint').hidden = true;
       const bracket = $('tournament-bracket');
       if (bracket) { bracket.hidden = true; bracket.replaceChildren(); }
       stageChoreoActive = false;
@@ -3288,6 +3313,16 @@
       openFoulInfo,
       setForcedGoalLabel: lbl => { forcedGoalLabel = lbl; },
       startGoalReplayDemo,
+      showLobbyHint(text) {
+        const box = $('fx-lobby-hint');
+        box.replaceChildren(Object.assign(document.createElement('span'), { className: 'lobby-hint-text', textContent: text }));
+        box.hidden = false;
+      },
+      showDemoIntro() {
+        const intro = $('fx-demo-intro');
+        void intro.offsetWidth;
+        intro.hidden = false;
+      },
       runStageCast,
       runStageLineup,
       runStageMint,

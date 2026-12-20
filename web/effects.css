@@ -70,6 +70,10 @@ body.effects-page {
   min-width: 0;
 }
 
+.effects-stage-card:has(#fx-demo-intro:not([hidden])) .bug-logo { display: none; }
+.effects-stage-card:has(#fx-demo-intro:not([hidden])) .bug-demo { display: block; }
+#fx-demo-intro:not([hidden]) { display: flex; pointer-events: none; }
+#fx-lobby-hint:not([hidden]) { display: flex; padding: 0; }
 .effects-stage-card .bug-logo {
   height: 18px;
   width: auto;
