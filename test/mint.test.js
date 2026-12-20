@@ -583,7 +583,9 @@ test('deleteAccount wipes saved teams, offers, and counters while permanently di
   mint.exec('UPDATE issued SET favorite=1 WHERE owner=? AND serial=?', owner, serialsBefore[0]);
   assert.ok(!mint.saveTeams(owner, { teams: [{ name: 'ToDelete', slots: serialsBefore.slice(0, 3).map(serial => ({ serial, super: null })) }], last: null }).error);
 
+  assert.equal(mint.setAvatar(owner, { serial: serialsBefore[0] }).avatar.serial, serialsBefore[0]);
   const deleted = mint.deleteAccount(owner);
+  assert.equal(mint.exec('SELECT COUNT(*) AS n FROM profile_avatars WHERE owner=?', owner)[0].n, 0);
   assert.deepEqual(deleted, { deleted: true, dissociated: 8 });
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM issued WHERE owner=?', owner)[0].n, 0);
   assert.equal(mint.exec('SELECT COUNT(*) AS n FROM saved_teams WHERE owner=?', owner)[0].n, 0);

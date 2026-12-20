@@ -39,6 +39,9 @@ export class UbuballQueue extends DurableObject {
     if (!this.sql.exec('PRAGMA table_info(lobby_members)').toArray().some(column => column.name === 'watching')) {
       this.sql.exec('ALTER TABLE lobby_members ADD COLUMN watching TEXT');
     }
+    if (!this.sql.exec('PRAGMA table_info(lobby_members)').toArray().some(column => column.name === 'portrait')) {
+      this.sql.exec('ALTER TABLE lobby_members ADD COLUMN portrait TEXT');
+    }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS lobby_connections (
       owner TEXT PRIMARY KEY, scope TEXT NOT NULL, launch TEXT NOT NULL, issued INTEGER NOT NULL,
       connection TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL, matches TEXT NOT NULL DEFAULT '[]'
@@ -226,6 +229,14 @@ export class UbuballQueue extends DurableObject {
     }
   }
 
+  // Only the public face is cached with presence. Polling never scans anyone's collection.
+  async refreshAvatar(owner) {
+    if (!this.sql.exec('SELECT 1 FROM lobby_members WHERE owner=?', owner).toArray().length) return;
+    const mint = this.env.MINT.get(this.env.MINT.idFromName(this.env.MINT_ID));
+    const avatar = await mint.avatar(owner);
+    this.sql.exec('UPDATE lobby_members SET portrait=? WHERE owner=?', avatar ? JSON.stringify(avatar.portrait) : null, owner);
+  }
+
   async lobby(owner, scope, profile, data, participants) {
     return this.ctx.blockConcurrencyWhile(async () => {
       try {
@@ -275,6 +286,7 @@ export class UbuballQueue extends DurableObject {
         this.sql.exec(`INSERT INTO lobby_members (owner, scope, name, avatar, expires, match, status, watching) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(owner) DO UPDATE SET name=excluded.name, avatar=excluded.avatar, expires=excluded.expires,
           match=excluded.match, status=excluded.status, watching=excluded.watching`, owner, scope, profile.name, profile.avatar, now + waitingMs, activeMatch, status, watching);
+        if (!previous || data.action === 'join') await this.refreshAvatar(owner).catch(() => {});
         if (!['idle', 'cpu'].includes(status)) {
           this.clearChallenges(owner);
           if (assignment && !assignment.match) { this.sql.exec('DELETE FROM queue WHERE owner = ?', owner); assignment = null; }
@@ -345,12 +357,13 @@ export class UbuballQueue extends DurableObject {
             JSON.stringify([assignment.match]), assignment.match);
         }
         await this.expire(now);
-        const users = this.sql.exec(`SELECT m.owner, m.name, m.avatar, m.match, m.status = 'cpu' AS cpu,
+        const users = this.sql.exec(`SELECT m.owner, m.name, m.avatar, m.portrait, m.match, m.status = 'cpu' AS cpu,
           CASE WHEN m.status NOT IN ('idle', 'cpu') THEN m.status
           WHEN q.match IS NOT NULL THEN 'balling'
           WHEN q.owner IS NOT NULL AND q.match IS NULL THEN 'ready' WHEN m.status = 'cpu' THEN 'balling' ELSE 'idle' END AS status
           FROM lobby_members m LEFT JOIN queue q ON q.owner = m.owner
           WHERE m.scope = ? ORDER BY m.rowid LIMIT 200`, scope).toArray();
+        for (const user of users) if (user.portrait) user.portrait = JSON.parse(user.portrait);
         const challenges = this.sql.exec('SELECT * FROM challenges WHERE scope = ? AND (sender = ? OR target = ?)', scope, owner, owner).toArray();
         const matches = {};
         await Promise.all([...new Set(users.map(user => user.match).filter(Boolean))].map(async match => {

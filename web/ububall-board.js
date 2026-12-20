@@ -123,6 +123,7 @@
           node('span', { className: 'board-who', textContent: name })));
       row.dataset.kind = kind;
       row.toggleAttribute('data-absent', !room.connected[seat]);
+      if (n === 0 && room.avatars?.[seat]) row.querySelector('.board-who').prepend(window.ubuAvatar.image(room.avatars[seat], name));
       // The host can remove a player, from their first row.
       if (room.hostSeat === room.seat && n === 0) row.append(Object.assign(node('button', { type: 'button', className: 'board-remove', onclick: () => hooks.roomRemove(seat, name) }, gameUi.icon('x')), { ariaLabel: `Remove ${name} from this room` }));
       return row;
@@ -142,6 +143,7 @@
       const row = node('div', { className: 'board-row' }, art, text);
       row.dataset.kind = kind === 'you' && friend === side ? 'friend' : kind;
       if (room && mine < 2) text.disabled = true;
+      if (kind === 'you' && place === 0 && room?.avatars?.[room.seat]) text.querySelector('.board-who').prepend(window.ubuAvatar.image(room.avatars[room.seat], who));
       return row;
     }
     // A side's CPU: Brain is how well it plays, Brawn how good its generated ubus are (a change rerolls them).

@@ -647,7 +647,10 @@ body[data-shot="lobby"] .play-home { align-self: center; gap: .6875rem; }
 .activity-user[data-status="ready"] { border-color: #42c66b; }
 .activity-user[data-status="ready"] .activity-user-status { color: #89d8b5; }
 .activity-challenge { padding: .75rem; border: .125rem solid var(--primary); border-radius: .75rem; background: var(--elevated); box-shadow: var(--bevel); }
-.activity-challenge p { margin: 0 0 .625rem; }
+.activity-challenge p { margin: 0 0 .625rem; display: flex; gap: .5rem; align-items: center; }
+.activity-challenge .ubu-avatar { width: 2rem; height: 2rem; }
+.activity-user-avatar[data-ubu] { background: none; }
+.activity-user-avatar[data-ubu] img { object-fit: contain; border-radius: 0; }
 .activity-rooms { display: flex; flex-direction: column; gap: .375rem; }
 .activity-rooms:empty { display: none; }
 .activity-room { display: flex; align-items: center; gap: .5rem; padding: .375rem .375rem .375rem .75rem; border: .125rem solid var(--secondary); border-radius: .75rem; background: var(--elevated); box-shadow: var(--bevel); font-family: var(--font-display); font-weight: 700; }
@@ -1659,6 +1662,10 @@ body[data-planner="1"] { --team-active: var(--team-away); }
 .team-menu button:hover { background: var(--hover); }
 /* The online lobby's invite and status sit above the same team screen. */
 .lobby-panel { position: relative; display: grid; gap: .375rem; margin-bottom: .5rem; padding: .625rem; border-radius: .875rem; background: var(--elevated); }
+#lobby-players, #lobby-players > span { display: flex; align-items: center; justify-content: center; min-width: 0; gap: .5rem; }
+#lobby-players { gap: 1.25rem; font: 700 .9375rem var(--font-display); }
+#lobby-players span span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#lobby-players .ubu-avatar { width: 2rem; height: 2rem; }
 .lobby-invite { display: flex; gap: .375rem; }
 .lobby-invite input { flex: 1; min-width: 0; padding: .5rem .625rem; border: .0625rem solid var(--border); border-radius: .625rem; background: var(--background); color: var(--text); font: .8125rem var(--font-body); }
 .lobby-invite button, .lobby-actions .button, .lobby-actions button { min-height: 2.25rem; padding: .375rem .75rem; font-size: .875rem; }
@@ -2567,7 +2574,13 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 #match-summary { text-align: center; }
 #match-summary p { margin: .25rem 0; }
 #match-summary p:empty { display: none; }
-.summary-score { font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 9vmin, 4rem); line-height: 1.1; }
+.summary-result { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .75rem; }
+.summary-score { grid-area: 1 / 2; font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 9vmin, 4rem); line-height: 1.1; }
+.summary-avatars { display: flex; flex-wrap: wrap; gap: .125rem; }
+#summary-left { grid-area: 1 / 1; justify-content: end; }
+#summary-right { grid-area: 1 / 3; }
+.summary-avatars > span { width: min(23%, 1.75rem); aspect-ratio: 1; }
+.summary-avatars > span:only-child { width: min(100%, 3.5rem); }
 .summary-winner { font-family: var(--font-display); font-weight: 700; font-size: 1.375rem; overflow-wrap: anywhere; }
 .summary-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 @media (orientation: portrait) and (max-width: 420px) {
@@ -2828,7 +2841,8 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 .board-cycle small { display: flex; align-items: center; gap: .25rem; max-width: 100%; color: var(--muted); font-size: .75rem; line-height: 1.15; }
 .board-cycle small span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .board-cycle small img { flex: none; width: .875rem; height: .875rem; }
-.board-who { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--slot); font-size: .75rem; }
+.board-who { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--slot); font-size: .75rem; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-who .ubu-avatar { display: inline-block; vertical-align: middle; margin-right: .25rem; width: 1.375rem; height: 1.375rem; }
 .board-row[data-kind="cpu"] .board-who { color: color-mix(in srgb, var(--slot), var(--text) 35%); }
 .board-row[data-kind="off"] .board-who { color: var(--muted); }
 .board-row[data-kind="mate"] { --slot: var(--secondary); }

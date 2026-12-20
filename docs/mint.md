@@ -48,6 +48,10 @@ Initialization adds an inventory `batch` column (backfilled with the current bat
 
 The core uses synchronous `exec(sql, ...bindings)` and `transactionSync(callback)`. The local adapter uses `BEGIN IMMEDIATE` and full synchronous durability. The Cloudflare adapter maps those operations to SQLite-backed Durable Object storage without explicit SQLite BEGIN statements. See [Node SQLite](https://nodejs.org/download/release/v22.14.0/docs/api/sqlite.html) and [Cloudflare SQLite transactions](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
 
+## Profile avatars
+
+Each account may select one certified ubu. The registry stores its serial in `profile_avatars`, checks ownership on save and read, and deletes the preference with the account. A read resolves the current or pinned Special Edition artwork. Only the visible face bits, enamel grade and any front artwork reference and coating are needed to draw a public portrait.
+
 ## Verification
 
 Run `npm test`. Tests use disposable temporary databases and ephemeral keys. They cover a complete default batch, chunk resume after reopen, incomplete inventory exclusion, exhaustion, changed batch sizes, serial limits, preparation/allocation rollback, failed signing recovery, owner-scoped idempotency, lifetime limits, stored-certificate recovery and three concurrent SQLite connections. Issued certificates are verified with the existing file reader. DNA conformance tests remain unchanged. Run `npm run test:worker` for actual local Cloudflare runtime checks; see worker.md for their scope and remaining limits.

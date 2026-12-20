@@ -74,6 +74,7 @@ body.effects-page {
 .effects-stage-card:has(#fx-demo-intro:not([hidden])) .bug-demo { display: block; }
 #fx-demo-intro:not([hidden]) { display: flex; pointer-events: none; }
 #fx-lobby-hint:not([hidden]) { display: flex; padding: 0; }
+#fx-avatar { position: absolute; z-index: 10; right: 1rem; top: 1rem; width: 1.875rem; height: 1.875rem; }
 .effects-stage-card .bug-logo {
   height: 18px;
   width: auto;

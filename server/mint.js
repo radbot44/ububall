@@ -1,6 +1,6 @@
 'use strict';
 const editions = require('./editions.js');
-const { sign: signEdition } = require('../shared/editions.js');
+const { sign: signEdition, portrait } = require('../shared/editions.js');
 const { sign } = require('../shared/ubu-file.js');
 const ubu = require('../shared/ubu.js');
 const { scoreRarity, starterTeam } = require('../shared/rarity.js');
@@ -39,7 +39,7 @@ function purgeOwnerStorage(storage, owner) {
   const exec = (sql, ...bindings) => Array.from(storage.exec(sql, ...bindings));
   return storage.transactionSync(() => {
     const tables = new Set(exec("SELECT name FROM sqlite_master WHERE type='table'").map(row => row.name));
-    for (const table of ['saved_teams', 'pack_choices', 'pack_offers', 'pack_selections', 'mint_account_counts', 'edition_pins']) {
+    for (const table of ['saved_teams', 'profile_avatars', 'pack_choices', 'pack_offers', 'pack_selections', 'mint_account_counts', 'edition_pins']) {
       if (tables.has(table)) exec(`DELETE FROM ${table} WHERE owner=?`, owner);
     }
     if (tables.has('edition_claims')) exec('DELETE FROM edition_claims WHERE owner=?', owner);
@@ -177,6 +177,7 @@ class Mint {
         owner TEXT NOT NULL, request TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY(owner, request)) STRICT`);
       // Each account's saved ububall teams, as one validated JSON document.
       this.exec('CREATE TABLE IF NOT EXISTS saved_teams (owner TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT');
+      this.exec('CREATE TABLE IF NOT EXISTS profile_avatars (owner TEXT PRIMARY KEY, serial TEXT NOT NULL) STRICT');
       this.exec(`CREATE TABLE IF NOT EXISTS mint_account_counts (
         owner TEXT PRIMARY KEY, regular_packs INTEGER NOT NULL CHECK(regular_packs >= 0)) STRICT`);
       this.exec('CREATE TABLE IF NOT EXISTS mint_migrations (id TEXT PRIMARY KEY) STRICT');
@@ -479,6 +480,32 @@ class Mint {
       };
       this.exec('INSERT INTO saved_teams (owner, data) VALUES (?, ?) ON CONFLICT(owner) DO UPDATE SET data=excluded.data', owner, JSON.stringify(document));
       return document;
+    });
+  }
+
+  avatar(owner) {
+    const rows = this.exec(`SELECT i.serial, i.dna FROM profile_avatars a
+      JOIN issued i ON i.serial=a.serial AND i.owner=a.owner WHERE a.owner=? AND i.certificate IS NOT NULL`, owner);
+    if (!rows.length) return null;
+    const [{ serial, dna, edition }] = editions.attach(this, rows, true);
+    return { serial, name: edition?.name || decode(fromCode(dna)).parts.fullName, portrait: portrait(dna, edition) };
+  }
+
+  setAvatar(owner, data) {
+    if (!data || Object.keys(data).length !== 1 || !Object.hasOwn(data, 'serial') ||
+        !(data.serial === null || (typeof data.serial === 'string' && /^[0-9]{12}$/.test(data.serial)))) {
+      return { error: 'Choose an ubu from your collection.', status: 400 };
+    }
+    if (data.serial === null) {
+      this.exec('DELETE FROM profile_avatars WHERE owner=?', owner);
+      return { avatar: null };
+    }
+    return this.transaction(() => {
+      const updated = this.exec(`INSERT INTO profile_avatars (owner, serial)
+        SELECT owner, serial FROM issued WHERE owner=? AND serial=? AND certificate IS NOT NULL
+        ON CONFLICT(owner) DO UPDATE SET serial=excluded.serial RETURNING serial`, owner, data.serial);
+      if (!updated.length) return { error: 'Ubu not found in your collection.', status: 404 };
+      return { avatar: this.avatar(owner) };
     });
   }
 

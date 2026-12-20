@@ -703,6 +703,7 @@
     function syncTile(entry, key) {
       const { item, main, heart, value } = entry;
       if (!main) return;
+      if (surface === 'collection') entry.wrap.toggleAttribute('data-avatar', root.ubuAvatar?.serial === item.serial);
       const favorite = items.get(item.serial)?.favorite === true;
       heart.setAttribute('aria-pressed', String(favorite)); heart.classList.toggle('is-favorite', favorite);
       if (describe) describeTile(main, item.model.parts.fullName, describe(item));
@@ -777,6 +778,15 @@
     }
     toolbarHost.append(toolbar(state, persist => { if (persist) saveState(surface, state); onToolbarChange?.(); render(); }));
     root.addEventListener('ubu-list:change', render);
+    if (surface === 'collection') {
+      let marked = root.ubuAvatar?.serial;
+      root.addEventListener('ubu:avatar', () => {
+        if (marked === root.ubuAvatar.serial) return;
+        tiles.get(marked)?.wrap.removeAttribute('data-avatar');
+        marked = root.ubuAvatar.serial;
+        tiles.get(marked)?.wrap.setAttribute('data-avatar', '');
+      });
+    }
     return {
       render,
       refreshRoles,

@@ -625,7 +625,7 @@ function revokeSpriteEntry(entry) {
 
 function spriteKey(m, size) {
   if (m?.dna instanceof Uint8Array && m.dna.length >= 47) {
-    let key = size + ':' + (env.ubuEditions?.spriteKey(m) || '') + ':';
+    let key = size + ':' + m.grade + ':' + (env.ubuEditions?.spriteKey(m) || '') + ':';
     for (let i = 8; i < 47; i++) key += (m.dna[i] < 16 ? '0' : '') + m.dna[i].toString(16);
     if (m.attributes) {
       for (const role of roles) {

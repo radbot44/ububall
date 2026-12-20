@@ -387,6 +387,29 @@
     }
   }
   window.addEventListener('ubu-list:change', syncFavoriteButtons);
+
+  function syncAvatarChoice() {
+    const item = current?.serial && ubuList.get(current.serial);
+    const owned = session?.owner && item?.certificate && item.certificate === current.text;
+    $('viewer-avatar').hidden = !owned;
+    if (!owned) return;
+    const selected = ubuAvatar.serial === item.serial;
+    const button = $('use-avatar');
+    button.disabled = ubuAvatar.saving;
+    button.classList.toggle('primary', !selected);
+    button.classList.toggle('quiet', selected);
+    button.textContent = selected ? 'Remove avatar' : 'Use as avatar';
+    $('avatar-note').textContent = selected ? 'Your current Ububall avatar' :
+      'Other players will see this avatar in Ububall.';
+  }
+  $('use-avatar').onclick = async () => {
+    const item = current;
+    if (!item?.serial || $('viewer-avatar').hidden) return;
+    try { await ubuAvatar.set(ubuAvatar.serial === item.serial ? null : item.serial); }
+    catch (error) { if (current === item) $('avatar-note').textContent = error.message; }
+  };
+  window.addEventListener('ubu:avatar', syncAvatarChoice);
+  window.addEventListener('ubu-list:change', syncAvatarChoice);
   async function migrateBrowserFavorites() {
     let serials;
     try { serials = JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) || '[]'); } catch { return; }
@@ -582,7 +605,7 @@
     svg.setAttribute('aria-label', `Fanfare in ${parsed.scale}: ${notes.map(n => n.isRest ? 'rest' : n.name).join(', ')}`);
     return svg;
   }
-  function tradingCard(item, { firstOpen = false, playSound = true } = {}) {
+  function tradingCard(item, { firstOpen = false, playSound = true, inspect = null } = {}) {
     const card = document.createElement('article');
     card.className = 'trading-card';
     card.dataset.finish = item.model.grade;
@@ -732,6 +755,11 @@
     art.setAttribute('aria-label', `Make ${item.model.parts.fullName} dance`);
     pressable(art, dance);
     const targets = [[statFlip, flipStats], [art, dance]];
+    if (inspect) {
+      nameStack.setAttribute('aria-label', 'View ' + item.model.parts.fullName + ' details');
+      pressable(nameStack, inspect);
+      targets.push([nameStack, inspect]);
+    }
     const abilityRes = item.ability || (window.ability && item.model ? ability.scoreAbility(item.model) : null);
     const chargedUbu = Boolean(abilityRes && (window.ability?.isCharged ? ability.isCharged(abilityRes) : abilityRes.percentile >= 90));
     card.classList.toggle('is-charged-ubu', chargedUbu);
@@ -947,7 +975,8 @@
     updateRevealLights(index);
     const cardStage = $('card-stage');
     cardStage.classList.remove('panning');
-    cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed, playSound: onMintShot() }));
+    cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed, playSound: onMintShot(),
+      inspect: () => display(item.text, item.result, true) }));
     const fav = $('reveal-fav');
     const serialNum = item.result.certificate?.serial || '';
     if (fav) {
@@ -1447,6 +1476,7 @@
     $('art-choice').disabled = true;
     try {
       await api('/api/edition-art', post({ serial: previous.serial, version }));
+      ubuAvatar.artworkChanged(previous.serial);
       await ubuList.load({ refresh: true });
       if (current !== previous) return;
       display(previous.text, previous.result);
@@ -1523,6 +1553,7 @@
     // Pack navigation also updates current, but only the visible stage needs a card.
     if (openModal || $('viewer').open) setViewerView(viewerView);
 
+    syncAvatarChoice();
     $('viewer-fav').hidden = true;
     syncFavoriteButtons();
 

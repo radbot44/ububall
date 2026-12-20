@@ -349,11 +349,30 @@
     for (const [offset, n] of [[20, 1], [22, 2], [32, 4], [34, 16]]) view.setUint16(offset, n, true);
     return bytes;
   }
+  // A portrait only needs the rendered face (bits 64–373), enamel grade and front artwork.
+  // Apply the selected revision to a copy. Never send the mint record or a playable ubu.
+  function portrait(code, edition) {
+    const bytes = U.fromCode(code);
+    if (edition?.design) applyValues(bytes, edition.design.values);
+    const face = bytes.slice(8, 47);
+    face[38] &= 0xfc;
+    return { face: btoa(String.fromCharCode(...face)), grade: U.grade(U.read(bytes, 1014, 10)),
+      ...(edition?.front && { front: edition.front, ...(edition.coat && { coat: edition.coat }) }) };
+  }
+  function portraitModel(avatar, name = 'Avatar') {
+    const bytes = new Uint8Array(128);
+    bytes.set(Uint8Array.from(atob(avatar.face), c => c.charCodeAt(0)), 8);
+    const model = U.decode(bytes);
+    model.grade = avatar.grade;
+    model.parts = { fullName: name };
+    if (avatar.front) model.edition = { front: avatar.front, coat: avatar.coat };
+    return model;
+  }
   function spriteKey(model) {
     const e = model?.edition;
     return (e?.front || '') + (e?.coat ? JSON.stringify(e.coat) : '') + (e?.design ? JSON.stringify(e.design) : '');
   }
-  const api = { spriteKey, sampleRate, maxFrames, wavHeader, widths, design, mintDesign, reactions, reaction, artworkFields, signRevision, applyRevision, artwork, fields, name, image, appearance, limit, rule, roll, write, warnings, decorate, visual, hash, sign, verify };
+  const api = { portrait, portraitModel, spriteKey, sampleRate, maxFrames, wavHeader, widths, design, mintDesign, reactions, reaction, artworkFields, signRevision, applyRevision, artwork, fields, name, image, appearance, limit, rule, roll, write, warnings, decorate, visual, hash, sign, verify };
   if (node) module.exports = api;
   else root.ubuEditions = api;
 })(globalThis);

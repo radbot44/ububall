@@ -194,9 +194,11 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await fetch(`/api/ubus?serials=${requested.join(',')}&serials=${requested.join(',')}`, { headers })).status, 400);
 
     const storage = await server.getWorker().getDurableObjectStorage('MINT', { name: env.MINT_ID });
+    const setAvatar = (serial, h = headers) => fetch('/api/avatar', { method: 'POST', headers: h, body: JSON.stringify({ serial }) });
     const pendingCert = (await storage.exec('SELECT certificate FROM issued WHERE serial=?', requested[1]))[0].certificate;
     await storage.exec('UPDATE issued SET certificate=NULL WHERE serial=?', requested[1]);
     try {
+      assert.equal((await setAvatar(requested[1])).status, 404);
       const pendingRes = await fetch('/api/ubus?serials=' + requested.join(','), { headers });
       assert.equal(pendingRes.status, 200);
       const pendingLineup = await pendingRes.json();
@@ -223,6 +225,13 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
 
     const other = await signedIn('234567890123456789');
     const outsider = { ...headers, Cookie: other.cookie, 'X-Ubu-CSRF': other.csrf };
+    assert.equal((await setAvatar(target, outsider)).status, 404);
+    assert.equal((await setAvatar(target, { ...headers, 'X-Ubu-CSRF': 'wrong' })).status, 403);
+    assert.equal((await setAvatar([target])).status, 400);
+    const chosen = (await (await setAvatar(target)).json()).avatar;
+    assert.equal(chosen.serial, target);
+    assert.deepEqual(Object.keys(chosen.portrait).sort(), ['face', 'grade']);
+    assert.equal((await (await fetch('/api/avatar', { headers: outsider })).json()).avatar, null);
     assert.equal((await favorite({ serial: target, favorite: false }, outsider)).status, 404);
     assert.equal((await fetch('/api/ubus', { headers: outsider })).status, 200);
     const outsiderLineup = await (await fetch('/api/ubus?serials=' + requested.join(','), { headers: outsider })).json();
@@ -238,6 +247,8 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.deepEqual(await (await fetch('/api/teams', { headers: outsider })).json(), { teams: [], last: null });
     await server.getWorker().evictDurableObject('MINT', { name: env.MINT_ID });
     assert.deepEqual(await (await fetch('/api/teams', { headers })).json(), teams);
+    assert.deepEqual((await (await fetch('/api/avatar', { headers })).json()).avatar, chosen);
+    assert.deepEqual(await (await setAvatar(null)).json(), { avatar: null });
     favorites = await readCollection();
     assert.equal(favorites.ubus.filter(row => row.favorite).length, 2);
     assert.equal((await favorite({ serial: target, favorite: false })).status, 200);
@@ -346,7 +357,13 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await choose(winner, 1)).status, 200);
     const pinned = await (await fetch('/api/ubus', { headers: as(winner) })).json();
     assert.deepEqual(pinned.ubus[0].artwork, { latest: 2, pin: 1, revision: null });
+    const { avatar } = await (await call({ serial }, as(winner), '/api/avatar')).json();
+    assert.equal(avatar.portrait.front, hash);
+    assert.equal(avatar.name, data.editions[0].name);
     assert.equal((await choose(winner, null)).status, 200);
+    const revised = (await (await fetch('/api/avatar', { headers: as(winner) })).json()).avatar;
+    assert.equal(revised.portrait.front, hash);
+    assert.ok(!('clip' in revised.portrait) && !('expressions' in revised.portrait) && !('back' in revised.portrait));
     const created = await (await call({ mode: 'standard' }, as(winner), '/api/ububall')).json();
     const room = '/api/ububall/' + created.id;
     assert.equal((await call({}, as(opponent), room + '/join')).status, 200);
@@ -600,6 +617,12 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const first = await checked(await lobby(a));
     assert.equal(first.users[0].status, 'idle'); assert.equal(first.assignment, null);
     assert.equal(first.users[0].avatar, 'a'.repeat(32));
+    const pack = await checked(await post('/api/starter', { kind: 'signup' }, a));
+    const serial = JSON.parse(pack.certificates[0]).serial;
+    const { avatar } = await checked(await post('/api/avatar', { serial }, a));
+    const peer = (await checked(await lobby(b))).users.find(user => user.owner === a.owner);
+    assert.deepEqual(peer.portrait, avatar.portrait);
+    assert.deepEqual(Object.keys(peer.portrait).sort(), ['face', 'grade']);
     await checked(await lobby(b)); await checked(await lobby(c));
     assert.equal((await checked(await lobby(outsider))).users.length, 1);
     assert.equal((await lobby(a, 'challenge', { target: outsider.owner })).status, 409);
@@ -626,6 +649,10 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const path = '/api/ububall/' + accepted.assignment;
     let setup = await checked(await post(path + '/join', {}, a));
     assert.equal(setup.phase, 'lobby'); assert.equal(setup.quickStart, false); assert.equal(setup.challenge, true);
+    assert.deepEqual(setup.avatars[setup.seat], avatar.portrait);
+    assert.equal(setup.rosters[1 - setup.seat], null);
+    await checked(await post('/api/avatar', { serial: null }, a));
+    assert.equal((await checked(await lobby(b))).users.find(user => user.owner === a.owner).portrait, null);
     assert.equal((await lobby(b, 'ready')).status, 409);
     await checked(await lobby(a, 'ack', { id: accepted.assignment, match: accepted.assignment }));
     await checked(await lobby(b, 'ack', { id: accepted.assignment, match: accepted.assignment }));
@@ -762,6 +789,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const post = (path, data, h) => fetch(path, { method: 'POST', headers: h, body: JSON.stringify(data) });
     assert.equal((await fetch('/api/ubus', { headers: g })).status, 403);
     assert.equal((await post('/api/favorites', { serials: [] }, g)).status, 403);
+    assert.equal((await post('/api/avatar', { serial: null }, g)).status, 403);
     assert.equal((await post('/api/packs', { request: 'guest-request-000001' }, g)).status, 403);
     assert.equal((await post('/api/mint', { request: 'guest-request-000001' }, g)).status, 403);
     assert.equal((await fetch('/api/starter', { headers: g })).status, 403);

@@ -11,6 +11,9 @@ slide in and out around it, like moving through the menus of a video game. Whate
 
 ## Implemented state
 
+- An owned ubu’s **Ubu Stats** panel offers **Use as avatar** or **Remove avatar**. Collection marks the selected tile. In pack reveals, the name opens the same details and the artwork still dances. Account shows the current face, links to Collection and allows removal. The header uses the same face on every page.
+- Avatars identify people in the Activity roster, challenges, online setup and results. Keep them out of lineup art, live scores, the rink and replay files. Changing teams and changing avatars are independent.
+
 All 7 phases (Phases 1–7) are built and complete.
 
 Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-activity.js`,

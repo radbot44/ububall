@@ -17,7 +17,7 @@ const ROOM_GOALS = [1, 3, 5, 7, 10];
 // Matchmaking and Discord's Ready and Challenge seat two players on fixed sides with three ubus each. An invite room
 // (team: true) grows as players join: each seat is on a side and owns the ubus it brought, so a seat's ubus are not
 // always three. The first seat still in the room is its host.
-const SEAT_LISTS = ['names', 'drafts', 'locked', 'connected', 'disconnectedAt', 'rematch', 'ready', 'left', 'rosters', 'guestTeams', 'pauseUsed'];
+const SEAT_LISTS = ['names', 'avatars', 'drafts', 'locked', 'connected', 'disconnectedAt', 'rematch', 'ready', 'left', 'rosters', 'guestTeams', 'pauseUsed'];
 // Durable storage adapter will persist this object; no client-supplied owner identities.
 class MatchRoom {
   constructor(host, mode, guest = false, { team = false, side = 0 } = {}) {
@@ -28,6 +28,7 @@ class MatchRoom {
       drafts: team ? [[]] : [hold(), hold()], locked: seats(false), connected: seats(false),
       disconnectedAt: seats(null), deadline: null, remaining: null, winner: null, rematch: seats(false),
       ready: seats(false), left: seats(false), pauseUsed: seats(0) };
+    this.state.avatars = seats(null);
     this.state.rosters = seats(null);
     this.state.guestTeams = seats(null);
     this.state.game = null;
@@ -41,6 +42,7 @@ class MatchRoom {
   static restore(state) {
     const room = Object.create(MatchRoom.prototype);
     state.sides ??= [0, 1]; state.owned ??= state.team ? null : [[0, 1, 2], [3, 4, 5]];
+    state.avatars ??= state.players.map(() => null);
     room.state = state;
     return room;
   }
@@ -65,7 +67,7 @@ class MatchRoom {
       const chosen = side ?? (this.sideSeats(0).length <= this.sideSeats(1).length ? 0 : 1);
       if (![0, 1].includes(chosen)) throw new Error('Invalid side.');
       if (this.sideSeats(chosen).length >= MAX_SIDE) throw new Error('That side is full.');
-      s.players.push(owner); s.sides.push(chosen);
+      s.players.push(owner); s.sides.push(chosen); s.avatars.push(null);
       s.names.push(null); s.drafts.push([]); s.locked.push(false); s.connected.push(false); s.disconnectedAt.push(null);
       s.rematch.push(false); s.ready.push(false); s.left.push(false); s.rosters.push(null); s.guestTeams.push(null); s.pauseUsed.push(0);
       s.watch?.allowed.push(Boolean(s.activity)); // In an Activity, watching is on until someone turns it off.
@@ -229,6 +231,7 @@ class MatchRoom {
       return;
     }
     if (s.phase === 'lobby' && i === 1 && !s.paired) {
+      s.avatars[1] = null;
       s.players[1] = null; s.names[1] = null; s.rosters[1] = null; s.guestTeams[1] = null; s.ready[1] = false;
       s.connected[1] = false; s.disconnectedAt[1] = null;
       if (s.watch) { s.watch.allowed[1] = false; s.watch.key = null; }
@@ -540,6 +543,7 @@ class MatchRoom {
     const s = this.state, seat = this.seat(owner);
     return { version: s.version, physicsVersion: P.VERSION, seat, mode: s.mode, phase: s.phase, turn: s.turn,
       occupied: s.players.map(Boolean), names: [...s.names], connected: [...s.connected], locked: [...s.locked],
+      ...((s.phase === 'lobby' || s.phase === 'over') && s.avatars.some(Boolean) && { avatars: [...s.avatars] }),
       team: Boolean(s.team), sides: [...s.sides], owned: s.owned?.[seat] ?? null, owners: s.owned ?? null, planningMs: this.planningMs(),
       ...(s.team ? { hostSeat: this.hostSeat(), rink: { ...s.rink }, counts: s.rosters.map(team => team?.length ?? 0), takers: this.takers() } : {}),
       // Teammates' plans so far, for a player arriving or coming back mid-turn. Opponents' never appear here.

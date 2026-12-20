@@ -616,10 +616,12 @@ function ububallOnline(hooks) {
       }
       const own = Boolean(owner && user.owner === owner), name = user.name || 'Player';
       const initials = name.slice(0, 2).toUpperCase();
-      const avatar = card.children[0], avatarKey = `${user.avatar || 'default'}:${initials}`;
+      const avatar = card.children[0], avatarKey = user.portrait ? JSON.stringify(user.portrait) : `${user.avatar || 'default'}:${initials}`;
       if (avatar.dataset.avatar !== avatarKey) {
         avatar.dataset.avatar = avatarKey; avatar.textContent = initials;
-        if (user.avatar) {
+        avatar.toggleAttribute('data-ubu', Boolean(user.portrait));
+        if (user.portrait) avatar.replaceChildren(window.ubuAvatar.image(user.portrait, name));
+        else if (user.avatar) {
           const image = Object.assign(document.createElement('img'), { alt: '', referrerPolicy: 'no-referrer',
             src: `https://cdn.discordapp.com/avatars/${encodeURIComponent(user.owner)}/${encodeURIComponent(user.avatar)}.png?size=128` });
           image.onerror = () => { avatar.textContent = initials; }; avatar.replaceChildren(image);
@@ -661,7 +663,14 @@ function ububallOnline(hooks) {
     if (challenge) {
       const incoming = Boolean(owner && challenge.target === owner);
       const other = result.users.find(user => user.owner === (incoming ? challenge.sender : challenge.target));
-      $('activity-challenge-message').textContent = incoming ? `${other?.name || 'A player'} challenged you!` : `Challenge to ${other?.name || 'your opponent'}`;
+      const message = $('activity-challenge-message');
+      const label = incoming ? `${other?.name || 'A player'} challenged you!` : `Challenge to ${other?.name || 'your opponent'}`;
+      const key = JSON.stringify([label, other?.portrait]);
+      if (message.dataset.challenge !== key) {
+        message.dataset.challenge = key;
+        message.textContent = label;
+        if (other?.portrait) message.prepend(window.ubuAvatar.image(other.portrait, other.name));
+      }
       $('activity-challenge-accept').hidden = $('activity-challenge-decline').hidden = !incoming;
       $('activity-challenge-cancel').hidden = incoming;
     }

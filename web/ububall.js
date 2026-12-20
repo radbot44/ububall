@@ -3687,10 +3687,11 @@
     if (banner.textContent !== text) banner.textContent = text;
     if (banner.hidden !== !text) banner.hidden = !text;
   }
-  async function showLobby(view, open) {
+  async function showOnlineLobby(view, open) {
     const gen = ++state.lobbyGeneration;
-    const before = state.lobbyView, entering = state.setupFor !== 'lobby';
-    state.lobbyView = view;
+    // A socket update can supersede the join response while the collection loads.
+    // Only mark the lobby initialized once its team is ready and the sheet can open.
+    const before = state.lobbyView, entering = state.setupFor !== 'lobby' || !before;
     const teamChanged = JSON.stringify(before?.guestTeam || null) !== JSON.stringify(view.guestTeam || null);
     if (entering || teamChanged) {
       state.setupFor = 'lobby'; rosterSlot = 0; resetSetupSlots();
@@ -3699,23 +3700,34 @@
       if (view.guestTeam) state.draft = lobbyEntries(view.guestTeam);
       else {
         const readyOk = await ownTeamReady(); // The server opened any signup pack as this seat was taken.
-        if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby' || state.lobbyView !== view) return;
+        if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby') return;
         if (!readyOk) { await state.online?.leave(); return; }
         state.draft = state.roster.length === 3 && state.roster.every(entry => ubuList.get(entry.key)?.model) ? state.roster.map(entry => ({ ...entry })) : [null, null, null];
         if (state.draft.some(d => !d) && signedIn()) {
           try {
             const team = threeOf(await accountTeam());
-            if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby' || state.lobbyView !== view) return;
+            if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby') return;
             if (team && state.draft.some(d => !d)) state.draft = team;
           } catch {}
         }
       }
     }
-    if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby' || state.lobbyView !== view) return;
+    if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby') return;
+    state.lobbyView = view;
     // Owned-ubu matches take only the player's collection.
     $('roster-scroll').hidden = Boolean(view.guestTeam);
     if (!view.guestTeam) void loadCollection();
     $('lobby-note').textContent = view.note;
+    const players = $('lobby-players'), { avatars, names, occupied, seat } = view.state;
+    players.hidden = !avatars?.some(Boolean);
+    players.replaceChildren();
+    if (!players.hidden) names.forEach((name, i) => {
+      if (!occupied[i]) return;
+      const label = node('span', { textContent: i === seat ? 'You' : name || 'Guest' });
+      const player = node('span', {}, label);
+      if (avatars[i]) player.prepend(window.ubuAvatar.image(avatars[i], label.textContent));
+      players.append(player);
+    });
     $('lobby-login').hidden = !view.guest;
     if (entering || before?.state.mode !== view.state.mode) {
       for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(view.state.mode, rule);
@@ -3723,7 +3735,7 @@
     }
     if (entering) setupStep(view.state.challenge ? 'mode' : 'team');
     else setupStep($('roster-dialog').dataset.step);
-    if (open) openSheet();
+    if (entering || open) openSheet();
   }
   // In Discord, Ready to play fields the chosen team, so choosing one starts nothing.
   $('new-match').onclick = async () => { if (await ownTeamReady()) openSetup('team', inDiscord ? 'pick' : 'cpu'); };
@@ -4141,7 +4153,7 @@
     flushMeters, knobEditable, boxPoint, screenPoint, impulseGeometry, demoWait, sync, draw, gameAudio, popup,
     steamRing, clearEffects, quench, lightNet, ballOnFire, celebrate, honourText, loopFanfare, stopFanfare,
     announceFouls, foulText, trailPositions, clearDiscontinuousTrails, dirtyPrediction, openSummary, closeSummary,
-    resetPlans, buildTeam, say, showMode, openSetup, closeLobby, showLobby, showRoom, closeRoomBoard, adoptRoomState, teamMovesArrived, updateRoomStatus, sheetOpen, closeSheet, isSetupShot,
+    resetPlans, buildTeam, say, showMode, openSetup, closeLobby, showLobby: showOnlineLobby, showRoom, closeRoomBoard, adoptRoomState, teamMovesArrived, updateRoomStatus, sheetOpen, closeSheet, isSetupShot,
     enterMatch, exitMatchMode, finishCpuMatch, matchInProgress, ownTeamReady, adoptAccountTeam, startCpuMatch,
     startDemo, stopDemo, closeFirstTurnGuide, openFoulInfo, closeFoulInfo, beginHandoff, stepPostGoalFrame, runPlaybackTicks,
     stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer, endReplay,

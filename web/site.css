@@ -144,6 +144,16 @@ a { color: inherit; text-decoration: none; }
   min-width: 0;
 }
 #identity svg { color: var(--muted); }
+.ubu-avatar { display: block; width: 100%; height: 100%; object-fit: contain; flex: none; }
+#identity-avatar { width: 1.875rem; height: 1.875rem; flex: none; }
+#identity:has(#identity-avatar:not([hidden])) { padding-block: .25rem .5rem; padding-left: .5rem; }
+@media (orientation: landscape) and (max-width: 56rem) {
+  #identity-avatar { width: 1.5rem; height: 1.5rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .avatar-pop { animation: avatar-pop .26s ease-out; }
+}
+@keyframes avatar-pop { from { scale: .78; } 55% { scale: 1.12; } }
 /* Centre icons on the capitals. The clipped account name still needs room for descenders. */
 .site-nav span, #identity .identity-name { text-box: trim-both cap alphabetic; }
 @supports not (text-box: trim-both cap alphabetic) {
@@ -290,6 +300,11 @@ a { color: inherit; text-decoration: none; }
   padding: .875rem 1rem;
   background: var(--elevated);
 }
+.account-avatar-row { justify-content: flex-start; gap: .875rem; }
+#account-avatar { width: 4.5rem; height: 4.5rem; flex: none; }
+#account-avatar-title { overflow-wrap: anywhere; }
+#avatar-collection { color: var(--primary); }
+#avatar-remove { margin-top: .5rem; font-size: .8125rem; min-height: 2rem; padding: .25rem .625rem; }
 .provider-details {
   display: flex;
   align-items: center;
@@ -655,7 +670,17 @@ body:has(.viewer:modal) { overflow: hidden; }
 .viewer-archetype { margin: 0 0 .25rem; font-size: .875rem; color: var(--secondary); letter-spacing: .015em; }
 #details, #authenticity { font-size: .75rem; color: var(--muted); margin: .1875rem 0; }
 .details-rarity { text-decoration: underline dotted color-mix(in srgb, var(--muted) 65%, transparent); text-underline-offset: .1875rem; cursor: help; }
+#viewer-avatar { margin-top: .75rem; }
+#avatar-note { margin: .375rem auto 0; font-size: .75rem; color: var(--muted); text-wrap: balance; }
+#use-avatar, #download { padding: .4375rem .875rem; min-height: 2.375rem; font-size: .875rem; }
 #download { margin: .75rem 0 .5rem; }
+#ubus .ubu-tile[data-avatar] .ubu-tile-main { box-shadow: inset 0 0 0 .125rem var(--primary); }
+#ubus .ubu-tile[data-avatar]::after {
+  content: 'Avatar'; position: absolute; top: .375rem; left: .375rem; pointer-events: none; font: 700 .6875rem/1.25 var(--font-display);
+  padding: .125rem .375rem; color: #291500; background: var(--primary); border-radius: .3125rem;
+}
+.card-title-stack[role="button"] { cursor: pointer; pointer-events: auto; }
+.card-title-stack[role="button"] h3 { text-decoration: underline; text-decoration-thickness: .0625rem; text-underline-offset: .15em; }
 
 .viewer-stats {
   display: grid;
@@ -1192,32 +1217,33 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   .viewer.on-ice .viewer-stats-stage .viewer-preview { min-height: 7.25rem; }
 }
 @media (max-width: 47.99rem) {
-  .viewer.on-ice .viewer-toolbar {
+  .viewer:modal { padding: .75rem; }
+  .viewer .viewer-toolbar {
     gap: .25rem;
     margin-bottom: .5rem;
   }
-  .viewer.on-ice .viewer-tabs {
+  .viewer .viewer-tabs {
     min-width: 0;
     gap: .125rem;
     padding: .125rem;
   }
-  .viewer.on-ice .viewer-tabs button {
+  .viewer .viewer-tabs button {
     padding: .25rem .4rem;
     min-height: 1.875rem;
     font-size: .6875rem;
     white-space: nowrap;
   }
-  .viewer.on-ice .viewer-actions {
+  .viewer .viewer-actions {
     gap: .1875rem;
     flex-shrink: 0;
   }
-  .viewer.on-ice .viewer-actions .icon-button {
+  .viewer .viewer-actions .icon-button {
     width: 1.875rem;
     height: 1.875rem;
     min-height: 0;
     padding: .25rem;
   }
-  .viewer.on-ice .viewer-actions .icon-button svg {
+  .viewer .viewer-actions .icon-button svg {
     width: 1.125rem;
     height: 1.125rem;
   }

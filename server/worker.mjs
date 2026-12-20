@@ -23,6 +23,12 @@ function withCors(response, cors) {
   for (const [key, value] of Object.entries(cors)) headers.set(key, value);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
+async function refreshLobbyAvatar(env, owner) {
+  // The choice is already saved. A temporary Activity outage must not report a failed save.
+  try { await env.QUEUE.get(env.QUEUE.idFromName('ububall')).refreshAvatar(owner); }
+  catch { console.warn('Could not refresh the Activity avatar.'); }
+}
+
 function configuration(env) {
   const keys = JSON.parse(env.MINT_PUBLIC_KEYS || '{}');
   if (!ID.test(env.MINT_ID || '') || !/^[A-Za-z0-9_-]{1,32}$/.test(env.MINT_KEY_ID || '') ||
@@ -190,7 +196,8 @@ export class MintRegistry extends DurableObject {
       const claimed = await this.claimStarter(owner, 'signup');
       if (claimed.error) throw new Error(claimed.error);
     }
-    return mint.matchTeam(owner, size, exact);
+    const team = mint.matchTeam(owner, size, exact);
+    return team && { ...team, avatar: mint.avatar(owner)?.portrait ?? null };
   }
   // Newest first, pending certificates last. Seek into issued_recent_sort rather than
   // rescanning earlier pages through an OR-combined cursor predicate.
@@ -266,6 +273,8 @@ export class MintRegistry extends DurableObject {
     }
     return { error: 'Invalid favorite request.', status: 400 };
   }
+  avatar(owner) { return this.activeMint().avatar(owner); }
+  setAvatar(owner, data) { return this.activeMint().setAvatar(owner, data); }
   teams(owner) { return this.activeMint().teams(owner); }
   saveTeams(owner, data) { return this.activeMint().saveTeams(owner, data); }
   // A 1v1 room fields exactly three; a team room's seat fields up to the room left on its side.
@@ -649,6 +658,7 @@ export default {
         try { data = await body(request, admin ? 65536 : 1024); } catch {}
         if (!data || typeof data !== 'object' || Array.isArray(data)) return reply({ error: 'Invalid request.' }, 400);
         const result = await registry.editionAction(session.owner, admin, data, path === '/api/edition-art');
+        if (path === '/api/edition-art' && !result.error) await refreshLobbyAvatar(env, session.owner);
         return reply(result, result.status || 200);
       }
       if (path === '/api/ubus' && request.method === 'GET') {
@@ -664,6 +674,14 @@ export default {
           return reply(result, result.status || 200);
         }
         const result = await registry.collection(session.owner, url.searchParams.get('after') || '');
+        return reply(result, result.status || 200);
+      }
+      if (path === '/api/avatar' && request.method === 'GET') return reply({ avatar: await registry.avatar(session.owner) });
+      if (path === '/api/avatar' && request.method === 'POST') {
+        let data;
+        try { data = await body(request, 64); } catch { return reply({ error: 'Invalid avatar request.' }, 400); }
+        const result = await registry.setAvatar(session.owner, data);
+        if (!result.error) await refreshLobbyAvatar(env, session.owner);
         return reply(result, result.status || 200);
       }
       if (path === '/api/teams' && request.method === 'GET') return reply(await registry.teams(session.owner));

@@ -1293,6 +1293,7 @@
       const matchMvpFn = fn('matchMvp');
       const mvp = matchMvpFn({ ...t, topShot: t.topSpeed });
       $('summary-score').textContent = scores.join(' – ');
+      root.ubuAvatar?.results(s?.room || s);
       const progress = $('summary-progress'), rules = state.fieldView.rules;
       if (progress && rules) {
         const clock = s?.game?.clock ?? state.matchTicks;

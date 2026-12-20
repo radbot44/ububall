@@ -189,13 +189,12 @@ export class UbuballMatch extends DurableObject {
     } catch { return null; }
   }
   // A team room's player arrives with the team they saved, and their side makes room for it.
-  async fieldSeat(owner) {
+  async fieldSeat(owner, team) {
     const room = this.room, i = room.seat(owner);
     if (room.state.rosters[i]) return true;
     if (room.state.guestTeams[i]) { room.fieldGuest(owner); return true; }
-    let team;
-    try { team = await this.registry().matchTeam(owner, 8, false); } catch { return false; }
-    if (!team?.entries?.length) return false;
+    team ??= await this.ensureTeam(owner, false);
+    if (!team) return false;
     room.fieldTeam(owner, team.entries, team.supers);
     return true;
   }
@@ -214,6 +213,7 @@ export class UbuballMatch extends DurableObject {
           if (teams.some(team => !team)) return json({ error: 'Could not prepare the teams.' }, 503);
           const room = new MatchRoom(first.owner, 'standard', Boolean(first.guest));
           room.join(second.owner, Boolean(second.guest));
+          room.state.avatars = teams.map(team => team.avatar ?? null);
           room.state.paired = true;
           room.state.challenge = Boolean(challenge);
           room.state.matchKind = activity ? 'friend' : 'online';
@@ -276,7 +276,7 @@ export class UbuballMatch extends DurableObject {
         return json({ error: 'WebSocket required.' }, 426);
       }
       try {
-        let changed = path !== '/state';
+        let changed = path !== '/state', joiningTeam;
         if (path === '/create') {
           if (this.room) throw new Error('Match already exists.');
           const data = await request.json();
@@ -284,7 +284,7 @@ export class UbuballMatch extends DurableObject {
           // A room opened in a Discord Activity is for that Activity, which can watch it unless a player says otherwise.
           const instance = request.headers.get('X-Match-Instance');
           if (instance && room.state.team) { room.state.activity = instance; room.state.watch = { allowed: [true], key: null }; }
-          if (!guest && !await this.ensureTeam(owner, !room.state.team)) {
+          if (!guest && !(joiningTeam = await this.ensureTeam(owner, !room.state.team))) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
           this.room = room;
@@ -292,7 +292,7 @@ export class UbuballMatch extends DurableObject {
         if (this.sweep(now)) changed = true;
         const alias = request.headers.get('X-Match-Alias');
         if (alias && this.room.state.players.includes(alias) && !this.room.state.players.includes(owner)) {
-          if (!guest && !await this.ensureTeam(owner, !this.room.state.team)) {
+          if (!guest && !(joiningTeam = await this.ensureTeam(owner, !this.room.state.team))) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
           if (this.room.claim(owner, alias)) {
@@ -301,7 +301,7 @@ export class UbuballMatch extends DurableObject {
               const a = ws.deserializeAttachment();
               if (a.owner === alias) { a.owner = owner; ws.serializeAttachment(a); }
             }
-            if (this.room.state.team && this.room.state.phase === 'lobby') await this.fieldSeat(owner);
+            if (this.room.state.team && this.room.state.phase === 'lobby') await this.fieldSeat(owner, joiningTeam);
           }
         }
         if (path === '/join') {
@@ -310,14 +310,15 @@ export class UbuballMatch extends DurableObject {
             throw new Error('Match is full.');
           }
           if (s.team && s.activity && !s.players.includes(owner) && request.headers.get('X-Match-Instance') !== s.activity) throw new Error('This room is in another Discord Activity.');
-          if (!guest && !await this.ensureTeam(owner, !s.team)) {
+          if (!guest && !(joiningTeam ||= await this.ensureTeam(owner, !s.team))) {
             return json({ error: 'Mint service unavailable. Retry the same request.' }, 503);
           }
           this.room.join(owner, guest, (await request.json())?.side ?? null);
         }
         else this.room.seat(owner);
-        if ((path === '/create' || path === '/join') && this.room.state.team && this.room.state.phase === 'lobby') await this.fieldSeat(owner);
+        if ((path === '/create' || path === '/join') && this.room.state.team && this.room.state.phase === 'lobby') await this.fieldSeat(owner, joiningTeam);
         const seat = this.room.seat(owner), previousName = this.room.state.names[seat];
+        if (joiningTeam) this.room.state.avatars[seat] = joiningTeam.avatar ?? null;
         this.room.rename(owner, decodeURIComponent(request.headers.get('X-Match-Name') || ''));
         if (this.room.state.names[seat] !== previousName) changed = true;
         if (path === '/socket') {

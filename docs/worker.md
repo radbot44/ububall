@@ -48,6 +48,8 @@ Secret values belong in ignored local configuration or Cloudflare secrets, never
 
 ## Requests and ownership
 
+- `GET /api/avatar` returns the signed-in owner's selected avatar (serial, name, portrait) or null. `POST /api/avatar` takes only `{"serial":"000000000001"}` or `{"serial":null}` to clear it. The usual origin and CSRF checks apply. Guests cannot read or set an avatar.
+
 - `GET /api/config` returns configured mint identity/public keys, login availability and the lifetime limit. This is the site's explicit public trust configuration, never a key URL chosen by an imported certificate. If mint configuration is absent, custom viewing remains available.
 - `GET /auth/discord` starts Discord's authorization-code flow with the `identify` scope. `GET /auth/callback` verifies a signed, ten-minute state cookie before exchanging a code and fetching the authenticated Discord ID. No Discord credentials or OAuth tokens reach the frontend or registry.
 - A signed HttpOnly/Secure/SameSite=Lax cookie (or signed mobile `Bearer` token) carries the authenticated owner, issuance timestamp and CSRF token. Discord logins last indefinitely (with a rolling 400-day browser `Max-Age` on web), while guest sessions expire after seven days. `GET /api/session` returns only that session's owner and CSRF token (and refreshes active Discord login cookies). `POST /api/session/refresh` updates the session's Discord profile name without requiring re-authentication while preserving the original issuance timestamp. `POST /api/logout` clears its cookie. Clearing a single browser cookie does not revoke other sessions; account deletion records a per-owner HMAC revocation watermark in `UbuballQueue`, and replacing `SESSION_SECRET` invalidates all sessions globally.

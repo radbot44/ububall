@@ -1967,6 +1967,17 @@
           }
         },
         {
+          id: 'stage-avatar',
+          title: 'Profile avatar',
+          when: 'Choose an ubu as your avatar.',
+          visual: 'The new face briefly pops into place in the account button. Reduced motion skips the pop.',
+          duration: 1,
+          run: ctx => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.showAvatar();
+          }
+        },
+        {
           id: 'stage-lobby-hint',
           title: 'Lobby menu hints',
           when: 'Hover or focus a lobby menu option on a wide screen.',
@@ -2493,6 +2504,7 @@
       castState = null;
       $('fx-demo-intro').hidden = true;
       $('fx-lobby-hint').hidden = true;
+      $('fx-avatar').hidden = true;
       const bracket = $('tournament-bracket');
       if (bracket) { bracket.hidden = true; bracket.replaceChildren(); }
       stageChoreoActive = false;
@@ -3313,6 +3325,11 @@
       openFoulInfo,
       setForcedGoalLabel: lbl => { forcedGoalLabel = lbl; },
       startGoalReplayDemo,
+      showAvatar() {
+        const box = $('fx-avatar');
+        box.replaceChildren(ubuRender.spriteImg(view.entries[0].model, 'ubu-avatar avatar-pop', 160));
+        box.hidden = false;
+      },
       showLobbyHint(text) {
         const box = $('fx-lobby-hint');
         box.replaceChildren(Object.assign(document.createElement('span'), { className: 'lobby-hint-text', textContent: text }));
