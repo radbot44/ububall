@@ -1,7 +1,7 @@
 import { QRCodeMinimal } from '@liquid-js/qrcode-generator';
 import { zipSync, strToU8 } from 'fflate';
 
-window.createDistribution = ({ run, notify }) => {
+window.createDistribution = ({ run, notify, cardArtwork }) => {
   const $ = id => document.getElementById(id);
   const url = code => ubuPackDesign.link(code.text, location.origin);
   const button = (text,action) => {
@@ -21,39 +21,105 @@ window.createDistribution = ({ run, notify }) => {
     if (text) node.textContent = text;
     return node;
   }
-  function qr(code, pack, art, card) {
+  async function asset(name, text = false) {
+    const response = await fetch('/assets/' + name);
+    if (!response.ok) throw Error('Could not load ' + name);
+    if (text) return response.text();
+    const blob = await response.blob();
+    return new Promise((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+  const font = 'Uburoom Sans';
+  const measure = document.createElement('canvas').getContext('2d');
+  // Fit the title once per batch. Allow up to four lines for long pack names.
+  function fitTitle(name,width) {
+    for (let size=92;size>=36;size-=4) {
+      measure.font = '800 '+size+'px "'+font+'"';
+      const lines = [];
+      let line = '';
+      for (const word of name.split(/\s+/)) {
+        const next = line ? line+' '+word : word;
+        if (measure.measureText(next).width<=width) { line=next; continue; }
+        if (line) lines.push(line);
+        line = word;
+      }
+      lines.push(line);
+      if (lines.length*size<=204 && lines.every(s=>measure.measureText(s).width<=width)) return {size,lines};
+    }
+    // Long unbroken strings may have no natural word boundaries.
+    const chars = [...name], lines = [];
+    for (let i=0;i<chars.length;i+=16) lines.push(chars.slice(i,i+16).join(''));
+    return {size:46,lines};
+  }
+  // Keep the QR and type vector sharp on paper. The exported SVG also has to
+  // work by itself, with no access to the admin page's fonts or images.
+  function decorate(svg,code,{art,logo,title},id) {
+    const ink = '#191931', orange = '#ffb974';
+    const add = (tag,attrs,text) => svg.append(el(tag,attrs,text));
+    const sky = el('linearGradient',{id,x2:'100%',y2:'40%'});
+    for (const [offset,color] of [[0,'#171734'],[.5,'#302565'],[1,'#993e91']])
+      sky.append(el('stop',{offset,'stop-color':color}));
+    const defs = el('defs',{}); defs.append(sky); svg.append(defs);
+    add('path',{d:'M0 0H1080V464L0 506Z',fill:'url(#'+id+')'});
+    add('path',{d:'M540 484L1080 52V465Z',fill:'#ff718e',opacity:.34});
+    add('path',{d:'M660 479L1080 254V465Z',fill:'#ff9674',opacity:.6});
+    add('path',{d:'M0 494L1080 452V469L0 511Z',fill:'#ff9656'});
+    add('path',{d:'M0 494L650 469L595 488L0 511Z',fill:'#ff678f'});
+    for (const [x,y,r] of [[526,86,16],[645,158,27],[1014,332,23],[606,408,13],[970,63,10],[544,162,8]]) {
+      if (!art && x<970 && y>220) continue;
+      add('path',{d:'M0 -1Q.1 -.1 1 0Q.1 .1 0 1Q-.1 .1 -1 0Q-.1 -.1 0 -1',
+        fill:r>20 ? orange : 'white', transform:'translate('+x+' '+y+') scale('+r+')'});
+    }
+    add('image',{x:52,y:32,width:330,height:108,href:logo});
+    if (art) add('image',{x:566,y:0,width:500,height:500,href:art,transform:'rotate(9 816 250)'});
+    const label = (text,x,y,size,fill,limit=960,weight=800,start=false) => {
+      measure.font = weight+' '+size+'px "'+font+'"';
+      const width = measure.measureText(text).width;
+      const attrs = {x,y,'font-family':font+', sans-serif','font-weight':weight,'font-size':size,
+        'text-anchor':start?'start':'middle',fill,'xml:space':'preserve'};
+      if (width>limit) Object.assign(attrs,{textLength:limit,lengthAdjust:'spacingAndGlyphs'});
+      add('text',attrs,text);
+    };
+    label('SPECIAL EDITION',60,211,34,orange,520,700,true);
+    const {size,lines} = title;
+    const start = 321 - (lines.length-1)*size*.51 + size*.34;
+    lines.forEach((line,i)=>label(line,56,start+i*size*1.02,size,'white',art?514:900,800,true));
+    label('Scan to redeem',540,589,66,ink);
+    add('path',{d:'M42 1220H1038',stroke:'#c9c8d7','stroke-width':4,'stroke-dasharray':'14 12'});
+    const letters = [...code.text], rows = Math.ceil(letters.length/32);
+    const perLine = Math.ceil(letters.length/rows), lineSize = [0,66,52,37,29][rows];
+    for (let i=0;i<rows;i++) label(letters.slice(perLine*i,perLine*(i+1)).join(''),540,
+      1294+(i-(rows-1)/2)*lineSize*1.07+lineSize*.34,lineSize,ink,972,700);
+    label('ububall.com/redeem',540,1400,39,'#59449a',960,700);
+  }
+  let serial = 0;
+  function qr(code,card) {
     const matrix = new QRCodeMinimal(0,'M');
     matrix.addData(url(code)); matrix.make();
     const n = matrix.getModuleCount(), size = n+8;
     let path = '';
     for (let i=0;i<n;i++) for (let j=0;j<n;j++) if (matrix.isDark(i,j)) path += 'M'+(j+4)+' '+(i+4)+'h1v1h-1z';
-    const step = Math.floor((card ? 695 : 1300)/size), side = size*step;
+    const step = Math.floor((card ? 610 : 1300)/size), side = size*step;
     const width = card ? 1080 : side, height = card ? 1440 : side;
     const svg = el('svg',{width,height,viewBox:'0 0 '+width+' '+height});
-    const rect = (x,y,width,height,fill) => el('rect',{x,y,width,height,fill});
-    svg.append(rect(0,0,width,height,card?'#151626':'white'));
-    const y = card ? 595 : 0, x = Math.floor((width-side)/2);
-    if (card) {
-      const label = (text,y,font,fill,mono=false) => {
-        const length = [...text].length;
-        const attrs = {x:540,y,'text-anchor':'middle','font-family':mono?'monospace':'sans-serif',
-          'font-size':font,'font-weight':700,fill};
-        if (length*font*.64>970) Object.assign(attrs,{textLength:970,lengthAdjust:'spacingAndGlyphs'});
-        svg.append(el('text',attrs,text));
-      };
-      label('UBUBALL   /   SPECIAL EDITION',70,34,'#ffbf78');
-      if (art) svg.append(el('image',{x:325,y:73,width:430,height:430,href:art}));
-      else label('UbuBall',320,132,'#ffbf78');
-      label(pack.spec.name,545,64,'white');
-      label('Scan to redeem  ·  ububall.com/redeem',1320,39,'#ffbf78');
-      const chars = [...code.text], rows = Math.ceil(chars.length / 44);
-      for (let i=0;i<rows;i++) label(chars.slice(44*i,44*i+44).join(''),(rows===1 ? 1390 : 1358)+i*31,rows===1 ? 49 : 29,'white',true);
-    }
-    svg.append(rect(x,y,side,side,'white'),el('path',{d:path,transform:'translate('+x+' '+y+') scale('+step+')',
+    svg.append(el('rect',{width,height,fill:'white'}));
+    const y = card ? Math.round(904-side/2) : 0, x = Math.floor((width-side)/2);
+    if (card) decorate(svg,code,card,'sky-'+(++serial));
+    svg.append(el('path',{d:path,transform:'translate('+x+' '+y+') scale('+step+')',
       fill:'black','shape-rendering':'crispEdges'}));
     return svg;
   }
   async function file(svg,format) {
+    if (svg.querySelector('text')) {
+      svg = svg.cloneNode(true);
+      const [data,license] = await Promise.all([asset('UburoomSans-Variable.woff2'),asset('UburoomSans-OFL.txt',true)]);
+      svg.prepend(el('metadata',{},license),el('style',{},
+        '@font-face{font-family:"'+font+'";font-weight:300 800;src:url("'+data+'") format("woff2")}'));
+    }
     const xml = new XMLSerializer().serializeToString(svg);
     if (format === 'svg') return new Blob([xml],{type:'image/svg+xml'});
     const img = await ubuPrint.image('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml));
@@ -67,8 +133,15 @@ window.createDistribution = ({ run, notify }) => {
   }
   function show(pack,codes,recoverable) {
     clear();
-    const poster = pack.poster || pack.spec.wrapper;
-    const artwork = () => poster ? ubuEditions.artwork(poster) : null;
+    let ready;
+    async function artwork() {
+      if (ready) return ready;
+      const [art,logo] = await Promise.all([cardArtwork(pack),asset('ububall-logo.svg'),
+        document.fonts.load('800 92px "'+font+'"'),document.fonts.load('700 66px "'+font+'"')]);
+      await Promise.all([art,logo].filter(Boolean).map(ubuPrint.image));
+      ready = {art,logo,title:fitTitle(pack.spec.name,art?514:900)};
+      return ready;
+    }
     $('save-warning').textContent = recoverable ? 'An encrypted copy is available in code history.' :
       'Save these codes now. Only hashes are stored.';
     $('output').hidden = false;
@@ -83,7 +156,7 @@ window.createDistribution = ({ run, notify }) => {
       button('ZIP of QR codes',async ()=>{
         const files = {'links.csv':strToU8(csv())};
         for (const code of codes) {
-          const svg = qr(code,pack,null,false);
+          const svg = qr(code);
           for (const format of ['svg','png']) files[code.id+'.'+format] = new Uint8Array(await (await file(svg,format)).arrayBuffer());
         }
         download('pack-codes.zip',new Blob([zipSync(files,{level:0})],{type:'application/zip'}));
@@ -92,7 +165,11 @@ window.createDistribution = ({ run, notify }) => {
         sheets.replaceChildren();
         for (let i=0;i<codes.length;i+=4) {
           const page = document.createElement('div');
-          page.append(...codes.slice(i,i+4).map(c=>qr(c,pack,art,true)));
+          for (const code of codes.slice(i,i+4)) {
+            const trim = document.createElement('div');
+            trim.append(qr(code,art));
+            page.append(trim);
+          }
           sheets.append(page);
         }
         sheets.hidden = false;
@@ -103,14 +180,13 @@ window.createDistribution = ({ run, notify }) => {
       const row = document.createElement('div'); row.className = 'row';
       row.append(code.text,button('Copy code',()=>copy(code.text)),button('Copy link',()=>copy(url(code))),
         button('Show QR',async ()=>{
-          const art = await artwork();
-          const draw = card => {
-            const svg = qr(code,pack,art,card);
+          const draw = async card => {
+            const svg = qr(code,card && await artwork());
             $('share-art').replaceChildren(svg);
             $('share-actions').replaceChildren(button(card?'Plain QR':'Branded card',()=>draw(!card)),
               ...['png','svg'].map(f=>button('Save '+f.toUpperCase(),async ()=>download((card?'card-':'qr-')+code.id+'.'+f,await file(svg,f)))));
           };
-          draw(false); $('share-dialog').showModal();
+          await draw(false); $('share-dialog').showModal();
         }));
       $('share-codes').append(row);
     }

@@ -87,7 +87,7 @@
 #studio :is(#share-codes,#pack-list) { max-height:22rem; overflow:auto; overflow-wrap:anywhere; }
 #share-dialog { width:min(29rem,92vw); max-height:90dvh; overflow:auto; }
 #share-dialog .row { display:flex; gap:.4rem; flex-wrap:wrap; margin:1rem 0; }
-#share-art svg { display:block; max-height:50dvh; width:100%; }
+#share-art svg { display:block; max-height:50dvh; width:100%; height:auto; }
 @media (max-width:48rem) {
   #studio #packs aside { max-height:none; position:static; }
   #studio #packs #print-board { width:min(100%,68vw); margin:auto; }
@@ -95,9 +95,22 @@
 @media print {
   body:has(#sheets:not([hidden])) > :not(#sheets) { display:none!important; }
   body:has(#sheets:not([hidden])) { overflow:visible; height:auto; margin:0; background:white; }
-  #sheets > div { display:grid; grid-template-columns:repeat(2,85mm); break-after:page; justify-content:center; }
+  @page { margin:8mm; }
+  html:has(#sheets:not([hidden])) { background:white; }
+  html:has(#sheets:not([hidden]))::before { display:none; }
+  #sheets > div {
+    display:grid; grid-template-columns:repeat(2,84mm); gap:7mm; padding:5mm 0;
+    break-after:page; break-inside:avoid; justify-content:center;
+  }
   #sheets > div:last-child { break-after:auto; }
-  #sheets svg { width:85mm; height:112mm; border:1px dashed #777; print-color-adjust:exact; }
+  #sheets svg { position:relative; z-index:2; display:block; width:84mm; height:112mm; print-color-adjust:exact; }
+  /* Trim guides sit outside the finished card. */
+  #sheets > div > div { position:relative; }
+  #sheets > div > div::before, #sheets > div > div::after {
+    content:""; position:absolute; border:solid #888; z-index:1;
+  }
+  #sheets > div > div::before { inset:-2.5mm 0; border-width:0 .2mm; }
+  #sheets > div > div::after { inset:0 -2.5mm; border-width:.2mm 0; }
 }
 #studio #order li { padding:.4rem; overflow-wrap:anywhere; }
 #designer { border-top:1px solid var(--border); padding-top:1.2rem; }

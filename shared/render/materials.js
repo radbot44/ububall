@@ -142,12 +142,12 @@ function sparkleStarPath(x, y, r) {
   return `M${fmt(x - r)} ${fmt(y)}l${fmt2(r * .8)} ${fmt2(-r * .2)}l${fmt2(r * .2)} ${fmt2(-r)}l${fmt2(r * .2)} ${fmt2(r)}l${fmt2(r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .2)} ${fmt2(r)}l${fmt2(-r * .2)} ${fmt2(-r)}Z`;
 }
 
-function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth } = {}, revealPart) {
+function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth, pack = false } = {}, revealPart) {
   // Card reveals follow the actual paths, including nested eye and tile transforms.
   function trace(node) { revealPart?.paths.push(node); return node; }
-  const isUbu = cx === 180 && cy === 180;
-  // Ubu faces clip strictly inside r=176 around (180, 180) at every rotation angle; keep full
-  // 720x720 bounds only for landscape card stripes (cx=240, cy=160).
+  // Packs share the face center, but their corners reach r=255. Keep the full
+  // field and procedural details for them and for landscape card stripes.
+  const isUbu = !pack && cx === 180 && cy === 180;
   const box = isUbu ? (effects ? { x: -24, y: -24, width: 408, height: 408 } : { x: 0, y: 0, width: 360, height: 360 })
     : { x: -180, y: -180, width: 720, height: 720 };
   const matAngle = Number.isFinite(attribute?.angle) ? attribute.angle : 0;

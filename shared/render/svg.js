@@ -766,7 +766,7 @@ function renderSpriteImg(m, className = 'ubu-tile-svg', size = 256) {
   renderSVG.packMaterial = (texture, angle, hex) => {
     const svg = svgNode('svg', { xmlns: NS, width: 720, height: 720, viewBox: '0 0 360 360' });
     const defs = svgNode('defs');
-    const fill = material(defs, { texture, angle, hex }, 'print-' + (++serial));
+    const fill = material(defs, { texture, angle, hex }, 'print-' + (++serial), null, { pack: true });
     svg.append(defs, svgNode('rect', { width: 360, height: 360, fill }));
     return svg;
   };

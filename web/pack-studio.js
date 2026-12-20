@@ -363,13 +363,25 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
       exit(); await refresh(); notify('Restored version '+version+' as v'+result.version+'.');
     } finally { $('packs').inert = false; }
   });
+  async function snapshot(print,name,count) {
+    posterScene.setPrint(await ubuPrint.prepare(print,name),count);
+    posterScene.snapshot();
+    return posterCanvas;
+  }
+  // Re-render the published version for cards, including older material designs.
+  async function cardArtwork(pack) {
+    if (!pack.poster) return ubuEditions.artwork(pack.spec.wrapper);
+    const { print } = await api({action:'print',release:pack.id,version:pack.version});
+    if (!print) return ubuEditions.artwork(pack.poster);
+    const canvas = await snapshot(print,pack.spec.name,pack.spec.items.length);
+    return canvas.toDataURL();
+  }
   async function fields(name) {
     if ($('packs').querySelector('#surface-fields input:invalid, #effect-fields input:invalid, #layer-fields input:invalid, #pack-identity:not([hidden]) input:invalid')) throw Error('Check pack settings before publishing.');
     const print = P.normalize(design);
     if (print.sound === 'custom' && !print.audio) throw Error('Choose an opening sound first.');
-    posterScene.setPrint(await ubuPrint.prepare(print,name),amount());
-    posterScene.snapshot();
-    const blob = await new Promise(resolve=>posterCanvas.toBlob(resolve));
+    const canvas = await snapshot(print,name,amount());
+    const blob = await new Promise(resolve=>canvas.toBlob(resolve));
     if (!blob) throw Error('Unable to save pack preview.');
     return {print,poster:await upload(blob)};
   }
@@ -383,5 +395,5 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     } finally { $('packs').inert = false; }
   });
   refreshFields(); templateList();
-  return {render,fields,catalog,stop};
+  return {render,fields,catalog,stop,cardArtwork};
 }

@@ -298,8 +298,8 @@
     Object.assign(ranges, saved.rule.ranges);
     controls();
   }
-  const sharing = createDistribution({run,notify});
   const studio = createPackStudio({api,notify,run,refresh,getImage:()=>art.wrapper,downloadPNG,getCount:()=>selected.length});
+  const sharing = createDistribution({run,notify,cardArtwork:studio.cardArtwork});
   const select = gameUi.select($('release-select'));
   async function refresh(release = $('release-select').value) {
     const data = await api({ action: 'list' });
