@@ -261,7 +261,11 @@
   const tipTarget = event => event.target.closest?.('[data-tip]');
   addEventListener('pointerover', event => { const t = tipTarget(event); if (event.pointerType === 'mouse' && t && t !== tipFor) showTip(t); });
   addEventListener('pointerout', event => { const t = tipTarget(event); if (event.pointerType === 'mouse' && t && !t.contains(event.relatedTarget)) hideTip(); });
-  addEventListener('focusin', event => { const t = tipTarget(event); if (t?.matches(':focus-visible')) showTip(t); });
+  addEventListener('focusin', event => {
+    const target = tipTarget(event);
+    // Dismissing a dropdown can return focus during the browser's popover operation.
+    if (target) requestAnimationFrame(() => { if (target.matches(':focus-visible') && target !== tipFor) showTip(target); });
+  });
   addEventListener('focusout', event => { if (tipTarget(event) === tipFor) hideTip(); });
   addEventListener('pointerdown', event => {
     swallow = false; clearTimeout(pressTimer); clearTimeout(swallowTimer);

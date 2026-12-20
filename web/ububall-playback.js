@@ -4623,7 +4623,7 @@
       const locked = Boolean(fn('teamLocked')());
       const fixed = Boolean(fn('fixedTeam')());
       const text = locked ? 'Your team is locked in. Choose Change team to edit it.' :
-        fixed ? (classic ? 'Guests play with these ubus.' : 'Guests play with these ubus. Pick each ubu’s super with its super button.') : '';
+        fixed ? (classic ? 'Guests play with these ubus.' : 'Pick a position to change its super. Sign in to build your own team.') : '';
       hint.textContent = text;
     }
 
@@ -4696,7 +4696,7 @@
       const lobbyPanel = $('lobby-panel');
       if (lobbyPanel) lobbyPanel.hidden = state.setupFor !== 'lobby';
       const titleEl = $('team-title');
-      if (titleEl) titleEl.textContent = state.setupFor === 'lobby' ? `Online · You're ${sideName}` : hotseat ? `${names[state.setupSide ? 1 : 0]}'s team` : 'Your team';
+      if (titleEl) titleEl.textContent = state.setupFor === 'pick' ? 'My teams' : state.setupFor === 'lobby' ? `Online · ${sideName}` : hotseat ? `${names[state.setupSide ? 1 : 0]}'s team` : 'Your team';
       const backBtn = $('team-back');
       if (backBtn) backBtn.hidden = state.setupFor === 'pick' || (state.setupFor === 'lobby' && !state.lobbyView?.state?.canChangeRules);
       if (backBtn?.lastChild?.nodeType === 3) backBtn.lastChild.nodeValue = state.setupFor === 'cpu' ? 'Back' : 'Mode';
@@ -4710,8 +4710,8 @@
         else if (!sheetOpen()) slotsEl?.replaceChildren?.();
       }
       const startMatchEl = $('start-match');
-      if (startMatchEl) {
-        startMatchEl.textContent = state.roomView ? 'Done' : state.setupFor === 'pick' ? 'Use team' : state.setupFor !== 'lobby' ? 'Start match' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
+      if (startMatchEl && (state.setupFor !== 'pick' || fn('fixedTeam')())) {
+        startMatchEl.textContent = state.setupFor === 'cpu' ? 'Done' : state.setupFor === 'pick' ? 'Use team' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
       }
       if (sheetOpen()) {
         setShot(step === 'team' ? 'team' : 'rules');
@@ -4731,8 +4731,8 @@
         state.returnPortrait = state.setupFor === 'lobby' ? false : Boolean(state.fieldView?.portrait);
         // The whole local setup board is one stop between Home and a match.
         const h = getHistory();
-        if (state.shot === 'home' && state.setupFor === 'cpu' && !state.roomView && !state.tourStop && h && !h.state?.setup) {
-          h.pushState({ ...h.state, setup: sheet.dataset.step }, '');
+        if (state.shot === 'home' && (state.setupFor === 'cpu' || state.setupFor === 'pick') && !state.roomView && !state.tourStop && h && !h.state?.setup) {
+          h.pushState({ ...h.state, setup: state.setupFor === 'pick' ? 'pick' : sheet.dataset.step }, '');
         }
       }
       for (const id of ['pause-menu', 'match-help', 'stats-dialog', 'match-summary', 'replays-dialog', 'online-dialog']) {
@@ -4762,7 +4762,7 @@
       const sheet = $('roster-dialog');
       if (!sheet) return;
       if (!sheetOpen()) { state.handoffToMatch = false; return; }
-      if ($('roster-super')?.matches?.(':popover-open')) $('roster-super').hidePopover();
+      if ($('team-choices')?.matches?.(':popover-open')) $('team-choices').hidePopover();
       if ($('team-menu')?.matches?.(':popover-open')) $('team-menu').hidePopover();
       sheet.classList.remove('open');
       if (!state.handoffToMatch) {
@@ -4775,7 +4775,7 @@
     function cancelSheet() {
       if (!sheetOpen()) return;
       if ($('roster-dialog')?.dataset?.step === 'team' && state.setupFor !== 'lobby' && state.setupFor !== 'pick') setupStep('mode');
-      else closeSheet();
+      else void fn('allowDiscard')().then(ok => { if (ok) closeSheet(); });
     }
 
     function leaveSetupShot(toMatch = false) {
@@ -5149,6 +5149,7 @@
 
     const screenGuard = async nextScreen => {
       if (nextScreen === 'play') return true;
+      if (sheetOpen() && !await fn('allowDiscard')()) return false;
       if (state.online?.active && !(await state.online.leave())) return false;
       return true;
     };

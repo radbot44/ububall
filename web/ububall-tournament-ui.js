@@ -64,7 +64,14 @@
       const source = sourceOf(entry), size = hooks.teamSize();
       const dnas = source.team.slice(0, size);
       const at = sources.indexOf(source);
-      const turn = by => { entry.source = sources[(at + by + sources.length) % sources.length].id; remember(); renderSetup(); };
+      const picker = node('button', { type: 'button', className: 't-source' },
+        node('span', { textContent: source.label + (dnas.length && dnas.length < size ? ` + ${size - dnas.length} CPU` : '') }), gameUi.icon('chevron-down'));
+      hooks.teamMenu(picker, $('board-menu'), () => sources.map(s => ({
+        label: s.label, team: s.team.slice(0, 3).map(u => ({ model: modelOf(u) })),
+        note: !s.team.length ? 'CPU' : s.team.length < size ? s.team.length + ' + ' + (size - s.team.length) + ' CPU' : String(s.team.length)
+      })), () => at, i => {
+        entry.source = sources[i].id; remember(); renderSetup();
+      });
       const control = node('button', { type: 'button', className: 't-control', textContent: entry.control === 'human' ? 'You' : 'CPU',
         onclick: () => { entry.control = entry.control === 'human' ? 'cpu' : 'human'; remember(); renderSetup(); } });
       control.ariaLabel = `Played by ${entry.control === 'human' ? 'a person' : 'the CPU'}; change`;
@@ -72,10 +79,7 @@
         dnas.length ? lineup(dnas) : node('span', { className: 't-ubus t-ubus-small t-ubus-random', textContent: '?' }),
         node('div', { className: 't-entry-text' },
           Object.assign(node('button', { type: 'button', className: 't-name', textContent: entry.name, onclick: () => rename(entry) }), { ariaLabel: `Rename ${entry.name}` }),
-          node('div', { className: 't-source' },
-            Object.assign(node('button', { type: 'button', onclick: () => turn(-1) }, gameUi.icon('chevron-left')), { ariaLabel: 'Previous team' }),
-            node('span', { textContent: source.label + (dnas.length && dnas.length < size ? ` + ${size - dnas.length} CPU` : '') }),
-            Object.assign(node('button', { type: 'button', onclick: () => turn(1) }, gameUi.icon('chevron-right')), { ariaLabel: 'Next team' }))),
+          picker),
         control,
         Object.assign(node('button', { type: 'button', className: 't-remove', onclick: () => { setup.entries.splice(n, 1); remember(); renderSetup(); } }, gameUi.icon('x')), { ariaLabel: `Remove ${entry.name}` }));
       row.dataset.control = entry.control;

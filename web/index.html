@@ -608,7 +608,12 @@
       </div>
     </section>
     <section class="sheet-step team-step" aria-labelledby="team-title">
-      <header class="team-step-head"><button id="team-back" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>Mode</button><div class="team-heading"><h2 id="team-title">Your team</h2><button id="team-player-name" class="icon-button" type="button" aria-label="Change player name" data-tip="Change name"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button><span id="team-mode" class="team-mode"></span></div></header>
+      <header class="team-step-head"><button id="team-back" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"/></svg>Mode</button><div class="team-heading"><h2 id="team-title">Your team</h2><button id="team-player-name" class="icon-button" type="button" aria-label="Change player name" data-tip="Change name"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button><span id="team-mode" class="team-mode"></span></div>
+        <button id="team-expand" type="button" hidden>Formation</button>
+        <div id="team-size" hidden>
+          <button id="team-less" type="button" aria-label="Fewer starters"><svg class="icon" aria-hidden="true"><use href="#icon-minus"/></svg></button>
+          <span id="team-count"></span>
+          <button id="team-plus" type="button" aria-label="More starters"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg></button></div></header>
       <div id="lobby-panel" class="lobby-panel" hidden>
         <div id="lobby-invite" class="lobby-invite"><input id="online-invite" readonly aria-label="Invite link"><button id="online-copy" type="button">Copy invite</button><button id="online-share" type="button" hidden>Share</button></div>
         <div id="lobby-players" hidden></div>
@@ -617,18 +622,35 @@
         <div class="lobby-actions"><a id="lobby-login" class="button" href="/auth/discord" hidden>Sign in with Discord</a><button id="lobby-leave" class="quiet" type="button">Leave match</button></div>
       </div>
       <div id="team-bar" class="team-bar" hidden>
-        <button id="team-prev" class="team-step-btn" type="button" aria-label="Previous saved team"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"/></svg></button>
-        <select id="team-select" aria-label="Saved team"></select>
-        <button id="team-next" class="team-step-btn" type="button" aria-label="Next saved team"><svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"/></svg></button>
-        <button id="team-save" type="button">Save team</button>
+        <button id="team-picker" type="button" aria-label="Choose a saved team"></button>
+        <div id="team-choices" class="board-menu"></div>
+        <button id="team-undo" type="button" aria-label="Undo" data-tip="Undo"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-back-up"/></svg><span>Undo</span></button>
         <button id="team-more" class="team-step-btn" type="button" aria-label="More team actions"><svg class="icon" aria-hidden="true"><use href="#icon-dots"/></svg></button>
-        <div id="team-menu" class="team-menu"><button id="team-save-new" type="button">Save as new team</button><button id="team-rename" type="button">Rename</button><button id="team-delete" type="button">Delete</button></div>
+        <div id="team-menu" class="team-menu">
+          <button id="team-new" type="button">New team</button>
+          <button id="team-clear" type="button">Clear position</button>
+          <button id="team-save" type="button">Save changes</button>
+          <button id="team-save-new" type="button">Save as new team</button>
+          <button id="team-rename" type="button">Rename</button>
+          <button id="team-delete" type="button">Delete team</button>
+        </div>
         <button id="team-random" type="button" aria-label="Random team" data-tip="Random team"><svg class="icon" aria-hidden="true"><use href="#icon-arrows-shuffle"/></svg><span>Random team</span></button>
       </div>
-      <div id="team-lineup" class="team-lineup" hidden></div>
+      <div id="team-target">
+        <div aria-live="polite"><small id="target-action"></small><strong id="target-name"></strong></div>
+        <button id="team-move" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-arrows-left-right"/></svg><span>Move</span></button>
+        <button id="team-compare" type="button">Compare</button>
+      </div>
+      <div id="team-tabs" aria-label="Team options">
+        <button id="tab-bench" type="button">Bench</button>
+        <button id="tab-collection" type="button">Collection</button>
+        <button id="tab-supers" type="button">Supers</button>
+      </div>
       <p id="roster-hint" class="roster-hint" role="status"></p>
       <p id="roster-status" class="roster-status" role="status"></p>
       <div id="roster-scroll" class="roster-scroll">
+        <div id="team-bench" hidden></div>
+        <div id="roster-super-grid" hidden></div>
         <div id="roster-yours">
           <div id="roster-signin" class="roster-signin" hidden><p>Sign in to play with the ubus in your collection.</p><button id="roster-signin-btn" type="button" class="primary">Sign in with Discord</button><small class="legal-consent">By signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</small></div>
           <div id="roster-toolbar" class="roster-toolbar"></div>
@@ -637,10 +659,7 @@
         </div>
       </div>
     </section>
-    <div id="roster-super" class="super-popover">
-      <div class="roster-super-head"><h3 id="roster-super-title"></h3><button class="formation-tool" type="button" popovertarget="roster-super" popovertargetaction="hide" aria-label="Close super choices"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
-      <div id="roster-super-grid" class="super-choice-grid"></div>
-    </div>
+    <div id="board-control" class="board-menu"></div>
     <div id="board-menu" class="board-menu"></div>
     <footer class="team-sheet-foot">
       <button id="room-invite" type="button" hidden>Copy invite</button>
@@ -649,9 +668,12 @@
         <span id="sheet-start-label">Start 3v3</span>
       </button>
       <button id="sheet-next" class="primary" type="button">Choose team</button>
+      <button id="team-once" type="button" hidden>Use once</button>
+      <button id="team-keep" type="button" hidden>Save team</button>
       <button id="start-match" class="primary" type="button">Start match</button>
     </footer>
   </section>
+  <dialog id="team-versus" aria-label="Compare ubus"></dialog>
   <dialog id="online-dialog" aria-labelledby="online-title"><div class="online-heading"><div><h2 id="online-title">Online Ububall</h2><p>Open a room for friends, or find a 1v1 match.</p></div><button id="online-close" class="icon-button" aria-label="Close online settings"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
     <div id="online-entry" class="lobby-actions">
       <button id="online-public" type="button">Find online match</button>

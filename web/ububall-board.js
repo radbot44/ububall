@@ -1,10 +1,10 @@
 'use strict';
 // New match's setup board. Every way to play a local match is the same screen: each slot on each side is You, CPU
 // or off, and the rules stay in view beside them. A slot names its ubu and super, and its colour says who plays it.
-// Tapping a slot's name moves it You > CPU > off; tapping a You slot's art picks its ubu. A side's Friend button hands that side's You slots to a friend on this device.
+// The owner button changes control. A player's name and art both open the picker.
 // An online room is the same board with seats: each row is an ubu a player brought, and the server decides the rows.
 (function(root) {
-  const KEY = 'ububall-setup', SLOTS = 8, GOALS = [1, 3, 5, 7, 10], NEXT = { you: ['cpu', 'off'], cpu: ['off', 'you'], off: ['you'] };
+  const KEY = 'ububall-setup', SLOTS = 8, GOALS = [1, 3, 5, 7, 10], KINDS = ['you', 'cpu', 'off'];
   const freshSlots = () => Array.from({ length: SLOTS * 2 }, (_, i) => i < 3 ? 'you' : i >= SLOTS && i < SLOTS + 3 ? 'cpu' : 'off');
   const sideOf = i => i < SLOTS ? 0 : 1;
   const sideSlots = (list, side) => list.slice(side * SLOTS, (side + 1) * SLOTS);
@@ -19,7 +19,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(KEY));
       const friendSaved = saved?.friend === 0 || saved?.friend === 1 ? saved.friend : null;
-      if (Array.isArray(saved?.slots) && saved.slots.length === SLOTS * 2 && saved.slots.every(k => k in NEXT) && legal(saved.slots, friendSaved)) {
+      if (Array.isArray(saved?.slots) && saved.slots.length === SLOTS * 2 && saved.slots.every(k => KINDS.includes(k)) && legal(saved.slots, friendSaved)) {
         slots = saved.slots;
         friend = friendSaved;
         seeded = true;
@@ -80,17 +80,39 @@
       layRoom();
       hooks.humanChanged(side, place, grew);
       changed();
-    }    function setSlot(i, kind) {
+    }
+    function setSlot(i, kind) {
       const side = sideOf(i), place = humans(side).filter(s => s.i < i).length, was = slots[i] === 'you', now = kind === 'you';
       slots[i] = kind;
       if (was !== now) hooks.humanChanged(side, place, now);
     }
-    function cycle(i) {
-      if (room) { if (slots[i] === 'you' && mine > 1) changeMine(mine - 1, humans(sideOf(i)).findIndex(s => s.i === i)); return; }
-      const kind = NEXT[slots[i]].find(next => legal(slots.map((k, n) => n === i ? next : k), friend));
-      if (!kind) return;
+    const canAssign = (i, kind) => !room && KINDS.includes(kind) && legal(slots.map((k, n) => n === i ? kind : k), friend);
+    function assign(i, kind) {
+      if (kind === slots[i] || !canAssign(i, kind)) return;
       setSlot(i, kind);
       changed();
+    }
+    function controlButton(i, who) {
+      const button = node('button', { type: 'button', className: 'board-who' }, who);
+      if (room) {
+        button.disabled = mine < 2;
+        button.ariaLabel = 'Remove this ubu from your lineup';
+        if (!button.disabled) button.append(gameUi.icon('x'));
+        button.onclick = () => { if (mine > 1) changeMine(mine - 1, humans(sideOf(i)).findIndex(s => s.i === i)); };
+        return button;
+      }
+      button.ariaLabel = who + ' · Change control';
+      button.append(gameUi.icon('chevron-down'));
+      const menu = $('board-control');
+      gameUi.dropdown(button, menu, { prepare: () => {
+        menu.replaceChildren(...KINDS.map(kind => {
+          const label = kind === 'you' ? friend === sideOf(i) ? 'Friend' : 'You' : kind === 'cpu' ? 'CPU' : 'Off';
+          return node('button', { type: 'button', disabled: !canAssign(i, kind),
+            onclick: () => { menu.hidePopover(); assign(i, kind); }
+          }, label, ...(kind === slots[i] ? [gameUi.icon('check')] : []));
+        }));
+      } });
+      return button;
     }
     function addSlot(side) {
       if (room) { changeMine(mine + 1, mine); return; }
@@ -137,13 +159,16 @@
       const art = kind === 'you'
         ? Object.assign(node('button', { type: 'button', className: 'board-pick', onclick: () => hooks.pick(side, place) }, sprite(entry)), { ariaLabel: `Choose the ubu for this ${who} slot` })
         : kind === 'cpu' ? sprite(entry) : node('span', { className: 'board-art-empty' });
-      const text = node('button', { type: 'button', className: 'board-cycle', onclick: () => cycle(i) }, node('strong', { textContent: title }),
-        ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : []), node('span', { className: 'board-who', textContent: who }));
-      text.ariaLabel = `${who}: ${entry?.model ? title + '. ' : ''}Change this slot`;
-      const row = node('div', { className: 'board-row' }, art, text);
+      const text = node(kind === 'you' ? 'button' : 'div', { className: 'board-cycle' }, node('strong', { textContent: title }),
+        ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : []));
+      if (kind === 'you') {
+        text.type = 'button';
+        text.onclick = () => hooks.pick(side, place);
+      }
+      const control = controlButton(i, who);
+      const row = node('div', { className: 'board-row' }, art, text, control);
       row.dataset.kind = kind === 'you' && friend === side ? 'friend' : kind;
-      if (room && mine < 2) text.disabled = true;
-      if (kind === 'you' && place === 0 && room?.avatars?.[room.seat]) text.querySelector('.board-who').prepend(window.ubuAvatar.image(room.avatars[room.seat], who));
+      if (kind === 'you' && place === 0 && room?.avatars?.[room.seat]) control.prepend(window.ubuAvatar.image(room.avatars[room.seat], who));
       return row;
     }
     // A side's CPU: Brain is how well it plays, Brawn how good its generated ubus are (a change rerolls them).
@@ -202,7 +227,7 @@
     $('goal-more').onclick = () => stepGoal(1);
 
     return {
-      counts, humans, lineup, cycle, rules, render, renderRules, rinkSize, goals,
+      counts, humans, lineup, assign, rules, render, renderRules, rinkSize, goals,
       inRoom: () => Boolean(room),
       // Who a room's row belongs to, with their ubu when this player may see it.
       rowOwner: i => owners[i] ? { name: room.names[owners[i].seat] || 'Guest', entry: owners[i].kind === 'mate' ? hooks.mateEntry(room.rosters[owners[i].seat]?.[owners[i].n]) : null } : null,

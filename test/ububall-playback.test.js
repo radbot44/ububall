@@ -932,7 +932,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
 
   let ui = null, rinkClient = null;
   try {
-    // Part A: New match setup board allows cycling all slots on both sides to CPU for exhibition spectating.
+    // Part A: New match setup board allows assigning all slots on both sides to CPU for exhibition spectating.
     const boardEls = new Map();
     const board$ = id => { if (!boardEls.has(id)) boardEls.set(id, makeStubEl()); return boardEls.get(id); };
     const node = (tag, props = {}, ...kids) => Object.assign(makeStubEl(), { tag, ...props, children: kids });
@@ -940,7 +940,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     const board = ububallBoard.create({
       $: board$,
       node,
-      gameUi: { icon: () => makeStubEl() },
+      gameUi: { icon: () => makeStubEl(), dropdown() {} },
       Rules: ububallRules,
       hooks: {
         mode: () => 'standard',
@@ -964,10 +964,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
         changed() {}
       }
     });
-    // Cycle slots 0, 1, 2 from 'you' -> 'cpu' so both sides are 100% CPU.
-    board.cycle(0);
-    board.cycle(1);
-    board.cycle(2);
+    for (const slot of [0, 1, 2]) board.assign(slot, 'cpu');
     assert.deepEqual(board.counts(), [3, 3]);
     assert.equal(board.humans(0).length, 0);
     assert.equal(board.humans(1).length, 0);

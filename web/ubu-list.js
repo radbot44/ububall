@@ -340,25 +340,48 @@
     return loading;
   }
   function add(item) { touchedSerials.add(item.serial); items.set(item.serial, item); changed(); }
-  // Checks ownership of exactly three canonical serials without refreshing or mutating the collection cache.
+  // The point lookup takes exactly three serials. Overlap the last group for a
+  // larger side, and complete a short group from the collection. Only the
+  // requested starters must be returned and verified, in their original order.
   async function verifyTeam(serials) {
-    if (!Array.isArray(serials) || serials.length !== 3 || new Set(serials).size !== 3 ||
+    if (!Array.isArray(serials) || !serials.length || serials.length > 8 || new Set(serials).size !== serials.length ||
         serials.some(serial => typeof serial !== 'string' || !/^[0-9]{12}$/.test(serial))) {
       return { complete: false, items: [], stale: false };
     }
     const epoch = accountEpoch;
-    const f = root.ubuPlatform?.fetch || fetch;
-    const response = await f('/api/ubus?serials=' + serials.map(encodeURIComponent).join(','));
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(data.error || 'Could not check your ubus.');
-      error.status = response.status;
-      throw error;
+    const keys = new Set(serials);
+    if (keys.size < 3) {
+      await load();
+      for (const serial of items.keys()) {
+        keys.add(serial);
+        if (keys.size === 3) break;
+      }
     }
     if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
-    const rows = Array.isArray(data.ubus) ? data.ubus : [];
+    if (keys.size < 3) {
+      await load({ refresh: true });
+      const owned = serials.map(key => items.get(key)).filter(item => item?.model);
+      if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
+      return { complete: owned.length === serials.length, items: owned, stale: false };
+    }
+    const list = [...keys], groups = [];
+    for (let i = 0; i < list.length; i += 3) {
+      groups.push(list.slice(Math.min(i, list.length - 3), i + 3));
+    }
+    const f = root.ubuPlatform?.fetch || fetch;
+    const pages = await Promise.all(groups.map(async group => {
+      const response = await f('/api/ubus?serials=' + group.join(','));
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(data.error || 'Could not check your ubus.');
+        error.status = response.status;
+        throw error;
+      }
+      return Array.isArray(data.ubus) ? data.ubus : [];
+    }));
+    if (epoch !== accountEpoch) return { complete: false, items: [], stale: true };
     const bySerial = new Map();
-    for (const row of rows) {
+    for (const row of pages.flat()) {
       if (row && typeof row.serial === 'string' && typeof row.certificate === 'string' && row.certificate) {
         bySerial.set(row.serial, row);
       }
@@ -440,7 +463,7 @@
   }
   const shuffling = (state, query) => state.sort === 'random' || query.sorts.some(sort => sort.key === 'random');
 
-  function toolbar(state, onChange) {
+  function toolbar(state, onChange, picker) {
     const search = el('input', { type: 'search', placeholder: 'Search, e.g. power>200 sort:size', className: 'ubu-search' });
     search.setAttribute('aria-label', 'Search ubus');
     const help = el('button', { type: 'button', className: 'ubu-help-toggle' }, icon('help'));
@@ -479,6 +502,18 @@
     const sortWrap = el('span', { className: 'ubu-sort-wrap' }, select);
     const sortRow = el('div', { className: 'ubu-sort-row' }, sortWrap, direction, favorites);
     const panel = el('div', { className: 'ubu-chips' }, sortRow, gradeGroup, superGroup, clear);
+    // Shortcuts share the search parser, so they compose with names, supers and grades.
+    const statChips = picker ? ['impulse', 'power', 'size', 'grip', 'strength'].map(key => {
+      const token = key + '>=180';
+      const words = () => state.query.split(/\s+/).filter(Boolean);
+      return chip(METRICS[key].label + ' 180+', () => words().includes(token), () => {
+        clearTimeout(typing);
+        state.query = search.value;
+        state.query = toggleIn(words(), token).join(' ');
+        changed(false);
+      });
+    }) : [];
+    if (picker) panel.insertBefore(el('div', { className: 'ubu-chip-group', ariaLabel: 'Stats' }, ...statChips), clear);
     const wideToolbar = typeof root.matchMedia === 'function'
       ? root.matchMedia('(min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px)))')
       : { matches: false };
@@ -503,8 +538,9 @@
         direction.replaceChildren(icon('arrows-sort'), word);
         direction.setAttribute('aria-label', 'Order: ' + word + '. Reverse order');
       }
+      for (const button of [...gradeChips, ...superChips, ...statChips]) button.update();
       favorites.setAttribute('aria-pressed', String(state.favoritesOnly));
-      const chipCount = state.grades.length + state.supers.length;
+      const chipCount = state.grades.length + state.supers.length + statChips.filter(b => b.getAttribute('aria-pressed') === 'true').length;
       const fullCount = chipCount + (state.favoritesOnly ? 1 : 0);
       const nonDefaultSort = state.sort !== DEFAULT_STATE.sort || state.reverse;
       filters.classList.toggle('is-active', inlineControls ? chipCount > 0 : (fullCount > 0 || nonDefaultSort));
@@ -513,7 +549,7 @@
         : `Sort: ${METRICS[state.sort].label}${fullCount ? ` · ${fullCount} filter${fullCount === 1 ? '' : 's'}` : ''}`;
       filters.setAttribute('aria-label', inlineControls ? summary : `Sort and filters (${summary})`);
       filters.dataset.tip = summary;
-      for (const button of [...gradeChips, ...superChips]) button.update();
+
       note.hidden = !query.errors.length;
       note.textContent = query.errors.length ? 'Not understood: ' + query.errors.join(' ') + ' (see search help)' : '';
     }
@@ -585,8 +621,10 @@
   }
   // A picker tile's role: team border + accessible state for an ubu already chosen or available.
   function describeTile(main, name, { badge = '', action = '' } = {}) {
-    main.setAttribute('aria-pressed', String(Boolean(badge)));
-    main.setAttribute('aria-label', name + ', ' + (badge ? badge + ' on your team' : action));
+    if (main.dataset.position !== badge) main.dataset.position = badge;
+    const pressed = String(Boolean(badge)), label = name + ', ' + (badge ? badge + ' on your team' : action);
+    if (main.getAttribute('aria-pressed') !== pressed) main.setAttribute('aria-pressed', pressed);
+    if (main.getAttribute('aria-label') !== label) main.setAttribute('aria-label', label);
   }
   // Desktop tiles drag onto team positions; the key is the ubu's serial.
   function draggable(main, key) {
@@ -740,11 +778,7 @@
       if (paused?.()) { stale = true; return; }
       for (const { item, main } of visible) {
         if (!main) continue;
-        const { badge = '', action = '' } = describe(item);
-        const name = item.model.parts.fullName;
-        const pressed = String(Boolean(badge)), label = name + ', ' + (badge ? badge + ' on your team' : action);
-        if (main.getAttribute('aria-pressed') !== pressed) main.setAttribute('aria-pressed', pressed);
-        if (main.getAttribute('aria-label') !== label) main.setAttribute('aria-label', label);
+        describeTile(main, item.model.parts.fullName, describe(item));
       }
     }
     let lastViewSig = '';
@@ -776,7 +810,7 @@
       while (idx >= limit && limit < allView.length) appendBatch();
       return tiles.get(serial)?.wrap || null;
     }
-    toolbarHost.append(toolbar(state, persist => { if (persist) saveState(surface, state); onToolbarChange?.(); render(); }));
+    toolbarHost.append(toolbar(state, persist => { if (persist) saveState(surface, state); onToolbarChange?.(); render(); }, surface === 'picker'));
     root.addEventListener('ubu-list:change', render);
     if (surface === 'collection') {
       let marked = root.ubuAvatar?.serial;

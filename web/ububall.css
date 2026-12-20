@@ -1625,22 +1625,9 @@ body[data-planner="1"] { --team-active: var(--team-away); }
 .formation-super img { flex: none; width: 1.25rem; height: 1.25rem; }
 .formation-super span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .formation-super svg { flex: none; width: .875rem; height: .875rem; color: var(--muted); }
-.formation-super svg, .formation-tool svg { fill: currentColor; fill-rule: evenodd; stroke: none; }
-.formation-super[aria-expanded="true"] { border-color: var(--secondary); }
-.formation-tools { position: absolute; top: .375rem; right: .375rem; bottom: auto; display: grid; gap: .25rem; }
-/* Position tools are bare icons: no button chrome, only a color change on hover. */
-.formation-tool { width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); box-shadow: none; }
-.formation-tool svg { width: 1.25rem; height: 1.25rem; }
-.formation-tool:hover, .formation-tool:focus-visible { background: none; color: var(--text); }
+.formation-super svg { fill: currentColor; fill-rule: evenodd; stroke: none; }
 [data-locked] .roster-scroll { opacity: .55; pointer-events: none; }
 /* A position's super choices: icon, name with mastery, and what it does. */
-.super-popover { padding: .625rem; border-color: var(--secondary); }
-.roster-super-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
-.roster-super-head h3 { margin: 0; font-size: .9375rem; }
-
-/* Up to four choices a row; phones take two. */
-.super-choice-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 13.125rem)); gap: .375rem; }
-@media (orientation: portrait) and (max-width: 600px) { .super-choice-grid { grid-template-columns: repeat(var(--cols-narrow, 2), minmax(0, 1fr)); } }
 .super-choice {
   display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: .5rem; justify-items: start;
   min-height: 0; padding: .375rem .5rem; border: .125rem solid transparent; border-radius: .75rem; background: var(--card); text-align: left;
@@ -1651,12 +1638,11 @@ body[data-planner="1"] { --team-active: var(--team-away); }
 .super-choice[aria-pressed="true"] { border-color: var(--secondary); }
 .roster-hint { margin: .375rem 0 .25rem; color: var(--text); font-size: .8125rem; }
 .roster-hint:empty { display: none; }
-/* Saved teams: step through them, pick from the list, save or manage. */
+/* Saved teams and editing controls. */
 .team-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; margin-bottom: .5rem; }
 .team-bar > button { min-height: 2.25rem; padding: .375rem .75rem; font-size: .875rem; }
 .team-step-btn { width: 2.25rem; padding: 0 !important; }
 .team-step-btn .icon { width: 1.25rem; height: 1.25rem; }
-.team-bar .game-select { flex: 1 1 8.75rem; min-height: 2.25rem; padding: .375rem .625rem; border: .0625rem solid var(--border); border-radius: .625rem; background: var(--card); font: .875rem var(--font-body); }
 .team-menu:popover-open { display: grid; gap: .125rem; min-width: 11.25rem; }
 .team-menu button { justify-content: flex-start; min-height: 2.25rem; border-radius: .5rem; background: none; font-size: .875rem; box-shadow: none; }
 .team-menu button:hover { background: var(--hover); }
@@ -1755,7 +1741,6 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   .team-sheet .team-bar { flex-wrap: nowrap; gap: .25rem; margin-bottom: .1875rem; }
   .team-sheet .team-bar > button { min-height: 1.875rem; padding: .1875rem .5rem; font-size: .75rem; white-space: nowrap; }
   .team-sheet .team-bar :is(.team-step-btn, [data-saved] #team-random) { width: 1.875rem; flex: none; }
-  .team-sheet .team-bar .game-select { flex: 1 1 0; min-width: 0; min-height: 1.875rem; padding: .1875rem .5rem; font-size: .75rem; }
   .team-sheet .roster-hint { margin: 0 0 .25rem; font-size: .6875rem; line-height: 1.2; }
   .team-sheet .roster-scroll { margin: 0 -.75rem; padding: 0 .75rem .5rem; }
   .team-sheet .roster-toolbar { position: static; margin: 0; padding: 0; background: none; }
@@ -1764,87 +1749,6 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   .team-sheet .roster-toolbar .ubu-filters-toggle { width: 1.9375rem; height: 1.9375rem; min-height: 0; padding: .3125rem; }
   .team-sheet .roster-toolbar .ubu-help-toggle { width: 1.5rem; height: 1.5rem; right: .25rem; }
   .team-sheet .roster-toolbar .ubu-help-toggle .icon { width: 1.125rem; height: 1.125rem; }
-  .roster-slots .formation-slot {
-    border-radius: .875rem;
-    background: color-mix(in srgb, var(--elevated) 78%, transparent);
-    backdrop-filter: blur(.25rem);
-  }
-  .roster-slots .formation-slot.is-selected {
-    background: color-mix(in srgb, var(--elevated) 65%, var(--primary) 28%);
-  }
-  .roster-slots .formation-slot[data-position="back"] {
-    --art: clamp(1.875rem, 9cqw, 2.75rem);
-    --head: 1.0625rem;
-    left: 6.5%; top: 50%; translate: 0 -50%;
-    width: 31%; max-width: 9.5rem;
-    gap: .125rem; padding: .25rem .25rem .3125rem;
-  }
-  .roster-slots .formation-slot[data-position="back"] .formation-pick { width: 100%; overflow: hidden; }
-  .roster-slots .formation-slot[data-position="back"] .formation-pos { justify-self: start; padding-left: .125rem; font-size: .5625rem; }
-  .roster-slots .formation-slot[data-position="back"] .formation-name { width: 100%; min-width: 0; margin-top: .125rem; overflow: hidden; }
-  .roster-slots .formation-slot[data-position="back"] .formation-name strong {
-    display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-    font-size: clamp(.6875rem, 2.15cqw, .8125rem); line-height: 1.12; white-space: nowrap;
-  }
-  .roster-slots .formation-slot[data-position="back"] .formation-name small { display: none; }
-  .roster-slots .formation-slot[data-position="back"] .formation-super {
-    max-width: 100%; padding: .125rem .3125rem .125rem .1875rem; font-size: .625rem; gap: .1875rem;
-  }
-  .roster-slots .formation-slot[data-position="back"] .formation-super img { width: .9375rem; height: .9375rem; }
-  .roster-slots .formation-slot[data-position="back"] .formation-super svg { width: .6875rem; height: .6875rem; }
-  .roster-slots .formation-slot[data-position="back"] .formation-tools { top: .1875rem; right: .1875rem; display: flex; gap: .125rem; }
-  .roster-slots .formation-slot[data-position="back"] .formation-tool { width: 1.1875rem; height: 1.1875rem; }
-  .roster-slots .formation-slot[data-position="back"] .formation-tool svg { width: .9375rem; height: .9375rem; }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) {
-    --slot-art: clamp(1.875rem, 8.5cqw, 2.375rem);
-    left: 39%; width: 54.5%; max-width: 19.5rem; translate: 0 -50%;
-    display: grid; grid-template-columns: minmax(0, 1fr);
-    align-items: center; justify-items: stretch; row-gap: .125rem;
-    padding: .25rem .375rem;
-  }
-  .roster-slots .formation-slot[data-position="top"] { top: 29.5%; }
-  .roster-slots .formation-slot[data-position="bottom"] { top: 70.5%; }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-pick {
-    grid-column: 1; grid-row: 1;
-    display: grid; grid-template-columns: var(--slot-art) minmax(0, 1fr); grid-template-rows: auto auto;
-    column-gap: .375rem; row-gap: .0625rem; align-items: center; justify-items: stretch;
-    width: 100%; overflow: visible; text-align: left;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-art {
-    grid-column: 1; grid-row: 1 / span 2;
-    width: var(--slot-art); height: var(--slot-art);
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]):has(> .formation-super) .formation-art {
-    translate: 0 .5rem;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-pos {
-    grid-column: 2; grid-row: 1; height: auto; line-height: 1.1; font-size: .5625rem;
-    padding-right: 2.625rem;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-name {
-    grid-column: 2; grid-row: 2; margin-top: 0; width: 100%; min-width: 0; justify-items: stretch; overflow: hidden;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-name strong {
-    display: block; overflow: hidden; text-overflow: ellipsis;
-    font-size: clamp(.6875rem, 2.2cqw, .875rem); line-height: 1.15; white-space: nowrap;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-name small { display: none; }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-tools {
-    position: absolute; top: .1875rem; right: .25rem; z-index: 2; display: flex; gap: .125rem;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-tool { width: 1.1875rem; height: 1.1875rem; }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-tool svg { width: .9375rem; height: .9375rem; }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super {
-    grid-column: 1; grid-row: 2; justify-self: start;
-    margin-left: calc(var(--slot-art) + .375rem);
-    max-width: calc(100% - var(--slot-art) - .375rem);
-    padding: .125rem .375rem .125rem .1875rem; font-size: .625rem; gap: .1875rem;
-  }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super img { width: 1rem; height: 1rem; }
-  .roster-slots .formation-slot:is([data-position="top"], [data-position="bottom"]) .formation-super svg { width: .75rem; height: .75rem; }
-  /* Amethyst's lineup stands on the right half. */
-  .roster-slots[data-side="1"] .formation-slot[data-position="back"] { left: auto; right: 6.5%; }
-  .roster-slots[data-side="1"] .formation-slot:is([data-position="top"], [data-position="bottom"]) { left: auto; right: 39%; }
 }
 /* Choosing Amethyst's team, the panel docks over the left (Saffron) half instead. */
 @media not ((orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
@@ -2788,12 +2692,7 @@ button.stats-event-time { padding: 0; min-height: 0; border: 0; background: none
 .roster-slots[data-density] .formation-super > svg { display: none; }
 .roster-slots[data-density] .formation-super { padding: .125rem; }
 .roster-slots[data-density] .formation-super img { width: 1rem; height: 1rem; }
-/* Tools appear on the card in use, so crowded cards keep their art clear. */
-.roster-slots[data-density] .formation-tools { top: -.5rem; right: -.5rem; z-index: 2; display: none; gap: .125rem; padding: .125rem; border-radius: .5rem; background: var(--card); box-shadow: var(--panel-shadow); }
 .roster-slots[data-density] .formation-slot:is(:hover, :focus-within, .is-selected) { z-index: 1; }
-.roster-slots[data-density] .formation-slot:is(:hover, :focus-within) .formation-tools:not(:empty) { display: flex; }
-.roster-slots[data-density] .formation-tool { width: 1.25rem; height: 1.25rem; }
-.roster-slots[data-density] .formation-tool svg { width: 1rem; height: 1rem; }
 .roster-slots[data-density="minimal"] .formation-slot { --head: 0rem; --pad: .1875rem; width: auto; padding: var(--pad); border-radius: 50%; }
 .roster-slots[data-density="minimal"] :is(.formation-pos, .formation-name) { display: none; }
 .roster-slots[data-density="minimal"] .formation-super { position: absolute; right: -.3125rem; bottom: -.3125rem; padding: .0625rem; border-radius: 50%; }
@@ -3004,25 +2903,156 @@ html:not(.discord-activity) .home-lineup:has(> :nth-child(7)) small { flex-wrap:
 .board-menu span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .board-menu small { color: var(--muted); }
 .board-menu .icon { flex: none; width: 1rem; height: 1rem; color: var(--primary); }
-/* The whole team in order on the team screen: in play, then the bench. */
-.team-lineup { display: flex; flex-wrap: wrap; gap: .25rem .875rem; margin-bottom: .5rem; }
-.team-lineup[hidden] { display: none; }
-.team-lineup h4 { margin: 0 0 .1875rem; color: var(--muted); font-family: var(--font-display); font-size: .75rem; font-weight: 700; }
-.team-lineup-row { display: flex; flex-wrap: wrap; gap: .25rem; }
-.team-tile-wrap { position: relative; display: block; }
-.team-tile { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; min-height: 0; padding: 0; border: .125rem solid var(--border); border-radius: .625rem; background: var(--elevated); color: var(--muted); }
-.team-tile:disabled { opacity: 1; }
-.team-tile[aria-pressed="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--elevated), var(--primary) 26%); }
-.team-tile[data-filler] { border-style: dashed; }
-.team-tile[data-filler] .team-tile-art { opacity: .5; }
-.team-tile small { position: absolute; left: .1875rem; top: .0625rem; z-index: 1; font-family: var(--font-display); font-weight: 700; font-size: .625rem; line-height: 1.1; color: var(--text); }
-.team-tile-art { display: block; width: 2.125rem; height: 2.125rem; }
-.team-tile-add { border-style: dashed; }
-.team-tile-add .icon { width: 1.125rem; height: 1.125rem; }
-.team-tile-remove { position: absolute; right: -.3125rem; top: -.3125rem; z-index: 2; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; min-height: 0; padding: 0; border: .0625rem solid var(--border); border-radius: 50%; background: var(--card); color: var(--text); }
-.team-tile-remove .icon { width: .75rem; height: .75rem; }
-/* The super menu is made a popover when a card first needs it. */
-#roster-super:not([popover]) { display: none; }
+/* One selected position, with its replacements and powers in the adjacent panel. */
+.team-sheet[data-for="pick"] .team-mode, #team-expand, body[data-shot="team"] .board-token { display: none; }
+.team-sheet[data-step="team"] .team-sheet-foot { display: flex; flex-direction: row; gap: .5rem; }
+.team-sheet[data-step="team"] .team-sheet-foot button:not(.primary) { width: auto; flex: none; font-size: .9375rem; }
+.team-sheet[data-step="team"] .team-sheet-foot #room-invite { display: none; }
+.team-sheet [hidden] { display: none !important; }
+.team-sheet .team-bar { flex-wrap: nowrap; gap: .5rem; margin-bottom: 1rem; }
+#team-picker { flex: 1; justify-content: space-between; min-width: 0; font-size: 1rem; }
+#team-picker span, #target-name, #home-title, .bench-pick strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#team-picker .icon { flex: none; }
+#team-size { display: flex; align-items: center; gap: .5rem; margin-left: auto; font: 700 .8125rem var(--font-display); white-space: nowrap; }
+#team-size button { min-height: 0; width: 2rem; height: 2rem; padding: 0; }
+#team-target { display: flex; align-items: center; gap: .5rem; margin: 0 0 .875rem; }
+#team-target > div { display: grid; gap: .125rem; margin-right: auto; min-width: 0; }
+#target-action { color: var(--primary); font: 800 .75rem var(--font-display); text-transform: uppercase; letter-spacing: .09em; }
+#target-name { font: 800 1.375rem/1.2 var(--font-display); }
+#team-undo, #team-target button, .board-edit, .bench-add { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; }
+#team-target button { flex: none; min-height: 2.5rem; padding: .5rem .875rem; font-size: .875rem; }
+#team-tabs { display: flex; padding: .1875rem; margin-bottom: .875rem; border-radius: .875rem; background: #101218; }
+#team-tabs button { flex: 1; min-height: 2.625rem; padding: .25rem; border-radius: .6875rem; background: none; box-shadow: none; color: var(--muted); font-size: .9375rem; border: 1px solid transparent; }
+#team-tabs button:hover { color: var(--text); }
+#team-tabs [aria-pressed="true"], #team-target [aria-pressed="true"], .board-menu .is-on { color: var(--primary); background: #493328; border-color: var(--primary); }
+#team-bench, #roster-super-grid { display: grid; gap: .625rem; padding: .125rem 0; }
+.bench-row, .bench-pick { display: flex; align-items: center; gap: .625rem; min-width: 0; }
+.bench-row, .super-choice { background: var(--elevated); border-radius: .9375rem; padding: .5rem .625rem; border: 1px solid var(--border); box-shadow: 0 .1875rem #101218; }
+.bench-row { border-left: .25rem solid #667082; gap: .25rem; }
+.bench-row:has(.bench-pick:hover) { border-color: var(--primary); }
+.bench-row button { padding: .125rem; background: transparent; box-shadow: none; }
+.bench-row button:not(.bench-pick) { width: 2.25rem; height: 2.5rem; color: var(--muted); }
+.bench-row button:not(.bench-pick):hover { background: var(--hover); color: var(--text); }
+.bench-row button:nth-child(2):not(:last-child) .icon { rotate: 180deg; }
+.bench-pick { flex: 1; text-align: left; }
+.bench-art { width: 3.375rem; height: 3.375rem; flex: none; }
+.bench-pick span { display: grid; min-width: 0; gap: .1875rem; margin-right: auto; }
+.bench-pick small { display: flex; align-items: center; gap: .375rem; color: var(--muted); font-size: .8125rem; }
+.bench-pick small img { width: 1.125rem; height: 1.125rem; }
+.bench-pick b { color: var(--primary); font-size: .875rem; white-space: nowrap; }
+.bench-add { min-height: 3.75rem; background: transparent; border: 1px dashed #737887; color: var(--muted); box-shadow: none; }
+#team-bench p { margin: .25rem 0; color: var(--muted); font-size: .875rem; }
+.super-choice { padding: .875rem; column-gap: .875rem; row-gap: .25rem; }
+.super-choice strong { font-size: 1rem; }
+.super-choice small { font-size: .875rem; }
+.super-choice[aria-pressed="true"] { background: color-mix(in srgb, var(--secondary) 12%, var(--card)); }
+.super-choice[aria-pressed="true"] strong { color: var(--secondary); }
+.super-choice[aria-pressed="true"] strong::after { content: "Equipped"; margin-left: .625rem; font-size: .6875rem; text-transform: uppercase; letter-spacing: .08em; }
+#roster-options .ubu-tile-art { width: clamp(3.5rem, 6vw, 5.25rem); height: auto; aspect-ratio: 1; }
+#roster-options .ubu-tile-main[data-position]:not([data-position=""])::after { content: attr(data-position); position: absolute; top: .25rem; left: 50%; translate: -50%; max-width: 60%; overflow: hidden; white-space: nowrap; padding: .0625rem .3125rem; border-radius: .3125rem; font-size: .6875rem; background: var(--primary); color: #241912; }
+#roster-options .ubu-tile-main { padding-top: 1.125rem; }
+.formation-slot { background: #1d2029ed; box-shadow: 0 .25rem #101218a0; }
+.formation-slot.is-selected { background: linear-gradient(#51372b, #292023); box-shadow: 0 .1875rem #a35e33, 0 0 1.25rem #ff995430; }
+.formation-pos { font-family: var(--font-display); font-weight: 800; }
+.formation-super { background: transparent; box-shadow: none; border: 0; font-family: var(--font-display); font-weight: 700; }
+.board-token:disabled { opacity: 1; pointer-events: none; }
+.board-team-row { display: flex; gap: .375rem; }
+.board-team-row .board-team { flex: 1; min-width: 0; }
+.board-edit { flex: none; min-height: 2.125rem; padding: .25rem .5rem; font-size: .75rem; }
+.board-edit .icon { width: 1rem; height: 1rem; }
+.board-row > button.board-who { flex: none; display: flex; gap: .125rem; min-height: 2rem; padding: .25rem .375rem; border-radius: .5rem; box-shadow: none; background: #10121899; }
+.board-who .icon { width: .875rem; height: .875rem; }
+.board-menu { max-width: calc(100vw - 1rem); }
+.board-menu .team-faces { flex: none; display: flex; align-items: center; width: 5.5rem; }
+.board-menu .team-face { width: 2rem; height: 2rem; margin-right: -.375rem; }
+.board-menu:not(#board-control) button { min-height: 3.25rem; }
+#board-control button { justify-content: space-between; }
+#team-versus { width: min(28rem, 95vw); padding: 1.125rem; border: 1px solid var(--border); border-radius: 1.375rem; background: var(--card); color: var(--text); box-shadow: var(--panel-shadow); }
+#team-versus::backdrop { background: #080910ab; }
+.versus-player b { color: var(--secondary); font-size: .8125rem; }
+.versus-player .bench-art { margin-block: .3125rem; }
+.versus-actions { position: sticky; bottom: 0; background: var(--card); }
+@media (max-height: 42rem) {
+  .versus-stats div { font-size: .8125rem; line-height: 1.25; }
+}
+.versus-head, .versus-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; text-align: center; }
+.versus-player { display: grid; gap: .1875rem; justify-items: center; font-family: var(--font-display); }
+.versus-player small { color: var(--primary); text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+.versus-player span { color: var(--muted); font-size: .75rem; }
+.versus-stats { display: grid; gap: .25rem; margin-block: 1rem; }
+.versus-stats div { display: grid; grid-template-columns: 1fr 7rem 1fr; text-align: center; font-size: .875rem; line-height: 1.5; }
+.versus-stats b { background: linear-gradient(to left, color-mix(in srgb,var(--stat) 35%,transparent) var(--score), #111218 var(--score)); border-radius: .25rem; }
+.versus-stats b:last-child { background-image: linear-gradient(to right, color-mix(in srgb,var(--stat) 35%,transparent) var(--score), #111218 var(--score)); }
+.board-row > .board-cycle:not(:last-child) { grid-template-columns: minmax(0,1fr); }
+/* The phone strip uses the very same position buttons as the expanded rink. */
+@media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
+  body[data-shot="team"] .arena-layout:not(:has([data-expanded])) { height: clamp(6.5rem, 15dvh, 8rem); }
+  body[data-shot="team"] .arena-layout:not(:has([data-expanded])) :is(.stadium, .stadium-stage-area, .rink-stage) { width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; }
+  body[data-shot="team"] .rink-stage:has(#roster-slots:not([data-expanded])) > :not(#roster-slots) { visibility: hidden; }
+  body[data-shot="team"] #roster-slots:not([data-expanded]) {
+    display: flex; align-items: stretch; gap: .375rem; padding: .3125rem .4375rem .5rem;
+    overflow-x: auto; overflow-y: hidden; pointer-events: auto; scrollbar-width: thin;
+    background: #282d38; border-radius: 1.125rem; scroll-snap-type: x proximity;
+  }
+  #roster-slots:not([data-expanded]) .formation-slot {
+    position: relative; inset: auto; translate: none; flex: 1 0 29%; width: auto; min-width: 0;
+    padding: .125rem; gap: 0; border-radius: .875rem; scroll-snap-align: center;
+    --art: clamp(2.5rem, 6dvh, 3.375rem); --head: 1.125rem;
+  }
+  #roster-slots:not([data-expanded]) .formation-pos { font-size: .625rem; }
+  #roster-slots:not([data-expanded]) .formation-name, #roster-slots:not([data-expanded]) .formation-super svg { display: none; }
+  #roster-slots:not([data-expanded]) .formation-super { font-size: .6875rem; padding: 0 .125rem; min-height: 1.25rem; }
+  #roster-slots:not([data-expanded]) .formation-super img { width: .875rem; height: .875rem; }
+  #roster-slots[data-expanded] .formation-slot { --art: clamp(1.875rem, 8cqw, 3rem); --head: 1rem; width: auto; min-width: 2.5rem; padding: .25rem; border-radius: .75rem; }
+  #roster-slots[data-expanded] :is(.formation-name, .formation-super) { display: none; }
+  #roster-slots[data-expanded] .formation-pos { font-size: .5625rem; }
+  #roster-slots[data-expanded][data-density] .formation-slot { --head: 0rem; --art: 6cqw; min-width: 0; }
+  #roster-slots[data-expanded][data-density] .formation-pos { display: none; }
+  .team-sheet .team-bar, #team-target, #team-tabs { margin-bottom: .5rem; gap: .375rem; }
+  .team-sheet .team-bar > button { min-height: 2.25rem; }
+  #team-expand { display: inline-flex; min-height: 1.875rem; font-size: .6875rem; padding: .125rem .375rem; }
+  .team-sheet[data-for="lobby"] .team-step { overflow-y: auto; }
+  .team-sheet[data-for="lobby"] .roster-scroll { min-height: 12rem; }
+  .team-sheet .team-step-head { gap: .375rem; margin-bottom: .5rem; min-height: 2.125rem; }
+  .team-sheet .team-heading { min-width: 0; }
+  .team-sheet .team-heading h2 { overflow: hidden; text-overflow: ellipsis; }
+  #team-size { gap: .3125rem; font-size: .75rem; }
+  #team-size button { width: 1.875rem; height: 1.875rem; }
+  #team-picker { font-size: .875rem; }
+  #team-target button { padding: .25rem .5rem; font-size: .75rem; min-height: 2.25rem; }
+  #target-action { font-size: .625rem; }
+  #target-name { font-size: 1.0625rem; }
+  #team-tabs button { min-height: 2.25rem; font-size: .8125rem; }
+  #team-bench, #roster-super-grid { gap: .5rem; }
+  .bench-art { width: 2.625rem; height: 2.625rem; }
+  .bench-pick { gap: .375rem; font-size: .875rem; }
+  .bench-pick b, .bench-pick small, #team-bench p { font-size: .75rem; }
+  .bench-row { padding: .25rem .375rem; }
+  .bench-add { min-height: 3rem; font-size: .8125rem; }
+  .super-choice { padding: .625rem; column-gap: .5rem; }
+  .super-choice strong { font-size: .875rem; }
+  .super-choice small { font-size: .75rem; }
+  .board-team-row { gap: .25rem; }
+  .board-team-row .board-team { padding: .25rem .375rem; }
+  .board-team-row:has(.board-team) .board-edit { font-size: 0; padding: .25rem; gap: 0; width: 2.25rem; }
+  .board-row > button.board-who { padding: .125rem .25rem; font-size: .6875rem; }
+  #roster-options .ubu-tile-main[data-position]:not([data-position=""])::after { font-size: .5625rem; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  body[data-shot="team"] .ball-page { display: grid; grid-template-columns: 32% 1fr; grid-template-rows: auto 1fr; max-width: none; width: 98%; }
+  body[data-shot="team"] .ball-page::before { height: 1.25rem; margin-inline: auto; }
+  body[data-shot="team"] .arena-layout { grid-column: 1; grid-row: 2; }
+  body[data-shot="team"] .arena-layout:not(:has([data-expanded])) { height: 100%; }
+  body[data-shot="team"] #roster-slots:not([data-expanded]) { flex-direction: column; overflow: hidden auto; scroll-snap-type: y proximity; }
+  #roster-slots:not([data-expanded]) .formation-slot { min-height: 5.5rem; }
+  #roster-slots:not([data-expanded]) .formation-name { display: grid; }
+  #roster-slots:not([data-expanded]) :is(.formation-name small, .formation-super img) { display: none; }
+  #roster-slots:not([data-expanded]) .formation-name strong { font-size: .75rem; }
+  body[data-shot="team"] .team-sheet { grid-area: 1 / 2 / 3 / 3; height: 100%; }
+  .team-sheet[data-step="team"] .team-step { overflow-y: auto; display: block; }
+  .team-sheet[data-step="team"] .roster-scroll { overflow: visible; }
+  .team-sheet[data-step="team"] .team-step-head, .team-sheet .team-bar, #team-target, #team-tabs { margin-bottom: .3125rem; }
+}
 /* A lone card stands over the tokens around it and stays on the rink. */
 .roster-slots[data-count="1"] .formation-slot { z-index: 2; left: clamp(3.75rem, var(--x), calc(100% - 3.75rem)); }
 /* A mixed lineup: which ubus are yours. */
@@ -3147,8 +3177,8 @@ body.touring .stadium-actions #pause { visibility: visible; }
 .t-entry[data-control="cpu"] { border-color: color-mix(in srgb, #5aa7ff, var(--border) 40%); }
 .t-entry-text { display: grid; gap: .125rem; min-width: 0; }
 .t-name { justify-self: start; max-width: 100%; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: .9375rem; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-source { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) 1.75rem; align-items: center; gap: .25rem; color: var(--muted); font-size: .8125rem; text-align: center; }
-.t-source button, .t-remove { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border: 0; border-radius: .5rem; background: var(--card); box-shadow: none; color: var(--muted); }
+.t-source { display: grid; min-width: 0; min-height: 1.875rem; padding: .125rem .5rem; grid-template-columns: minmax(0, 1fr) 1rem; align-items: center; gap: .25rem; color: var(--muted); font-size: .8125rem; text-align: center; }
+.t-remove { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border: 0; border-radius: .5rem; background: var(--card); box-shadow: none; color: var(--muted); }
 .t-source span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-source .icon, .t-remove .icon { width: .875rem; height: .875rem; }
 .t-control { min-height: 2rem; padding: 0 .625rem; border-radius: .625rem; font-family: var(--font-display); font-weight: 700; font-size: .8125rem; }

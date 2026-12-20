@@ -1412,6 +1412,7 @@
     });
     const lineupEntries = state.demo ? demoTeams[state.lastCpuSetup?.side ?? 0].slice(0, state.lastCpuSetup?.team.length ?? 3)
       : state.fieldView.entries.slice(0, leftCount);
+    updateTeamTitle(lineupEntries);
     lineupEntries.forEach((entry, i) => {
       const lineup = document.createElement('div'); lineup.className = 'home-ubu';
       const homeArch = archetypeOfModel(entry.model);
@@ -2066,7 +2067,15 @@
   // each with its ubu and equipped super. Picks fill empty positions in order; once full, a pick replaces
   // the selected position. Empty slots in Custom games can be filled with temporary match-only ubus.
   const POSITIONS = ['Back', 'Top', 'Bottom'];
-  const slotLabel = (i, count = state.draft.length) => count === 3 ? POSITIONS[i] : count === 1 ? 'Solo' : (i === 0 ? 'Back' : `Slot ${i + 1}`);
+  function slotLabel(i) {
+    let count = state.draft.length;
+    if (boardSetup()) {
+      const side = setupSideIndex(), lineup = board.lineup(side);
+      const n = lineup.findIndex(s => s.i === board.humans(side)[i]?.i);
+      if (n >= 0) { i = n; count = lineup.length; }
+    }
+    return count === 3 ? POSITIONS[i] : count === 1 ? 'Solo' : i === 0 ? 'Back' : 'Slot ' + (i + 1);
+  }
   const canDrag = matchMedia('(pointer: fine)').matches;
   const node = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
   const teamLocked = () => state.setupFor === 'lobby' && Boolean(state.lobbyView?.ready);
@@ -2076,6 +2085,7 @@
     : (customOn() ? !rulesEditor.settings()?.supers?.enabled : !ububallMatch.supersOn(ububallRules.builtIn(chosenMode())));
   const desiredTeamSize = () => {
     if (state.setupFor === 'lobby') return 3;
+    if (managing()) return state.draft.length || 3;
     if (boardSetup()) return board.humans(state.setupSide ? 1 : 0).length;
     const side = state.setupSide ? 1 : 0;
     if (customOn()) return rulesEditor.settings()?.roster?.[side ? 'right' : 'left']?.count ?? 3;
@@ -2141,28 +2151,32 @@
   function changed(slot) { changedSlot = slot; rosterSlots(); }
   function swapSlots(a, b) {
     if (a === b || teamLocked() || fixedTeam()) return;
+    checkpoint();
     [state.draft[a], state.draft[b]] = [state.draft[b], state.draft[a]]; rosterSlot = b; changed(b);
   }
   // A pick for a position: a teammate already elsewhere trades places with what is there.
   function place(entry, slot = rosterSlot) {
     if (teamLocked() || fixedTeam() || !entry) return;
+    $('roster-status').textContent = '';
     if (otherDraft()?.some(d => d?.key === entry.key)) {
       $('roster-status').textContent = `${entry.model.parts.fullName} plays for ${state.setupNames[state.setupSide ? 0 : 1]}.`;
       return;
     }
     const bench = state.setupBench[state.setupSide ? 1 : 0], onBench = bench.findIndex(d => d.key === entry.key);
     const other = state.draft.findIndex(d => d?.key === entry.key);
-    if (addingToBench) {
-      addingToBench = false;
-      if (other < 0 && onBench < 0 && teamEntries().length < 8) bench.push(entry);
-      rosterSlots();
-      return;
+    if (intent === 'add') {
+      if (other >= 0 || onBench >= 0 || state.draft.length + bench.length >= 8) return;
+      checkpoint(); bench.push(entry); changeTab('bench'); return;
     }
     if (other === slot) return;
+    checkpoint();
+    state.setupFillers[setupSideIndex()].delete(entry.key);
     if (other >= 0) [state.draft[other], state.draft[slot]] = [state.draft[slot], state.draft[other]];
     else if (onBench >= 0) {
-      if (state.draft[slot]) bench[onBench] = state.draft[slot]; else bench.splice(onBench, 1);
-      state.draft[slot] = entry;
+      const incoming = bench[onBench], outgoing = state.draft[slot];
+      if (outgoing && !state.setupFillers[setupSideIndex()].has(outgoing.key)) bench[onBench] = outgoing;
+      else bench.splice(onBench, 1);
+      state.draft[slot] = incoming;
     } else state.draft[slot] = entry;
     rosterSlot = state.draft.some(d => !d) ? nextEmpty(slot) : slot;
     changed(slot);
@@ -2170,8 +2184,12 @@
   // A click on a teammate selects its position; any other ubu goes into the selected position.
   function choose(entry) {
     const other = state.draft.findIndex(d => d?.key === entry.key);
-    if (other >= 0) { rosterSlot = other; rosterSlots(); }
-    else place(entry);
+    if (teamLocked() || fixedTeam()) return;
+    const candidate = state.draft[other] ?? benchOf().find(d => d.key === entry.key) ?? entry;
+    if (intent === 'compare') compareWith(candidate);
+    else if (intent === 'add') place(entry);
+    else if (other >= 0) selectPosition(other);
+    else if (intent !== 'move') place(entry);
   }
   function describe(key) {
     const at = state.draft.findIndex(d => d?.key === key), current = state.draft[rosterSlot];
@@ -2179,6 +2197,8 @@
     if (state.setupBench[state.setupSide ? 1 : 0].some(d => d.key === key)) return { badge: 'Bench' };
     if (otherDraft()?.some(d => d?.key === key)) return { badge: state.setupNames[state.setupSide ? 0 : 1] };
     if (teamLocked() || fixedTeam()) return { action: '' };
+    if (intent === 'add') return { action: 'Add to bench' };
+    if (intent === 'compare') return { action: 'Compare with ' + slotLabel(rosterSlot) };
     return { action: current ? `Swap in for ${current.model.parts.fullName}` : `Put in ${slotLabel(rosterSlot)}` };
   }
   function entryForKey(key) {
@@ -2186,7 +2206,7 @@
     return item?.model ? entryFor(item) : null;
   }
   function slotView(entry, i, classic, locked, fixed) {
-    const labelText = boardSetup() && board.lineup(state.setupSide ? 1 : 0).length !== state.draft.length ? (board.friendSide() === (state.setupSide ? 1 : 0) ? 'Friend' : 'You') : slotLabel(i, state.draft.length);
+    const labelText = slotLabel(i);
     const slot = node('div', { className: 'formation-slot' });
     if (state.draft.length === 3) slot.dataset.position = POSITIONS[i].toLowerCase();
     slot.classList.toggle('is-selected', i === rosterSlot);
@@ -2219,8 +2239,7 @@
       node('strong', { textContent: 'Empty' }), node('small', { textContent: i === rosterSlot ? 'Pick an ubu' : 'Select to fill' })));
     pick.setAttribute('aria-pressed', String(i === rosterSlot));
     pick.setAttribute('aria-label', `${labelText}: ${entry ? entry.model.parts.fullName : 'empty'}`);
-    // From the rules step (where the lineup stands on the ice) a position opens the team step.
-    pick.onclick = () => { rosterSlot = i; if ($('roster-dialog').dataset.step === 'mode') setupStep('team'); else rosterSlots(); };
+    pick.onclick = () => selectPosition(i);
     slot.append(pick);
     if (entry && !classic) {
       const current = resolveEquippedSuper(entry, i);
@@ -2228,34 +2247,9 @@
         node('img', { src: current.icon, alt: '' }), node('span', { textContent: current.displayName }), gameUi.icon('chevron-down'));
       button.dataset.tip = current.displayName + ': ' + current.desc + superBonus(current);
       button.setAttribute('aria-label', `Super for ${entry.model.parts.fullName}: ${current.displayName}. Change super`);
-      // The super choices drop down from this button, for this position. Selection updates in
-      // place, since rebuilding the cards would detach the button that opens the dropdown.
-      gameUi.dropdown(button, $('roster-super'), { prepare: () => {
-        if (rosterSlot !== i) {
-          rosterSlot = i;
-          [...$('roster-slots').children].forEach((card, at) => card.classList.toggle('is-selected', at === i));
-          teamHint(setupClassic()); rosterList.refreshRoles();
-        }
-        superChoices();
-      } });
+      button.onclick = () => { rosterSlot = i; changeTab('supers'); };
       slot.append(button);
     }
-    const tools = node('span', { className: 'formation-tools' });
-    if (!locked && !fixed && i !== rosterSlot && (entry || state.draft[rosterSlot])) {
-      const swap = node('button', { type: 'button', className: 'formation-tool' }, gameUi.icon('arrows-left-right'));
-      swap.setAttribute('aria-label', `Swap ${labelText} with ${slotLabel(rosterSlot)}`);
-      swap.dataset.tip = `Swap with ${slotLabel(rosterSlot)}`;
-      swap.onclick = () => swapSlots(i, rosterSlot);
-      tools.append(swap);
-    }
-    if (entry && !locked && !fixed) {
-      const clear = node('button', { type: 'button', className: 'formation-tool' }, gameUi.icon('x'));
-      clear.setAttribute('aria-label', `Remove ${entry.model.parts.fullName} from ${labelText}`);
-      clear.dataset.tip = 'Remove';
-      clear.onclick = () => { state.draft[i] = null; rosterSlot = i; changed(i); };
-      tools.append(clear);
-    }
-    slot.append(tools);
     // Desktop: drag ubus from the list onto a position, or positions onto each other.
     if (canDrag && !locked) {
       if (entry && !fixed) {
@@ -2294,20 +2288,22 @@
     const entry = state.draft[rosterSlot];
     if (!entry) return;
     const current = resolveEquippedSuper(entry, rosterSlot), ids = [...new Set(entry.model.supers.map(s => s % 8))];
-    $('roster-super-title').textContent = `Super for ${entry.model.parts.fullName} (${slotLabel(rosterSlot)})`;
-    $('roster-super-grid').style.setProperty('--cols', Math.min(ids.length, 4));
-    $('roster-super-grid').style.setProperty('--cols-narrow', Math.min(ids.length, 2));
     $('roster-super-grid').replaceChildren(...ids.map(id => {
       const choice = resolveEquippedSuper({ model: entry.model, equippedSuper: P.SUPERS[id] });
       const button = node('button', { type: 'button', className: 'super-choice' }, node('img', { src: choice.icon, alt: '' }),
         node('strong', { textContent: choice.displayName }), node('small', { textContent: choice.desc + superBonus(choice) }));
       button.setAttribute('aria-pressed', String(choice.id === current.id));
-      button.onclick = () => { $('roster-super').hidePopover(); state.draft[rosterSlot] = { ...entry, equippedSuper: choice }; changed(rosterSlot); };
+      button.disabled = teamLocked();
+      button.onclick = () => {
+        if (choice.id === current.id || teamLocked()) return;
+        checkpoint();
+        state.draft[rosterSlot] = { ...entry, equippedSuper: choice };
+        changed(rosterSlot);
+      };
       return button;
     }));
   }
-  // The board's rink: each slot's ubu stands on its kickoff spot, and tapping it changes the slot as its name does.
-  // The team step shows the full cards of the side being chosen; everyone else stays a token.
+  // Only the active player's slots are interactive on the team step.
   function boardOnIce(classic, locked, fixed) {
     const rules = chosenRules() ?? ububallRules.builtIn(chosenMode()), W = ububallMatch.physics(P, rules), f = W.rink.frame;
     const spots = ububallMatch.kickoffSpots(W, rules), onTeamStep = $('roster-dialog').dataset.step === 'team', out = [];
@@ -2323,11 +2319,12 @@
       const token = node('button', { type: 'button', className: 'board-token' }, entry?.model ? ubuRender.spriteImg(entry.model, 'board-token-art', 128) : kind === 'foe' ? node('i', { className: 'board-token-art' }) : '',
         ...(mixed ? [node('span', { textContent: name })] : []));
       token.dataset.kind = kind; token.dataset.side = String(side);
-      token.setAttribute('aria-label', owner && !mine ? name : `${name}: change this slot`);
+      token.disabled = !mine || onTeamStep;
+      token.setAttribute('aria-label', mine ? name + ': edit position' : name);
       token.style.setProperty('--x', ((sp.x - f.x) / f.w) * 100 + '%');
       token.style.setProperty('--y', ((sp.y - f.y) / f.h) * 100 + '%');
       token.style.setProperty('--r', (W.option('ubu.radius', ububallRules.UBU_RADIUS) * 200) / f.w);
-      token.onclick = () => { if (!onTeamStep) board.cycle(i); };
+      token.onclick = () => pickFor(side, place);
       out.push(token);
     });
     return out;
@@ -2341,10 +2338,10 @@
     $('roster-slots').dataset.count = String(state.draft.length);
     $('roster-slots').replaceChildren(...(boardSetup() ? boardOnIce(classic, locked, fixed) : state.draft.map((entry, i) => slotView(entry, i, classic, locked, fixed))));
     fitSlots();
-    renderTeamLineup();
     changedSlot = -1;
     sendRoomTeam();
     teamHint(classic);
+    renderEditor(classic, locked, fixed);
     rosterList.refreshRoles();
     if (fitProblems.length) {
       $('roster-status').textContent = fitProblems.map(p => p.message).join(' ');
@@ -2410,22 +2407,14 @@
   const signedIn = () => Boolean(currentOwner());
   const isOwnedEntry = entry => Boolean(entry && (ubuList.get(entry.key)?.model || (entry.ownedOwner && entry.ownedOwner === currentOwner())));
   const teamSlotsOf = team => team.length >= 1 && team.length <= 8 && team.every(isOwnedEntry) ? team.map(e => ({ serial: e.key, super: e.equippedSuper?.id ?? null })) : null;
-  // The same ubus with the same supers, in any order.
-  const sameMembers = (a, b) => Boolean(a && b) && a.length === b.length && a.every(s => b.some(t => t.serial === s.serial && t.super === s.super));
   const setupSideIndex = () => state.setupSide ? 1 : 0;
   // A side's team in order: its ubus in play, then its bench, without slots the team doesn't fill.
   const teamEntries = (side = setupSideIndex()) => [...sideDraft(side).filter(entry => entry && !state.setupFillers[side].has(entry.key)), ...state.setupBench[side]];
   const teamIndexOf = side => side === setupSideIndex() ? state.teamIndex : state.setupTeamIndex[side] ?? -1;
-  // Where a side stands against its saved team. Rearranging is not an edit: it saves by itself.
   function teamStatus(side = setupSideIndex()) {
-    const current = state.savedTeams?.teams[teamIndexOf(side)] ?? null, slots = teamSlotsOf(teamEntries(side));
-    return { current, slots, rearranged: Boolean(current) && !sameSlots(slots, current.slots) && sameMembers(slots, current.slots),
-      edited: !current || !sameMembers(slots, current.slots) };
-  }
-  function saveRearranged(side = setupSideIndex()) {
-    if (!state.savedTeams || !signedIn() || fixedTeam()) return;
-    const { rearranged, slots } = teamStatus(side), at = teamIndexOf(side);
-    if (rearranged) void persistTeams({ ...state.savedTeams, teams: state.savedTeams.teams.map((team, i) => i === at ? { ...team, slots } : team) });
+    const current = state.savedTeams?.teams[teamIndexOf(side)] ?? null;
+    const slots = teamSlotsOf(teamEntries(side));
+    return { current, slots, edited: !sameSlots(slots, current?.slots) };
   }
   // A side's slots take from the top of its team as their number changes; slots past its end keep their own ubus.
   function refitTeam(side) {
@@ -2441,66 +2430,200 @@
     }
     state.setupFillers[side] = fillers;
   }
-  // An ubu goes onto the bench with the next pick from the collection.
-  let addingToBench = false, lineupPick = -1;
-  function swapLineup(a, b) {
-    const side = setupSideIndex(), want = state.draft.length, all = [...state.draft, ...state.setupBench[side]];
-    [all[a], all[b]] = [all[b], all[a]];
-    state.draft = all.slice(0, want);
-    state.setupBench[side] = all.slice(want).filter(Boolean);
-    lineupPick = -1;
+  // A single target on the rink drives taps, drag-and-drop, comparisons and supers.
+  let teamTab = 'collection', intent = '', undoStack = [];
+  const benchOf = () => state.setupBench[setupSideIndex()];
+  const inEditor = () => $('roster-dialog').dataset.step === 'team';
+  const managing = () => state.setupFor === 'pick';
+  function resetEditor() {
+    intent = ''; undoStack = [];
+    teamTab = benchOf().length ? 'bench' : 'collection';
+    $('roster-slots').removeAttribute('data-expanded');
+    $('roster-scroll').scrollTop = 0;
+  }
+  function checkpoint() {
+    undoStack.push({ draft: [...state.draft], bench: [...benchOf()], fillers: new Set(state.setupFillers[setupSideIndex()]),
+      index: state.teamIndex, slot: rosterSlot });
+    if (undoStack.length > 32) undoStack.shift();
+    intent = '';
+  }
+  $('team-undo').onclick = () => {
+    const last = undoStack.pop();
+    if (!last || teamLocked()) return;
+    const resize = state.draft.length !== last.draft.length;
+    state.draft = last.draft;
+    state.setupBench[setupSideIndex()] = last.bench;
+    state.setupFillers[setupSideIndex()] = last.fillers;
+    state.teamIndex = last.index;
+    rosterSlot = last.slot; intent = '';
+    rosterSlots();
+    if (resize) syncSetupLineup();
+  };
+  function resizeStarters(by) {
+    checkpoint();
+    if (by < 0) {
+      const last = state.draft.pop();
+      if (last) benchOf().unshift(last);
+    } else state.draft.push(benchOf().shift() || null);
+    rosterSlot = state.draft.length - 1;
+    if (!state.draft[rosterSlot] || !benchOf().length) teamTab = 'collection';
+    rosterSlots(); syncSetupLineup();
+  }
+  $('team-less').onclick = () => resizeStarters(-1);
+  $('team-plus').onclick = () => resizeStarters(1);
+  $('team-expand').onclick = () => {
+    $('roster-slots').toggleAttribute('data-expanded');
+    rosterSlots(); fitSetupShot();
+  };
+  function selectPosition(i) {
+    if (intent === 'move' && i !== rosterSlot) { swapSlots(rosterSlot, i); return; }
+    intent = ''; rosterSlot = i;
+    if (!state.draft[i]) teamTab = 'collection';
     rosterSlots();
   }
-  // The whole team in order, in play and then on the bench. Tap two, or drag one onto another, to swap them.
-  function renderTeamLineup() {
-    const host = $('team-lineup'), side = setupSideIndex(), bench = state.setupBench[side], locked = teamLocked();
-    host.hidden = fixedTeam() || !signedIn();
-    if (host.hidden) return;
-    const tile = (entry, at) => {
-      const filler = entry && state.setupFillers[side].has(entry.key);
-      const button = node('button', { type: 'button', className: 'team-tile', disabled: locked || !entry || filler, onclick: () => {
-        if (lineupPick < 0) { lineupPick = at; renderTeamLineup(); } else if (lineupPick === at) { lineupPick = -1; renderTeamLineup(); } else swapLineup(lineupPick, at);
-      } }, node('small', { textContent: String(at + 1) }), entry?.model ? ubuRender.spriteImg(entry.model, 'team-tile-art', 128) : node('span', { className: 'team-tile-art' }));
-      button.setAttribute('aria-label', `${at + 1}: ${entry?.model.parts.fullName ?? 'empty'}`);
-      button.setAttribute('aria-pressed', String(lineupPick === at));
-      if (filler) button.dataset.filler = '';
-      if (canDrag && entry && !filler && !locked) {
-        button.draggable = true;
-        button.addEventListener('dragstart', event => { event.dataTransfer.setData('application/x-ubu-lineup', String(at)); event.dataTransfer.effectAllowed = 'move'; });
-        button.addEventListener('dragover', event => { if (event.dataTransfer.types.includes('application/x-ubu-lineup')) event.preventDefault(); });
-        button.addEventListener('drop', event => { event.preventDefault(); const from = Number(event.dataTransfer.getData('application/x-ubu-lineup')); if (from !== at) swapLineup(from, at); });
-      }
-      return button;
-    };
-    const benched = bench.map((entry, n) => {
-      const remove = node('button', { type: 'button', className: 'team-tile-remove', disabled: locked, onclick: () => { bench.splice(n, 1); lineupPick = -1; rosterSlots(); } }, gameUi.icon('x'));
-      remove.setAttribute('aria-label', `Remove ${entry.model.parts.fullName} from the team`);
-      return node('span', { className: 'team-tile-wrap' }, tile(entry, state.draft.length + n), remove);
-    });
-    const add = node('button', { type: 'button', className: 'team-tile team-tile-add', disabled: locked, onclick: () => { addingToBench = !addingToBench; renderTeamLineup(); } }, gameUi.icon('plus'));
-    add.setAttribute('aria-label', 'Add an ubu to the bench');
-    add.setAttribute('aria-pressed', String(addingToBench));
-    const room = teamEntries(side).length < 8;
-    if (!room) addingToBench = false;
-    host.replaceChildren(
-      node('div', { className: 'team-lineup-group' }, node('h4', { textContent: 'In play' }), node('div', { className: 'team-lineup-row' }, ...state.draft.map(tile))),
-      node('div', { className: 'team-lineup-group' }, node('h4', { textContent: addingToBench ? 'Pick an ubu for the bench' : 'Bench' }), node('div', { className: 'team-lineup-row' }, ...benched, ...(room ? [add] : []))));
+  function changeTab(tab, action = '') {
+    teamTab = tab; intent = action;
+    $('roster-scroll').scrollTop = 0;
+    rosterSlots();
   }
-  // The board's team picker for a side: the team's name, opening the saved teams.
-  function teamPicker(side) {
-    if (fixedTeam() || !state.savedTeams) return null;
-    const { current, edited } = teamStatus(side), teams = state.savedTeams.teams;
-    const label = current ? current.name + (edited ? ' (edited)' : '') : teams.length ? 'Unsaved team' : 'No saved teams yet';
-    const button = node('button', { type: 'button', className: 'board-team', disabled: !teams.length }, node('span', { textContent: label }), gameUi.icon('chevron-down'));
-    button.setAttribute('aria-label', `${side ? 'Amethyst' : 'Saffron'} team: ${label}`);
-    gameUi.dropdown(button, $('board-menu'), { prepare: () => {
-      $('board-menu').replaceChildren(...teams.map((team, i) => node('button', { type: 'button', className: team === current ? 'is-on' : '', onclick: () => {
-        $('board-menu').hidePopover();
-        if (side !== setupSideIndex()) swapSetupSide(side);
-        void useSavedTeam(i);
-      } }, node('span', { textContent: team.name }), node('small', { textContent: String(team.slots.length) }), ...(team === current ? [gameUi.icon('check')] : []))));
+  for (const tab of ['bench', 'collection', 'supers']) $('tab-' + tab).onclick = () => changeTab(tab);
+  $('team-move').onclick = () => { intent = intent === 'move' ? '' : 'move'; rosterSlots(); };
+  $('team-compare').onclick = () => changeTab(teamTab, intent === 'compare' ? '' : 'compare');
+
+  function compareWith(candidate) {
+    const current = state.draft[rosterSlot], dialog = $('team-versus');
+    if (!current || current.key === candidate.key) return;
+    const heading = (entry, label) => node('div', { className: 'versus-player' },
+      node('small', { textContent: label }), ubuRender.spriteImg(entry.model, 'bench-art', 128),
+      node('strong', { textContent: entry.model.parts.fullName }), node('span', { textContent: archetypeOfModel(entry.model) }),
+      node('b', { textContent: resolveEquippedSuper(entry, rosterSlot).displayName }));
+    const stats = node('div', { className: 'versus-stats' });
+    const row = (label, a, b, color) => {
+      const line = node('div', {}, node('b', { textContent: a }), node('span', { textContent: label }), node('b', { textContent: b }));
+      line.style.setProperty('--stat', color);
+      for (const [value, el] of [[a, line.firstChild], [b, line.lastChild]]) {
+        el.style.setProperty('--score', value * 100 / 255 + '%');
+      }
+      stats.append(line);
+    };
+    for (const [, color, keys] of ubuList.STAT_GROUPS) for (const key of keys) {
+      row(ubuList.METRICS[key].label, current.model.stats[key], candidate.model.stats[key], color);
+    }
+    const swap = state.draft.includes(candidate) || benchOf().includes(candidate);
+    dialog.replaceChildren(node('div', { className: 'versus-head' }, heading(current, slotLabel(rosterSlot)), heading(candidate, 'Challenger')), stats,
+      node('div', { className: 'versus-actions' },
+        node('button', { type: 'button', textContent: 'Back', onclick: () => dialog.close() }),
+        node('button', { type: 'button', className: 'primary', textContent: (swap ? 'Swap with ' : 'Replace ') + slotLabel(rosterSlot),
+          onclick: () => { dialog.close(); place(candidate); } })));
+    dialog.showModal();
+  }
+  function renderBench(current) {
+    const bench = benchOf(), host = $('team-bench');
+    const reorder = (a, b) => {
+      if (a === b || !bench[a] || !bench[b] || teamLocked()) return;
+      checkpoint();
+      [bench[a], bench[b]] = [bench[b], bench[a]];
+      rosterSlots();
+    };
+    host.replaceChildren(...bench.map((entry, n) => {
+      const name = entry.model.parts.fullName, power = resolveEquippedSuper(entry, n);
+      const button = node('button', { type: 'button', className: 'bench-pick', onclick: () => choose(entry) },
+        ubuRender.spriteImg(entry.model, 'bench-art', 128),
+        node('span', {}, node('strong', { textContent: name }), node('small', {}, node('img', { src: power.icon, alt: '' }), power.displayName)),
+        node('b', { textContent: intent === 'compare' ? 'Compare' : current ? 'Swap in' : 'Put in' }));
+      const row = node('div', { className: 'bench-row' }, button);
+      const action = (label, icon, onclick, disabled = false) => row.append(node('button', {
+        type: 'button', ariaLabel: label + ' ' + name, title: label, disabled, onclick
+      }, gameUi.icon(icon)));
+      if (bench.length > 1) action('Move up', 'chevron-down', () => reorder(n, n - 1), !n);
+      action('Remove', 'x', () => { checkpoint(); bench.splice(n, 1); rosterSlots(); });
+      if (canDrag) {
+        button.draggable = true;
+        button.ondragstart = e => {
+          e.dataTransfer.setData('application/x-ubu-key', entry.key);
+          e.dataTransfer.setData('application/x-ubu-bench', String(n));
+        };
+        row.ondragover = e => { if (e.dataTransfer.types.includes('application/x-ubu-bench')) e.preventDefault(); };
+        row.ondrop = e => { e.preventDefault(); reorder(Number(e.dataTransfer.getData('application/x-ubu-bench')), n); };
+      }
+      return row;
+    }));
+    if (state.draft.length + bench.length < 8) host.append(node('button', {
+      type: 'button', className: 'bench-add', onclick: () => changeTab('collection', 'add')
+    }, gameUi.icon('plus'), 'Add to bench'));
+    host.append(node('p', { textContent: bench.length && current ? 'After a swap, ' + current.model.parts.fullName + ' goes to the bench.' :
+      !bench.length && state.draft.length === 8 ? 'All eight positions are on the ice.' : 'Keep up to eight ubus across your starters and bench.' }));
+  }
+  function renderEditor(classic, locked, fixed) {
+    if (!inEditor()) return;
+    const current = state.draft[rosterSlot], label = slotLabel(rosterSlot), count = state.draft.length;
+    if (fixed) teamTab = 'supers';
+    else if (teamTab === 'supers' && (classic || !current)) teamTab = 'collection';
+    const supers = teamTab === 'supers', adding = intent === 'add', moving = intent === 'move', comparing = intent === 'compare';
+    $('team-size').hidden = !managing() || fixed;
+    $('team-less').disabled = count <= 1; $('team-plus').disabled = count >= 8;
+    $('team-count').textContent = count + (count === 1 ? ' starter' : ' starters');
+    $('team-expand').hidden = count < 2;
+    $('team-expand').textContent = $('roster-slots').hasAttribute('data-expanded') ? 'Collapse' : 'Formation';
+    $('team-target').hidden = locked || (fixed && classic);
+    $('target-action').textContent = adding ? 'Add to bench' : moving ? 'Move ' + label + ' · Pick a position' :
+      comparing ? 'Compare with ' + label : supers ? 'Super for ' + label : (current ? 'Replace ' : 'Fill ') + label;
+    $('target-name').textContent = adding ? 'Pick an unused ubu' : current?.model.parts.fullName || 'Pick an ubu';
+    $('team-move').hidden = fixed || count < 2 || !current || comparing || adding;
+    $('team-move').setAttribute('aria-pressed', String(moving));
+    $('team-move').lastChild.textContent = moving ? 'Cancel' : 'Move';
+    $('team-compare').hidden = fixed || supers || !current || moving || adding || (teamTab === 'bench' && !benchOf().length);
+    $('team-compare').setAttribute('aria-pressed', String(comparing));
+    $('team-compare').textContent = comparing ? 'Cancel' : 'Compare';
+    $('team-tabs').hidden = fixed || locked;
+    $('tab-bench').textContent = 'Bench ' + benchOf().length;
+    $('tab-supers').hidden = classic;
+    $('tab-supers').disabled = !current;
+    for (const tab of ['bench', 'collection', 'supers']) $('tab-' + tab).setAttribute('aria-pressed', String(tab === teamTab));
+    $('roster-scroll').hidden = locked || (fixed && classic);
+    $('roster-yours').hidden = teamTab !== 'collection';
+    $('team-bench').hidden = teamTab !== 'bench';
+    $('roster-super-grid').hidden = !supers;
+    if (supers && current && !classic) superChoices();
+    if (teamTab === 'bench') renderBench(current);
+    if (!fixed && !locked) {
+      $('roster-hint').textContent = intent === 'move' ? 'Choose another starter on the rink to swap positions.' :
+        intent === 'add' ? 'Choose an ubu outside your team. Tap Bench to cancel.' :
+        state.setupFillers[setupSideIndex()].has(current?.key) ? 'This extra starter is for this match only.' : '';
+    }
+    const slots = $('roster-slots'), selected = slots.querySelector('.is-selected');
+    if (selected && slots.scrollHeight > slots.clientHeight && getComputedStyle(slots).overflowY === 'auto') {
+      slots.scrollTop = selected.offsetTop + (selected.offsetHeight - slots.clientHeight) / 2;
+    }
+    if (selected && slots.scrollWidth > slots.clientWidth && getComputedStyle(slots).overflowX === 'auto') {
+      slots.scrollLeft = selected.offsetLeft + (selected.offsetWidth - slots.clientWidth) / 2;
+    }
+  }
+
+  function teamMenu(trigger, menu, choices, selected, onPick) {
+    gameUi.dropdown(trigger, menu, { prepare: () => {
+      menu.replaceChildren(...choices().map(({ label, team, note }, i) => {
+        const active = selected() === i;
+        return node('button', { type: 'button', className: active ? 'is-on' : '', onclick: () => { menu.hidePopover(); onPick(i); } },
+          node('span', { className: 'team-faces' }, ...team.filter(e => e?.model).slice(0, 3).map(e => ubuRender.spriteImg(e.model, 'team-face', 64))),
+          node('span', { textContent: label }), node('small', { textContent: note ?? String(team.length) }), ...(active ? [gameUi.icon('check')] : []));
+      }));
     } });
-    return button;
+  }
+  const savedChoices = () => state.savedTeams.teams.map(t => ({ label: t.name, team: restoreTeam(t.slots).team }));
+  function teamPicker(side) {
+    const { current, edited } = teamStatus(side);
+    const edit = node('button', { type: 'button', className: 'board-edit', ariaLabel: 'Edit team', onclick: () => pickFor(side, 0) }, gameUi.icon('edit'), 'Edit team');
+    const row = node('div', { className: 'board-team-row' }, edit);
+    if (fixedTeam() || !state.savedTeams?.teams.length) return row;
+    const button = node('button', { type: 'button', className: 'board-team' },
+      node('span', { textContent: current ? current.name + (edited ? ' *' : '') : 'Choose team' }), gameUi.icon('chevron-down'));
+    row.prepend(button);
+    teamMenu(button, $('board-menu'), savedChoices, () => teamIndexOf(side), async i => {
+      if (side !== setupSideIndex()) swapSetupSide(side);
+      await useSavedTeam(i);
+    });
+    return row;
   }
   // A side whose ubus begin a saved team is playing that team; the rest of it is on the bench.
   function matchSavedTeams() {
@@ -2508,7 +2631,8 @@
     for (const side of [0, 1]) {
       if (teamIndexOf(side) >= 0) continue;
       const draft = sideDraft(side);
-      const at = state.savedTeams.teams.findIndex(team => {
+      const active = activeIndex(draft);
+      const at = active >= 0 ? active : state.savedTeams.teams.findIndex(team => {
         const n = Math.min(team.slots.length, draft.length);
         return n > 0 && sameSlots(teamSlotsOf(draft.slice(0, n)), team.slots.slice(0, n));
       });
@@ -2548,7 +2672,10 @@
     state.savedTeams = next;
     updateTeamBar();
     return teamSaves = teamSaves.then(() => ubuList.saveTeams(next)).then(saved => {
-      if (state.savedTeams === next) state.savedTeams = saved;
+      if (state.savedTeams === next) {
+        state.savedTeams = saved;
+        if (state.demo) updateTeamTitle();
+      }
       $('roster-status').textContent = '';
       return true;
     }, error => {
@@ -2559,14 +2686,17 @@
   }
   async function useSavedTeam(index) {
     if (!state.savedTeams?.teams[index] || teamLocked()) return;
-    saveRearranged();
+    if (inEditor() && !await allowDiscard()) return;
     try { await ubuList.load(); } catch (error) { $('roster-status').textContent = error.message; return; }
+    if (!state.savedTeams?.teams[index] || teamLocked() || !sheetOpen()) return;
     const { team, missing } = restoreTeam(state.savedTeams.teams[index].slots);
     // An ubu already playing for the other side stays there, and this side's slot keeps what it had.
     const taken = new Set((otherDraft() || []).map(d => d?.key)), clash = team.filter(entry => entry && taken.has(entry.key));
     const members = team.filter(entry => entry && !taken.has(entry.key)), side = setupSideIndex();
     // In a room the team decides how many ubus the player brings, as far as their side has room.
-    const want = board.inRoom() ? Math.max(1, Math.min(members.length, board.roomSpace())) : desiredTeamSize();
+    let want = desiredTeamSize();
+    if (board.inRoom()) want = Math.max(1, Math.min(members.length, board.roomSpace()));
+    else if (managing()) want = Math.max(1, Math.min(members.length, want));
     if (board.inRoom()) board.setMine(want);
     const kept = state.draft.filter(entry => entry && !members.some(m => m.key === entry.key));
     state.draft = members.slice(0, want);
@@ -2578,9 +2708,10 @@
       state.draft.push(entry);
     }
     state.setupFillers[side] = fillers;
-    state.teamIndex = index; rosterSlot = Math.max(0, state.draft.findIndex(d => !d)); lineupPick = -1; addingToBench = false;
+    state.teamIndex = index; rosterSlot = Math.max(0, state.draft.findIndex(d => !d)); resetEditor();
     rosterSlots();
     if (boardSetup()) board.render();
+    if (managing()) syncSetupLineup();
     const other = state.setupNames[state.setupSide ? 0 : 1];
     $('roster-status').textContent = [
       missing.length ? `${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} no longer in your collection.` : '',
@@ -2592,63 +2723,156 @@
     const slots = teamSlotsOf(state.draft);
     if (state.savedTeams && slots && !sameSlots(slots, state.savedTeams.last)) void persistTeams({ ...state.savedTeams, last: slots });
   }
+  let applying = false, oneGame = null;
+  function activeIndex(draft) {
+    const slots = teamSlotsOf(draft);
+    if (!slots || !state.savedTeams) return -1;
+    const matches = t => sameSlots(slots, t.slots.slice(0, slots.length));
+    const preferred = state.lastCpuSetup?.teamName;
+    const at = state.savedTeams.teams.findIndex(t => t.name === preferred && matches(t));
+    return at >= 0 ? at : state.savedTeams.teams.findIndex(matches);
+  }
+  function matchActiveTeam() {
+    state.teamIndex = activeIndex(state.draft);
+    const saved = state.savedTeams?.teams[state.teamIndex];
+    if (saved) state.setupBench[setupSideIndex()] = restoreTeam(saved.slots.slice(state.draft.length)).team.filter(Boolean);
+    resetEditor();
+  }
   function updateTeamBar() {
-    // Hot-seat shows the bar for Random team even without saved teams.
     const saved = Boolean(state.savedTeams) && !fixedTeam();
-    const show = saved || hotseatSetup();
-    $('team-bar').hidden = !show;
+    $('team-bar').hidden = !saved && !hotseatSetup();
     $('team-bar').toggleAttribute('data-saved', saved);
-    if (!saved) return;
-    const locked = teamLocked(), { current, slots, edited } = teamStatus(), count = state.savedTeams.teams.length;
-    const select = $('team-select');
-    select.replaceChildren(...(edited ? [new Option(current ? current.name + ' (edited)' : count ? 'Unsaved team' : 'No saved teams yet', 'current')] : []),
-      ...state.savedTeams.teams.map((team, i) => new Option(team.name, String(i))));
-    select.value = edited ? 'current' : String(state.teamIndex); teamSelectUi.sync();
-    select.disabled = locked || !count;
-    $('team-prev').disabled = $('team-next').disabled = locked || !count || (count === 1 && !edited);
+    $('team-once').hidden = $('team-keep').hidden = true;
+    if (!saved || !inEditor()) return;
+    const locked = teamLocked() || applying, { current, slots, edited } = teamStatus(), count = state.savedTeams.teams.length;
+    const ready = Boolean(slots) && state.draft.every(Boolean);
+    const canSave = ready && (current || count < 30);
+    const name = current?.name || (undoStack.length ? 'New team' : 'Unsaved team');
+    $('team-picker').replaceChildren(node('span', { textContent: name + (current && edited ? ' · Edited' : '') }), gameUi.icon('chevron-down'));
+    $('team-picker').disabled = locked || !count;
+    $('team-undo').disabled = locked || !undoStack.length;
+    $('team-more').disabled = locked;
     $('team-save').textContent = current ? 'Save changes' : 'Save team';
-    $('team-save').disabled = locked || !slots || !edited || (!current && count >= 30);
-    $('team-save').title = slots ? '' : 'Fill every position with your own ubus to save the team';
-    $('team-save-new').disabled = locked || !slots || count >= 30;
-    $('team-rename').disabled = $('team-delete').disabled = locked || !current;
+    $('team-save').disabled = !canSave || !edited;
+    $('team-save-new').textContent = current && !edited ? 'Duplicate' : 'Save as new team';
+    $('team-save-new').disabled = !ready || count >= 30;
+    $('team-new').disabled = count >= 30;
+    $('team-new').hidden = $('team-clear').hidden = board.inRoom();
+    $('team-clear').disabled = !state.draft[rosterSlot];
+    $('team-clear').textContent = 'Clear ' + slotLabel(rosterSlot);
+    $('team-rename').disabled = $('team-delete').disabled = !current;
+    if (managing()) {
+      $('start-match').textContent = edited ? 'Save & use' : 'Use team';
+      $('start-match').disabled = locked || !canSave;
+      $('team-once').hidden = false;
+      $('team-once').disabled = locked || !teamSlotsOf(state.draft);
+    } else {
+      $('team-keep').hidden = locked || !edited;
+      $('team-keep').disabled = !canSave;
+      $('team-keep').textContent = current ? 'Save changes' : 'Save team';
+    }
   }
-  // Names come from a game dialog: a new team, or a new name for the current one.
-  async function nameTeam(mode) {
+  async function allowDiscard() {
+    if (applying) return false;
+    if (!sheetOpen() || fixedTeam() || !undoStack.length || !teamStatus().edited) return true;
+    return gameUi.confirm({ title: 'Discard team changes?', message: 'Your saved teams will stay as they were.', confirmLabel: 'Discard', danger: true });
+  }
+  async function saveTeam(mode, use = false) {
+    const { current, slots } = teamStatus();
+    const rename = mode === 'rename', create = mode === 'new' || !current;
+    if (!state.savedTeams || (!rename && !slots) || applying || teamLocked()) return false;
+    if ($('team-menu').matches(':popover-open')) $('team-menu').hidePopover();
+    const owner = currentOwner();
+    let name = current?.name;
+    if (rename || create) {
+      const typed = await gameUi.ask({ title: rename ? 'Rename team' : 'Save team', confirmLabel: 'Save',
+        input: { label: 'Team name', maxLength: 40, value: rename ? name : 'Team ' + (state.savedTeams.teams.length + 1) } });
+      name = typed?.trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (!name || owner !== currentOwner() || !sheetOpen()) return false;
+    }
+    const teams = [...state.savedTeams.teams], index = create ? teams.length : state.teamIndex;
+    teams[index] = { name, slots: rename ? current.slots : slots };
+    applying = true;
+    $('roster-dialog').inert = $('roster-slots').inert = true;
+    try {
+      const last = use ? teamSlotsOf(state.draft) : state.savedTeams.last;
+      if (!await persistTeams({ teams, last }) || owner !== currentOwner()) return false;
+      state.teamIndex = index;
+      if (!rename) undoStack = [];
+      return true;
+    } finally {
+      applying = false;
+      $('roster-dialog').inert = $('roster-slots').inert = false;
+      updateTeamBar();
+    }
+  }
+  teamMenu($('team-picker'), $('team-choices'), savedChoices, () => state.teamIndex, useSavedTeam);
+  $('team-clear').onclick = () => {
     $('team-menu').hidePopover();
-    const renaming = mode === 'rename';
-    const typed = await gameUi.ask({ title: renaming ? 'Rename team' : 'Save team', confirmLabel: 'Save',
-      input: { label: 'Team name', maxLength: 40, value: renaming ? state.savedTeams.teams[state.teamIndex].name : `Team ${state.savedTeams.teams.length + 1}` } });
-    const name = typed?.trim().replace(/\s+/g, ' ').slice(0, 40), slots = teamSlotsOf(teamEntries());
-    if (!name || (!renaming && !slots)) return;
-    const teams = renaming ? state.savedTeams.teams.map((team, i) => i === state.teamIndex ? { ...team, name } : team) : [...state.savedTeams.teams, { name, slots }];
-    if (await persistTeams({ ...state.savedTeams, teams }) && !renaming) { state.teamIndex = state.savedTeams.teams.length - 1; state.setupFillers[setupSideIndex()] = new Set(); updateTeamBar(); rosterSlots(); }
-  }
-  $('team-select').onchange = () => { if ($('team-select').value !== 'current') void useSavedTeam(Number($('team-select').value)); };
-  const stepTeam = step => { const n = state.savedTeams?.teams.length; if (n) void useSavedTeam(state.teamIndex < 0 ? (step > 0 ? 0 : n - 1) : (state.teamIndex + step + n) % n); };
-  $('team-prev').onclick = () => stepTeam(-1);
-  $('team-next').onclick = () => stepTeam(1);
-  $('team-save').onclick = async () => {
-    const slots = teamSlotsOf(teamEntries());
-    if (!slots) return;
-    if (state.teamIndex < 0) { void nameTeam('new'); return; }
-    await persistTeams({ ...state.savedTeams, teams: state.savedTeams.teams.map((team, i) => i === state.teamIndex ? { ...team, slots } : team) });
-    state.setupFillers[setupSideIndex()] = new Set();
-    rosterSlots();
+    checkpoint();
+    state.draft[rosterSlot] = null;
+    changeTab('collection');
   };
-  $('team-save-new').onclick = () => nameTeam('new');
-  $('team-rename').onclick = () => nameTeam('rename');
+  $('team-new').onclick = async () => {
+    $('team-menu').hidePopover();
+    if (!await allowDiscard()) return;
+    state.teamIndex = -1; rosterSlot = 0;
+    state.draft = Array(state.draft.length).fill(null);
+    state.setupBench[setupSideIndex()] = [];
+    state.setupFillers[setupSideIndex()].clear();
+    resetEditor(); rosterSlots();
+  };
+  $('team-keep').onclick = $('team-save').onclick = () => saveTeam('save');
+  $('team-save-new').onclick = () => saveTeam('new');
+  $('team-rename').onclick = () => saveTeam('rename');
   $('team-delete').onclick = async () => {
     $('team-menu').hidePopover();
     const team = state.savedTeams?.teams[state.teamIndex];
-    if (!team || !await gameUi.confirm({ title: 'Delete team?', message: `“${team.name}” will be removed from your saved teams. Your ubus stay in your collection.`,
+    if (!team || !await gameUi.confirm({ title: 'Delete team?', message: '“' + team.name + '” will be removed from your saved teams. Your ubus stay in your collection.',
       confirmLabel: 'Delete', danger: true })) return;
-    if (await persistTeams({ ...state.savedTeams, teams: state.savedTeams.teams.filter((_, i) => i !== state.teamIndex) })) state.teamIndex = -1;
+    const at = state.teamIndex;
+    if (await persistTeams({ ...state.savedTeams, teams: state.savedTeams.teams.filter((_, i) => i !== at) })) {
+      state.teamIndex = -1;
+      state.setupTeamIndex = state.setupTeamIndex.map(i => i === at ? -1 : i > at ? i - 1 : i);
+      undoStack = [];
+    }
     updateTeamBar();
   };
   gameUi.dropdown($('team-more'), $('team-menu'), { align: 'end' });
-  // Closing the super choices brings the cards' tools in line with the selected position.
-  $('roster-super').addEventListener('toggle', event => { if (event.newState === 'closed' && sheetOpen()) rosterSlots(); });
-  const teamSelectUi = gameUi.select($('team-select'));
+
+  function quickSetup(team, previous) {
+    const mode = previous?.mode ?? 'standard', level = previous?.level ?? 'easy';
+    const rules = previous?.team.length === team.length ? previous.rules : sizedTeamRules(mode, team.length);
+    return { mode, level, rules, side: previous?.side ?? 0, team: team.map(savedEntry) };
+  }
+  function setQuickSetup(setup) {
+    state.lastCpuSetup = setup;
+    try { localStorage.setItem(quickPlayKey, JSON.stringify(setup)); } catch {}
+  }
+  async function activateTeam(once) {
+    if (!teamSlotsOf(state.draft) || applying) return;
+    if (!once && !await saveTeam('save', true)) return;
+    const team = [...state.draft], setup = quickSetup(team, state.lastCpuSetup);
+    // Returning home can synchronously resume the demo. Keep its old rules and pool together until then.
+    undoStack = [];
+    closeSheet();
+    if (once) {
+      oneGame ||= { previous: state.lastCpuSetup, roster: [...state.roster] };
+      state.lastCpuSetup = setup;
+    } else {
+      oneGame = null;
+      setQuickSetup({ ...setup, teamName: teamStatus().current?.name });
+    }
+    if (state.demo) newDemoGame(team);
+    else if (!matchInProgress()) newMatch(false, team, { standby: true, rules: setup.rules });
+    updateHome();
+  }
+  $('team-once').onclick = () => activateTeam(true);
+  function updateTeamTitle(entries = state.roster) {
+    if (!$('home-pack').hidden) return;
+    const team = state.savedTeams?.teams[activeIndex(entries)];
+    $('home-title').textContent = oneGame ? 'Next game' : team?.name ?? 'Your team';
+  }
   // Signed-in players start with the team they played last, else their top three favorites.
   async function accountTeam() {
     const [teamsDoc] = await Promise.all([loadTeams(), ubuList.load()]);
@@ -2671,10 +2895,14 @@
   }
   async function adoptAccountTeam() {
     if (!signedIn() || state.online?.active || !onGuestTeam()) return;
-    const entries = threeOf(await accountTeam());
+    const entries = await accountTeam();
     if (!entries || state.online?.active || !onGuestTeam()) return;
     state.draft = entries;
-    if (state.demo) newDemoGame(entries); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
+    if (state.demo) {
+      const preferred = state.lastCpuSetup?.teamName;
+      state.lastCpuSetup = { ...quickSetup(entries, state.lastCpuSetup), teamName: preferred };
+      newDemoGame(entries);
+    } else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
     updateHome();
   }
   // A signed-in player always fields their own ubus. Nothing starts until they have them.
@@ -2688,7 +2916,14 @@
   }
   window.addEventListener('ubu:session', async event => {
     cancelQuickPlay();
+    if (oneGame) state.lastCpuSetup = oneGame.previous;
+    oneGame = null; resetEditor();
     state.savedTeams = null; state.teamIndex = -1; updateTeamBar(); updateHome();
+    if (!event.detail?.owner) {
+      state.setupBench = [[], []];
+      state.setupTeamIndex = [-1, -1];
+      if (managing() && sheetOpen()) closeSheet();
+    }
     if (event.detail?.owner) try { await adoptAccountTeam(); } catch {}
     if (sheetOpen()) {
       // Signing out takes away owned ubus; a team of guest or random ubus stays as it is.
@@ -2707,7 +2942,7 @@
     const signup = Boolean(window.ubuStarter.status?.signup);
     $('home-pack').hidden = !signup;
     $('home-lineup').hidden = $('new-match').hidden = signup;
-    $('home-title').textContent = signup ? 'Your Bonus Pack' : 'Your team';
+    if (signup) $('home-title').textContent = 'Your Bonus Pack'; else updateTeamTitle();
     if (signup) void window.loadMintScripts();
     const adopted = !signup && signedIn() ? ubuList.load({ refresh: true }).then(adoptAccountTeam).catch(() => {}) : null;
     if (window.ubuStarter.known) void Promise.resolve(adopted).then(() => $('home-pack').parentElement.classList.add('settled'));
@@ -2963,7 +3198,7 @@
   function targetRinkFor(nextShot) {
     if (nextShot === 'mint') return ububallPresentation.STANDARD_SHOWN;
     if (nextShot === 'rules' || nextShot === 'team') {
-      if (state.setupFor === 'cpu') {
+      if (state.setupFor === 'cpu' || managing()) {
         const r = chosenRules();
         if (r) return ububallMatch.physics(P, r).rink;
         if (customOn()) {
@@ -3026,7 +3261,7 @@
   }
   // The team being chosen moves to the other side, keeping both sides' picks.
   function swapSetupSide(side) {
-    saveRearranged();
+    resetEditor();
     state.setupDrafts[state.setupSide ? 1 : 0] = state.draft;
     state.setupTeamIndex[state.setupSide ? 1 : 0] = state.teamIndex;
     state.teamIndex = state.setupTeamIndex[side] ?? -1;
@@ -3038,7 +3273,7 @@
   function pickFor(side, place) {
     if (side !== (state.setupSide ? 1 : 0)) swapSetupSide(side);
     syncBoardDrafts();
-    rosterSlot = place;
+    rosterSlot = place; resetEditor();
     $('roster-slots').replaceChildren();
     setupStep('team');
     updateTeamBar();
@@ -3113,7 +3348,7 @@
     levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
     teamSize: () => tournamentRules() ? ububallMatch.rosterLayout(tournamentRules()).counts[0] : 3,
     rules: tournamentRules,
-    sources: tournamentSources,
+    sources: tournamentSources, teamMenu,
     custom: () => customOn(),
     // The Team size stepper: every side of the board takes that size, so the rink and goal target follow it.
     teamSizeChanged(n) { board.fixCount(n); syncSetupLineup(); },
@@ -3278,7 +3513,9 @@
     onChange: () => { if (customOn()) syncSetupLineup(); }
   });
   // The rules New match would play, or null while custom rules have problems.
+  const sizedTeamRules = (mode, n) => ububallRules.sized(mode, { left: n, right: n });
   const chosenRules = () => {
+    if (managing()) return sizedTeamRules(chosenMode(), desiredTeamSize());
     if (state.setupFor !== 'cpu') return ububallRules.builtIn(chosenMode());
     if (!customOn()) return board.rules(chosenMode());
     const rules = rulesEditor.rules();
@@ -3365,6 +3602,7 @@
     setupStep('team');
   };
   $('team-random').onclick = () => {
+    checkpoint();
     const count = desiredTeamSize();
     state.draft = starterEntries(`random${state.setupSide}x${Date.now().toString(36)}`, 'Guest ubu', count);
     state.setupBench[state.setupSide ? 1 : 0] = [];
@@ -3447,7 +3685,7 @@
     state.setupBench = [[], []];
     state.setupFillers = [new Set(), new Set()];
     if (purpose === 'cpu') state.teamIndex = -1;
-    addingToBench = false; lineupPick = -1;
+    resetEditor();
     state.setupNames = ['Saffron', 'Amethyst'];
     state.setupSide = purpose === 'cpu' && state.setupKind === 'cpu' ? board.homeSide() : 0;
     for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(mode, rule);
@@ -3472,6 +3710,7 @@
     if (purpose === 'rules') rulesGameNumber = state.online.state.gameNumber;
     if (purpose === 'cpu') syncBallisticOption();
     state.draft = (purpose === 'cpu' ? team.filter(Boolean) : team).map(selectedArtwork); rosterSlot = 0; $('roster-status').textContent = '';
+    if (purpose === 'pick') matchActiveTeam();
     if (state.setupKind === 'hotseat') loadHotseatSetup();
     if (purpose === 'cpu') {
       if (customToggle.checked) board.fitCounts(ububallMatch.rosterLayout(rules).counts);
@@ -3558,6 +3797,8 @@
       if (!roomBusy && key !== lastServerKey) {
         state.draft = roomDraft(view);
         state.setupBench[side] = [];
+        state.setupFillers[side].clear();
+        matchActiveTeam();
         roomKeyFromServer(key);
       }
       board.setRoom(view, Math.max(1, state.draft.length));
@@ -3715,7 +3956,7 @@
     if (gen !== state.lobbyGeneration || state.setupFor !== 'lobby') return;
     state.lobbyView = view;
     // Owned-ubu matches take only the player's collection.
-    $('roster-scroll').hidden = Boolean(view.guestTeam);
+    if (entering || teamChanged) matchActiveTeam();
     if (!view.guestTeam) void loadCollection();
     $('lobby-note').textContent = view.note;
     const players = $('lobby-players'), { avatars, names, occupied, seat } = view.state;
@@ -3738,7 +3979,18 @@
     if (entering || open) openSheet();
   }
   // In Discord, Ready to play fields the chosen team, so choosing one starts nothing.
-  $('new-match').onclick = async () => { if (await ownTeamReady()) openSetup('team', inDiscord ? 'pick' : 'cpu'); };
+  $('new-match').onclick = async () => {
+    if (!await ownTeamReady()) return;
+    if (!signedIn()) { openSetup('team', 'pick', 'standard', 'easy', onGuestTeam() ? state.roster : guestTeam); return; }
+    try {
+      const account = await accountTeam();
+      if (!signedIn() || state.online?.active || sheetOpen()) return;
+      const team = state.lastCpuSetup?.team.map(restoredEntry);
+      openSetup('team', 'pick', 'standard', 'easy', team?.every(isOwnedEntry) ? team : account ?? [null, null, null]);
+    } catch (error) {
+      await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
+    }
+  };
   $('sheet-next').onclick = async () => {
     if (state.setupFor === 'lobby' || state.setupFor === 'rules') {
       const button = $('sheet-next'), purpose = state.setupFor;
@@ -3753,7 +4005,6 @@
     }
   };
   $('team-back').onclick = async () => {
-    saveRearranged();
     if (state.setupFor === 'lobby' && state.lobbyView.ready) {
       try { await state.online.unready(); }
       catch (error) { $('roster-status').textContent = error.message; return; }
@@ -3761,10 +4012,8 @@
     setupStep('mode');
   };
 
-  $('cancel-roster').addEventListener('click', () => saveRearranged());
   $('start-match').onclick = async () => {
-    saveRearranged();
-    if (board.inRoom()) { setupStep('mode'); return; }
+    if (boardSetup()) { setupStep('mode'); return; }
     if (state.setupFor === 'lobby') {
       const button = $('start-match');
       button.disabled = true;
@@ -3780,14 +4029,13 @@
       finally { button.disabled = state.draft.some(d => !d); }
       return;
     }
-    if (state.setupFor !== 'cpu' && !customOn() && state.draft.some(d => !d)) return;
-    if (state.setupFor === 'pick') {
+    if (managing() && signedIn()) await activateTeam(false);
+    else if (managing()) {
       closeSheet();
-      rememberTeam();
-      if (state.demo) newDemoGame(state.draft); else if (!matchInProgress()) newMatch(false, state.draft, { standby: true });
-      return;
+      setQuickSetup(quickSetup(state.draft, state.lastCpuSetup));
+      if (state.demo) newDemoGame([...state.draft]);
+      updateHome();
     }
-    await startFromSetup($('start-match'));
   };
   $('sheet-start').onclick = () => startFromSetup($('sheet-start'));
   async function startFromSetup(button) {
@@ -3813,8 +4061,6 @@
       $('roster-status').textContent = fitProblems.map(p => p.message).join(' ');
       return;
     }
-    saveRearranged(0);
-    saveRearranged(1);
     const teams = boardTeams(), friend = board.friendSide(), levels = board.levels();
     const whole = side => board.humans(side).length === board.lineup(side).length;
     const home = board.homeSide(), noneAway = !board.humans(1 - home).length;
@@ -3888,25 +4134,22 @@
     enterMatch();
     state.online?.contextChanged();
   }
-  function startCpuMatch(team, mode, level, rules = null, opponents = null, side = state.playSide) {
+  function startCpuMatch(team, mode, level, rules = null, opponents = null, side = state.playSide, once = false) {
     clearReplayViewer();
     stopDemo();
     state.mixed = null;
     state.hotseat = false;
     state.draft = team.map((entry, idx) => ({ ...entry, key: entry.key || `custom-${idx}`, label: entry.label || 'Custom ubu' }));
     state.roster = [...state.draft];
-    rememberTeam();
     state.cpuMode = mode;
     state.cpuRules = rules;
     state.cpuLevel = level;
-    state.lastCpuSetup = {
-      mode, level, rules, side: side ? 1 : 0,
-      team: state.draft.map(entry => ({
-        key: entry.key, dna: !isOwnedEntry(entry) ? entry.dna : undefined, ...ubuEditions.visual(entry.model), label: entry.label,
-        equippedSuper: entry.equippedSuper ? { id: entry.equippedSuper.id } : null
-      }))
-    };
-    try { localStorage.setItem(quickPlayKey, JSON.stringify(state.lastCpuSetup)); } catch {}
+    if (!once) {
+      rememberTeam();
+      oneGame = null;
+      setQuickSetup({ mode, level, rules, side: side ? 1 : 0, team: state.draft.map(savedEntry),
+        teamName: state.savedTeams?.teams[activeIndex(state.draft)]?.name });
+    } else oneGame.playing = true;
     newMatch(true, state.draft, { opponents });
     enterMatch();
     state.online?.contextChanged();
@@ -3915,7 +4158,10 @@
       updateFirstTurnGuide();
     }
   }
-  $('cancel-roster').onclick = () => { if (board.inRoom()) void state.online.leave(); else closeSheet(); };
+  $('cancel-roster').onclick = async () => {
+    if (!await allowDiscard()) return;
+    if (board.inRoom()) void state.online.leave(); else closeSheet();
+  };
   $('lobby-leave').onclick = () => state.online.leave();
   // A modal pauses the simulation; cancelling preserves the current turn.
   const hudSuperBtn = $('stadium-super-btn');
@@ -4057,7 +4303,7 @@
         }
         setQuickPlayStatus('');
         if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team, saved.rules); return; }
-        startCpuMatch(team, saved.mode, saved.level, saved.rules);
+        startCpuMatch(team, saved.mode, saved.level, saved.rules, null, saved.side, Boolean(oneGame));
         return;
       }
       const canQuickPlay = saved.level !== 'ballistic' || await checkBallistic(setupRules(saved)).catch(() => false);
@@ -4092,10 +4338,14 @@
     if (history.state?.setup) {
       if (state.shot === 'home' && !tournaments.active() && !state.online?.active) {
         leaveLobbyPreview();
-        openSetup(history.state.setup, 'cpu');
+        if (history.state.setup === 'pick') $('new-match').click();
+        else openSetup(history.state.setup, 'cpu');
       }
-    } else if (isSetupShot() && state.returnShot === 'home' && state.setupFor === 'cpu' && !board.inRoom()) {
-      closeSheet();
+    } else if (isSetupShot() && state.returnShot === 'home' && (boardSetup() || managing()) && !board.inRoom()) {
+      void allowDiscard().then(ok => {
+        if (ok) closeSheet();
+        else history.pushState({ setup: managing() ? 'pick' : $('roster-dialog').dataset.step }, '', location.href);
+      });
     } else if (history.state?.match) {
       if (state.online?.active || matchInProgress()) enterMatch('match');
       else if (state.theater) enterMatch('replay');
@@ -4161,7 +4411,7 @@
     beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
     setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, sideName, sideHas, sideWins, sideScores, showTeamLabels, ubuCount, warningAt,
     placeFinger, hideFinger, toggleGuard, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
-    signedIn, teamSlotsOf, sameSlots, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup, renderBoard: () => board.render(),
+    signedIn, teamSlotsOf, sameSlots, allowDiscard, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup, renderBoard: () => board.render(),
     accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,
     isMatchShot, playableShot, openPause, ownsFullscreen, knobValue, setKnob, stagePoint, updateFoulInfo,
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
@@ -4318,6 +4568,11 @@
     return { rules, teams, levels };
   }
   function newDemoGame(team = state.roster) {
+    if (oneGame?.playing) {
+      team = oneGame.roster;
+      state.lastCpuSetup = oneGame.previous;
+      oneGame = null;
+    }
     if (state.demoHeld) leaveLobbyPreview();
     const saved = state.lastCpuSetup, side = saved?.side ?? 0;
     const last = team === state.roster ? saved?.team.map(restoredEntry) : null;
