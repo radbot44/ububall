@@ -1376,6 +1376,8 @@
       ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.w / 1000, f.h / 600);
       try { paint(); } finally { ctx.restore(); }
     }
+    // Compact landscape matches crop both vertical gutters. Leave room for the whole label.
+    const replayMarkY = () => getView().portrait ? 300 : Math.max(32, (600 - (getRenderSize?.()?.visibleRinkHeight ?? 600)) / 2 + 16);
     // A point in the frame-relative overlay space, as rink coordinates, and back.
     function overlayPoint(x, y) { const f = shownRink().frame; return { x: f.x + x * f.w / 1000, y: f.y + y * f.h / 600 }; }
     function toOverlay(p) { const f = shownRink().frame; return { x: (p.x - f.x) * 1000 / f.w, y: (p.y - f.y) * 600 / f.h }; }
@@ -7521,7 +7523,7 @@
         if (st) {
           inOverlayGL(gpu, () => {
             gpu.pushTransform();
-            gpu.translate(view.portrait ? 990 : 500, view.portrait ? 300 : 32);
+            gpu.translate(view.portrait ? 990 : 500, replayMarkY());
             if (view.portrait) gpu.rotate(Math.PI / 2);
             gpu.drawTexture(st.key, st.canvas, -140, -16, 280, 32, 1);
             gpu.popTransform();
@@ -8417,7 +8419,7 @@
       drawParticles(home, away, true);
 
       if (goalReplay) {
-        const f = shownRink().frame, at = overlayPoint(view.portrait ? 990 : 500, view.portrait ? 300 : 32);
+        const f = shownRink().frame, at = overlayPoint(view.portrait ? 990 : 500, replayMarkY());
         view.ctx.save(); view.ctx.translate(at.x, at.y); view.ctx.scale(f.w / 1000, f.w / 1000); if (view.portrait) view.ctx.rotate(Math.PI / 2);
         view.ctx.font = view.portrait ? 'bold 16px system-ui' : 'bold 18px system-ui'; view.ctx.textAlign = 'center'; view.ctx.textBaseline = 'middle'; view.ctx.fillStyle = text;
         const slow = goalReplay.played >= goalReplay.total || ububallMatch.replaySpeed(goalReplay.total - goalReplay.played) < 1;

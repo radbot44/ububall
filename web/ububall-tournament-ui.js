@@ -115,11 +115,10 @@
       if (!rolls.has(k)) rolls.set(k, T.brawnTeam(count, setup.brawn));
       return rolls.get(k);
     }
-    function draw() {
-      const rules = hooks.rules();
+    function draw(teams = setup.entries, rules = hooks.rules()) {
       if (!rules) return null;
       const size = Rules.rosterLayout(rules).counts[0];
-      const entries = setup.entries.map((entry, n) => {
+      const entries = teams.map((entry, n) => {
         const source = sourceOf(entry);
         const own = source.team.slice(0, size).map(u => ({ dna: u.dna, super: u.super ?? null, ...(u.edition && { edition: u.edition }) }));
         const fill = own.length < size ? rolled(`entry-${n}`, size - own.length).map(dna => ({ dna, super: null, filled: true })) : [];
@@ -584,7 +583,7 @@
         node('ul', {}, ...games));
     }
     let focusKey = '', sizer = null;
-    function renderBracket(t = current, { busy = null } = {}) {
+    function renderBracket(t = current, { busy = null, miniature = false } = {}) {
       const box = $('tournament-bracket');
       sizer?.disconnect(); sizer = null;
       box.toggleAttribute('data-preview', t !== null && t !== current);
@@ -619,7 +618,7 @@
         }
         const info = teamOf(t, n.team), m = t.rounds[n.k][n.at.index];
         const button = node('button', { type: 'button', className: 't-node' },
-          ...info.team.map(u => hooks.sprite(modelOf(u), 48)),
+          ...info.team.map(u => miniature ? hooks.miniature(modelOf(u)) : hooks.sprite(modelOf(u), 48)),
           node('span', { className: 't-node-name', textContent: info.name }));
         button.ariaLabel = `${info.name}, seed ${info.seed}`;
         button.dataset.control = info.control;
@@ -658,7 +657,12 @@
         if (focus) requestAnimationFrame(() => { box.scrollLeft = focus.offsetLeft - box.clientWidth / 2; box.scrollTop = focus.offsetTop - box.clientHeight / 2; });
       }
     }
-    phone.addEventListener('change', () => { focusKey = ''; if (current) render(); else if ($('tournament-bracket').hasAttribute('data-preview')) preview(); });
+    phone.addEventListener('change', () => {
+      focusKey = '';
+      if (current) render();
+      else if (peeked) void peek();
+      else if ($('tournament-bracket').hasAttribute('data-preview')) preview();
+    });
     function teamCard(t, team, size = 'medium') {
       const info = teamOf(t, team);
       return node('div', { className: 't-card-team' }, lineup(info.team, size), node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed}` }));
@@ -746,8 +750,16 @@
       const id = Number(localStorage.getItem(ACTIVE_KEY));
       const t = id ? await store.get(id).catch(() => null) : null;
       if (!peeked || current) return null;
-      if (t && t.champion === null) { renderBracket(t); return { round: roundName(t, T.currentRound(t)) }; }
-      await openSetup();
+      if (t && t.champion === null) { renderBracket(t, { miniature: true }); return { round: roundName(t, T.currentRound(t)) }; }
+      // Hover uses the teams already on this device. Only opening setup loads saved teams
+      // from the account, creates entries and renders the editable controls.
+      const local = await hooks.sources({ cached: true }).catch(() => []);
+      if (!peeked || current) return null;
+      sources = [...local, { id: 'random', label: 'Random team', team: [] }];
+      const entries = setup.entries.length ? setup.entries : [{ name: 'Your team', source: sources[0].id, control: 'human' }];
+      // The match board may still hold unequal sides. Size both halves for this bracket.
+      const rules = Rules.sized('standard', { left: setup.teamSize, right: setup.teamSize });
+      renderBracket(draw(entries, rules), { miniature: true });
       return null;
     }
     function unpeek() {

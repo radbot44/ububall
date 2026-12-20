@@ -94,7 +94,7 @@ function customFace(face, model, side, defs, prefix, effects) {
   if (model.artwork?.[side]) apply(model.artwork[side]);
   else env.ubuEditions.artwork(key).then(apply);
 }
-function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false, reveal = null, impact = false) {
+function renderSVG(m, className = 'oomark', surface = null, extraEffects = null, enamel = false, reveal = null, impact = false, miniature = false) {
   const effects = className === 'oomark' || enamel ? (extraEffects || []) : null;
   const prefix = 'ubu-' + (++serial);
   const svg = svgNode('svg', { class: className, viewBox: '0 0 360 360', role: 'img', 'aria-label': `${m.parts.fullName}, Ubuquity ${m.grade}` });
@@ -146,6 +146,8 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
     const attribute = m.attributes[role];
     const layer = svgNode('g', { fill: attribute.hex });
     layer.append(...shapes[role]); target.append(layer);
+    // Tiny bracket previews use the same outlines and colours without baking hundreds of material layers.
+    if (miniature) continue;
     const clipId = prefix + '-' + role + '-clip';
     const clip = svgNode('clipPath', { id: clipId, clipPathUnits: 'userSpaceOnUse' });
     for (const shape of shapes[role]) clip.append(shape.cloneNode(true));
@@ -205,6 +207,7 @@ function renderSVG(m, className = 'oomark', surface = null, extraEffects = null,
     reveal?.layer(role, shapes[role], clipId, face);
   }
   if (!impact) customFace(face, m, 'front', defs, prefix, effects);
+  if (miniature) return svg;
   if (enamel) {
     enamelCoat(defs, face, prefix, effects);
     attachLighting(svg, effects, surface || svg);
@@ -770,6 +773,7 @@ function renderSpriteImg(m, className = 'ubu-tile-svg', size = 256) {
     svg.append(defs, svgNode('rect', { width: 360, height: 360, fill }));
     return svg;
   };
+  renderSVG.miniature = (m, className) => renderSVG(m, className, null, null, false, null, false, true);
   renderSVG.sprite = renderSprite;
   renderSVG.spriteImg = renderSpriteImg;
   if (rawEnv && typeof rawEnv === 'object') rawEnv.ubuRender = renderSVG;

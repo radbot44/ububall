@@ -4724,6 +4724,11 @@
       if (!isSetupShot()) {
         state.returnShot = state.setupFor === 'lobby' ? homeShot : state.shot;
         state.returnPortrait = state.setupFor === 'lobby' ? false : Boolean(state.fieldView?.portrait);
+        // The whole local setup board is one stop between Home and a match.
+        const h = getHistory();
+        if (state.shot === 'home' && state.setupFor === 'cpu' && !state.roomView && !state.tourStop && h && !h.state?.setup) {
+          h.pushState({ ...h.state, setup: sheet.dataset.step }, '');
+        }
       }
       for (const id of ['pause-menu', 'match-help', 'stats-dialog', 'match-summary', 'replays-dialog', 'online-dialog']) {
         if ($(id)?.open) $(id).close();
@@ -4755,7 +4760,11 @@
       if ($('roster-super')?.matches?.(':popover-open')) $('roster-super').hidePopover();
       if ($('team-menu')?.matches?.(':popover-open')) $('team-menu').hidePopover();
       sheet.classList.remove('open');
-      if (!state.handoffToMatch) leaveSetupShot(false);
+      if (!state.handoffToMatch) {
+        leaveSetupShot(false);
+        const h = getHistory();
+        if (h?.state?.setup) h.back();
+      }
     }
 
     function cancelSheet() {
@@ -4945,7 +4954,8 @@
           home.searchParams.delete('watch');
           h.replaceState(null, '', home);
         }
-        h.pushState({ match: true }, '', url);
+        if (h.state?.setup) h.replaceState({ match: true }, '', url);
+        else h.pushState({ match: true }, '', url);
       }
       leaveSetupShot(true);
       if (state.lineupMove) { state.lineupMove.cancel(); state.lineupMove = null; }

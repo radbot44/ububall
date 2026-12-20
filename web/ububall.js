@@ -3097,17 +3097,18 @@
     return board.rules(chosenMode());
   }
   // Teams a tournament entry can bring: your team now, then your saved teams.
-  async function tournamentSources() {
+  async function tournamentSources({ cached = false } = {}) {
     const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, ...ubuEditions.visual(entry.model), super: entry.equippedSuper?.id ?? null }));
     const out = [{ id: 'current', label: 'Your team', team: entryTeam(state.roster.map(selectedArtwork)) }];
-    if (signedIn() && await loadTeams()) {
-      try { await ubuList.load(); } catch {}
+    if (signedIn() && (cached || await loadTeams())) {
+      if (!cached) try { await ubuList.load(); } catch {}
       (state.savedTeams?.teams || []).forEach((saved, n) => out.push({ id: `saved-${n}-${saved.name}`, label: saved.name || `Team ${n + 1}`, team: entryTeam(restoreTeam(saved.slots).team) }));
     }
     return out.filter(source => source.team.length);
   }
   const tournaments = ububallTournamentUi.create({ $, node, gameUi, T: ububallTournament, store: ububallTournamentStore, R: ububallReplay, ubu, Rules: ububallRules, hooks: {
     sprite: (model, size) => ubuRender.spriteImg(model, 't-art', size),
+    miniature: model => ubuRender.miniature(model, 't-art'),
     levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
     teamSize: () => tournamentRules() ? ububallMatch.rosterLayout(tournamentRules()).counts[0] : 3,
     rules: tournamentRules,
@@ -4075,7 +4076,14 @@
   $('demo-play').onclick = () => $('home-play').click();
   window.addEventListener('popstate', () => {
     if (location.pathname !== '/') return;
-    if (history.state?.match) {
+    if (history.state?.setup) {
+      if (state.shot === 'home' && !tournaments.active() && !state.online?.active) {
+        leaveLobbyPreview();
+        openSetup(history.state.setup, 'cpu');
+      }
+    } else if (isSetupShot() && state.returnShot === 'home' && state.setupFor === 'cpu' && !board.inRoom()) {
+      closeSheet();
+    } else if (history.state?.match) {
       if (state.online?.active || matchInProgress()) enterMatch('match');
       else if (state.theater) enterMatch('replay');
     } else if (state.online?.spectating) void state.online.leave().then(exitMatchMode);
@@ -4967,7 +4975,10 @@
     if (current()) $('launch').click();
   }
   // Standalone reloads can resume a CPU match on Play. Discord starts at the Activity bench.
-  if (!inDiscord && location.pathname === '/' && (restoredMatch || history.state?.match) && matchInProgress()) enterMatch();
+  if (!inDiscord && location.pathname === '/' && history.state?.setup) {
+    startDemo();
+    openSetup(history.state.setup, 'cpu');
+  } else if (!inDiscord && location.pathname === '/' && (restoredMatch || history.state?.match) && matchInProgress()) enterMatch();
   else if (location.pathname === '/') startDemo();
   openRosterFromLink();
   openRulesFromLink();

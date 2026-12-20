@@ -126,11 +126,6 @@
     </div>
     <!-- The lobby (docs/rink-stage.md, decision 16): each slanted bar starts what it names. Hovering or focusing one
          lights it and shows it on the rink and in the banner under the rink. -->
-    <aside id="lobby-info" class="lobby-info" aria-hidden="true">
-      <span class="lobby-info-emblem"><svg class="icon" aria-hidden="true"><use id="lobby-info-icon" href="#icon-player-play"/></svg></span>
-      <div class="lobby-info-text"><span id="lobby-kicker" class="lobby-kicker"></span><strong id="lobby-title" class="lobby-title"></strong><span id="lobby-desc" class="lobby-desc"></span></div>
-      <ul id="lobby-tags" class="lobby-tags"></ul>
-    </aside>
     <nav id="lobby-menu" class="lobby-menu" aria-label="Play">
       <div class="lobby-row">
         <button id="home-play" class="lobby-bar" type="button" data-lobby="quick"><strong id="home-play-label">Quick play</strong><small id="quick-play-setup">Standard · Easy · Guest team</small></button>
@@ -154,6 +149,11 @@
     </div>
     <section id="tournament-panel" class="tournament-panel" aria-label="Tournament"></section>
   </section>
+  <aside id="lobby-info" class="lobby-info" aria-hidden="true">
+    <span class="lobby-info-emblem"><svg class="icon" aria-hidden="true"><use id="lobby-info-icon" href="#icon-player-play"/></svg></span>
+    <div class="lobby-info-text"><span id="lobby-kicker" class="lobby-kicker"></span><strong id="lobby-title" class="lobby-title"></strong><span id="lobby-desc" class="lobby-desc"></span></div>
+    <ul id="lobby-tags" class="lobby-tags"></ul>
+  </aside>
   </main>
   <main data-screen="mint" hidden>
     <section class="pack-shop" aria-labelledby="pack-title">
