@@ -10,7 +10,7 @@ function packWav(audio) {
   return new Blob([bytes], { type: 'audio/wav' });
 }
 
-function createAudioEditor({ upload, notify, run }) {
+function createAudioEditor({ upload, notify, run, changed }) {
   const E = ubuEditions, A = ubuAudio, $ = id => document.getElementById(id);
   const rate = E.sampleRate, canvas = $('wave'), ctx = canvas.getContext('2d');
   let clip, buffer, player, generation = 0, loading = false;
@@ -102,7 +102,7 @@ function createAudioEditor({ upload, notify, run }) {
     if (file) open(async () => new OfflineAudioContext(2, 1, rate).decodeAudioData(await file.arrayBuffer()));
   };
   $('edit-audio').onclick = () => open(() => A.prepareClip(clip));
-  $('remove-audio').onclick = () => reset();
+  $('remove-audio').onclick = () => { reset(); changed(); };
   $('clip-loop').onchange = () => {
     stop();
     if (clip && !buffer) clip.loop = $('clip-loop').checked;
@@ -132,7 +132,7 @@ function createAudioEditor({ upload, notify, run }) {
     $('audio-status').textContent = 'Uploading clip…';
     try {
       const { hash } = await upload(data);
-      if (generation === token) reset({ hash, loop: $('clip-loop').checked });
+      if (generation === token) { reset({ hash, loop: $('clip-loop').checked }); changed(); }
     } finally { $('audio-panel').inert = false; sync(); }
   });
   reset();

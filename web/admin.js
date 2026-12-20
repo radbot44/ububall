@@ -10,11 +10,16 @@
   };
   let csrf, owner, catalog = [], releases = [], selected = [], offset = 0, lastDNA;
   let editing, held, art = {};
-  const draft = () => 'ububall:edition-draft:' + owner;
+  let drafts, current;
   const mode = () => document.querySelector('input[name=mode]:checked').value;
   const value = id => $(id).value.trim();
   const limit = id => value(id) ? Number(value(id)) : null;
-  const notify = message => { $('notice').textContent = message; };
+  let noticeTimer;
+  const notify = message => {
+    clearTimeout(noticeTimer);
+    $('notice').textContent = message;
+    if (message) noticeTimer=setTimeout(()=>{ $('notice').textContent=''; },6500);
+  };
   const size = n => n ?? 'Unlimited';
   function run(button, task) {
     button.onclick = async () => {
@@ -34,20 +39,23 @@
     return result;
   }
   function page(id) {
-    audio.stop();
-    if (id !== 'packs') studio.stop(); else studio.render();
+    drafts?.flush(); current=id;
+    audio.stop(); window.scrollTo(0,0);
+    if (id !== 'packs') studio.stop();
     for (const button of document.querySelectorAll('[data-page]')) {
       const active = id === button.dataset.page;
       button.setAttribute('aria-pressed', active);
       $(button.dataset.page).hidden = !active;
     }
+    toolbar();
+    if (id==='packs') packPreview();
     if (id === 'codes') history().catch(error => notify(error.message));
   }
   for (const button of document.querySelectorAll('[data-page]')) button.onclick = () => page(button.dataset.page);
 
   let baseDNA, previewID, shownModel, hideImages = false;
-  const designer = createDesigner({ preview: () => preview(true), notify, run });
-  const audio = createAudioEditor({ upload: file => api(null, file), notify, run });
+  const designer = createDesigner({ preview: () => { preview(true); designChanged(); }, notify, run });
+  const audio = createAudioEditor({ upload: file => api(null, file), notify, run, changed:()=>designChanged() });
   const supers = ububallPhysics.SUPERS;
   run($('copy-template'), async () => {
     await navigator.clipboard.writeText(ubu.toCode(ubu.fromCode(value('dna'))));
@@ -167,14 +175,14 @@
       notify('');
     } catch (e) { lastDNA = null; notify(e.message); }
   }
-  function fresh() { $('dna').value = ubu.toCode(ubu.randomDNA()); controls(); }
+  function fresh() { $('dna').value = ubu.toCode(ubu.randomDNA()); controls(); designChanged(); }
   $('fresh').onclick = fresh;
   $('sample').onclick = () => preview();
   $('keep').onclick = () => {
     if (!lastDNA) return;
     $('dna').value = lastDNA;
     designer.reset(null, designer.coat());
-    document.querySelector('[value=fixed]').checked = true;
+    document.querySelector('[value=fixed]').checked = true; designChanged();
     controls();
   };
   $('cosmetic').onchange = $('dna').onchange = controls;
@@ -217,8 +225,8 @@
     designer.reset(data.rule?.design || data.design, data.coat);
     audio.reset(data.clip);
     hideImages = false;
-    art = { front: data.front, back: data.back, ...data.expressions };
-    for (const [key, ref] of Object.entries(art)) if (ref) editor.restore(key, ref);
+    art = { front: data.front, back: data.back, ...data.expressions, wrapper:art.wrapper };
+    for (const [key, ref] of Object.entries(art)) if (ref && key!=='wrapper') editor.restore(key, ref);
   }
   function selectReaction(key) {
     $('test-face').value = key;
@@ -230,7 +238,7 @@
     if (from === to || !art[from]) return;
     if (art[to] && !await gameUi.confirm({ title: 'Replace ' + labels[to] + '?', message: 'Use the image from ' + labels[from] + '.', confirmLabel: 'Replace' })) return;
     art[to] = art[from];
-    editor.copy(from, to);
+    editor.copy(from, to); designChanged();
     selectReaction(to);
   });
   run($('test-play'), async () => {
@@ -267,42 +275,251 @@
       run(button, () => downloadPNG(art[key], key === 'wrapper' ? value('release-name') : editing?.spec.name || value('name'), key));
     },
     upload: async blob => (await api(null, blob)).hash,
-    change(field, reference, thumbnail) {
-      if (field === 'wrapper') {
-        art.wrapper = reference;
-        if (held) held.art.wrapper = reference;
-        if (reference) notify('Image ready. Choose Add image or Use as background.');
-      } else {
-        art[field] = reference;
-        if (E.reactions.includes(field)) selectReaction(field);
-        else preview(true);
-      }
-    }
+    library,
+    change(field,reference) { remember(reference); changeImage(field,reference); }
   });
   function character() {
     return { action: 'edition', name: value('name'), supply: limit('supply'), ...artwork(), rule: rule() };
   }
-  run($('draft'), () => {
-    localStorage.setItem(draft(), JSON.stringify(character()));
-    notify('Saved this draft on this device.');
+  const packKey=()=>studio.edit?'packs/'+studio.edit.id+'/'+studio.edit.version:'packs';
+  const characterKey=()=>editing?'design/'+editing.id+'/'+editing.base:'design';
+  const designChanged=()=>drafts?.changed(characterKey());
+  const packChanged=()=>drafts?.changed(packKey());
+  const studio = createPackStudio({api,notify,run,refresh,getImage:()=>art.wrapper,downloadPNG,getCount:()=>selected.length,
+    changed:packChanged, samples, previewPack,
+    enterEdit() { toolbar(); drafts.resume(packKey()); packPreview(); },
+    leaveEdit(published) { if (published) drafts.published(packKey()); else drafts.guard(packKey()); },
+    manage:{
+      remaining:r=>available(r.spec.items,r.spec.cap,r.opened),
+      codes(r) { if (value('release-select')!==r.id) { hideCodes(); offset=0; } $('release-select').value=r.id; select.sync(); page('codes'); },
+      open:()=>page('packs')
+    }
   });
-  function restore() {
-    const saved = JSON.parse(localStorage.getItem(draft()) || 'null');
-    if (!saved) { fresh(); return; }
-    $('name').value = saved.name;
-    $('supply').value = saved.supply ?? '';
-    loadArtwork(saved);
-    document.querySelector('[name=mode][value=' + saved.rule.mode + ']').checked = true;
-    $('cosmetic').checked = Boolean(saved.rule.template);
-    $('dna').value = saved.rule.template || ubu.toCode(ubu.randomDNA());
-    Object.assign(ranges, saved.rule.ranges);
-    controls();
-  }
-  const studio = createPackStudio({api,notify,run,refresh,getImage:()=>art.wrapper,downloadPNG,getCount:()=>selected.length});
   const sharing = createDistribution({run,notify,cardArtwork:studio.cardArtwork});
   const select = gameUi.select($('release-select'));
+  const {action,show,close,pane,thumbnail,sortable,tile,compare}=studioUI;
+  function toolbar() {
+    $('tools').hidden = !['design','packs'].includes(current);
+    $('pack-actions').hidden = current!=='packs';
+    $('revision-actions').hidden=current!=='design' || !editing;
+    $('publish-actions').hidden = current!=='design' || !!editing;
+    drafts?.select(current==='packs'?packKey():current==='design'?characterKey():null);
+  }
+  function readDraft(type) {
+    if (type.startsWith('packs/')) return {print:studio.design};
+    if (type==='packs') return {name:value('release-name'),cap:value('pack-cap'),items:selected,
+      repeat:$('repeat').checked,preview:$('public-pack').checked,social:value('pack-social'),print:studio.design,wrapper:art.wrapper};
+    if (type!=='design') return artwork();
+    return {name:value('name'),supply:value('supply'),...artwork(),rule:rule(),dna:value('dna')};
+  }
+  function loadDraft(type,data) {
+    if (type.startsWith('packs')) {
+      if (type==='packs') {
+        $('release-name').value=data?.name || '';
+        $('pack-cap').value=data?.cap ?? '';
+        selected=(data?.items || []).filter(id=>find(id));
+        $('repeat').checked=!!data?.repeat; $('public-pack').checked=!!data?.preview;
+        $('pack-social').value=data?.social || 'generic'; studio.syncSocial();
+        art.wrapper=data?.wrapper; editor.restore('wrapper',art.wrapper);
+        if (held) held.art.wrapper=art.wrapper;
+        pane('lineup'); pane('wrapper-panel');
+      }
+      studio.reset(data?.print); packPreview(); return;
+    }
+    const saved=data || {name:'',rule:{mode:'random'},front:null,back:null};
+    loadArtwork(saved);
+    if (type!=='design') { preview(true); return; }
+    $('name').value=saved.name; $('supply').value=saved.supply ?? '';
+    for (const option of document.querySelectorAll('[name=mode]')) option.checked=option.value===saved.rule.mode;
+    $('cosmetic').checked=!!saved.rule.template;
+    $('dna').value=saved.dna || saved.rule.template || ubu.toCode(ubu.randomDNA());
+    for (const key of Object.keys(ranges)) delete ranges[key];
+    Object.assign(ranges,saved.rule.ranges);
+    controls();
+  }
+  for (const event of ['input','change']) {
+    $('design').addEventListener(event,e=>{if(!e.target.closest('.stage')) designChanged();});
+    $('pack-identity').addEventListener(event,packChanged);
+  }
+  function artworkKey() {return 'ububall:assets:'+owner;}
+  function remember(ref) {
+    if (!ref) return;
+    try {
+      const entries=JSON.parse(localStorage.getItem(artworkKey()) || '[]');
+      localStorage.setItem(artworkKey(),JSON.stringify([...new Set([ref,...entries])].slice(0,500)));
+    } catch { notify('Could not save this image in the device library.'); }
+  }
+  function library(key) {
+    const images=new Map();
+    function add(ref,name) {
+      if (!ref) return;
+      const hash=ref.split('.')[0];
+      if (!images.has(hash) || ref.includes('.')) images.set(hash,{ref,name});
+    }
+    for (const r of catalog) {
+      const a=r.artwork || r.spec;
+      add(a.front,r.spec.name); add(a.back,r.spec.name+' · Back');
+      for (const [k,ref] of Object.entries(a.expressions || {})) add(ref,r.spec.name+' · '+labels[k]);
+    }
+    for (const r of releases) for (const ref of r.images || []) add(ref,r.spec.name);
+    for (const ref of JSON.parse(localStorage.getItem(artworkKey()) || '[]')) {
+      if (!images.has(ref.split('.')[0])) add(ref,'Saved crop');
+    }
+    const grid=node('div',''); grid.className='swatches assets';
+    for (const {ref,name} of images.values()) {
+      const b=action(name,async()=>{
+        const next=key==='wrapper'?ref.split('.')[0]:ref;
+        if (!await E.artwork(next)) throw Error('Artwork unavailable.');
+        close(); editor.restore(key,next); changeImage(key,next);
+      });
+      b.prepend(thumbnail(ref)); grid.append(b);
+    }
+    if (!images.size) grid.append(node('p','Choose an image to start your library.'));
+    show('Artwork library',grid);
+  }
+  function changeImage(field,reference) {
+    if (field==='wrapper') {
+      art.wrapper=reference;
+      if (held) held.art.wrapper=reference;
+      packChanged();
+      if (reference) notify('Image ready. Add it to the wrapper or replace the selected image.');
+    } else {
+      art[field]=reference;
+      if (E.reactions.includes(field)) selectReaction(field); else preview(true);
+      designChanged();
+    }
+  }
+  function sampleModel(row) {
+    const visual=row.artwork || row.spec;
+    const code=E.roll(row.spec.rule,512);
+    if (!code) throw Error('Unable to sample '+row.spec.name+'. Try again.');
+    return E.decorate(ubu.decode(ubu.fromCode(code)),{...E.artworkFields(visual),name:row.spec.name,id:crypto.randomUUID()});
+  }
+  async function portrait(model) {
+    const artwork={front:await E.artwork(model.edition.front,256)};
+    return ubuRender({...model,artwork},'studio-sample');
+  }
+  async function samples(edit) {
+    return Promise.all((edit?.spec.items || selected).map(async id=>{
+      const model=sampleModel(find(id)), svg=await portrait(model);
+      svg.setAttribute('width',240); svg.setAttribute('height',240);
+      const face=await ubuPrint.image('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg)));
+      const card=action(model.parts.fullName,()=>show(model.parts.fullName,audition(model))); card.prepend(svg);
+      return {model,face,card};
+    }));
+  }
+  function fanfare(model) {
+    ubuAudio.stop();
+    ubuAudio.playFanfare(model.voice);
+  }
+  function audition(model) {
+    const content=node('div',''); content.className='audition';
+    const face=ubuRender(model,'studio-reaction'), buttons=line();
+    content.append(face,buttons);
+    buttons.append(action('Front',()=>content.firstChild.replaceWith(face)),
+      action('Back',()=>content.firstChild.replaceWith(ubuRender.back(model))),
+      action('Play fanfare',()=>fanfare(model)),action('Stop',()=>ubuAudio.stop()));
+    for (const [key,ref] of Object.entries(model.edition.expressions || {})) {
+      buttons.append(action(labels[key],async()=>{
+        const front=await E.artwork(ref,256);
+        const pose=ubuRender({...model,artwork:{front}},'studio-pose');
+        content.firstChild.replaceWith(pose);
+      }));
+    }
+    return content;
+  }
+  $('studio-modal').addEventListener('close',()=>ubuAudio.stop());
+  run($('hear-preview'),()=>{ if (shownModel) fanfare({...shownModel,voice:{...shownModel.voice,clip:audio.get()}}); });
+  $('stop-preview').onclick=()=>ubuAudio.stop();
+  async function previewPack(edit,name,image) {
+    const preview=edit?edit.spec.preview:$('public-pack').checked;
+    const social=edit?edit.spec.social:value('pack-social');
+    const count=(edit?.spec.items || selected).length;
+    const amount=count+(count===1?' collectible':' collectibles');
+    const img=()=>Object.assign(new Image(),{src:image || '/assets/ububall-social.png',alt:name});
+    const link=node('div',''), embed=node('div',''), print=node('div',''), grid=node('div','');
+    grid.className='mockups';
+    link.append(node('small','Before sign-in'),Object.assign(new Image(),{src:'/assets/ububall-logo.svg',alt:'UbuBall',className:'preview-brand'}),node('h3',preview?name:'Redeem a pack'));
+    if (preview && image) link.append(img());
+    if (preview) link.append(node('p',amount));
+    link.append(node('p','Sign in to check this pack. You choose when to open it.'),Object.assign(node('strong','Sign in with Discord'),{className:'button primary'}));
+    embed.append(node('small','Link preview'),node('h3',(social==='pack'?name:social==='mystery'?'Mystery pack':'Redeem a pack')+' · UbuBall'),
+      node('p',social==='pack'?'Open this Special Edition pack with '+amount+'.':social==='mystery'?'A surprise is waiting on UbuBall.':'Sign in to check your UbuBall pack.'),
+      social==='pack'?img():Object.assign(new Image(),{src:'/assets/ububall-social.png'}));
+    print.append(node('small','Printed card'),await sharing.preview(name,image));
+    grid.append(link,embed,print);
+    show('Preview distribution',grid,node('p','Sample only. The printed QR goes to the empty redemption form. Printed cards always show the pack.'));
+  }
+  // Keep one sample per catalog entry so rearranging the lineup never rerolls thumbnails.
+  const thumbnails=new Map();
+  function avatar(row) {
+    const visual=row.artwork || row.spec;
+    if (visual.front) return thumbnail(visual.front);
+    const key=row.id+'/'+row.version;
+    if (!thumbnails.has(key)) {
+      try {
+        const svg=ubuRender(sampleModel(row),'mini');
+        thumbnails.set(key,'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg)));
+      } catch { return thumbnail(null); }
+    }
+    const img=thumbnail(null); img.src=thumbnails.get(key); return img;
+  }
+  function filterLibrary() {
+    const query=value('library-search').toLowerCase();
+    for (const card of $('library').querySelectorAll('.tile')) card.hidden=!card.dataset.search.includes(query);
+  }
+  $('library-search').oninput=filterLibrary;
+  $('pick-search').oninput=()=>{
+    for (const pick of $('pick').children) pick.hidden=!pick.dataset.search.includes(value('pick-search').toLowerCase());
+  };
+  function duplicate(r) {
+    if (editing) throw Error('Return to your character draft first.');
+    const a=r.artwork || r.spec;
+    drafts.fresh('design',{supply:r.spec.supply,...a,name:r.spec.name.slice(0,59)+' copy',
+      rule:{...r.spec.rule,design:r.version>1?a.design:r.spec.rule.design}});
+    page('design');
+  }
+  function toggleCharacter(row) {
+    if (selected.includes(row.id)) selected=selected.filter(id=>id!==row.id);
+    else {
+      if (selected.length>=5) throw Error('A pack holds up to five characters.');
+      if (row.spec.supply===row.minted) throw Error('This edition has sold out.');
+      selected.push(row.id);
+    }
+    packChanged(); packPreview();
+  }
+  function addToPack(row) {
+    if (studio.edit) throw Error('Return to your pack draft before adding a character.');
+    if (!selected.includes(row.id)) toggleCharacter(row);
+    page('packs'); pane('lineup');
+  }
+  function renderOrder() {
+    const items=studio.edit?.spec.items || selected;
+    function move(from,to) {
+      if (studio.edit || !selected[from] || !selected[to]) return;
+      selected.splice(to,0,selected.splice(from,1)[0]); packChanged(); packPreview();
+    }
+    $('order').replaceChildren(...items.map((key,i)=>{
+      const r=find(key), row=node('li',''), info=node('div','');
+      info.append(node('strong',r.spec.name),node('span',r.spec.rule.mode==='random'?'Random Stats':'Set Stats'));
+      row.append(String(i+1),avatar(r),info);
+      if (!studio.edit) {
+        const up=action('Up',()=>move(i,i-1));
+        up.disabled=i===0;
+        row.append(up,action('Remove',()=>toggleCharacter(r)));
+        sortable(row,i,move);
+      }
+      return row;
+    }));
+    for(const b of $('pick').children) {
+      const r=find(b.dataset.id);
+      b.setAttribute('aria-pressed',selected.includes(r.id));
+      b.disabled=!selected.includes(r.id) && (r.spec.supply===r.minted || selected.length>=5);
+    }
+  }
   async function refresh(release = $('release-select').value) {
     const data = await api({ action: 'list' });
+    thumbnails.clear();
     catalog = data.editions;
     releases = data.releases;
     studio.catalog(releases);
@@ -310,39 +527,38 @@
     if (!data.recovery) $('recover-code').checked = false;
     $('recovery-info').textContent = data.recovery ? 'Leave unchecked for one-time display.' : 'Encrypted recovery needs a server recovery key. Only hashes will be saved.';
     $('catalog').replaceChildren(...catalog.map(r => {
-      const edit = node('button', 'Edit design');
-      edit.className = 'quiet';
-      run(edit, () => editArtwork(r));
-      return line(node('span', r.spec.name + ' · ' + r.spec.rule.mode), node('strong', r.minted + ' / ' + size(r.spec.supply)), edit);
+      const stats=r.spec.rule.mode==='random'?'Random Stats':'Set Stats';
+      const card=tile(r.spec.name,'v'+r.version+' · '+stats+' · '+r.minted+' / '+size(r.spec.supply)+' minted',avatar(r),
+        action('Edit design',()=>editArtwork(r)),action('Duplicate',()=>duplicate(r)),action('Add to pack',()=>addToPack(r)));
+      card.dataset.search=(r.spec.name+' '+stats).toLowerCase();
+      return card;
     }));
-    $('pick').replaceChildren(...catalog.map(r => {
-      const label = node('label', ' ' + r.spec.name + ' · ' + r.minted + ' / ' + size(r.spec.supply));
-      const input = document.createElement('input');
-      input.type = 'checkbox'; input.checked = selected.includes(r.id);
-      input.disabled = r.spec.supply === r.minted;
-      input.onchange = () => {
-        if (input.checked && selected.length >= 5) { input.checked = false; notify('A pack holds up to five characters.'); return; }
-        selected = input.checked ? [...selected, r.id] : selected.filter(key => key !== r.id);
-        packPreview();
-      };
-      label.prepend(input);
-      return label;
+    filterLibrary();
+    $('pick').replaceChildren(...catalog.map(r=>{
+      const pick=action('',()=>toggleCharacter(r));
+      pick.dataset.id=r.id;
+      pick.dataset.search=r.spec.name.toLowerCase();
+      pick.append(avatar(r),node('strong',r.spec.name),node('span',r.spec.supply?r.spec.supply-r.minted+' left':'Unlimited'));
+      return pick;
     }));
+    $('pick-search').oninput();
     $('release-select').replaceChildren(...releases.map(r => new Option(r.spec.name + ' · ' + r.id.slice(0, 6), r.id)));
     if (releases.some(r => r.id === release)) $('release-select').value = release;
     select.sync();
     packPreview();
   }
   function revisionMode(active) {
-    for (const key of ['identity', 'generation', 'publish-actions', 'sample-info', 'published']) $(key).hidden = active;
+    for (const key of ['character-identity', 'generation', 'publish-actions', 'sample-info']) $(key).hidden = active;
     $('revision').hidden = !active;
     $('expressions').open = false;
     preview(true);
-    $('design').scrollIntoView({ block: 'start' });
+    for (const panel of $('design').children) panel.scrollTop=0;
   }
   async function editArtwork(row) {
     const data = await api({ action: 'artwork', id: row.id });
-    if (editing) return;
+    if (editing) throw Error('Finish the current character revision first.');
+    drafts.guard('design');
+    page('design');
     held = { art, slots: editor.snapshot(), lastDNA, baseDNA, previewID, design: designer.getDesign(),
       coat: designer.coat(), clip: audio.get() };
     editing = { ...row, base: data.current };
@@ -355,9 +571,10 @@
     previewID = crypto.randomUUID();
     loadArtwork(data);
     art.wrapper = held.art.wrapper;
-    revisionMode(true);
+    revisionMode(true); toolbar(); drafts.resume(characterKey());
   }
-  function exitRevision() {
+  function exitRevision(published=false) {
+    if (published) drafts.published(characterKey()); else drafts.guard(characterKey());
     editor.reset(held.slots);
     art = held.art;
     lastDNA = held.lastDNA;
@@ -367,9 +584,16 @@
     audio.reset(held.clip);
     hideImages = false;
     editing = held = null;
-    revisionMode(false);
+    revisionMode(false); toolbar();
   }
-  $('revision-cancel').onclick = exitRevision;
+  run($('revision-cancel'),()=>exitRevision());
+  run($('revision-compare'),async()=>{
+    const target=editing, version=Number(value('revision-list'));
+    const old=await api({action:'artwork',id:target.id,version});
+    if (target!==editing) return;
+    const sample=fields=>E.decorate(ubu.decode(ubu.fromCode(baseDNA)),{...fields,name:target.spec.name,id:previewID});
+    compare('Version '+version,'Working design',audition(sample(old)),audition(sample(artwork())));
+  });
   run($('revision-load'), async () => {
     const version = Number($('revision-list').value), target = editing;
     if (!await gameUi.confirm({ title: 'Load version ' + version + '?', message: 'This replaces your unpublished design edits.', confirmLabel: 'Load' })) return;
@@ -378,6 +602,7 @@
     loadArtwork(data);
     art.wrapper = held.art.wrapper;
     preview(true);
+    designChanged();
     notify('Loaded v' + version + '. Publish to make this the latest version.');
   });
   run($('revision-save'), async () => {
@@ -386,22 +611,30 @@
     if (!lastDNA || document.querySelector('#designer input:invalid')) throw Error('Check the design settings.');
     if (!await gameUi.confirm({ title: 'Publish revision v' + (target.base + 1) + '?',
       message: 'Update ' + target.spec.name + ' for everyone following the latest version. Earlier versions remain available.', confirmLabel: 'Publish revision' })) return;
-    const result = await api({ action: 'revise', id: target.id, base: target.base, ...fields });
-    if (target === editing) exitRevision();
+    $('studio').inert=true;
+    let result;
+    try { result=await api({ action:'revise',id:target.id,base:target.base,...fields }); }
+    finally { $('studio').inert=false; }
+    if (target === editing) exitRevision(true);
+    await refresh();
     notify('Published ' + target.spec.name + ' version ' + result.version + '.');
   });
   run($('publish'), async () => {
     const spec = character();
     E.name(spec.name);
-    if (!lastDNA || document.querySelector('#designer input:invalid, #stats input:invalid')) throw Error('Check the DNA and stat ranges.');
+    if (!lastDNA || document.querySelector('#designer input:invalid, #stats input:invalid, #supply:invalid')) throw Error('Check the DNA and stat ranges.');
     const warnings = E.warnings(ubu.decode(ubu.fromCode(lastDNA)));
     if (!await gameUi.confirm({ title: 'Publish ' + spec.name + '?', confirmLabel: 'Publish',
       message: [size(spec.supply) + ' copies · ' + (spec.rule.mode === 'random' ? 'Random Stats' : 'Set Stats'),
         ...warnings, 'The name, supply and DNA rules will be permanent. You can revise appearance and audio later.'].join('. ') })) return;
-    await api(spec);
-    localStorage.removeItem(draft());
+    $('studio').inert=true;
+    let result;
+    try {result=await api(spec);} finally { $('studio').inert=false; }
+    drafts.published('design');
     await refresh();
-    notify('Published ' + spec.name + '. You can now add it to packs.');
+    show('Published '+spec.name,node('p','Ready to use in a pack.'),
+      action('Add to pack',()=>{addToPack(find(result.id));close();},true),
+      action('Create another',()=>{drafts.fresh('design');close();}));
   });
   function find(key) { return catalog.find(r => r.id === key); }
   function available(items, cap, opened = 0) {
@@ -411,7 +644,7 @@
   }
   function packPreview() {
     studio.render();
-    $('order').replaceChildren(...selected.map(key => node('li', find(key).spec.name)));
+    renderOrder();
     $('remaining').textContent = selected.length ? available(selected, limit('pack-cap')) : 'Choose one to five characters.';
   }
   $('release-name').oninput = $('pack-cap').oninput = packPreview;
@@ -419,13 +652,21 @@
     const spec = { action: 'pack', name: E.name(value('release-name')), items: selected, cap: limit('pack-cap'),
       repeat: $('repeat').checked, wrapper: null, preview: $('public-pack').checked, social: value('pack-social') };
     if (!selected.length) throw Error('Choose at least one character.');
-    if (!await gameUi.confirm({ title: 'Publish ' + spec.name + '?', message: $('remaining').textContent +
-      '. This locks the lineup, visibility and account rules. The wrapper stays editable.', confirmLabel: 'Publish pack' })) return;
-    $('packs').inert = true;
+    if (selected.some(id=>find(id).minted===find(id).spec.supply)) throw Error('Remove sold-out characters before publishing.');
+    const lineup=selected.map((id,i)=>(i+1)+'. '+find(id).spec.name).join('   ');
+    const review=[lineup,$('remaining').textContent,
+      spec.repeat?'Multiple codes allowed per account':'One claim per account',
+      spec.preview?'Artwork visible before sign-in':'Hidden before sign-in',
+      'Link preview · '+$('pack-social').selectedOptions[0].textContent,
+      'Lineup, visibility and claim rules are permanent. You can edit the wrapper, sound and opening later.'];
+    if (!await gameUi.confirm({title:'Publish '+spec.name+'?',message:review.join('\n'),confirmLabel:'Publish pack'})) return;
+    $('studio').inert = true;
     let result;
     try { result = await api({...spec,...await studio.fields(spec.name)}); }
-    finally { $('packs').inert = false; }
-    selected = [];
+    finally { $('studio').inert = false; }
+    drafts.published('packs');
+    drafts.fresh('packs');
+    hideCodes(); offset=0;
     await refresh(result.id);
     page('codes');
     notify('Pack published.');
@@ -454,9 +695,14 @@
     const pack = releases.find(r => r.id === value('release-select'));
     return downloadPNG(pack.poster || pack.spec.wrapper, pack.spec.name, 'wrapper');
   });
+  run($('preview-release'),async()=>{
+    const pack=releases.find(r=>r.id===value('release-select'));
+    if (pack) await previewPack(pack,pack.spec.name,await studio.cardArtwork(pack));
+  });
   async function history() {
     const release = value('release-select'), pack = releases.find(r => r.id === release);
     $('download-wrapper').hidden = !pack?.poster && !pack?.spec.wrapper;
+    $('preview-release').hidden = !pack;
     $('generate').disabled = !pack;
     $('claims-left').textContent = pack ? pack.opened + ' opened · ' + available(pack.spec.items, pack.spec.cap, pack.opened) : 'Publish a pack first.';
     if (!pack) return;
@@ -501,8 +747,9 @@
     if (!session.admin) throw Error('Sign in with an administrator account.');
     csrf = session.csrf; owner = session.owner;
     await refresh();
+    drafts=createDrafts({owner,read:readDraft,load:loadDraft,notify});
+    drafts.start('design'); drafts.start('packs');
     page('design');
-    restore();
   }
   start().catch(error => notify(error.message));
 })();

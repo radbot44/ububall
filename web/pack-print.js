@@ -39,8 +39,8 @@ globalThis.ubuPrint = (() => {
     c.fillRect(0,0,w,h);
     if (d.material >= 0 && d.intensity) {
       const texture = ubu.TEXTURES[d.material];
-      const surface = await load([texture,d.angle,d.base].join(':'), () => {
-        const svg = ubuRender.packMaterial(texture,d.angle,d.base);
+      const surface = await load([texture,d.materialAngle,d.base].join(':'), () => {
+        const svg = ubuRender.packMaterial(texture,d.materialAngle,d.base);
         return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
       });
       c.globalAlpha = d.intensity / 100;

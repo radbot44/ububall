@@ -2,7 +2,7 @@
 
 // One local editor for both disc faces and the pack wrapper. Keep the selected
 // File and crop per slot for re-editing, and decode only the currently open one.
-function createArtworkEditor({ upload, change, bindDownload }) {
+function createArtworkEditor({ upload, change, bindDownload, library }) {
   const $ = id => document.getElementById(id);
   const dialog = $('crop'), canvas = $('crop-view'), slider = $('zoom'), status = $('crop-status');
   const pixels = $('crop-pixels');
@@ -23,6 +23,7 @@ function createArtworkEditor({ upload, change, bindDownload }) {
       return b;
     };
     const choose = button('Choose image', () => picker.click());
+    button('Library', () => library(key));
     const edit = button('Edit crop', () => open(slot, slot.source, slot.crop));
     const download = button('Download PNG', null);
     bindDownload(download, key);
@@ -133,7 +134,7 @@ function createArtworkEditor({ upload, change, bindDownload }) {
     const scale = crop.zoom * size / shortSide();
     ctx.scale(scale, scale);
     if (target !== canvas) ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, -image.width / 2, -image.height / 2);
+    ctx.drawImage(image, -image.width / 2, -image.height / 2, image.width, image.height);
     ctx.restore();
   }
   const clamp = (value, bound) => Math.max(-bound, Math.min(bound, value));
@@ -281,7 +282,10 @@ function createArtworkEditor({ upload, change, bindDownload }) {
     },
     reset(state) { for (const key of faces) assign(key, state?.[key]); },
     async restore(key, reference) {
-      const slot = slots[key], serial = slot.serial;
+      const slot = slots[key];
+      assign(key,null);
+      if (!reference) return;
+      const serial = slot.serial;
       const src = await ubuEditions.artwork(reference);
       if (slot.serial !== serial) return;
       slot.source = src;

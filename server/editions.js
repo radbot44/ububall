@@ -113,10 +113,16 @@ async function admin(m, d, art, secret) {
   if (d.action === 'list') {
     return {
       recovery: prints.configured(secret),
-      editions: m.exec('SELECT id,spec,minted FROM editions ORDER BY rowid DESC').map(r => ({ ...r, spec: JSON.parse(r.spec) })),
-      releases: m.exec(`SELECT r.id,r.spec,r.opened,p.poster,COALESCE(p.version,1) version FROM releases r
+      editions: m.exec(`SELECT e.id,e.spec,e.minted,a.version,a.signed FROM editions e
+        LEFT JOIN edition_art a ON a.edition=e.id AND a.version=(SELECT MAX(version) FROM edition_art WHERE edition=e.id)
+        ORDER BY e.rowid DESC`).map(({signed,version,id,spec,minted}) => ({
+          id, spec: JSON.parse(spec), minted, version: version || 1,
+          ...(signed && { artwork: E.artworkFields(JSON.parse(signed)) })
+        })),
+      releases: m.exec(`SELECT r.id,r.spec,r.opened,p.poster,p.settings,COALESCE(p.version,1) version FROM releases r
         LEFT JOIN release_prints p ON p.release=r.id AND p.version=(SELECT MAX(version) FROM release_prints WHERE release=r.id)
-        ORDER BY r.rowid DESC`).map(r => ({ ...r, spec: JSON.parse(r.spec) }))
+        ORDER BY r.rowid DESC`).map(({settings,...r}) => ({ ...r, spec: JSON.parse(r.spec),
+          images: JSON.parse(settings)?.layers.map(l => l.image).filter(Boolean) || [] }))
     };
   }
   if (d.action === 'artwork') {

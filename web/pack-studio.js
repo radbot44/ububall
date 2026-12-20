@@ -1,7 +1,8 @@
 'use strict';
 
-function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, getCount }) {
+function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, getCount, changed, enterEdit, leaveEdit, previewPack, samples, manage }) {
   const $ = id => document.getElementById(id), P = ubuPackDesign;
+  const {pane,sortable,thumbnail,action,node,tile,show,close,materials,compare} = studioUI;
   const board = $('print-guides'), canvas = $('pack-preview'), ctx = board.getContext('2d');
   const scene = createPackScene(canvas), posterCanvas = document.createElement('canvas');
   const posterScene = createPackScene(posterCanvas, { preview: true });
@@ -21,8 +22,85 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   const title = () => edit?.spec.name || $('release-name').value.trim() || 'New pack';
   const amount = () => edit?.spec.items.length || getCount() || 3;
   const versions = gameUi.select($('past-print'));
-  gameUi.select($('pack-social'));
+  const social=gameUi.select($('pack-social'));
   $('pack-social').onchange = () => $('social-warning').hidden = $('pack-social').value !== 'pack';
+  const viewport=$('viewport');
+  let zoom=1, offsetX=0, offsetY=0, pan, space=false;
+  function transform() {
+    const limit = viewport.clientWidth*zoom*.44;
+    offsetX=clamp(offsetX,-limit,limit); offsetY=clamp(offsetY,-limit,limit);
+    $('print-board').style.transform='translate('+offsetX+'px,'+offsetY+'px) scale('+zoom+')';
+    $('fit-view').textContent=Math.round(zoom*100)+'%';
+  }
+  function fit() { zoom=1; offsetX=offsetY=0; transform(); }
+  function magnify(delta) {zoom=clamp(zoom+delta,.5,4); transform();}
+  $('fit-view').onclick=fit;
+  $('zoom-in').onclick=()=>magnify(.25);
+  $('zoom-out').onclick=()=>magnify(-.25);
+  viewport.onwheel=e=>{
+    if (e.ctrlKey || e.metaKey) return;
+    e.preventDefault(); magnify(Math.sign(-e.deltaY)*.25);
+  };
+  $('shortcuts').onclick=()=>show('Canvas shortcuts',node('p','Drag to move. Alt bypasses snapping. Drag the corner to resize or the top handle to rotate.'),
+    node('p','Scroll to zoom. Space + drag or middle-drag to pan. Click the zoom percentage to reset.'),
+    node('p','Arrows nudge by 1%. Shift moves by 5%. Delete removes a layer.'),
+    node('p','Ctrl / Cmd + D duplicates. Ctrl / Cmd + Z undoes. Add Shift to redo.'));
+  addEventListener('keydown',e=>{
+    if ($('packs').hidden || document.querySelector('dialog[open],:popover-open') || e.target.closest('input,textarea,select,[contenteditable]') || drag || pan) return;
+    const mod=e.ctrlKey || e.metaKey, k=e.key.toLowerCase();
+    const l=layer(), delta={arrowright:[1,0],arrowleft:[-1,0],arrowup:[0,-1],arrowdown:[0,1]}[k];
+    if (mod && k==='z') $(e.shiftKey?'redo-print':'undo-print').click();
+    else if (mod && k==='y') $('redo-print').click();
+    else if (mod && k==='d' && l) $('layer-copy').click();
+    else if (k==='delete' && l) $('layer-delete').click();
+    else if (k===' ' && !e.target.closest('button')) space=true;
+    else if (delta && !mod && l && !l.locked) change(()=>{
+      l.x=clamp(l.x+delta[0]*(e.shiftKey?5:1),-100,200);
+      l.y=clamp(l.y+delta[1]*(e.shiftKey?5:1),-100,200);
+    });
+    else return;
+    e.preventDefault();
+  });
+  addEventListener('keyup',e=>{if(e.key===' ') space=false;});
+  addEventListener('blur',()=>{space=false;});
+  function updateLayers() {
+    const list=$('print-layers'); list.replaceChildren();
+    for (let i=design.layers.length-1;i>=0;i--) {
+      const l=design.layers[i], row=node('div','','layer');
+      const name=l.name || l.text || names[l.kind];
+      const pick=action(name,()=>{index=i; pane('inspector'); refreshFields();});
+      pick.setAttribute('aria-pressed',i===index);
+      pick.setAttribute('aria-label',name);
+      pick.prepend(l.image || l.kind==='logo'?thumbnail(l.image):node('strong','T'));
+      const eye=action('',()=>change(()=>{l.visible=!l.visible;}));
+      eye.title=(l.visible?'Hide ':'Show ')+name;
+      eye.setAttribute('aria-label',eye.title);
+      eye.append(gameUi.icon(l.visible?'eye':'eye-off'));
+      if (l.locked) pick.title='Locked';
+      row.append(pick,eye); list.append(row);
+      if (!l.locked) sortable(row,i,(from,to)=>{
+        if (!design.layers[from] || design.layers[from].locked) return;
+        change(()=>{design.layers.splice(to,0,design.layers.splice(from,1)[0]); index=to;});
+      });
+    }
+  }
+  function shapes(select) {
+    const grid=node('div','','swatches wrappers');
+    show('Choose a wrapper',grid);
+    for (const [shape,name] of Object.entries(P.shapes)) {
+      const b=action(name,()=>{close();select(shape);});
+      b.setAttribute('aria-pressed',shape===design.shape);
+      grid.append(b);
+      previewTile(b,{...initial(),shape,base:design.base,accent:design.accent},'Sample');
+    }
+  }
+  async function previewTile(b,d,name) {
+    try {
+      const canvas=await snapshot(d,name,3);
+      const icon=node('canvas'); icon.width=icon.height=160;
+      icon.getContext('2d').drawImage(canvas,0,0,160,160); b.prepend(icon);
+    } catch { b.title='Preview unavailable'; }
+  }
   function historyState() {
     $('undo-print').disabled = !past.length;
     $('redo-print').disabled = !future.length;
@@ -36,7 +114,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     if (!from.length) return;
     to.push({design,index});
     ({design,index} = from.pop());
-    refreshFields();
+    refreshFields(); changed();
   }
   $('undo-print').onclick = () => undo(past,future);
   $('redo-print').onclick = () => undo(future,past);
@@ -44,11 +122,12 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     design = d; index = d.layers.length-1; past = []; future = []; refreshFields();
   }
   function change(fn, rebuild = true) {
-    record(); fn();
+    record(); fn(); changed();
     if (rebuild) refreshFields(); else render();
   }
   function insert(l) {
     if (design.layers.length >= 32) throw Error('This wrapper already has 32 layers.');
+    pane('layers'); pane('inspector');
     change(() => { design.layers.push(l); index = design.layers.length-1; });
   }
   const names = { title:'Pack name', text:'Text', logo:'UbuBall logo', image:'Image' };
@@ -63,20 +142,48 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     } else {
       input.type = kind;
       if (kind === 'number') Object.assign(input,{min:lo,max:hi,step:'any',required:true});
-      if (kind === 'text') input.maxLength = 128;
+      if (kind === 'text') input.maxLength = key==='name'?64:128;
     }
     if (kind === 'checkbox') input.checked = obj[key]; else input.value = obj[key];
     input.disabled = obj === layer() && obj.locked && !['visible','locked'].includes(key);
     if (menu) gameUi.select(input);
+    if (key==='shape' || key==='material') {
+      const select = value => { input.value=value; input.dispatchEvent(new Event('change')); };
+      const pick = action(key==='shape'?'Browse':'Swatches',()=>key==='shape'?shapes(select):materials(obj[key],select));
+      row.append(pick);
+    }
+    let slider, active = false;
+    if (kind==='number') {
+      slider=Object.assign(node('input'),{type:'range',min:lo,max:hi,step:1,value:obj[key],disabled:input.disabled});
+      slider.setAttribute('aria-label',name+' slider');
+      row.insertBefore(slider,input);
+      slider.oninput=()=>{input.value=slider.value; input.oninput();};
+      slider.onchange=()=>input.onchange();
+    }
+    input.oninput = () => {
+      if (menu || kind==='checkbox' || !input.checkValidity()) return;
+      const v = kind==='number'?Number(input.value):input.value;
+      if (v===obj[key]) return;
+      try { P.normalize(obj===design?{...design,[key]:v}:{...design,layers:[{...obj,[key]:v}]}); }
+      catch { return; }
+      if (!active) { record(); active=true; }
+      obj[key]=v; if (slider) slider.value=v;
+      changed(); render();
+    };
     input.onchange = () => {
+      active=false;
       const v = kind === 'checkbox' ? input.checked : typeof obj[key] === 'number' ? Number(input.value) : input.value;
       const old = obj[key];
+      if (old===v && input.checkValidity()) {
+        if (key==='text' || key==='name') updateLayers();
+        return;
+      }
       if (!input.checkValidity()) { input.value = old; notify('Check the range for ' + name + '.'); return; }
       obj[key] = v;
       try { P.normalize(design); }
       catch { input.value = obj[key] = old; notify('Keep some of the image visible when cropping.'); return; }
       obj[key] = old;
-      change(() => { obj[key] = v; }, ['visible','locked','text','sound','shape'].includes(key));
+      change(() => { obj[key] = v; }, ['visible','locked','text','sound','shape','material'].includes(key));
     };
   }
   const menu = arr => Object.fromEntries(arr.map(v => [v,v]));
@@ -89,7 +196,8 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     base('mode','Print style',{overlay:'Overlay',replace:'Full replacement'});
     base('base','Base color','color'); base('gradient','Gradient','checkbox'); base('accent','Accent color','color');
     base('material','Material',{'-1':'None', ...ubu.TEXTURES});
-    base('angle','Material & gradient angle','number',0,360);
+    base('angle','Gradient angle','number',0,360);
+    base('materialAngle','Material angle','number',0,360);
     base('intensity','Material intensity (%)','number',0,100);
     for (const [key,label] of Object.entries({shine:'Foil shine',holo:'Holographic sheen',shadow:'Shadow',glow:'Glow',particles:'Particle intensity'}))
       effect(key,label + ' (%)','number',0,100);
@@ -98,21 +206,19 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     effect('speed','Opening speed (%)','number',50,200);
     effect('sound','Opening sound',{default:'Match wrapper',silent:'Silent',...P.shapes,...(design.audio ? {custom:'Uploaded clip'} : {})});
     $('clear-sound').hidden = !design.audio;
-    for (let i=design.layers.length-1; i>=0; i--) {
-      const l = design.layers[i];
-      const b = button((l.visible?'':'Hidden · ') + (l.locked?'Locked · ':'') + (i+1) + ' · ' + (l.text || names[l.kind]), () => {
-        index = i; refreshFields();
-      });
-      b.setAttribute('aria-pressed', i === index); $('print-layers').append(b);
-    }
+    updateLayers();
     const l = layer();
     $('layer-tools').hidden = !l;
+    $('select-layer').hidden = !!l;
+    $('replace-layer').hidden = !l?.image;
+    for (const id of ['center-x','center-y','replace-layer']) $(id).disabled=!!l?.locked;
     if (l) {
       $('layer-up').disabled = l.locked || index === design.layers.length-1;
       $('layer-down').disabled = l.locked || index === 0;
       $('layer-delete').disabled = l.locked;
       $('layer-export').hidden = !l.image;
       const prop = (...args) => field('layer-fields',l,...args);
+      prop('name','Layer name','text');
       prop('locked','Lock layer','checkbox'); prop('visible','Visible','checkbox');
       if (l.kind === 'text') prop('text','Text','text');
       if (['title','text'].includes(l.kind)) {
@@ -130,12 +236,14 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   }
   function stop() {
     renderId++;
-    playing = false; scene.reset();
+    playing = false; scene.reset(); $('samples').hidden = true;
     $('test-open').textContent = 'Test opening';
-    $('board-info').textContent = 'Drag layers to move. Use the corner to resize or the top handle to rotate.';
+    $('board-info').textContent = 'Drag to move. Use the corner to resize or the top handle to rotate.';
   }
   async function render() {
     if (playing) stop();
+    $('test-open').textContent='Test opening';
+    $('samples').hidden=true;
     const id = ++renderId;
     $('pack-name').textContent = title();
     guides();
@@ -144,18 +252,31 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
       if (id === renderId) scene.setPrint(print,amount());
     } catch (e) { if (id === renderId) notify(e.message); }
   }
+  function tap() {
+    scene.tap();
+    if (!scene.awaitingTap()) $('test-open').textContent='Stop';
+  }
   $('test-open').onclick = async () => {
-    if (playing) { if (scene.awaitingTap()) scene.tap(); else { stop(); render(); } return; }
+    if (playing) { if (scene.awaitingTap()) tap(); else { stop(); render(); } return; }
     const id = ++renderId;
+    $('test-open').textContent='Preparing…';
     try {
-      const print = await ubuPrint.prepare(design,title());
+      const [print,models] = await Promise.all([ubuPrint.prepare(design,title()), samples(edit)]);
       if (id !== renderId) return;
+      fit();
       scene.setPrint(print,amount()); playing = true; guides();
-      const done = scene.play(amount(),[],{silhouette:true});
+      const done = scene.play(amount(),models.map(m=>m.model),{silhouette:!models.length,sampleFaces:models.map(m=>m.face)});
       $('test-open').textContent = scene.awaitingTap() ? 'Tap to crack' : 'Stop';
       $('board-info').textContent = 'Preview only. This does not mint or claim anything.';
       await done;
-      if (id === renderId) { stop(); render(); }
+      if (id === renderId) {
+        stop(); render();
+        if (models.length) {
+          $('samples').replaceChildren(...models.map(({card})=>card));
+          $('samples').hidden=false;
+          $('board-info').textContent='Sample rolls in reveal order. Select a character to preview faces and sound.';
+        }
+      }
     } catch (e) { stop(); notify(e.message); }
   };
 
@@ -190,8 +311,13 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   const local = (b,x,y) => [(x-b.x)*Math.cos(b.rad)+(y-b.y)*Math.sin(b.rad),
     (y-b.y)*Math.cos(b.rad)-(x-b.x)*Math.sin(b.rad)];
   board.onpointerdown = e => {
-    if (playing) { scene.tap(); return; }
-    if (drag) return;
+    if (playing) { tap(); return; }
+    if (e.button===0) board.focus({preventScroll:true});
+    if (drag || pan) return;
+    if (e.button===1 || space) {
+      e.preventDefault(); pan={id:e.pointerId,x:e.clientX-offsetX,y:e.clientY-offsetY};
+      board.setPointerCapture(e.pointerId); return;
+    }
     const [x,y] = point(e);
     const order = [index,...design.layers.map((_,i)=>i).reverse()];
     for (const i of order) {
@@ -206,6 +332,9 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     }
   };
   board.onpointermove = e => {
+    if (pan?.id===e.pointerId) {
+      offsetX=e.clientX-pan.x; offsetY=e.clientY-pan.y; transform(); return;
+    }
     if (!drag || drag.id !== e.pointerId) return;
     if (!drag.moved) { record(); drag.moved = true; }
     const [x,y] = point(e), { b, before } = drag, [u,v] = local(b,x,y), l = layer();
@@ -213,12 +342,17 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     else if (drag.resize) {
       l.w = clamp(Math.round(2*u/b.dx),1,400); l.h = clamp(Math.round(2*v/b.dy),1,400);
     } else {
-      const snap = n => Math.abs(n-50)<1.5 ? 50 : clamp(Math.round(n*10)/10,-100,200);
+      const snap = n => $('snap').checked && !e.altKey && Math.abs(n-50)<1.5 ? 50 : clamp(Math.round(n*10)/10,-100,200);
       l.x = snap(before.x+(x-drag.x)/b.dx); l.y = snap(before.y+(y-drag.y)/b.dy);
     }
     render();
   };
-  board.onlostpointercapture = () => { drag = null; refreshFields(); };
+  board.onlostpointercapture = () => {
+    if (pan) { pan=null; return; }
+    if (!drag) return;
+    if (drag.moved) changed();
+    drag=null; pane('layers'); pane('inspector'); refreshFields();
+  };
 
   for (const kind of ['text','title','logo']) run($('insert-'+kind), () => {
     insert({...P.layer(kind), text:kind === 'text' ? 'New text' : '', h:kind === 'logo'?20:9});
@@ -234,6 +368,11 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
       change(() => { design.layers.unshift({...l,w:100,h:100}); index = 0; });
     }
   });
+  run($('replace-layer'),()=>{
+    if (!getImage()) throw Error('Choose artwork first.');
+    change(()=>{ layer().image=getImage(); });
+  });
+  for (const axis of ['x','y']) $('center-'+axis).onclick=()=>change(()=>{ layer()[axis]=50; });
   $('layer-delete').onclick = () => change(() => { design.layers.splice(index,1); index = Math.min(index,design.layers.length-1); });
   run($('layer-copy'), () => insert({...layer(), locked:false}));
   run($('layer-export'), () => downloadPNG(layer().image,title(),'layer-'+(index+1)));
@@ -244,7 +383,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   $('clear-sound').onclick = () => change(() => { design.audio = null; design.sound = 'default'; });
   $('open-sound').onchange = async e => {
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-    $('packs').inert = true;
+    $('studio').inert = true;
     try {
       const ac = new OfflineAudioContext(2,1,ubuEditions.sampleRate);
       const audio = await ac.decodeAudioData(await file.arrayBuffer());
@@ -252,7 +391,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
       change(() => { design.audio = hash; design.sound = 'custom'; });
       notify('Opening sound ready.');
     } catch (err) { notify(err.message); }
-    finally { $('packs').inert = false; }
+    finally { $('studio').inert = false; }
   };
   function templateList() {
     $('print-templates').replaceChildren();
@@ -267,6 +406,9 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
         localStorage.removeItem(key); templateList();
       }));
       $('print-templates').append(row);
+      const first=row.firstElementChild;
+      try { previewTile(first,P.normalize(JSON.parse(localStorage.getItem(key))),key.slice(prefix.length)); }
+      catch { first.title='Invalid template'; }
     }
   }
   run($('save-print'), async () => {
@@ -310,9 +452,9 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   };
   function setMode(release) {
     edit = release;
-    $('pack-identity').hidden = $('release').hidden = $('pack-list').parentElement.hidden = !!edit;
-    $('print-history').hidden = $('save-revision').hidden = !edit;
-    $('order').hidden = $('remaining').hidden = !!edit;
+    $('pack-identity').hidden = $('release').hidden = $('choices').hidden = !!edit;
+    $('exit-print').hidden = $('print-history').hidden = $('save-revision').hidden = !edit;
+    $('remaining').hidden = !!edit;
     if (edit) {
       $('print-name').textContent = edit.spec.name + ' · v' + edit.version;
       $('past-print').replaceChildren(...Array.from({length:edit.version},(_,i) => new Option('Version '+(edit.version-i),edit.version-i)));
@@ -328,45 +470,62 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   }
   function catalog(releases) {
     $('pack-list').replaceChildren(...releases.map(r => {
-      const row = document.createElement('div'); row.className = 'row';
-      row.append(r.spec.name+' · v'+r.version);
-      for (const duplicate of [false,true]) row.append(button(duplicate?'Duplicate design':'Edit design',async () => {
+      const row = tile(r.spec.name,'v'+r.version+' · '+r.opened+' opened · '+manage.remaining(r),
+        thumbnail(r.poster || r.spec.wrapper),action('Codes & claims',()=>manage.codes(r)));
+      row.dataset.search=r.spec.name.toLowerCase();
+      for (const duplicate of [false,true]) row.lastChild.append(button(duplicate?'Duplicate design':'Edit design',async () => {
         const data = await api({action:'print',release:r.id});
-        if (edit) return;
-        const d = data.print || legacy(r);
+        if (edit) throw Error('Finish the current pack revision first.');
+        manage.open();
+        const d = P.normalize(data.print || legacy(r));
         if (duplicate) change(()=>{ design=d; index=d.layers.length-1; });
         else {
           held = {design,index,past,future};
-          setMode({...r,version:data.current}); reset(d);
+          setMode({...r,version:data.current}); reset(d); enterEdit(edit);
         }
-        $('packs').scrollIntoView({block:'start'});
+        pane('lineup'); pane('wrapper-panel');
       }));
       return row;
     }));
   }
-  function exit() {
-    setMode(null); ({design,index,past,future} = held); held = null; refreshFields();
+  function exit(published=false) {
+    leaveEdit(published);
+    setMode(null); ({design,index,past,future} = held); held = null; refreshFields(); manage.open();
   }
-  $('exit-print').onclick = exit;
+  run($('exit-print'),()=>exit());
+  run($('compare-print'),async()=>{
+    const version=Number($('past-print').value), target=edit;
+    const data=await api({action:'print',release:target.id,version});
+    if (target!==edit) return;
+    const old=data.print ? (await snapshot(data.print,title(),amount())).toDataURL() : await ubuEditions.artwork(data.poster);
+    const img=src=>Object.assign(new Image(),{src});
+    compare('Version '+version,'Working design',old?img(old):node('p','Original wrapper'),img((await snapshot(design,title(),amount())).toDataURL()));
+  });
+  run($('previews'),async()=>{
+    const image=(await snapshot(design,title(),amount())).toDataURL();
+    await previewPack(edit,title(),image);
+  });
   run($('load-print'),async () => {
     const target = edit;
     const data = await api({action:'print',release:target.id,version:Number($('past-print').value)});
-    if (edit === target) change(()=>{ design = data.print || legacy(target); index=design.layers.length-1; });
+    if (edit === target) change(()=>{ design = P.normalize(data.print || legacy(target)); index=design.layers.length-1; });
   });
   run($('restore-print'), async () => {
     const target = edit, version = Number($('past-print').value);
     if (!await gameUi.confirm({title:'Restore version '+version+'?',
       message:'Republish the saved design and discard current draft edits. Earlier versions stay available.', confirmLabel:'Restore'})) return;
-    $('packs').inert = true;
+    $('studio').inert = true;
     try {
       const result = await api({action:'restore-print',release:target.id,base:target.version,version});
-      exit(); await refresh(); notify('Restored version '+version+' as v'+result.version+'.');
-    } finally { $('packs').inert = false; }
+      exit(true); await refresh(); notify('Restored version '+version+' as v'+result.version+'.');
+    } finally { $('studio').inert = false; }
   });
   async function snapshot(print,name,count) {
     posterScene.setPrint(await ubuPrint.prepare(print,name),count);
     posterScene.snapshot();
-    return posterCanvas;
+    const image=posterCanvas.cloneNode();
+    image.getContext('2d').drawImage(posterCanvas,0,0);
+    return image;
   }
   // Re-render the published version for cards, including older material designs.
   async function cardArtwork(pack) {
@@ -388,12 +547,16 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   run($('save-revision'),async () => {
     const target = edit;
     if (!await gameUi.confirm({title:'Publish design?',message:'Update '+title()+' for future openings.',confirmLabel:'Publish'})) return;
-    $('packs').inert = true;
+    $('studio').inert = true;
     try {
       const result = await api({action:'revise-print',release:target.id,base:target.version,...await fields(target.spec.name)});
-      exit(); await refresh(); notify('Published wrapper v'+result.version+'.');
-    } finally { $('packs').inert = false; }
+      exit(true); await refresh(); notify('Published wrapper v'+result.version+'.');
+    } finally { $('studio').inert = false; }
   });
   refreshFields(); templateList();
-  return {render,fields,catalog,stop,cardArtwork};
+  return {render,fields,catalog,stop,cardArtwork, snapshot, initial,
+    get design(){return design;}, get edit(){return edit;},
+    reset(d) {reset(P.normalize(d || initial())); fit();},
+    syncSocial() {social.sync(); $('pack-social').onchange();}
+  };
 }

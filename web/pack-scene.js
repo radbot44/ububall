@@ -68,7 +68,7 @@
     };
     let frame = 0, progress = 0, started = 0, finish = null, count = 5, pointer = 0, pointerY = 0;
     let aimX = 0, aimY = 0, lastPaint = 0;
-    let blobCanvas, blobCtx, blobPixels, blobColors = [], blobFaces = [];
+    let blobCanvas, blobCtx, blobPixels, blobColors = [], blobFaces = [], sampleFaces = [];
     let packHints = null, packCharge = 0, silhouetteReveal = false, paintClock = 0;
     const CHARGE_POWER = [0, .16, .34, .56, .78, 1];
     const chargeRolls = new Uint16Array(192);
@@ -1499,7 +1499,7 @@
           const slot = i - (count - 1) / 2;
           const x = mix(slot * 36, slot * 88, fan), y = mix(mix(40, -110, rise), -26 + Math.abs(slot) * 14, fan);
           ctx.save(); ctx.translate(x, y); ctx.scale(mix(.45, 1, fan), mix(.45, 1, fan));
-          candy(0, 0, candyColors[i % 5], slot * .10 * fan);
+          candy(0, 0, candyColors[i % 5], slot * .10 * fan, 104, i);
           ctx.restore();
         }
         ctx.restore();
@@ -1684,7 +1684,11 @@
       return cached;
     }
 
-    function candy(x, y, hex, angle, R = 104) {
+    function candy(x, y, hex, angle, R = 104, index) {
+      if (sampleFaces[index]) {
+        ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+        ctx.drawImage(sampleFaces[index],-R,-R,R*2,R*2); ctx.restore(); return;
+      }
       const token = getToken(hex, R, silhouetteReveal);
       ctx.save();
       ctx.translate(x, y);
@@ -1745,7 +1749,7 @@
         const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Math.abs(b - (count - 1) / 2) - Math.abs(a - (count - 1) / 2));
         for (const i of order) {
           const slot = i - (count - 1) / 2;
-          candy(slot * (count === 3 ? 165 : 88) * fan, -26 * fan + Math.abs(slot) * 14 * fan, candyColors[i % 5], slot * .10 * fan);
+          candy(slot * (count === 3 ? 165 : 88) * fan, -26 * fan + Math.abs(slot) * 14 * fan, candyColors[i % 5], slot * .10 * fan, 104, i);
         }
         ctx.restore();
       }
@@ -1836,9 +1840,10 @@
         const ticket = generation;
         count = amount; aimX = aimY = pointer = pointerY = 0;
         silhouetteReveal = Boolean(options?.silhouette);
+        sampleFaces = options?.sampleFaces || [];
         if (reduced.matches) return Promise.resolve();
         if (!print && currentType?.id === 'starter') candyColors = models.map(model => model.attributes.background.hex);
-        if (currentType?.id === 'blob' && !silhouetteReveal) blobFaces = await prepareBlobFaces(models);
+        if (currentType?.id === 'blob' && !silhouetteReveal) blobFaces = sampleFaces.length ? sampleFaces : await prepareBlobFaces(models);
         // Tap-to-open wrappers wait here until the player has tapped enough times.
         if (currentType?.taps && eggTaps < currentType.taps) await new Promise(resolve => { awaitTap = resolve; requestPaint(); });
         if (reduced.matches || generation !== ticket) return;
@@ -1876,7 +1881,7 @@
       reset(newColor = false, packTypeId) {
         generation++; soundSource?.stop(); soundSource = null;
         settlePending();
-        progress = 0; count = 5; eggTaps = 0; silhouetteReveal = false;
+        progress = 0; count = 5; eggTaps = 0; silhouetteReveal = false; sampleFaces = [];
         if (newColor) recolor(packTypeId);
         else requestPaint();
       },

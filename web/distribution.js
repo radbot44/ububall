@@ -3,7 +3,7 @@ import { zipSync, strToU8 } from 'fflate';
 
 window.createDistribution = ({ run, notify, cardArtwork }) => {
   const $ = id => document.getElementById(id);
-  const url = code => ubuPackDesign.link(code.text, location.origin);
+  const url = code => code.preview ? location.origin+'/redeem' : ubuPackDesign.link(code.text, location.origin);
   const button = (text,action) => {
     const b = Object.assign(document.createElement('button'), { className:'quiet',textContent:text });
     run(b,action); return b;
@@ -131,15 +131,21 @@ window.createDistribution = ({ run, notify, cardArtwork }) => {
     for (const id of ['share-art','share-actions','share-tools','share-codes','sheets']) $(id).replaceChildren();
     $('sheets').hidden = true;
   }
+  async function branding(name,art) {
+    const [logo] = await Promise.all([asset('ububall-logo.svg'),
+      document.fonts.load('800 92px "'+font+'"'),document.fonts.load('700 66px "'+font+'"')]);
+    await Promise.all([art,logo].filter(Boolean).map(ubuPrint.image));
+    return {art,logo,title:fitTitle(name,art?514:900)};
+  }
+  async function preview(name,art) {
+    return qr({text:'SAMPLE · NOT A CODE',preview:true},await branding(name,art));
+  }
   function show(pack,codes,recoverable) {
     clear();
     let ready;
     async function artwork() {
       if (ready) return ready;
-      const [art,logo] = await Promise.all([cardArtwork(pack),asset('ububall-logo.svg'),
-        document.fonts.load('800 92px "'+font+'"'),document.fonts.load('700 66px "'+font+'"')]);
-      await Promise.all([art,logo].filter(Boolean).map(ubuPrint.image));
-      ready = {art,logo,title:fitTitle(pack.spec.name,art?514:900)};
+      ready = await branding(pack.spec.name,await cardArtwork(pack));
       return ready;
     }
     $('save-warning').textContent = recoverable ? 'An encrypted copy is available in code history.' :
@@ -192,5 +198,5 @@ window.createDistribution = ({ run, notify, cardArtwork }) => {
     }
   }
   window.addEventListener('afterprint',()=>{ $('sheets').hidden = true; $('sheets').replaceChildren(); });
-  return {show,clear};
+  return {show,clear,preview};
 };

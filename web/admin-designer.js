@@ -72,6 +72,9 @@ function createDesigner({ preview, notify, run }) {
     $('parts').append(row);
     const select = menu(pick, ['Any', 'Matte', 'Random special', ...textures], name + ' material');
     pick.onchange = countsChanged;
+    row.append(studioUI.action('Swatches',()=>studioUI.materials(Number(pick.value)-3,index=>{
+      pick.value=index+3; select.sync(); countsChanged();
+    })));
     finishes.push({ pick, select });
     add($('parts'), name + ' color', start, colors);
     add($('parts'), name + ' angle', start + 5, angles);
@@ -115,6 +118,9 @@ function createDesigner({ preview, notify, run }) {
     return result.materials || Object.keys(values).length ? E.design(result) : undefined;
   }
   const coatPicker = menu($('coat-material'), ['No overlay', ...textures], 'Image material');
+  $('coat-material').parentElement.append(studioUI.action('Swatches',()=>studioUI.materials(Number($('coat-material').value)-1,i=>{
+    $('coat-material').value=i+1; coatPicker.sync(); preview(true);
+  })));
   for (const id of ['coat-material', 'coat-angle', 'coat-intensity']) $(id).onchange = () => preview(true);
   function coat() {
     return Number($('coat-material').value) ? { material: Number($('coat-material').value) - 1,
