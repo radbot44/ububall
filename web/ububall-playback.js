@@ -2384,6 +2384,7 @@
     function saveRecording() {
       const ububallReplay = getReplayMod();
       const r = state.recording;
+      const localSide = state.recordingOnline && !state.online?.state?.spectator ? state.online?.state?.seat : null;
       state.recording = null; state.recordingOnline = false;
       if (!r) return state.lastSaved;
       r.turns = r.turns.filter(t => t.ticks);
@@ -2397,7 +2398,11 @@
       // A tournament match's replay is kept with its tournament (docs/tournaments.md), not in the replay list.
       if (state.tournamentMatch) { if (r.final) state.tournamentMatch.recording = r; return state.lastSaved; }
       const store = deps.replayStore ?? state.replayStore;
-      state.lastSaved = ububallReplay.write(r).then(file => store.add(libraryEntry(r, file, true)))
+      state.lastSaved = ububallReplay.write(r).then(file => {
+        const entry = libraryEntry(r, file, true);
+        if (localSide != null && r.final?.winner != null) entry.result = r.final.winner === localSide ? 'Wins' : 'Losses';
+        return store.add(entry);
+      })
         .catch(error => { console.warn('Replay not saved.', error); return null; });
       return state.lastSaved;
     }

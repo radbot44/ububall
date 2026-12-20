@@ -1489,7 +1489,6 @@ body:has(#online-dialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .team-sheet { transition: none; } }
 @media (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
   #online-dialog { width: min(42rem, calc(100% - 1.5rem)); }
-  .replays-dialog { width: min(46rem, calc(100% - 1.5rem)); }
   .share-dialog { width: min(34rem, calc(100% - 1.5rem)); }
 }
 .team-sheet-close { position: absolute; top: .75rem; right: .75rem; z-index: 3; }
@@ -2270,36 +2269,20 @@ body[data-live-watch] .replay-track, body[data-live-watch] .replay-controls > :n
   body[data-shot="replay"] .stadium:not(.portrait-mode) .game-select[data-for="replay-speed"] { min-height: 1.75rem; padding: .1875rem .375rem; font-size: .6875rem; }
 }
 
-/* Replay library. */
-/* Anchored near the top, so deleting or restoring a replay changes only the bottom edge. */
-.replays-dialog { width: min(35rem, calc(100% - 1.5rem)); margin: max(.75rem, calc(100dvh * 0.08)) auto auto; max-height: calc(100dvh - max(1.5rem, calc(100dvh * 0.16))); overflow: auto; padding: 1.5rem; border: .0625rem solid var(--border); border-radius: 1.375rem; background: var(--card); color: var(--text); }
-.replays-dialog::backdrop { background: #000b; }
-#replays-note.problem { color: var(--danger, #ff7a7a); }
-.replays-list .replays-empty { display: block; color: var(--muted); }
-.replays-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
-.replays-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .125rem .75rem; align-items: center; padding: .75rem; border: .0625rem solid var(--border); border-radius: .875rem; background: var(--elevated); }
-.replays-list .replay-watch { grid-column: 1; grid-row: 1 / span 2; }
-.replays-list .replay-heading, .replays-list .replay-name { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: .25rem; min-width: 0; }
-.replays-list strong { min-width: 0; overflow-wrap: anywhere; }
-.replays-list .replay-rename { width: auto; height: auto; min-height: 0; padding: .125rem; border-radius: .375rem; line-height: 0; }
-.replays-list .replay-rename svg { width: 1em; height: 1em; }
-.replays-list small { grid-column: 2; grid-row: 2; color: var(--muted); }
-.replays-list .replay-actions { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: .375rem; }
-.replays-list .replay-watch { color: var(--primary-text, #1b1e26); }
-.replays-list [aria-pressed="true"] { color: var(--primary); }
-.replays-list li.pinned { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
-.replay-name { min-width: 0; padding: .375rem .5rem; border: .0625rem solid var(--border); border-radius: .5rem; background: var(--card); color: var(--text); font: inherit; font-weight: 700; }
-.replays-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: .5rem .75rem; margin-bottom: .75rem; }
-.replays-tools .file-btn { display: inline-flex; align-items: center; gap: .375rem; cursor: pointer; }
-.replays-tools .file-btn input { position: absolute; width: .0625rem; height: .0625rem; opacity: 0; pointer-events: none; }
-/* Undo keeps its place in the toolbar while hidden, so the list does not move when it appears. */
-.replays-undo { display: flex; align-items: center; gap: .5rem; min-width: 0; color: var(--muted); }
-.replays-undo.idle { visibility: hidden; }
-.replays-undo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.replays-undo button { display: inline-flex; align-items: center; gap: .375rem; }
-@media (orientation: portrait) and (max-width: 480px) {
-  .replays-dialog { padding: 1rem; }
-  .replays-list .replay-actions { grid-column: 2; grid-row: 3; }
+/* Secondary viewer actions stay off the transport row. */
+#replay-options button[aria-pressed=true] { color: var(--primary); }
+.replay-controls #replay-more { order: 3; }
+.replay-controls #replay-exit { order: 4; }
+@media (max-width: 640px) {
+  .replay-controls #replay-more { order: 0; }
+  .replay-controls { column-gap: .25rem; }
+  .replay-controls #replay-export-open .icon:last-child { display: none; }
+  .replay-controls button:not(.icon-button) { padding-inline: .375rem; }
+  .replay-controls #replay-take-over { gap: .125rem; }
+  .replay-controls #replay-exit { font-size: .6875rem; }
+  .replay-controls .replay-time { min-width: 0; }
+  .replay-controls #replay-exit { order: -1; }
+  .replay-controls :is(#replay-prev,#replay-play,#replay-next,.replay-time,.game-select) { order: -2; }
 }
 
 /* Export: the range to export, then its progress and result. */

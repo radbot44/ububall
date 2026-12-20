@@ -1212,7 +1212,7 @@
       return { replay: hidden ? ububallReplay.anonymize(replay, title) : replay, file: whole && !hidden ? th.file : null, hidden };
     }
 
-    function openExport(kind, moment = null) {
+    function openExport(kind, moment = null, reel = false) {
       const th = moment ? { replay: moment, seat: moment.seat, index: 0 } : getTheater();
       if (!th || isExporting()) return;
       if (kind === 'video' && window?.loadMp4Script) void window.loadMp4Script();
@@ -1222,11 +1222,11 @@
       $('export-note').textContent = kind === 'video' ? 'Saves an MP4 video with sound.' : 'Saves a .ububall file to watch in ububall.';
       const highlights = kind === 'video' && ububallReplay.highlightTurns ? ububallReplay.highlightTurns(th.replay) : null;
       for (const button of $('export-options').querySelectorAll('button')) {
-        button.hidden = Boolean(moment && button.dataset.range !== 'match');
+        button.hidden = Boolean(moment && button.dataset.range !== (reel ? 'highlights' : 'match'));
         if (button.hidden) continue;
         if (button.dataset.range === 'match') button.querySelector('strong').textContent = moment ? 'Export moment' : 'Export match';
         if (button.dataset.range === 'highlights') {
-          const show = Boolean(highlights && highlights.indices.length >= 1 && highlights.indices.length < th.replay.turns.length);
+          const show = Boolean(highlights && highlights.indices.length >= 1 && (reel || highlights.indices.length < th.replay.turns.length));
           button.hidden = !show;
           if (show) {
             const countLabel = highlights.clips === 1
@@ -1328,7 +1328,29 @@
 
     // Play from here: a match from the start of the turn on screen, against the CPU playing the side shown on
     // the left (side 0, which becomes Saffron) or the right (1, Amethyst), or 'hotseat' for two people here.
-    function playFromHere(side = 0) {
+    // A recording only stores the start of each turn. Resolve the last complete
+    // turn in rink order, then hand its next planning position to the usual takeover.
+    function continuation(replay) {
+      const { rules, turns } = replay, turn = turns.at(-1);
+      const [start] = ububallReplay.roundRange(replay, turns.length - 1);
+      const skaters = replay.ubus.map((u, i) => {
+        const { model } = replayEntry(u, i);
+        return { stats: ububallMatch.equalStats(rules) ? {} : model.stats, supers: model.supers,
+          superId: u.super, rating: model.rating };
+      });
+      const result = ububallMatch.resolveTurn(P, {
+        version: ububallMatch.VERSION, rules, bodies: ububallReplay.restore(turn.bodies, ububallMatch.physics(P, rules)),
+        stats: skaters.map(s => s.stats), scores: turn.scores, fouls: turn.fouls, turn: turn.turn,
+        roundTurns: turns.length - 1 - start, ...turn.progress
+      }, turn.plans, { effects: false });
+      const next = result.state;
+      if (next.phase === 'over' || result.replay.ticks !== turn.ticks || result.replay.goal !== (turn.goal?.team ?? null)) return null;
+      const bodies = next.phase === 'goal' ? ububallMatch.kickoffBodies(P, rules, skaters, next.bodies) : next.bodies;
+      return { bodies: ububallReplay.snapshot(bodies), turn: next.turn, scores: next.scores, fouls: next.fouls,
+        roundTurns: next.roundTurns, progress: { clock: next.clock, overtime: next.overtime } };
+    }
+
+    function playFromHere(side = 0, index = null, next = null) {
       const hotseat = side === 'hotseat';
       if (hotseat) side = 0;
       const th = getTheater();
@@ -1339,7 +1361,8 @@
       const fieldView = getFieldView();
       const layout = th.layout || ububallMatch.rosterLayout(th.replay.rules);
       const viewLeft = th.seat ? layout.counts[1] : layout.counts[0];
-      const t = th.replay.turns[th.index], [roundStart] = ububallReplay.roundRange(th.replay, th.index), entries = fieldView.entries;
+      index ??= th.index;
+      const t = next || th.replay.turns[index], [roundStart] = ububallReplay.roundRange(th.replay, index), entries = fieldView.entries;
       const physics = ububallMatch.physics(P, th.replay.rules);
       const field = stripPresentation(transformSimSeat(ububallReplay.restore(t.bodies, physics), th.seat, pbGlobal.seatMirror(physics), layout));
       field.forEach((b, i) => {
@@ -1379,7 +1402,7 @@
         scores: nextScores,
         turn: t.turn,
         fouls: nextFouls,
-        roundTurns: th.index - roundStart,
+        roundTurns: next?.roundTurns ?? (index - roundStart),
         progress: t.progress,
         recording: nextRecording
       });
@@ -1460,6 +1483,7 @@
         if (th && th.index + 1 < th.replay.turns.length) seekReplay(th.starts[th.index + 1]);
       };
       gameUi?.select?.($('replay-speed'));
+      if ($('replay-more')) gameUi?.dropdown?.($('replay-more'), $('replay-options'), { align: 'end' });
       $('replay-speed').onchange = event => { if (getTheater()) getTheater().speed = Number(event.target.value); };
 
       $('export-private').onchange = event => {
@@ -1558,7 +1582,7 @@
       exportVideo,
       drawShareCard,
       openShare,
-      playFromHere,
+      playFromHere, continuation,
       bindEvents
     };
   }

@@ -1773,6 +1773,13 @@
         store.getAll().onsuccess = event => event.target.result.filter(e => e.auto && !e.pinned).slice(0, -ububallReplay.KEEP).forEach(e => store.delete(e.id));
         return request;
       }),
+      rememberMvp: entry => run('readwrite', store => {
+        const read = store.get(entry.id);
+        read.onsuccess = () => {
+          if (read.result && !read.result.mvp) store.put({ ...read.result, mvp: entry.mvp });
+        };
+        return read;
+      }),
       put: entry => run('readwrite', store => store.put(entry)),
       all: () => run('readonly', store => store.getAll()),
       get: id => run('readonly', store => store.get(id)),
@@ -1881,6 +1888,7 @@
     theater: theaterController,
     actions: {
       replayStore,
+      archive: () => archive,
       libraryEntry: (r, file, auto) => libraryEntry(r, file, auto),
       viewTally: () => viewTally(),
       matchInProgress: () => matchInProgress(),
@@ -3405,6 +3413,7 @@
     if (history.state?.match) await new Promise(resolve => { addEventListener('popstate', resolve, { once: true }); setTimeout(resolve, 600); history.back(); });
     await tournaments.back();
   }
+  const archive = ububallResults.create({ $, node, gameUi, state, statsController, theaterController, archive: true });
   const results = ububallResults.create({
     $, node, gameUi, state, viewTally, sideName, sideWins, updateRematch,
     statsController, replayStore, theaterController, tournaments, watchFinishedMatch
@@ -3436,7 +3445,8 @@
   }
 
   const exitReplay = $('replay-exit').onclick;
-  $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : state.theater?.returnToResults ? state.theater.returnToResults() : exitReplay?.(event);
+  $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : state.theater?.returnToResults ? state.theater.returnToResults() :
+    state.theater?.returnToLibrary ? state.theater.returnToLibrary() : exitReplay?.(event);
   $('replay-skip').onclick = () => skipLive();
   function showSetupGame() {
     const on = tournamentSetup();
@@ -4413,6 +4423,8 @@
     else if (isSetupShot() && isMatchShot(state.returnShot)) {
       history.pushState({ match: true }, '', location.href);
       cancelSheet();
+    } else if (state.theater?.returnToLibrary && !isExporting()) {
+      state.theater.returnToLibrary();
     } else if (isMatchShot()) {
       history.pushState({ match: true }, '', location.href);
       openPause();

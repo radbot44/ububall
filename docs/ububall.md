@@ -455,7 +455,7 @@ During a blink, a line replaces each iris and pupil. Blink lines and spirals use
 
 **Goal replays and full time:** During play, tap the rink to continue from a goal replay. A prompt appears after one cycle or three seconds, whichever comes first. The final goal plays once before results open. View results opens them early locally. Online the server holds both players through the first cycle.
 
-Three stars shows the MVP and up to two other unique leaders (saves, goals, assists, checks or shot speed). The box score compares teams and expands each ubu for details. Moments uses the replay’s sampled paths to show goals, saves and shots off the post. From here you can open the complete game log. Local matches also offer moment export and full replay with a return to results. Pin replay keeps an automatic save in the library. Tournament recordings stay in the bracket. Consecutive rematches count series wins for this session.
+Three stars shows the MVP and up to two other unique leaders (saves, goals, assists, checks or shot speed). Select any star for its performance and key plays. The box score compares teams and expands each ubu for details and the same individual playback. Moments uses the replay’s sampled paths to show goals, saves and shots off the post. From here you can open the complete game log. Local matches also offer saving a clip, exporting a moment, playing from that turn and full replay with a return to results. Pin replay keeps an automatic save in the library. Tournament recordings stay in the bracket. Consecutive rematches count series wins for this session.
 
 ## Other DNA fields
 

@@ -321,7 +321,7 @@
       }
       let currentCtx = ctx;
       const { events, rounds, trails, seat } = stats;
-      const fieldView = getFieldView(), skaters = getSkaters();
+      const fieldView = ctx.fieldView || getFieldView(), skaters = ctx.fieldView ? null : getSkaters();
       const roundName = round => round.team === null ? 'Unscored' : `${currentCtx.names[round.team]} #${round.score}`;
       const filters = $('stats-rounds');
       filters.replaceChildren();
@@ -497,7 +497,7 @@
             list.className = 'stats-events';
             content.append(heading, list);
           }
-          const row = document.createElement('li'), time = document.createElement(currentCtx.theater ? 'button' : 'span');
+          const row = document.createElement('li'), time = document.createElement(currentCtx.theater || currentCtx.seek ? 'button' : 'span');
           row.classList.toggle('major', STATS_MAJOR.has(event.type));
           row.tabIndex = 0;
           const markRow = () => { preview = [event]; updateMarks(); };
@@ -521,11 +521,12 @@
           };
           time.className = 'stats-event-time';
           time.textContent = statsEventTime(event, P.DT);
-          if (currentCtx.theater) {
+          if (currentCtx.theater || currentCtx.seek) {
             time.type = 'button';
             time.onclick = () => {
               const th = currentCtx.theater;
               $('stats-dialog').close();
+              if (currentCtx.seek) { void currentCtx.seek(event); return; }
               th.paused = true;
               seekReplay(event.tick, th, event.turnIndex);
             };
@@ -920,7 +921,8 @@
     }
 
     function openStats() {
-      openMatchStats('replay');
+      if (getTheater()?.live) openMatchStats('replay');
+      else viewerDetails(1);
     }
 
     function downloadReplay(file, recorded, title = null) {
@@ -938,154 +940,363 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     }
 
+    const library = () => $('replays-dialog');
+    const detail = () => $('library-detail');
+    const narrow = () => root.matchMedia('(max-width: 740px), (pointer: coarse) and (max-height: 540px)').matches;
+    const element = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
+    let catalog = [], selected = null, request = 0, listing = 0, kind = 'all', mode = '', outcome = '';
+    const ordered = (e, list) => e.seat ? [...list].reverse() : list;
+    const normalMode = e => e.rulesName || ububallMatch.modeName(e.mode);
+    const modeName = e => normalMode(e) === 'Standard ububall' ? 'Standard' : normalMode(e);
+    const isViewer = () => library().classList.contains('viewer');
+    function outcomeOf(e) {
+      if (e.clip) return '';
+      if (!e.final) return 'Unfinished';
+      if (e.draw) return 'Draws';
+      if (!e.auto) return '';
+      if (e.result != null) return e.result;
+      const you = e.names.indexOf('You');
+      return you < 0 || e.names.lastIndexOf('You') !== you ? '' : e.scores[you] > e.scores[1 - you] ? 'Wins' : 'Losses';
+    }
     function replaysNote(problem = '', notice = '') {
-      $('replays-note').textContent = problem || notice || `Your latest ${ububallReplay.KEEP} matches are kept automatically. Pinned and imported replays stay for the current version until you delete them.`;
+      $('replays-note').textContent = problem || notice || [mode, outcome].filter(Boolean).join(' · ') || 'On this device · Latest ' + ububallReplay.KEEP + ' matches plus pins and imports';
       $('replays-note').classList.toggle('problem', Boolean(problem));
+    }
+    function iconButton(name, label, run, className = 'icon-button') {
+      const b = element('button', className);
+      b.type = 'button';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.onclick = run;
+      if (name) b.append(gameUi.icon(name));
+      if (className !== 'icon-button') b.append(label);
+      return b;
+    }
+
+    async function prepare(replay, file, resume) {
+      if (getOnline()?.active) { replaysNote('Leave your online match to watch a replay.'); return false; }
+      if (matchInProgress() && !getTheater() && !await gameUi.confirm({ title: 'Leave match?', message: 'This ends your current match.', confirmLabel: 'Continue' })) return false;
+      if (library().open) library().close();
+      if (getTheater()?.replay === replay) return true;
+      if (matchInProgress()) finishCpuMatch();
+      closeFirstTurnGuide();
+      watchReplay(replay, file);
+      if (resume) {
+        $('replay-exit').textContent = 'Back to replays';
+        getTheater().returnToLibrary = () => {
+          exitMatchMode();
+          if (history.state?.match) history.back();
+          void openReplays(resume);
+        };
+      }
+      return true;
     }
 
     async function openReplay(id) {
-      if (getOnline()?.active) { replaysNote('Leave your online match to watch a replay.'); return; }
-      if (matchInProgress() && !getTheater() && !await gameUi.confirm({ title: 'Watch replay?', message: 'Watching a replay ends your current match.', confirmLabel: 'Watch replay' })) return;
-      try {
-        const entry = isSessionId(id) ? sessionReplays.find(e => e.id === id) : await replayStore.get(id);
-        if (!entry?.file) throw new Error('This replay is no longer available.');
-        const replay = await ububallReplay.read(entry.file);
-        if ($('replays-dialog').open) $('replays-dialog').close();
-        if (matchInProgress()) finishCpuMatch();
-        closeFirstTurnGuide();
-        watchReplay(replay, entry.file);
-      } catch (error) { replaysNote(error.message); }
+      const e = catalog.find(item => item.id === id) || await replayStore.get(id);
+      if (!e) return replaysNote('Replay unavailable.');
+      try { await prepare(await ububallReplay.read(e.file), e.file, snapshot()); }
+      catch (error) { replaysNote(error.message); }
+    }
+    function snapshot() {
+      return { id: selected, top: $('replays-list').scrollTop, ...act.archive().position() };
     }
 
-    function iconButton(name, label, run, className = 'icon-button') {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = className;
-      button.title = label;
-      button.setAttribute('aria-label', label);
-      button.onclick = run;
-      button.append(gameUi.icon(name));
-      return button;
+    function archiveLog(model) {
+      const { stats, entries, replay, options } = model;
+      const ctx = { type: 'archive', names: ordered(replay, replay.names), fieldView: { entries, rules: replay.rules },
+        stats, replay, tab: 'log', seek: options.seek };
+      activeStatsContext = ctx;
+      clearStatsStatus();
+      updateStatsRinkWidth();
+      $('stats-title').textContent = 'Game log';
+      $('stats-watch-replay').hidden = true;
+      $('stats-honours').hidden = true;
+      $('stats-dialog').classList.add('archive-log');
+      showStatsTab(ctx);
+      $('stats-dialog').showModal();
     }
 
-    // Renaming rewrites the file too, so an export carries the name.
-    async function renameReplay(entry, title) {
-      const replay = await ububallReplay.read(entry.file);
-      const updated = { ...entry, title, file: await ububallReplay.write({ ...replay, title }) };
-      if (isSessionId(entry.id)) {
-        const idx = sessionReplays.findIndex(e => e.id === entry.id);
-        if (idx >= 0) sessionReplays[idx] = updated;
-        return;
+    function preview(e, replay, resume = {}, th = null) {
+      const scores = ordered(e, e.scores), names = ordered(e, e.names);
+      const actions = $('library-actions');
+      const meta = [e.clip ? 'Clip' : e.draw ? 'Draw' : e.final ? 'Final' : 'Unfinished', modeName(e),
+        ordered(replay, ububallMatch.rosterLayout(replay.rules).counts).join('v'), e.turns + (e.turns === 1 ? ' turn' : ' turns')];
+      $('library-title').textContent = e.title || '';
+      $('library-title').title = e.title || '';
+      $('library-meta').textContent = meta.join('   /   ');
+      $('library-score').replaceChildren(...names.map((name, i) => {
+        const side = element('div', 'result-side');
+        side.dataset.team = i;
+        side.append(element('b', '', name), element('strong', '', scores[i]));
+        return side;
+      }));
+      const start = () => prepare(replay, e.file);
+      async function watch(event) {
+        if (!await prepare(replay, e.file, snapshot())) return;
+        if (event) {
+          const viewer = getTheater();
+          viewer.paused = true;
+          seekReplay(event.tick, viewer, event.turnIndex);
+        }
       }
-      await replayStore.put(updated);
+      const options = {
+        ...resume, viewer: !!th, prepare: start, stats: th?.stats, seek: watch,
+        ready(stats, mvp) {
+          if (th) th.stats = stats;
+          else if (mvp && !e.mvp) {
+            e.mvp = mvp;
+            const photo = $('replays-list').querySelector('[data-id="' + e.id + '"] .library-photo');
+            if (photo) paintPhoto(photo, e);
+            if (!e.ephemeral) void replayStore.rememberMvp(e).catch(() => {});
+          }
+        }
+      };
+      detail().classList.remove('loading');
+      actions.replaceChildren();
+      if (!th && !e.final && !e.clip) {
+        actions.append(iconButton('player-play', 'Continue playing', () => act.archive().take(e.turns - 1, true), 'primary'));
+      } else if (!e.clip && !$('replay-export-video').hidden && ububallReplay.highlightTurns(replay).indices.length) {
+        actions.append(iconButton('movie', 'Export highlights', () => thCtrl.openExport('video', replay, true), 'quiet'));
+      }
+      actions.append(iconButton(th ? 'chevron-left' : 'player-play', th ? 'Back to rink' : e.clip ? 'Watch clip' : 'Full replay',
+        () => th ? library().close() : watch(), !th && !e.final && !e.clip ? 'quiet' : 'primary'));
+      act.archive().preview(replay, options);
     }
 
-    // The library: pinned first, then newest first. Replays from another physics or file version can
-    // never play again (see P.VERSION), so they are removed.
-    async function openReplays() {
-      deletedReplays.length = 0;
+    function viewerDetails(tab) {
+      const th = getTheater();
+      if (!th || th.live || th.exporting) return;
+      th.paused = true;
+      updateReplayBar();
+      const dlg = library();
+      dlg.classList.add('viewer', 'show-detail');
+      dlg.classList.remove('blank');
+      $('replays-title').textContent = 'Match details';
+      $('replays-undo').classList.add('idle');
+      dlg.showModal();
+      preview(libraryEntry(th.replay, th.file, false), th.replay, { tab, turn: tab === 2 ? th.index : null }, th);
+    }
+
+    function clearPreview() {
+      request++;
+      selected = null;
+      act.archive().close();
+      library().classList.remove('show-detail');
+    }
+    async function choose(e, resume) {
+      const token = ++request;
+      selected = e.id;
+      const dlg = library();
+      act.archive().close();
+      dlg.classList.add('show-detail');
+      for (const li of $('replays-list').children) li.classList.toggle('chosen', Number(li.dataset.id) === e.id);
+      detail().classList.add('loading');
+      $('library-content').textContent = 'Reading replay…';
+      try {
+        const replay = await ububallReplay.read(e.file);
+        if (token !== request || !dlg.open) return;
+        preview(e, replay, resume);
+      } catch (error) {
+        if (token === request) $('library-content').textContent = error.message;
+      }
+    }
+
+    // Decode and analyse just the selection. Older entries acquire a small MVP
+    // portrait reference on first view, never a stored rink or frame buffer.
+    async function openReplays(resume = null) {
+      const dlg = library();
+      dlg.classList.remove('viewer');
+      $('replays-title').textContent = 'Replays';
+      if (!resume) {
+        deletedReplays.length = 0;
+        kind = 'all'; mode = outcome = '';
+      }
+      clearPreview();
       replaysNote();
-      if (!$('replays-dialog').open) $('replays-dialog').showModal();
-      await listReplays();
+      if (!dlg.open) dlg.showModal();
+      await listReplays('', resume);
     }
-
-    async function listReplays(problem = '') {
-      const list = $('replays-list');
+    async function listReplays(problem = '', resume = null) {
+      const token = ++listing;
       let entries = [], storageUnavailable = false;
       try {
         entries = await replayStore.all();
-        // Saved replays stay while this version can still play them: the same physics, in this format or the one before.
-        const stale = entries.filter(e => e.physics !== P.VERSION || (e.format !== ububallReplay.DESIGN_FORMAT && e.format !== ububallReplay.EXPRESSION_FORMAT && e.format !== ububallReplay.EDITION_FORMAT && e.format !== ububallReplay.FORMAT && e.format !== ububallReplay.LEGACY_FORMAT));
+        const stale = entries.filter(e => e.physics !== P.VERSION || ![ububallReplay.DESIGN_FORMAT, ububallReplay.EXPRESSION_FORMAT,
+          ububallReplay.EDITION_FORMAT, ububallReplay.FORMAT, ububallReplay.LEGACY_FORMAT].includes(e.format));
         if (stale.length) await Promise.all(stale.map(e => replayStore.remove(e.id)));
-        entries = entries.filter(e => !stale.includes(e)).sort((a, b) => b.pinned - a.pinned || b.id - a.id);
-      } catch {
-        storageUnavailable = true;
-        entries = [];
-      }
-      const allEntries = [...sessionReplays, ...entries];
-      replaysNote(
-        problem,
-        storageUnavailable ? 'Replays cannot be saved in this browser. Imported .ububall files stay available for this session.' : ''
-      );
+        entries = entries.filter(e => !stale.includes(e));
+      } catch { storageUnavailable = true; }
+      if (token !== listing || !library().open || isViewer()) return;
+      catalog = [...sessionReplays, ...entries].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.recorded - a.recorded || b.id - a.id);
+      replaysNote(problem, storageUnavailable ? 'Storage unavailable. Imports last for this session.' : '');
       const undo = $('replays-undo'), last = deletedReplays.at(-1);
       undo.classList.toggle('idle', !last);
-      if (last) undo.querySelector('span').textContent = last.title ? `Deleted “${last.title}”.` : `Deleted a ${last.clip ? 'clip' : 'replay'}.`;
-      const empty = Object.assign(document.createElement('li'), {
-        className: 'replays-empty',
-        textContent: storageUnavailable ? 'No imported replays yet. Import a .ububall file to watch it in this session.' : 'No replays yet. Matches are saved here automatically.'
-      });
-      list.replaceChildren(...(allEntries.length ? allEntries.map(replayItem) : [empty]));
+      if (last) undo.querySelector('span').textContent = last.title ? 'Deleted “' + last.title + '”' : last.clip ? 'Clip deleted' : 'Replay deleted';
+      drawLibrary(resume);
     }
 
+    function drawLibrary(resume) {
+      const list = $('replays-list'), top = resume?.top ?? list.scrollTop;
+      const visible = catalog.filter(e => (kind === 'pins' ? e.pinned : kind === 'clips' ? e.clip : true)
+        && (!mode || modeName(e) === mode) && (!outcome || outcomeOf(e) === outcome));
+      for (const b of library().querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+      $('library-filter').setAttribute('aria-pressed', String(!!(mode || outcome)));
+      list.replaceChildren(...visible.map(replayItem));
+      list.scrollTop = top;
+      library().classList.toggle('blank', !visible.length);
+      if (!visible.length) {
+        clearPreview();
+        list.append(element('li', 'replays-empty', catalog.length ? 'No matching recordings.' : 'No replays yet. Play a match or import a .ububall file.'));
+        return;
+      }
+      const next = visible.find(e => e.id === (resume?.id ?? selected));
+      if (next) {
+        if (resume || next.id !== selected) void choose(next, resume);
+      } else if (!narrow()) void choose(visible[0]);
+      else clearPreview();
+    }
+
+    function paintPhoto(photo, e) {
+      if (e.mvp) {
+        const m = thCtrl.replayEntry(e.mvp, 0, e.mvp.anonymous).model;
+        const img = rawUbuRender.spriteImg(m, 'result-face', 96);
+        img.setAttribute('aria-hidden', 'true');
+        photo.dataset.team = e.mvp.team;
+        photo.replaceChildren(img);
+        photo.title = 'MVP · ' + (e.mvp.anonymous ? 'Hidden name' : m.parts.fullName);
+      } else photo.replaceChildren(gameUi.icon(e.clip ? 'movie' : 'player-play'));
+    }
     function replayItem(e) {
-      const names = e.seat ? [...e.names].reverse() : e.names;
-      const sc = e.seat ? [...e.scores].reverse() : e.scores;
-      const score = `${names[0]} ${sc[0]}–${sc[1]} ${names[1]}`;
-      const item = document.createElement('li'), heading = document.createElement('div'), name = document.createElement('strong'), meta = document.createElement('small');
-      item.classList.toggle('pinned', Boolean(e.pinned));
-      heading.className = 'replay-heading';
-      name.textContent = e.title || score;
-      meta.textContent = [
-        e.title && score,
-        // Format 6 entries name their rules by match mode.
-        e.clip ? 'Clip' : e.rulesName ?? ububallMatch.modeName(e.mode),
-        new Date(e.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-        `${e.turns} turn${e.turns === 1 ? '' : 's'}`,
-        e.draw && 'Draw',
-        !e.clip && !e.final && 'Unfinished',
-        e.ephemeral && 'Session only'
-      ].filter(Boolean).join(' · ');
-      const pin = isSessionId(e.id) ? null : iconButton('pin', e.pinned ? 'Unpin' : 'Pin', async () => {
-        try { await replayStore.put({ ...e, pinned: !e.pinned }); listReplays(); } catch (error) { replaysNote(error.message); }
-      });
-      if (pin) pin.setAttribute('aria-pressed', String(Boolean(e.pinned)));
-      const rename = () => {
-        const input = Object.assign(document.createElement('input'), { value: e.title || '', maxLength: ububallReplay.MAX_TITLE, placeholder: score, className: 'replay-name' });
-        input.setAttribute('aria-label', 'Replay name');
-        heading.replaceWith(input); input.focus(); input.select();
-        let done = false;
-        const finish = async save => {
-          if (done) return;
-          done = true;
-          const title = input.value.trim() || null;
-          let message = '';
-          try { if (save && title !== e.title) await renameReplay(e, title); } catch (error) { message = error.message; }
-          listReplays(message);
-        };
-        input.onkeydown = event => {
-          if (event.key === 'Enter') finish(true);
-          else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
-        };
-        input.onblur = () => finish(true);
-      };
-      // Watch leads the row; the name carries its own small rename button.
-      heading.append(name, iconButton('edit', 'Rename', rename, 'icon-button replay-rename'));
-      const actions = document.createElement('div');
-      actions.className = 'replay-actions';
-      actions.append(
-        ...(pin ? [pin] : []),
-        iconButton('download', 'Export .ububall', () => downloadReplay(e.file, e.recorded, e.title)),
-        iconButton('trash', 'Delete', async () => {
+      const item = element('li', e.id === selected ? 'chosen' : '');
+      item.dataset.id = e.id;
+      const open = element('button', 'replay-watch');
+      open.type = 'button';
+      open.onclick = () => choose(e);
+      const photo = element('span', 'library-photo');
+      paintPhoto(photo, e);
+      const names = ordered(e, e.names), score = ordered(e, e.scores).join('–');
+      const heading = element('span', 'replay-heading');
+      if (e.title) heading.append(element('b', '', e.title));
+      const line = element('span', 'library-points');
+      line.append(element('span', '', names[0]), element('strong', '', score), element('span', '', names[1]));
+      const date = new Date(e.recorded);
+      const time = date.toDateString() === new Date().toDateString()
+        ? date.toLocaleTimeString(undefined, { timeStyle: 'short' })
+        : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      heading.append(line, element('small', '', [e.clip ? 'Clip' : !e.final ? 'Unfinished' : modeName(e),
+        e.turns + (e.turns === 1 ? ' turn' : ' turns'), time, e.ephemeral && 'Session only'].filter(Boolean).join(' · ')));
+      open.append(photo, heading);
+      item.append(open);
+      if (!e.ephemeral) {
+        const pin = iconButton('pin', e.pinned ? 'Unpin' : 'Pin', async () => {
+          pin.disabled = true;
           try {
-            if (isSessionId(e.id)) {
-              const idx = sessionReplays.findIndex(itemEntry => itemEntry.id === e.id);
-              if (idx >= 0) sessionReplays.splice(idx, 1);
-            } else {
-              await replayStore.remove(e.id);
-            }
+            await replayStore.put({ ...e, pinned: !e.pinned });
+            await listReplays();
+            $('replays-list').querySelector('[data-id="' + e.id + '"] [aria-pressed]')?.focus();
+          } catch (error) { pin.disabled = false; replaysNote(error.message); }
+        });
+        pin.setAttribute('aria-pressed', String(e.pinned));
+        item.append(pin);
+      }
+      const more = iconButton('dots', 'Replay actions', null);
+      const menu = $('library-menu');
+      gameUi.dropdown(more, menu, { align: 'end', prepare() {
+        const action = (icon, title, run) => iconButton(icon, title, async () => {
+          menu.hidePopover();
+          try { await run(); } catch (error) { replaysNote(error.message); }
+        }, 'quiet');
+        menu.replaceChildren(action('player-play', 'Watch', () => openReplay(e.id)),
+          action('edit', 'Rename', async () => {
+            const name = await gameUi.ask({ title: 'Rename replay', input: { value: e.title || '', maxLength: ububallReplay.MAX_TITLE } });
+            if (name && name.trim() !== e.title) await renameReplay(e, name.trim());
+          }),
+          action('download', 'Export .ububall', () => downloadReplay(e.file, e.recorded, e.title)),
+          action('trash', 'Delete', async () => {
+            if (e.ephemeral) sessionReplays.splice(sessionReplays.indexOf(e), 1);
+            else await replayStore.remove(e.id);
             deletedReplays.push(e);
-            listReplays();
-          } catch (error) { replaysNote(error.message); }
-        })
-      );
-      item.append(iconButton('play', 'Watch', () => openReplay(e.id), 'icon-button primary replay-watch'), heading, meta, actions);
+            await listReplays();
+          }));
+        if (e.title) menu.append(action('rotate-clockwise', 'Reset name', () => renameReplay(e, null)));
+      } });
+      item.append(more);
       return item;
+    }
+    async function renameReplay(entry, title) {
+      const replay = await ububallReplay.read(entry.file);
+      const updated = { ...entry, title, file: await ububallReplay.write({ ...replay, title }) };
+      if (entry.ephemeral) sessionReplays[sessionReplays.indexOf(entry)] = updated;
+      else await replayStore.put(updated);
+      if (selected === entry.id) $('library-title').textContent = title || '';
+      await listReplays();
+    }
+    async function saveClip(clip) {
+      const file = await ububallReplay.write(clip);
+      await replayStore.add(libraryEntry(clip, file, false));
+      if (library().open && !isViewer()) await listReplays();
+    }
+    function filterMenu() {
+      const menu = $('library-options');
+      menu.replaceChildren();
+      function options(title, choices, current, set) {
+        menu.append(element('strong', '', title));
+        for (const value of ['', ...choices]) {
+          const b = iconButton(null, value || 'All', () => {
+            set(value); menu.hidePopover(); replaysNote(); drawLibrary();
+          }, 'quiet');
+          b.setAttribute('aria-pressed', String(value === current));
+          menu.append(b);
+        }
+      }
+      options('Mode', [...new Set(catalog.map(modeName))], mode, value => { mode = value; });
+      options('Result', ['Wins', 'Losses', 'Draws', 'Unfinished'], outcome, value => { outcome = value; });
+    }
+    function bindLibrary() {
+      const dlg = library();
+      for (const b of dlg.querySelectorAll('[data-kind]')) b.onclick = () => {
+        kind = b.dataset.kind;
+        drawLibrary();
+      };
+      const filter = $('library-filter');
+      filter.append(gameUi.icon('filter-2'));
+      gameUi.dropdown(filter, $('library-options'), { align: 'end', prepare: filterMenu });
+      $('library-back').prepend(gameUi.icon('chevron-left'));
+      $('library-back').onclick = () => {
+        const row = $('replays-list').querySelector('.chosen .replay-watch');
+        clearPreview();
+        row?.focus({ preventScroll: true });
+      };
+      dlg.addEventListener('cancel', event => {
+        if (narrow() && selected != null && !isViewer()) { event.preventDefault(); $('library-back').click(); }
+      });
+      dlg.addEventListener('close', () => {
+        if (dlg.open) return;
+        clearPreview();
+        catalog = [];
+        $('replays-list').replaceChildren();
+        $('library-actions').replaceChildren();
+        $('library-menu').replaceChildren();
+      });
+      addEventListener('resize', () => {
+        if (dlg.open && !isViewer() && !narrow() && selected == null && catalog.length) drawLibrary();
+      });
+      $('replay-moments').onclick = () => viewerDetails(2);
     }
 
     function bindEvents() {
       $('stats-box-tab').onclick = () => { if (activeStatsContext && !isStatsPending(activeStatsContext)) { activeStatsContext.tab = 'box'; showStatsTab(activeStatsContext); } };
       $('stats-log-tab').onclick = () => { if (activeStatsContext && !isStatsPending(activeStatsContext)) { activeStatsContext.tab = 'log'; showStatsTab(activeStatsContext); } };
       $('replay-stats').onclick = openStats;
+      $('stats-dialog').addEventListener('close', () => {
+        $('stats-dialog').classList.remove('archive-log');
+        if (activeStatsContext?.type === 'archive') {
+          activeStatsContext = null;
+          $('stats-events').replaceChildren();
+          $('stats-rounds').replaceChildren();
+        }
+      });
       $('stats-close').onclick = () => $('stats-dialog').close();
       if ($('stats-retry')) $('stats-retry').onclick = () => {
         const th = getTheater();
@@ -1140,7 +1351,6 @@
           listReplays();
         } catch (error) { replaysNote(error.message); }
       }, 'quiet'));
-      $('replays-undo').lastChild.append('Undo');
       // Imported replays are checked like any other and stay until deleted (or for the session when storage is unavailable).
       $('replays-import').onchange = async event => {
         const files = [...event.target.files], problems = [];
@@ -1157,6 +1367,7 @@
             }
           } catch (error) { problems.push(`${file.name}: ${error.message}`); }
         }
+        if (files.length) { mode = outcome = ''; kind = 'all'; }
         await listReplays(problems.join(' '));
       };
       root?.addEventListener?.('ubu:import-replay-bytes', async event => {
@@ -1176,7 +1387,8 @@
           replaysNote(error.message);
         }
       });
-      $('replays-open').onclick = openReplays;
+      bindLibrary();
+      $('replays-open').onclick = () => openReplays();
       $('replays-close').onclick = () => $('replays-dialog').close();
     }
 
@@ -1192,7 +1404,7 @@
       renderStats,
       openMatchStats,
       openStats,
-      downloadReplay,
+      downloadReplay, archiveLog, saveClip,
       openReplay,
       openReplays,
       listReplays,

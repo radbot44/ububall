@@ -42,11 +42,19 @@ Videos and share cards carry the ububall.com logo (`web/assets/ububall-logo-com.
 
 ## Clips
 
-A clip is a replay of consecutive turns of another, starting from its first turn's snapshot: one turn, or the round around a turn (`roundRange`): every turn from the kickoff before it (the replay's start, or the turn after a goal) through the turn that scored, in any mode. The viewer exports the whole replay, the round or the turn (Export replay or Export video, then match, round or turn); a part is written as a clip named after its round or turns and teams. Clips are not saved to the library; imported ones are listed there.
+A clip is a replay of consecutive turns of another, starting from its first turn's snapshot: one turn, or the round around a turn (`roundRange`): every turn from the kickoff before it (the replay's start, or the turn after a goal) through the turn that scored, in any mode. The viewer exports the whole replay, the round or the turn (Export replay or Export video, then match, round or turn); a part is written as a clip named after its round or turns and teams. **Save clip** in Moments keeps the selected play locally, including the full turns used for the lead-in. Exporting a clip by itself does not add it to the library. Imported clips appear under Clips.
 
 ## Hidden names
 
 Exporting with Hide names writes an anonymous replay (`anonymize`): the teams become Saffron (the side shown on the left) and Amethyst, and each ubu's 64-bit name seed (the first 8 DNA bytes, docs/dna.md) is zeroed, so its name is gone while its looks, voice and stats stay; any custom title is dropped. Play is unchanged, since turns carry their own fields. Readers require the zeroed seeds when `anonymous` is true, and the viewer calls the ubus Saffron 1–N and Amethyst 1–M for each team's roster size. A video exported with names hidden shows the same names. The rest of the DNA is kept, so a party holding a registry of minted DNA could still match the ubus; hidden names keep them from viewers, not from the mint.
+
+## Replay library
+
+On desktop the selected match opens beside the list. Phones open the list first. Select a match for Three stars, Box score and Moments. Tap a star or choose View plays in an expanded box score row for that ubu’s stats and plays. Watch all plays runs through them chronologically. An unfinished game or clip has no final awards. Win and loss filters apply only when the local side is known.
+
+Full replay returns to the previous selection. In the viewer, Moments opens near the current turn. Watch on rink and game log timestamps jump to the corresponding event. Replay options contains Moves, Trails and Rules. Supported browsers can export the automatic highlight reel from match details.
+
+**Play from here** on a Moment starts at the beginning of that turn. **Continue playing** on an unfinished recording resolves the last complete turn with the saved moves and opens the next planning position. When that position cannot be reconstructed, the dialog offers a retry of the last recorded turn instead. Both start a separate local game with the chosen side or hot-seat. The saved recording remains unchanged.
 
 ## Storage
 
