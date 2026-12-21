@@ -1010,7 +1010,6 @@
         Boolean(doc?.hidden) ||
         Boolean(rosterDlg?.classList?.contains?.('open') || rosterDlg?.open) ||
         Boolean($('pause-menu')?.open) ||
-        Boolean($('match-help')?.open) ||
         Boolean($('stats-dialog')?.open) ||
         Boolean(doc?.querySelector?.('.game-dialog[open]')) ||
         Boolean(state.foulInfo && !state.online?.active);
@@ -4711,7 +4710,7 @@
           h.pushState({ ...h.state, setup: state.setupFor === 'pick' ? 'pick' : sheet.dataset.step }, '');
         }
       }
-      for (const id of ['pause-menu', 'match-help', 'stats-dialog', 'match-summary', 'replays-dialog', 'online-dialog']) {
+      for (const id of ['pause-menu', 'stats-dialog', 'match-summary', 'replays-dialog', 'online-dialog']) {
         if ($(id)?.open) $(id).close();
       }
       const drawer = getStatDrawer();
@@ -4975,7 +4974,7 @@
       state.returnShot = homeShot;
       state.returnPortrait = false;
       closeSheet();
-      for (const dialogId of ['match-help', 'pause-menu', 'replays-dialog', 'export-dialog', 'share-dialog']) {
+      for (const dialogId of ['pause-menu', 'replays-dialog', 'export-dialog', 'share-dialog']) {
         if ($(dialogId)?.open) $(dialogId).close();
       }
       const drawer = getStatDrawer();
@@ -5002,27 +5001,16 @@
     }
 
     function openPause() {
-      const inReplay = Boolean(state.theater), live = Boolean(state.theater?.live);
-      const cpuWatch = !inReplay && isCpuSpectateState(state), tournament = Boolean(state.tournamentMatch);
       const pm = $('pause-menu');
-      if (!pm) return;
-      // A tournament match (played or watched) leaves for its bracket.
-      $('pause-title').textContent = live ? 'Live match' : inReplay ? 'Replay' : (state.online?.spectating || cpuWatch) ? 'Watching' : state.online?.active ? state.online.state.matchKind === 'online' ? 'Online match' : 'Friend match' : state.hotseat ? 'Hot-seat match' : 'CPU match';
-      $('pause-resume').textContent = (live || state.online?.spectating || cpuWatch) ? 'Resume watching' : inReplay ? 'Resume replay' : state.online?.active || state.hotseat ? 'Resume match' : 'Resume CPU match';
-      $('pause-end-match').hidden = inReplay || state.online?.spectating || !(state.online?.active || matchInProgress());
-      $('pause-leave').textContent = (live || tournament) ? 'Back to bracket' : inReplay ? 'Exit replay' : state.inDiscord ? 'Back to lobby' : 'Back to home';
-      $('pause-restart').disabled = Boolean($('new-match')?.disabled);
-      $('pause-restart').hidden = Boolean(state.online?.active) || live || tournament;
+      if (!pm || pm.open) return;
       if (state.inDiscord) {
-        pm.classList.add('has-activity-lobby');
         const pl = $('pause-lobby');
         if (pl) {
-          pl.hidden = false;
           pl.append($('activity-play'));
         }
         state.online?.contextChanged?.();
       }
-      if (!pm.open) pm.showModal();
+      fn('showPause')();
     }
 
     const pauseMenuEl = $('pause-menu');
@@ -5084,7 +5072,7 @@
       state.returnPortrait = false;
       state.handoffToMatch = false;
       closeSheet();
-      for (const dialogId of ['match-help', 'pause-menu', 'replays-dialog', 'export-dialog', 'share-dialog', 'stats-dialog', 'online-dialog']) {
+      for (const dialogId of ['pause-menu', 'replays-dialog', 'export-dialog', 'share-dialog', 'stats-dialog', 'online-dialog']) {
         if ($(dialogId)?.open) $(dialogId).close();
       }
       const drawer = getStatDrawer();

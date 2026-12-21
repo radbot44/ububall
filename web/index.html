@@ -24,10 +24,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="assets/UburoomSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-results.css">
+  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-pause.css"><link rel="stylesheet" href="ububall-results.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script>
   <script src="ubu-avatar.js" defer></script>
-  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
+  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
@@ -389,78 +389,92 @@
     </aside>
   </div>
   <dialog id="pause-menu" class="pause-menu" aria-labelledby="pause-title">
-    <div class="pause-menu-main">
-    <div class="pause-heading">
-      <button id="pause-help" class="icon-button" type="button" aria-label="How to play" title="How to play"><svg class="icon" aria-hidden="true"><use href="#icon-help"/></svg></button>
-      <h2 id="pause-title">Paused</h2>
-    </div>
-    <div class="pause-actions">
-      <button id="pause-resume" class="primary" type="button">Resume</button>
-      <button id="pause-restart" type="button">New match</button>
-      <div class="match-action-pair">
-        <button id="pause-leave" type="button">Back to home</button>
-        <button id="pause-end-match" type="button">End match</button>
+    <header class="timeout-header">
+      <div class="timeout-title">
+        <h2 id="pause-title"><i data-icon="player-pause"></i><span id="pause-status">Paused</span></h2>
+        <span id="pause-context"></span>
+        <button type="button" id="pause-mute" aria-label="Mute all audio" title="Mute all audio" aria-pressed="false"><i data-icon="volume"></i></button>
+      </div>
+      <div class="timeout-score">
+        <strong id="pause-home"></strong><b id="pause-score-home"></b><b id="pause-score-away"></b><strong id="pause-away"></strong>
+      </div>
+      <p id="pause-notice" hidden></p>
+    </header>
+    <button type="button" class="primary" id="pause-resume"><i data-icon="player-play"></i><span>Resume</span></button>
+    <nav class="timeout-nav" aria-label="Match menu">
+      <button type="button" data-pane="stats"><i data-icon="chart-bar"></i>Match stats</button>
+      <button type="button" data-pane="controls"><i data-icon="hand-finger-down"></i>Controls</button>
+      <button type="button" data-pane="display"><i data-icon="columns-2"></i>Display</button>
+      <button type="button" data-pane="audio"><i data-icon="volume"></i>Audio</button>
+      <button type="button" data-pane="lobby"><i data-icon="world"></i>Lobby</button>
+    </nav>
+    <button type="button" data-pane="options"><i data-icon="dots"></i>Match options</button>
+    <div class="timeout-detail">
+      <div class="timeout-heading">
+        <h3 id="pause-heading"></h3>
+        <button type="button" id="pause-back"><i data-icon="chevron-left"></i>Back</button>
+      </div>
+      <div class="timeout-body">
+        <section data-section="stats" hidden>
+          <div id="pause-totals"></div>
+          <div class="timeout-pair">
+            <button type="button" id="pause-box"><i data-icon="columns-2"></i>Box score</button>
+            <button type="button" id="pause-log"><i data-icon="menu"></i>Game log</button>
+          </div>
+        </section>
+        <section data-section="controls" hidden>
+          <button id="setting-aim" class="setting" type="button" title="Switch how dragging on the rink aims a launch"><span>Aim by</span><span class="setting-pill"><span class="setting-seg" data-value="drag">Drag arrow</span><span class="setting-seg" data-value="pull">Pull back</span></span></button>
+          <div class="timeout-preview aim-example" aria-hidden="true"><i class="sample-ubu"></i><i class="sample-arrow"></i><i data-icon="hand-finger-down"></i></div>
+          <button id="setting-touch-aim" class="setting" type="button" title="Choose how touch aiming stays clear of your finger on phone screens"><span>Touch aim</span><span class="setting-pill"><span class="setting-seg" data-value="offset">Above</span><span class="setting-seg" data-value="magnifier">Magnifier</span><span class="setting-seg" data-value="off">Off</span></span></button>
+          <button id="setting-spin" class="setting" type="button" aria-pressed="false" title="Turn the spin slider beside the selected ubu on or off"><span>Spin slider</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <button id="setting-sidebar" class="setting" type="button"><span>Dock side</span><span class="setting-pill"><span class="setting-seg" data-value="left">Left</span><span class="setting-seg" data-value="right">Right</span></span></button>
+          <button type="button" id="pause-help"><i data-icon="help"></i>How to play</button>
+        </section>
+        <section data-section="display" hidden>
+          <button type="button" id="setting-hud" class="setting"><span>Layout</span><span class="setting-pill"><span class="setting-seg" data-value="open">Open ice</span><span class="setting-seg" data-value="bench">Bench</span></span></button>
+          <button id="setting-reveal" class="setting" type="button" aria-pressed="true" title="Show both teams' arrows before each turn plays"><span>Reveal moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <button id="guide-moves" class="setting" type="button" aria-pressed="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <button id="guide-trails" class="setting" type="button" aria-pressed="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <div class="timeout-preview motion-example" aria-hidden="true"><i class="sample-arrow"></i><i class="sample-trail"></i><i class="sample-ubu"></i><i class="sample-ubu rival"></i><i class="sample-arrow rival"></i></div>
+          <small id="pause-preview-label"></small>
+        </section>
+        <section data-section="audio" hidden>
+          <div class="setting-slider" title="Adjust sound effects volume">
+            <label for="setting-sound-volume">Sound</label>
+            <input id="setting-sound-volume" class="game-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Sound volume">
+            <span id="setting-sound-val" class="setting-value">80%</span>
+          </div>
+          <div class="setting-slider" title="Adjust music and fanfare volume">
+            <label for="setting-music-volume">Music</label>
+            <input id="setting-music-volume" class="game-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Music volume">
+            <span id="setting-music-val" class="setting-value">80%</span>
+          </div>
+          <button id="setting-audio-mode" class="setting" type="button" aria-pressed="true" title="Switch between stereo and mono sound"><span>Audio</span><span class="setting-pill"><span class="setting-seg" data-value="stereo">Stereo</span><span class="setting-seg" data-value="mono">Mono</span></span></button>
+          <small id="pause-audio-note"></small>
+        </section>
+        <section data-section="options" hidden>
+          <div id="pause-watch-controls" hidden>
+            <button id="pause-allow-watch" class="setting" type="button" aria-pressed="false"><span>Allow spectators</span><span class="setting-value">Off</span></button>
+            <button id="pause-copy-watch" type="button" hidden>Copy watch link</button>
+          </div>
+          <button type="button" id="pause-leave"></button>
+          <small id="pause-explain"></small>
+          <button type="button" id="pause-restart"><i data-icon="plus"></i>New match</button>
+          <button type="button" id="pause-end-match" class="timeout-danger">End match</button>
+        </section>
+        <section data-section="help" hidden>
+          <div id="pause-lessons"></div>
+          <button type="button" id="match-help-tour"><i data-icon="help"></i>Take the tour</button>
+        </section>
+        <section id="pause-lobby" data-section="lobby" hidden></section>
       </div>
     </div>
-    <div id="pause-watch-controls" class="lobby-actions" hidden>
-      <button id="pause-allow-watch" class="setting" type="button" aria-pressed="false"><span>Allow spectators</span><span class="setting-value">Off</span></button>
-      <button id="pause-copy-watch" type="button" hidden>Copy watch link</button>
-    </div>
-    <div class="pause-settings">
-      <div class="setting-slider" title="Adjust sound effects volume">
-        <label for="setting-sound-volume">Sound</label>
-        <input id="setting-sound-volume" class="game-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Sound volume">
-        <span id="setting-sound-val" class="setting-value">80%</span>
-      </div>
-      <div class="setting-slider" title="Adjust music and fanfare volume">
-        <label for="setting-music-volume">Music</label>
-        <input id="setting-music-volume" class="game-slider" type="range" min="0" max="100" step="5" value="80" aria-label="Music volume">
-        <span id="setting-music-val" class="setting-value">80%</span>
-      </div>
-      <button id="setting-audio-mode" class="setting" type="button" aria-pressed="true" title="Switch between stereo and mono sound"><span>Audio</span><span class="setting-pill"><span class="setting-seg" data-value="stereo">Stereo</span><span class="setting-seg" data-value="mono">Mono</span></span></button>
-      <button id="setting-aim" class="setting" type="button" title="Switch how dragging on the rink aims a launch"><span>Aim by</span><span class="setting-pill"><span class="setting-seg" data-value="drag">Drag arrow</span><span class="setting-seg" data-value="pull">Pull back</span></span></button>
-      <button id="setting-touch-aim" class="setting" type="button" title="Choose how touch aiming stays clear of your finger on phone screens"><span>Touch aim</span><span class="setting-pill"><span class="setting-seg" data-value="offset">Above</span><span class="setting-seg" data-value="magnifier">Magnifier</span><span class="setting-seg" data-value="off">Off</span></span></button>
-      <button id="setting-spin" class="setting" type="button" aria-pressed="false" title="Turn the spin slider beside the selected ubu on or off"><span>Spin slider</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-      <div class="setting-row" role="group" aria-label="Turn arrows and trails">
-        <button id="setting-reveal" class="setting setting-stacked" type="button" aria-pressed="true" title="Show both teams' arrows for a second before each turn plays"><span>Reveal moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-        <button id="guide-moves" class="setting setting-stacked" type="button" aria-pressed="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-        <button id="guide-trails" class="setting setting-stacked" type="button" aria-pressed="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-      </div>
-      <button id="setting-sidebar" class="setting" type="button"><span>Controls side</span><span class="setting-pill"><span class="setting-seg" data-value="left">Left</span><span class="setting-seg" data-value="right">Right</span></span></button>
-    </div>
-    <nav class="pause-links" aria-label="Leave to"><a href="/mint">Ubu Mint</a><a href="/collection">Collection</a></nav>
-    </div>
-    <div id="pause-lobby" hidden></div>
   </dialog>
   <dialog id="activity-match-offer" class="game-dialog" aria-labelledby="activity-match-offer-title">
     <h2 id="activity-match-offer-title">Match found</h2>
     <p>Join this match? Your local match will end.</p>
     <p id="activity-match-offer-error" role="alert" hidden></p>
     <div class="game-dialog-actions"><button id="activity-match-keep-cpu" type="button">Keep playing</button><button id="activity-match-join" class="primary" type="button">Join match</button></div>
-  </dialog>
-  <dialog id="match-help" class="pause-menu match-help" aria-labelledby="match-help-title">
-    <h2 id="match-help-title">How to play</h2>
-    <ol>
-      <li>Send the ball into the goal at the far end from your team. First to 5 goals wins.</li>
-      <li id="match-help-aim"></li>
-      <li>Guard makes your ubu brake and brace for hits this turn. Tap the selected ubu on the rink or press <strong>Guard</strong> to toggle it.</li>
-      <li>Set up moves for any of your three ubus, then press <strong>Launch team</strong>. Both teams move at the same time.</li>
-    </ol>
-    <div class="match-help-keyboard">
-      <h3>Keyboard controls</h3>
-      <ul class="match-help-keys">
-        <li><span><kbd>Space</kbd></span> Next skater</li>
-        <li><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span> Select skater 1, 2, or 3</li>
-        <li><span><kbd>W</kbd> / <kbd>S</kbd></span> Increase / decrease power</li>
-        <li><span><kbd>A</kbd> / <kbd>D</kbd></span> Aim counterclockwise / clockwise</li>
-        <li><span><kbd>Q</kbd> / <kbd>E</kbd></span> Spin left / right</li>
-        <li><span><kbd>G</kbd></span> Toggle guard</li>
-        <li><span><kbd>Ctrl</kbd> + <kbd>Z</kbd></span> Undo last adjustment</li>
-        <li><span><kbd>Enter</kbd></span> Launch team / Next kickoff</li>
-        <li><span><kbd>Esc</kbd></span> Pause menu</li>
-      </ul>
-    </div>
-    <div class="game-dialog-actions"><button id="match-help-tour" type="button">Take the tour</button><button id="match-help-back" class="primary" type="button">Back to menu</button></div>
   </dialog>
   <dialog id="tour-menu" class="pause-menu tour-menu" aria-labelledby="tour-menu-title">
     <div class="online-heading"><div><h2 id="tour-menu-title">Tour</h2><p>Short lessons, from the basics to the tricks.</p></div><button id="tour-menu-close" class="icon-button" type="button" aria-label="Close tour"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>

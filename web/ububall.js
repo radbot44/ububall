@@ -52,8 +52,10 @@
   const demoClient = createCPUClient(), DEMO_STOP = Symbol('demo stopped');
   let soundVolume = 80;
   let musicVolume = 80;
+  let muted = false;
   let audioMode = 'stereo';
   try {
+    muted = localStorage.getItem('ububall-muted') === 'on';
     const legacySound = localStorage.getItem('ububall-sound');
     const savedSound = localStorage.getItem('ububall-sound-volume');
     const savedMusic = localStorage.getItem('ububall-music-volume');
@@ -3161,9 +3163,14 @@
     }
   }
   function applyAudioSettings() {
+    const mute = $('pause-mute');
+    mute.setAttribute('aria-pressed', String(muted));
+    mute.title = muted ? 'Unmute audio' : 'Mute all audio';
+    mute.setAttribute('aria-label', mute.title);
+    $('pause-audio-note').textContent = muted ? 'Muted. Unmute to hear these levels.' : 'Mute keeps your volume settings.';
     if (window.ubuAudio) {
-      window.ubuAudio.setSoundVolume?.(soundVolume / 100);
-      window.ubuAudio.setMusicVolume?.(musicVolume / 100);
+      window.ubuAudio.setSoundVolume?.(muted ? 0 : soundVolume / 100);
+      window.ubuAudio.setMusicVolume?.(muted ? 0 : musicVolume / 100);
       window.ubuAudio.setAudioMode?.(audioMode);
       window.ubuAudio.setOrientation?.(state.fieldView.portrait);
     }
@@ -3174,12 +3181,17 @@
   updateAudioModeUI();
   applyAudioSettings();
 
+  $('pause-mute').onclick = () => {
+    muted = !muted;
+    try { localStorage.setItem('ububall-muted', muted ? 'on' : 'off'); } catch {}
+    applyAudioSettings();
+  };
   const soundSlider = $('setting-sound-volume');
   if (soundSlider) {
     soundSlider.oninput = () => {
       soundVolume = Math.max(0, Math.min(100, Number(soundSlider.value) || 0));
       updateSoundUI();
-      window.ubuAudio?.setSoundVolume?.(soundVolume / 100);
+      window.ubuAudio?.setSoundVolume?.(muted ? 0 : soundVolume / 100);
       try { localStorage.setItem('ububall-sound-volume', String(soundVolume)); } catch {}
       if (soundVolume === 0) window.ubuAudio?.stopMotion?.();
     };
@@ -3190,7 +3202,7 @@
     musicSlider.oninput = () => {
       musicVolume = Math.max(0, Math.min(100, Number(musicSlider.value) || 0));
       updateMusicUI();
-      window.ubuAudio?.setMusicVolume?.(musicVolume / 100);
+      window.ubuAudio?.setMusicVolume?.(muted ? 0 : musicVolume / 100);
       try { localStorage.setItem('ububall-music-volume', String(musicVolume)); } catch {}
       if (musicVolume === 0) stopFanfare();
     };
@@ -4431,25 +4443,15 @@
     });
   }
   $('pause').onclick = openPause;
-  $('pause-help').onclick = () => {
-    $('match-help-aim').textContent = aimHelp();
-    $('pause-menu').close();
-    $('match-help').showModal();
-  };
-  $('match-help-back').onclick = () => {
-    $('match-help').close();
-    openPause();
-    $('pause-help').focus();
-  };
-  $('match-help').addEventListener('cancel', event => {
-    event.preventDefault();
-    $('match-help-back').click();
+  const pauseUI = ububallPause.create({
+    $, state, stadium, gameUi, statsController, sideName, isCpuSpectate, matchInProgress,
+    plannerIndices, aimHelp, uiTurn, setSettingPill, clickedSettingValue
   });
   $('match-stats').onclick = () => state.theater ? openStats() : openMatchStats('pause');
   $('pause-resume').onclick = () => $('pause-menu').close();
   // Leaving a tournament match goes back to its bracket, even after a reload closed the bracket.
   async function leaveMatchMenu(button, end) {
-    if (state.theater?.live) { $('pause-menu').close(); return leaveLiveWatch(); }
+    if (state.theater) { $('pause-menu').close(); $('replay-exit').click(); return; }
     const tournament = Boolean(state.tournamentMatch);
     await leaveForHome(button, end);
     if (tournament && state.shot === 'home') await tournaments.back();
@@ -4657,7 +4659,7 @@
     placeFinger, hideFinger, toggleGuard, rememberMove, undoMove, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
     signedIn, teamSlotsOf, sameSlots, allowDiscard, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup, renderBoard: () => board.render(),
     accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,
-    isMatchShot, playableShot, openPause, ownsFullscreen, knobValue, setKnob, stagePoint, updateFoulInfo,
+    isMatchShot, playableShot, openPause, showPause: pauseUI.open, ownsFullscreen, knobValue, setKnob, stagePoint, updateFoulInfo,
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
     toggleRotate, point, fieldTarget, aimPower, measureField, teamHint, setupStep, fitSetupShot, skateLineup,
     resetSetupSlots, stepCollectionLength, compactPhoneStage, updateHome, leaveForHome, leavePlayOverlays,
@@ -5521,7 +5523,7 @@
   $('lobby-tournament').onclick = event => openLobbySetup(event, 'tournament', null);
   refreshLobby();
   $('first-turn-tour').onclick = () => { closeFirstTurnGuide(true); void tourUi.begin(); };
-  $('match-help-tour').onclick = () => { $('match-help').close(); tourUi.openMenu(); };
+  $('match-help-tour').onclick = () => { $('pause-menu').close(); tourUi.openMenu(); };
   async function demoLoop(run) {
     try {
       for (;;) {

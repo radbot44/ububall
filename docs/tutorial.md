@@ -30,7 +30,7 @@ The copy is the owner's voice. Fix facts that a change made wrong; leave tone an
 
 ## How a lesson plays
 
-- **Entry.** The Tour button on the home screen, or "Take the tour" in How to play (pause menu). The chapter menu shows each chapter's progress; Continue resumes at the last step. A CPU or hot-seat match in progress is ended only after a confirmation; online, the tour waits until the match is over.
+- **Entry.** The Tour button on the home screen, or Controls → How to play → Take the tour in the pause menu. The chapter menu shows each chapter's progress; Continue resumes at the last step. A CPU or hot-seat match in progress is ended only after a confirmation; online, the tour waits until the match is over.
 - **Card steps** show the title, words and figure, with Back and Next.
 - **Drill steps** stage the position on the rink, using the player's own ubus (equal stats, so everyone's lesson plays the same) and starter ubus for the other side.
   - **Show me** shrinks the card to a bar, and a hand drags out the demo move (or taps to guard). The turn plays, then the position resets.

@@ -387,12 +387,17 @@ function ububallOnline(hooks) {
     leaveTask ||= finishLeave().finally(() => { leaveTask = null; });
     return leaveTask;
   }
+  // The menu and the confirmation must agree on the consequence of leaving.
+  function leaveConsequence() {
+    if (watchKey || !state || !['plan', 'resolving'].includes(state.phase)) return null;
+    const room = state.room;
+    return room?.sides.some((side, i) => i !== room.seat && side === state.seat && !room.left[i]) ? 'handoff' : 'forfeit';
+  }
   async function finishLeave() {
     if (!id || outdated) return !outdated;
     const historyState = watchKey ? history.state : null;
-    const live = !watchKey && state && ['plan', 'resolving'].includes(state.phase);
-    const room = state?.room, mates = room ? room.sides.filter((side, i) => i !== room.seat && side === state.seat && !room.left[i]).length : 0;
-    if (live && !await gameUi.confirm(mates ? { title: 'Leave match?', message: 'A teammate will take over your ubus, and you can\'t come back to this match.',
+    const consequence = leaveConsequence();
+    if (consequence && !await gameUi.confirm(consequence === 'handoff' ? { title: 'Leave match?', message: 'A teammate will take over your ubus, and you can\'t come back to this match.',
       confirmLabel: 'Leave match', cancelLabel: 'Keep playing', danger: true } : { title: 'Forfeit match?', message: `Leaving will forfeit this match and give ${state.names[1 - state.seat] || 'your opponent'} the win.`,
       confirmLabel: 'Forfeit match', cancelLabel: 'Keep playing', danger: true })) return false;
     const wasStopped = stopped;
@@ -888,6 +893,7 @@ function ububallOnline(hooks) {
     }
   }
   return {
+    leaveConsequence,
     get matchId() { return id; }, get active() { return Boolean(id) && !outdated; }, get state() { return state; }, get spectating() { return Boolean(watchKey); },
     contextChanged() { if (!disposed && !outdated && lobby) renderLobby(lobby); },
     leave,
