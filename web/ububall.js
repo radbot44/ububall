@@ -450,7 +450,7 @@
     rinkLogo, clearEffects, updateEffects, emitSkaterEffects,
     ballOnFire, quench, lightNet, burst, steamRing,
     loopFanfare, stopFanfare, celebrate, popup, updatePopups,
-    isCreasing, stalling, cornerTeams, foulsShowing, cornerWarningY, warningAt,
+    isCreasing, stalling, delaying, cornerTeams, foulsShowing, cornerWarningY, warningAt,
     trailPositions, clearDiscontinuousTrails, recordTrails,
     dirtyPrediction, badgePoint, rounded, line, circle,
     drawImpulse, drawSuperBadge, drawGuides, drawRinkSurface,
@@ -532,7 +532,7 @@
     leaveForHome, leavePlayOverlays, screenTransition, screenGuard
   } = stageCtrl;
   bindMatchShortcuts({ state });
-  // Calls out the cards and the corner reset just given.
+  // Calls out the cards and the centre-ice reset just given.
   function announceFouls() {
     for (const i of state.fouls.cards) popup(state.fieldView.bodies[i], 'Yellow card');
     for (const team of [0, 1]) {
@@ -541,26 +541,29 @@
       else if (carded.length) bugTab(`${carded.length} yellow cards · ${sideName(team)}`, { team });
     }
     for (const team of [0, 1]) if (state.fouls.crease[team]) bugTab(`Goal camping · ${sideName(team)}`, { team });
-    const stallTurns = ububallMatch.physics(P, state.fieldView.rules).option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
+    const W = ububallMatch.physics(P, state.fieldView.rules), stallTurns = W.option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
     if (state.fouls.cornerTurns === stallTurns) bugTab('Corner stalling');
-    if (state.fouls.faceoff) bugTab('Corner reset');
+    const delayWarned = ububallMatch.delayWarned(W, state.fouls);
+    if (delayWarned) bugTab('Delay of game');
+    if (state.fouls.faceoff) bugTab(state.fouls.delayed ? 'Centre-ice reset' : 'Corner reset');
     // The side with more ubus on the ice for the coming turn is on the power play.
     const skatersView = state.fieldView.bodies.slice(0, ububallMatch.skaterEndOf(state.fieldView.bodies));
     const out = [0, 1].map(team => skatersView.filter(b => b.team === team && b.carded).length);
     if (out[0] !== out[1]) { const team = out[0] < out[1] ? 0 : 1; bugTab(`Power play · ${sideName(team)}`, { team, colour: true }); }
     // A card whistles; a warning only just given sounds its alert.
     if (state.fouls.cards.length) gameAudio()?.playFoul('card');
-    else if (state.fouls.crease[0] || state.fouls.crease[1] || state.fouls.cornerTurns === stallTurns) gameAudio()?.playFoul('warning');
+    else if (state.fouls.crease[0] || state.fouls.crease[1] || state.fouls.cornerTurns === stallTurns || delayWarned) gameAudio()?.playFoul('warning');
   }
   function foulText() {
     const notes = [];
-    if (state.fouls.faceoff) notes.push('Corner stalling: the ball is reset to centre ice.');
+    if (state.fouls.faceoff) notes.push(`${state.fouls.delayed ? 'Delay of game' : 'Corner stalling'}: the ball is reset to centre ice.`);
     for (const team of [0, 1]) {
       const carded = state.fouls.cards.filter(i => state.fieldView.bodies[i].team === team).length;
       if (carded) notes.push(`Yellow card: ${sideHas(team)} ${ubuCount(carded)} out for a turn.`);
     }
     for (const team of [0, 1]) if (state.fouls.crease[team]) notes.push(`Goal camping: ${sideName(team)} must thin out the crease this turn.`);
     if (stalling()) notes.push('Corner stalling: clear the ball from the corner this turn.');
+    if (ububallMatch.delayWarned(ububallMatch.physics(P, state.fieldView.rules), state.fouls)) notes.push('Delay of game: play the ball this turn.');
     return notes.join(' ');
   }
   let activeStatsContext = null;
@@ -4808,7 +4811,7 @@
     stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer, endReplay,
     prepareCPU, preplanNextTurn, preplanKickoff, scheduleTeammatePreplan, cancelPreplan, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
     beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
-    setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, sideName, sideHas, sideWins, sideScores, showTeamLabels, ubuCount, warningAt,
+    setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, delaying, sideName, sideHas, sideWins, sideScores, showTeamLabels, ubuCount, warningAt,
     placeFinger, hideFinger, toggleGuard, rememberMove, undoMove, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
     signedIn, teamSlotsOf, sameSlots, allowDiscard, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup, renderBoard: () => board.render(),
     accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,

@@ -1007,8 +1007,43 @@
     return { comeback: winner !== null && tally.deficit[winner] >= 3, shutout: winner !== null && scores[1 - winner] === 0 };
   }
   // Crease radii are per goal, in the rules (P.rink.goals[team].crease).
-  const FOULS = Object.freeze({ stallTurns: 2, cornerExit: 45 });
-  function newFouls() { return { crease: [false, false], corner: null, cornerTurns: 0, cards: [], faceoff: false }; }
+  const FOULS = Object.freeze({ stallTurns: 2, cornerExit: 45, delayTurns: 3 });
+  // deadTurns counts the turns in a row the ball has ended within its own width of where it began; it is null
+  // once the ball moves that far during play. spot is where the ball began this turn, from centre ice.
+  // After a turn, faceoff means the ball was reset to centre ice, and delayed that delay of game reset it.
+  function newFouls() { return { crease: [false, false], corner: null, cornerTurns: 0, deadTurns: 0, spot: { x: 0, y: 0 }, cards: [], faceoff: false, delayed: false }; }
+  function delayOn(P) { return P.option('mechanics.delay.enabled', true); }
+  // Delay of game is warned once the ball has sat for the allowed turns.
+  function delayWarned(P, fouls) {
+    return delayOn(P) && fouls.deadTurns != null && fouls.deadTurns >= P.option('mechanics.delay.stallTurns', FOULS.delayTurns);
+  }
+  function ballMoved(P, ball, fouls) {
+    const dx = ball.x - P.rink.cx - fouls.spot.x, dy = ball.y - P.rink.cy - fouls.spot.y, w = 2 * ball.radius;
+    return dx * dx + dy * dy > w * w;
+  }
+  // A team launched when any of its ubus has a launch with power (a Guard is not one).
+  function teamLaunched(bodies, plans, team) {
+    if (!plans) return false;
+    const skaterEnd = skaterEndOf(bodies);
+    for (let i = 0; i < skaterEnd; i++) {
+      const p = plans[i];
+      if (bodies[i].team === team && p && p.power > 0 && !p.guard) return true;
+    }
+    return false;
+  }
+  // The team's ubu nearest the ball that is not sitting out, or -1.
+  function nearestToBall(bodies, team) {
+    const ball = ballOf(bodies), skaterEnd = skaterEndOf(bodies);
+    let best = -1, bestD = Infinity;
+    if (!ball) return best;
+    for (let i = 0; i < skaterEnd; i++) {
+      const b = bodies[i];
+      if (b.team !== team || b.carded) continue;
+      const d = (b.x - ball.x) ** 2 + (b.y - ball.y) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
   function inCrease(P, b, team) {
     if (b.carded || b.superActive === 'stalwart') return false;
     const dx = b.x - (team ? P.rink.right : P.rink.left);
@@ -1075,12 +1110,17 @@
       const ball = ballOf(bodies);
       if (ball && !inCorner(P, fouls.corner, ball.x, ball.y, P.option('mechanics.corner.exit', FOULS.cornerExit), { sameHalf: true })) { fouls.corner = null; fouls.cornerTurns = 0; }
     }
+    if (fouls.deadTurns !== null && delayOn(P)) {
+      const ball = ballOf(bodies);
+      if (ball && ballMoved(P, ball, fouls)) fouls.deadTurns = null;
+    }
   }
   // Faceoff spots below and above the centre, nearest first, kept on the ice.
   const FACEOFF_DYS = [0, -60, 60, -120, 120, -180, 180, -240, 240, -300, 300, -360, 360];
-  function callFouls(P, bodies, fouls, rules = null) {
+  // plans: the turn's moves, which tell delay of game which teams launched.
+  function callFouls(P, bodies, fouls, rules = null, plans = null) {
     const ball = ballOf(bodies), skaterEnd = skaterEndOf(bodies);
-    let cardMask = 0, creaseMask = 0;
+    let cardMask = 0, creaseMask = 0, delayMask = 0;
     for (let team = 0; team < 2; team++) {
       const now = camping(P, bodies, team);
       if (now && fouls.crease[team]) {
@@ -1113,6 +1153,22 @@
       }
       fouls.corner = null; fouls.cornerTurns = 0;
     }
+    fouls.delayed = false;
+    if (ball && delayOn(P)) {
+      const dead = fouls.deadTurns != null && !ballMoved(P, ball, fouls);
+      fouls.deadTurns = dead ? fouls.deadTurns + 1 : 0;
+      if (fouls.deadTurns > P.option('mechanics.delay.stallTurns', FOULS.delayTurns)) {
+        for (let team = 0; team < 2; team++) {
+          const i = teamLaunched(bodies, plans, team) ? -1 : nearestToBall(bodies, team);
+          if (i >= 0) delayMask |= (1 << i);
+        }
+        cardMask |= delayMask;
+        fouls.delayed = fouls.faceoff = true;
+        fouls.deadTurns = 0; fouls.corner = null; fouls.cornerTurns = 0;
+      }
+    } else fouls.deadTurns = 0;
+    // A ball reset to centre ice starts its count afresh.
+    if (fouls.faceoff) fouls.deadTurns = 0;
     if (cardMask !== 0) {
       const spots = rules ? kickoffSpots(P, rules, bodyRadiiByTeam(bodies)) : null;
       for (let i = 0; i < skaterEnd; i++) {
@@ -1123,7 +1179,7 @@
         b.x = sp.x; b.y = sp.y;
         b.vx = 0; b.vy = 0; b.omega = 0; b.launchSpin = 0;
         b.meter = 0; b.daze = 0; b.guarding = false; b.stunned = true; b.carded = true;
-        const duration = P.option(creaseMask & (1 << i) ? 'mechanics.crease.penaltyTurns' : 'mechanics.corner.penaltyTurns', 1);
+        const duration = P.option(creaseMask & (1 << i) ? 'mechanics.crease.penaltyTurns' : delayMask & (1 << i) ? 'mechanics.delay.penaltyTurns' : 'mechanics.corner.penaltyTurns', 1);
         if (duration > 1 || b.penaltyTurns) b.penaltyTurns = Math.max(duration, b.penaltyTurns ?? 0);
         if (b.superArm !== undefined) b.superArm = false;
       }
@@ -1149,6 +1205,7 @@
       P.clearHeat(ball);
       P.clearStriker(ball);
     }
+    if (ball) fouls.spot = { x: ball.x - P.rink.cx, y: ball.y - P.rink.cy };
     if (cardMask === 0) {
       fouls.cards = [];
     } else {
@@ -1180,11 +1237,12 @@
         if (--b.stunTurns === 0) delete b.stunTurns;
       }
     }
-    if (goal === null) callFouls(P, bodies, fouls, rules);
+    if (goal === null) callFouls(P, bodies, fouls, rules, bonus.plans);
     else {
       fouls.crease[0] = false; fouls.crease[1] = false;
       fouls.corner = null; fouls.cornerTurns = 0;
-      fouls.cards = []; fouls.faceoff = false;
+      fouls.deadTurns = 0; fouls.spot = { x: 0, y: 0 };
+      fouls.cards = []; fouls.faceoff = false; fouls.delayed = false;
     }
     recordCards(tally, fouls.cards);
     if (goal !== null) {
@@ -1278,7 +1336,9 @@
       if (state.bodies[i].stunTurns) bodies[i].stunTurns = state.bodies[i].stunTurns;
     }
     const foulsCopy = state.fouls
-      ? { crease: [state.fouls.crease[0], state.fouls.crease[1]], corner: state.fouls.corner, cornerTurns: state.fouls.cornerTurns, cards: state.fouls.cards ? [...state.fouls.cards] : [], faceoff: Boolean(state.fouls.faceoff) }
+      ? { crease: [state.fouls.crease[0], state.fouls.crease[1]], corner: state.fouls.corner, cornerTurns: state.fouls.cornerTurns,
+        deadTurns: state.fouls.deadTurns, spot: { x: state.fouls.spot.x, y: state.fouls.spot.y },
+        cards: state.fouls.cards ? [...state.fouls.cards] : [], faceoff: Boolean(state.fouls.faceoff), delayed: Boolean(state.fouls.delayed) }
       : newFouls();
     const next = { ...state, bodies, stats: fastSearch ? (state.stats || []) : (state.stats ? state.stats.map(s => (s ? { ...s } : s)) : []), scores: [state.scores[0], state.scores[1]], fouls: foulsCopy };
     const clock = state.clock || 0;
@@ -1296,7 +1356,8 @@
     let goal = null, ticks = 0, currentTick = 0, hitDecided = false;
     const saved = [], struck = [], stops = [];
     const tally = fastSearch ? null : cloneTally(state.tally, layout.skaters);
-    let hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null;
+    const delayLive = delayOn(P);
+    let hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null || (delayLive && next.fouls.deadTurns !== null);
     if (useFastTick) {
       const onCollide = contact => {
         if (!contact.plow) contactMeterSilent(P, bodies, next.stats, contact.a, contact.b, contact.speed, clock + currentTick, classic, contact.passerSlot);
@@ -1308,7 +1369,7 @@
         goal = P.step(bodies, P.DT, onCollide, onWall, null, null);
         if (hasFoul) {
           lapseFouls(P, bodies, next.fouls);
-          hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null;
+          hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null || (delayLive && next.fouls.deadTurns !== null);
         }
         ticks = tick;
         if (goal !== null || P.settled(bodies) || tick === limit) break;
@@ -1329,7 +1390,7 @@
         goal = result.goal;
         if (hasFoul) {
           lapseFouls(P, bodies, next.fouls);
-          hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null;
+          hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null || (delayLive && next.fouls.deadTurns !== null);
         }
         for (let si = 0; si < result.saves.length; si++) {
           const save = result.saves[si];
@@ -1352,7 +1413,7 @@
     if (!partial) {
       const turns = state.turn;
       finishTurn(P, bodies, next.stats, next.scores, goal, rules,
-        { ace: ace && !call.own ? call.scorer : null, assist: call.assist, clock: clock + ticks, turns, overtime: state.overtime }, next.fouls, tally);
+        { ace: ace && !call.own ? call.scorer : null, assist: call.assist, clock: clock + ticks, turns, overtime: state.overtime, plans }, next.fouls, tally);
       const outcome = victory(rules, next.scores, clock + ticks, turns, state.overtime, goal);
       next.winner = outcome.winner;
       if (victoryActive(rules)) next.overtime = outcome.overtime;
@@ -1455,6 +1516,7 @@
     }
     const fouls = structuredClone(state.fouls ?? newFouls());
     fouls.cards = fouls.cards.map(index).filter(i => i != null);
+    fouls.spot = { x: x(from.cx + fouls.spot.x) - to.cx, y: y(from.cy + fouls.spot.y) - to.cy };
     return { ...state, rules, bodies, stats: skaters.map(s => s.stats), play, fouls, tally, scores: [...state.scores] };
   }
 
@@ -1484,6 +1546,6 @@
     }
     return next;
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, delayWarned, ballMoved, teamLaunched, nearestToBall, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

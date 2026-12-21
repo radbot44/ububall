@@ -2377,6 +2377,7 @@
     function celebrate(team, ball, label = 'GOAL', scorer = null, assist = null) {
       const fx = getEffects(), view = getView();
       fx.goalCall = { team, label, scorer: scorer ? view.bodies.indexOf(scorer) : -1, name: scorer?.name || '', t: 0 };
+      if (!label.endsWith('WINS!')) gameAudio()?.playGoalLight?.({ x: ball.x, y: ball.y });
       if (isReducedMotion()) return;
       goalFaces(scorer, assist);
       burst(ball.x, ball.y, team, 1, true);
@@ -3415,6 +3416,13 @@
 
     const stalling = (fieldFouls = getFouls()) => fieldFouls.corner !== null && fieldFouls.cornerTurns >= P.option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
 
+    const delaying = (fieldFouls = getFouls()) => ububallMatch.delayWarned(P, fieldFouls);
+    // Delay of game sits on the centre line just inside the bottom boards: the scoreboard and the dock cover the space outside them.
+    const DELAY_WARNING_Y = 505;
+    // Under a delay of game warning, each side's ubu nearest the ball is the one at risk.
+    const delayers = (fieldFouls = getFouls()) => delaying(fieldFouls)
+      ? [0, 1].map(team => getView().bodies[ububallMatch.nearestToBall(getView().bodies, team)]).filter(Boolean) : [];
+
     function cornerTeams(fieldFouls = getFouls()) {
       const inside = skatersOf(getView().bodies).filter(b => ububallMatch.inCorner(P, fieldFouls.corner, b.x, b.y, b.radius));
       return [0, 1].map(team => inside.filter(b => b.team === team));
@@ -3426,12 +3434,22 @@
         const [home, away] = cornerTeams(fieldFouls);
         if (home.length !== away.length) list.push(...(home.length > away.length ? home : away).filter(b => !list.includes(b)));
       }
+      list.push(...delayers(fieldFouls).filter(b => !list.includes(b)));
       return list;
+    }
+
+    // Whether a flashing offender instead shows the green check: this turn's plan is predicted to clear its warning.
+    function offenderCleared(b, fieldFouls, predicted) {
+      if (!predicted) return false;
+      const view = getView();
+      if (fieldFouls.crease[b.team] && isCreasing(b, b.team)) return predicted.left.has(view.bodies.indexOf(b));
+      if (stalling(fieldFouls) && cornerTeams(fieldFouls).some(list => list.includes(b))) return predicted.corner;
+      return predicted.delay || predicted.launched[b.team];
     }
 
     const foulsShowing = () => {
       const f = getFouls();
-      return f.crease[0] || f.crease[1] || stalling(f) || getView().bodies.some(b => b.carded);
+      return f.crease[0] || f.crease[1] || stalling(f) || delaying(f) || getView().bodies.some(b => b.carded);
     };
 
     function drawAlert(x, y, size, alpha = 1) {
@@ -3473,8 +3491,8 @@
 
     function predictFouls(prediction) {
       const fouls = getFouls(), view = getView(), plans = getPlans();
-      const result = { crease: [false, false], corner: false, left: new Set() };
-      if (!fouls.crease[0] && !fouls.crease[1] && !stalling(fouls)) return result;
+      const result = { crease: [false, false], corner: false, delay: false, launched: [false, false], left: new Set() };
+      if (!fouls.crease[0] && !fouls.crease[1] && !stalling(fouls) && !delaying(fouls)) return result;
       const copy = structuredClone(fouls), samples = Math.max(...prediction.paths.map(path => path.length));
       const meta = view.bodies.map((b, i) => {
         const plan = plans[i];
@@ -3500,6 +3518,8 @@
       }
       result.crease = [0, 1].map(team => fouls.crease[team] && !copy.crease[team]);
       result.corner = stalling(fouls) && copy.corner === null;
+      result.delay = delaying(fouls) && copy.deadTurns === null;
+      result.launched = [0, 1].map(team => ububallMatch.teamLaunched(view.bodies, plans, team));
       return result;
     }
 
@@ -3515,6 +3535,7 @@
       const p = toOverlay(point), near = (x, y) => Math.abs(p.x - x) < 32 && Math.abs(p.y - y) < 34;
       for (const team of [0, 1]) if (fieldFouls.crease[team] && near(team ? 970 : 30, 180)) return { kind: 'crease', team };
       if (stalling(fieldFouls) && near(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls))) return { kind: 'corner' };
+      if (delaying(fieldFouls) && near(500, DELAY_WARNING_Y)) return { kind: 'delay' };
       return null;
     }
 
@@ -3868,14 +3889,14 @@
       inOverlay(view.badgeCtx, () => inOverlay(view.ctx, () => {
         for (const team of [0, 1]) if (fieldFouls.crease[team]) drawFieldWarning(team ? 970 : 30, 180, ['Goal', 'Camping'], text, predicted?.crease[team]);
         if (stalling(fieldFouls)) drawFieldWarning(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls), ['Corner', 'Stalling'], text, predicted?.corner);
+        if (delaying(fieldFouls)) drawFieldWarning(500, DELAY_WARNING_Y, ['Delay', 'of game'], text, predicted?.delay);
       }));
       const flash = isReducedMotion() ? 1 : .35 + .65 * (.5 + .5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
       const skaters = skatersOf(view.bodies);
-      const creasing = new Set(skaters.filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team)));
       for (const b of offenders(fieldFouls)) {
         if (b.carded) continue;
         const x = b.x + b.radius * .8, y = view.portrait ? b.y + b.radius * .8 : b.y - b.radius * .8;
-        if (predicted && (creasing.has(b) ? predicted.left.has(view.bodies.indexOf(b)) : predicted.corner)) drawCheck(x, y, 24);
+        if (offenderCleared(b, fieldFouls, predicted)) drawCheck(x, y, 24);
         else drawAlert(x, y, 26, flash);
       }
       for (const b of skaters) if (b.carded) drawCard(b);
@@ -3909,6 +3930,18 @@
         label('Crease', mouth + (t ? -40 : 40), g.mid - g.crease - 16);
         ring(ubus.filter(b => b.team === t && isCreasing(b, t)), false);
         ring(ubus.filter(b => b.team === 1 - t && ububallMatch.inAttackZone(P, b, t)), true);
+      } else if (foulInfo.kind === 'delay') {
+        // The ball must leave this circle (its own width from where it began the turn) to clear the warning.
+        const k = shownRink(), ball = ballOf(view.bodies), r = 2 * (ball?.radius ?? 18);
+        const x = k.cx + fouls.spot.x, y = k.cy + fouls.spot.y;
+        inRink(() => {
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.globalAlpha = .18; ctx.fillStyle = amber; ctx.fill();
+          ctx.globalAlpha = .9; ctx.setLineDash([6, 6]); ctx.strokeStyle = amber; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+        });
+        ctx.globalAlpha = 1;
+        label('Play the ball', x, y - r - 16);
+        ring(delayers(fouls), false);
       } else {
         // The corner zone: pocket anchored to the corner wall (100 px on the standard rink), clear of the goal mouth.
         const c = fouls.corner ?? 0, box = ububallMatch.cornerBox(P, c);
@@ -6093,6 +6126,16 @@
           drawFocusLabel('Crease', mouth + (t ? -40 : 40), g.mid - g.crease - 16);
           drawRingList(ubus.filter(b => b.team === t && isCreasing(b, t)), false);
           drawRingList(ubus.filter(b => b.team === 1 - t && ububallMatch.inAttackZone(P, b, t)), true);
+        } else if (foulInfo.kind === 'delay') {
+          // The ball must leave this circle (its own width from where it began the turn) to clear the warning.
+          const k = shownRink(), ball = ballOf(view.bodies), r = 2 * (ball?.radius ?? 18);
+          const x = k.cx + foulsCur.spot.x, y = k.cy + foulsCur.spot.y;
+          gpu.setClip(1);
+          gpu.fillArcSector(x, y, r, 0, Math.PI * 2, amber, 0.18, 32);
+          gpu.strokeCircle(x, y, r, amber, 2, 0.9, 6, 6);
+          gpu.setClip(0);
+          drawFocusLabel('Play the ball', x, y - r - 16);
+          drawRingList(delayers(foulsCur), false);
         } else {
           // The corner zone: pocket anchored to the corner wall (100 px on the standard rink), clear of the goal mouth.
           const c = foulsCur.corner ?? 0, box = ububallMatch.cornerBox(P, c);
@@ -7446,14 +7489,14 @@
           if (stalling(fieldFouls)) {
             drawWarnWebGL(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls), ['Corner', 'Stalling'], predicted?.corner);
           }
+          if (delaying(fieldFouls)) drawWarnWebGL(500, DELAY_WARNING_Y, ['Delay', 'of game'], predicted?.delay);
         });
         const flash = reduced ? 1 : 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
         const skaters = skatersOf(view.bodies);
-        const creasing = new Set(skaters.filter(b => fieldFouls.crease[b.team] && isCreasing(b, b.team)));
         for (const b of offenders(fieldFouls)) {
           if (b.carded) continue;
           const ox = b.x + b.radius * 0.8, oy = view.portrait ? b.y + b.radius * 0.8 : b.y - b.radius * 0.8;
-          if (predicted && (creasing.has(b) ? predicted.left.has(view.bodies.indexOf(b)) : predicted.corner)) drawCheckWebGL(ox, oy, 24);
+          if (offenderCleared(b, fieldFouls, predicted)) drawCheckWebGL(ox, oy, 24);
           else drawAlertWebGL(ox, oy, 26, flash);
         }
         for (const b of skaters) {
@@ -8469,6 +8512,7 @@
       badgePoint,
       isCreasing,
       stalling,
+      delaying,
       cornerTeams,
       offenders,
       foulsShowing,

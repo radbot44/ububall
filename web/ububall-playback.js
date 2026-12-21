@@ -165,6 +165,7 @@
       ...f,
       crease: [f.crease[1], f.crease[0]],
       corner: f.corner === null ? null : 3 - f.corner,
+      spot: { x: -f.spot.x, y: -f.spot.y },
       cards: f.cards.map(i => viewIndex(i, seat, layout))
     };
   }
@@ -2306,7 +2307,11 @@
           fn('recordTrails')();
           if (r.played >= r.total) {
             const goal = r.segments[r.index].goal, bodies = state.fieldView.bodies;
-            if (goal) state.presenter?.goalFaces?.(bodies[goal.scorer], bodies[goal.assist]);
+            if (goal) {
+              state.presenter?.goalFaces?.(bodies[goal.scorer], bodies[goal.assist]);
+              const ball = ububallMatch.ballOf(r.sim);
+              fn('gameAudio')()?.playGoalLight?.({ replay: true, x: ball?.x, y: ball?.y });
+            }
             r.doneAt = (getPerf()?.now?.() ?? 0) + ububallMatch.GOAL_REPLAY_HOLD;
             r.doneHoldMs = ububallMatch.GOAL_REPLAY_HOLD;
           }
@@ -2486,7 +2491,7 @@
           scores: [...state.scores],
           turn: state.turn,
           phase: launchState ? 'play' : state.phase,
-          fouls: { crease: [...state.fouls.crease], corner: state.fouls.corner, cornerTurns: state.fouls.cornerTurns, cards: [...(state.fouls.cards || [])] },
+          fouls: { crease: [...state.fouls.crease], corner: state.fouls.corner, cornerTurns: state.fouls.cornerTurns, deadTurns: state.fouls.deadTurns, spot: { ...state.fouls.spot }, cards: [...(state.fouls.cards || [])] },
           tally: state.tally,
           play: ububallMatch.newPlay(state.play, layoutOf(state.fieldView.rules).skaters),
           roundTurns: state.roundTurns,
@@ -2844,7 +2849,7 @@
       const before = fn('trailPositions')() || [];
       ububallMatch.finishTurn(
         P, state.simBodies, state.stats, state.scores, goal, state.fieldView.rules,
-        { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null },
+        { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null, plans: state.playSegments?.at(-1)?.plans },
         state.fouls, state.tally
       );
       const L = layoutOf(state.fieldView.rules);
@@ -3427,6 +3432,13 @@
       const P = getP(), ububallMatch = getMatch();
       const viewBodies = state.fieldView.bodies || [];
       const ubus = viewBodies.slice(0, ububallMatch.skaterEndOf(viewBodies));
+      if (state.foulInfo.kind === 'delay') {
+        return ['Delay of game', [
+          { text: `The ball has sat for ${state.fouls.deadTurns} turns.` },
+          { text: 'Play it this turn.', act: true },
+          { text: `Otherwise it resets to centre ice, and each side that launches nobody has its ubu nearest the ball yellow-carded: ${CARD_TEXT}.` }
+        ]];
+      }
       if (state.foulInfo.kind === 'corner') {
         const [home, away] = (fn('cornerTeams')() || [[], []]).map(list => list.length);
         return ['Corner stalling', [
@@ -3451,7 +3463,8 @@
     function updateFoulInfo() {
       if (!state.foulInfo) return;
       const fb = state.foulBox ?? foulBoxEl;
-      if (state.foulInfo.kind === 'crease' ? !state.fouls?.crease?.[state.foulInfo.team] : !fn('stalling')()) {
+      const standing = { crease: () => state.fouls?.crease?.[state.foulInfo.team], corner: () => fn('stalling')(), delay: () => fn('delaying')() };
+      if (!standing[state.foulInfo.kind]()) {
         state.foulInfo = null;
         if (fb) fb.hidden = true;
         return;
@@ -3479,7 +3492,7 @@
           }
         }
       }
-      const f = state.fieldBox, far = state.foulInfo.kind === 'crease' ? state.foulInfo.team === 0 : state.fouls.corner % 2 === 0;
+      const f = state.fieldBox, far = state.foulInfo.kind === 'crease' ? state.foulInfo.team === 0 : state.foulInfo.kind === 'corner' ? state.fouls.corner % 2 === 0 : state.fouls.spot.x < 0;
       const portrait = Boolean(state.fieldView?.portrait);
       const along = portrait ? (far ? 0.27 : 0.73) : (far ? 0.7 : 0.3);
       const scale = getGameUi()?.scale?.() || 1;

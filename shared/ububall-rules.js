@@ -4,7 +4,7 @@
   // FORMAT is the rules file layout. DEFAULTS names the standard value of every setting: bump it
   // when a setting is added or its standard value changes, recording the new value against the new
   // version so older rules keep resolving to what they meant.
-  const FORMAT = 1, DEFAULTS = 6;
+  const FORMAT = 1, DEFAULTS = 7;
   const MAX_FILE_LENGTH = 16384, MAX_NAME = 60;
   const MIN_TEAM_SIZE = 1, MAX_TEAM_SIZE = 8;
   const BALL_RADIUS = 18, UBU_RADIUS = 25, EPS = 1e-6;
@@ -227,16 +227,20 @@
         ['wristMaxDeg', 'Wrist Snap max steer angle', '°', 55, 0, 80, "Base angle cone within which a hard launch from close possession steers the shot along the aim arrow.", 5, {}],
         ['wallSnap', 'Wall Give-and-Go self-Snap', '', true, null, null, "Lets an ubu Snap-redirect its own fast pass after a clean bounce off the boards or goalposts.", 6, {}]
       ], 4],
-      ['crease', "Penalizes defenders who crowd their own goal for too long.", 'Crease and corner fouls', [
+      ['crease', "Penalizes defenders who crowd their own goal for too long.", 'Fouls', [
         ['allowance', 'Defenders allowed in own crease', 'ubus', 1, 0, 8, "The usual number of defenders allowed in front of their goal. Nearby attackers can raise it."], ['penaltyTurns', 'Crease penalty duration', 'turns', 1, 1, 12, "How many turns a defender sits out after a crease penalty."],
         ['attackZone', 'Attacker allowance zone depth', 'px', 120, 0, 300, "How close attackers must be to the goal to allow extra defenders in the crease."]
       ]],
-      ['corner', "Calls a faceoff when the ball stays in the same corner too long.", 'Crease and corner fouls', [
+      ['corner', "Calls a faceoff when the ball stays in the same corner too long.", 'Fouls', [
         ['stallTurns', 'Turns allowed in one corner', 'turns', 2, 1, 25, "How many turns the ball can stay in one corner before a faceoff is called."], ['exit', 'Corner escape allowance', 'px', 45, 0, 200, "How far the ball has to leave the corner before the warning clears."],
         ['penaltyTurns', 'Corner penalty duration', 'turns', 1, 1, 12, "How many turns an ubu sits out for a corner penalty."]
-      ]]
+      ]],
+      ['delay', "Calls delay of game when nobody plays the ball for too many turns.", 'Fouls', [
+        ['stallTurns', 'Turns the ball can sit', 'turns', 3, 1, 25, "How many turns in a row the ball can end without moving more than its own width before delay of game is called."],
+        ['penaltyTurns', 'Delay of game penalty duration', 'turns', 1, 1, 12, "How many turns an ubu sits out for delay of game."]
+      ], 7]
     ].flatMap(([key, help, group, values, since = 3]) => [
-      toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key === 'dribble' ? 'ball control' : key}`, { help, standard: { [since]: true } }),
+      toggle(`mechanics.${key}.enabled`, group, `Enable ${key === 'iron' ? 'Iron saves' : key === 'dribble' ? 'ball control' : key === 'delay' ? 'delay of game' : key}`, { help, standard: { [since]: true } }),
       ...values.map(([k, label, unit, value, min, max, h, fieldSince = since, extra = null]) =>
         typeof value === 'boolean'
           ? toggle(`mechanics.${key}.${k}`, group, label, { when: { [`mechanics.${key}.enabled`]: true }, help: h, standard: { [fieldSince]: value }, ...extra })

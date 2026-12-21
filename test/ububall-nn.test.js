@@ -111,7 +111,7 @@ test('UBNN v2 preserves team-swap, vertical-reflection, and plan-encoding symmet
   });
   st0.scores = [3, 1];
   st0.roundTurns = 6;
-  st0.fouls = { crease: [true, false], corner: 1, cornerTurns: 1, cards: [], faceoff: false };
+  st0.fouls = { ...M.newFouls(), crease: [true, false], corner: 1, cornerTurns: 1 };
 
   // Horizontal team-swapped mirror (Team 0 <-> Team 1, x -> 1000 - x, vx -> -vx, omega -> -omega)
   const stMirrorX = structuredClone(st0);
@@ -135,7 +135,7 @@ test('UBNN v2 preserves team-swap, vertical-reflection, and plan-encoding symmet
   mb.strikerTeam = 1;
   mb.stickOffset.x *= -1;
   stMirrorX.scores = [st0.scores[1], st0.scores[0]];
-  stMirrorX.fouls = { crease: [false, true], corner: 0, cornerTurns: 1, cards: [], faceoff: false };
+  stMirrorX.fouls = { ...M.newFouls(), crease: [false, true], corner: 0, cornerTurns: 1 };
 
   const obs0 = new Float32Array(C.NN_INPUT_DIM), perm0 = [0, 1, 2];
   const obs1 = new Float32Array(C.NN_INPUT_DIM), perm1 = [0, 1, 2];
@@ -290,7 +290,7 @@ function customState(rules, seed = 5) {
   st.scores = [3, 1];
   st.clock = 2400;
   st.turn = 9;
-  st.fouls = { crease: [true, false], corner: 1, cornerTurns: 1, cards: [], faceoff: false };
+  st.fouls = { ...M.newFouls(), crease: [true, false], corner: 1, cornerTurns: 1 };
   return st;
 }
 

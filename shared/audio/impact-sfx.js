@@ -478,6 +478,184 @@ function playGoalHit(type = 'post', options = {}) {
   }
 }
 
+// Crowd and room levels for the goal light, set so the spatial crowd matches the level
+// the owner approved for the centred one.
+const GOAL_CROWD_LEVEL = 0.57, GOAL_HALL_WET = 1.75;
+
+// Goal light: the ball buries in the twine (pocket whump, mesh swish, frame rattle), the
+// goal judge's light relay clunks on and a short crowd swell rises for the fireworks to take
+// over. Unpitched, so it sits under any scorer's fanfare. Replay loops (options.replay) play it
+// 9 dB quieter and darker so repeated loops do not tire.
+function playGoalLight(options = {}) {
+  const ctx = options.ctx || getAudioContext();
+  if (!ctx) return;
+  const master = createMasterChain(ctx, null, 3.6); // the crowd ends by 1.7 s; the room rings about 1.9 s more
+  const now = ctx.currentTime;
+  const v = 0.64 * Math.max(0.05, Math.min(1.0, options.volume ?? 1));
+  const stage = out => {
+    if (!options.replay) return out;
+    const dark = ctx.createBiquadFilter(), quiet = ctx.createGain();
+    dark.type = 'lowpass'; dark.frequency.setValueAtTime(2400, now);
+    quiet.gain.setValueAtTime(10 ** (-9 / 20), now);
+    dark.connect(quiet); quiet.connect(out);
+    return dark;
+  };
+  // The net and the goal judge's light are at the goal; the crowd is all around the rink.
+  const near = ctx.createGain();
+  near.connect(stage(routePanner(ctx, master, options)));
+  const dest = near;
+  const arena = stage(master);
+  const env = (gain, level, start, end, attack) => {
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0001, level), start + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(start + attack + 0.001, end));
+  };
+  const tone = (start, length, { type = 'sine', from, to = from, level, attack = 0.003, lowpass = 0 }) => {
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, start);
+    if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, start + length);
+    env(gain, level, start, start + length, attack);
+    let head = osc;
+    if (lowpass) {
+      head = ctx.createBiquadFilter();
+      head.type = 'lowpass'; head.frequency.setValueAtTime(lowpass, start);
+      osc.connect(head);
+    }
+    head.connect(gain); gain.connect(dest);
+    osc.start(start); osc.stop(start + length + 0.03);
+  };
+  const hiss = (start, length, { freq, to = freq, q = 1.2, level, attack = 0.003 }) => {
+    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+    source.buffer = grainNoise(ctx);
+    filter.type = 'bandpass'; filter.Q.setValueAtTime(q, start);
+    filter.frequency.setValueAtTime(freq, start);
+    if (to !== freq) filter.frequency.exponentialRampToValueAtTime(to, start + length);
+    env(gain, level, start, start + length, attack);
+    source.connect(filter); filter.connect(gain); gain.connect(dest);
+    source.start(start, Math.random() * 0.8); source.stop(start + length + 0.03);
+  };
+
+  // 1. The ball pockets: low whump, back-plate knock, twine swish and a light frame rattle
+  const net = 0.75 * v;
+  tone(now, 0.2, { from: 128, to: 50, level: 0.95 * net, attack: 0.002 });
+  tone(now, 0.09, { type: 'triangle', from: 260, to: 120, level: 0.42 * net, attack: 0.001 });
+  hiss(now, 0.018, { freq: 1500, to: 500, q: 1.6, level: 0.5 * net, attack: 0.0006 });
+  hiss(now + 0.012, 0.3, { freq: 2300, to: 650, q: 0.9, level: 0.3 * net, attack: 0.03 });
+  for (const [dt, hz, level] of [[0.05, 2350, 0.11], [0.095, 2610, 0.08], [0.15, 2180, 0.05]]) {
+    tone(now + dt, 0.06, { from: hz * 1.02, to: hz, level: level * net, attack: 0.0008 });
+  }
+
+  // 2. Goal-judge light relay: "ka-chunk"
+  const relay = now + 0.07;
+  hiss(relay, 0.012, { freq: 3200, to: 1800, q: 2, level: 0.32 * v, attack: 0.0005 });
+  tone(relay, 0.05, { type: 'square', from: 190, to: 140, level: 0.1 * v, attack: 0.001, lowpass: 900 });
+  hiss(relay + 0.045, 0.014, { freq: 2600, to: 1500, q: 2, level: 0.22 * v, attack: 0.0005 });
+
+  // 3. Crowd: sections of fans placed around and above the listener with HRTF 3D panning, in
+  // front and behind at different distances, in an arena reverb that gives the room its depth.
+  // The swell ripples around the building, and every goal draws its own seating, shape, colour
+  // and length. Mono mode keeps one centred, dry crowd.
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  const spatial = getAudioMode() !== 'mono' && ctx.destination.channelCount >= 2 && typeof ctx.createPanner === 'function';
+  const crowd = ctx.createGain();
+  crowd.gain.setValueAtTime(GOAL_CROWD_LEVEL, now);
+  crowd.connect(arena);
+  let hall = null;
+  if (spatial) {
+    const room = ctx.createConvolver(), wet = ctx.createGain();
+    room.buffer = arenaHall(ctx);
+    wet.gain.setValueAtTime(GOAL_HALL_WET, now);
+    hall = ctx.createGain();
+    hall.connect(room); room.connect(wet); wet.connect(arena);
+    // The net and the light ring a little in the same room.
+    const netRoom = ctx.createGain();
+    netRoom.gain.setValueAtTime(0.18, now);
+    near.connect(netRoom); netRoom.connect(hall);
+  }
+  // Place a mono voice in the stands. The reverb send is taken before distance falls off, so
+  // farther seats sound wetter and further away.
+  const seat = (node, angle, distance, height, send) => {
+    if (!spatial) { node.connect(crowd); return; }
+    const panner = ctx.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = 4; panner.maxDistance = 60; panner.rolloffFactor = 1;
+    const x = Math.sin(angle) * distance, z = -Math.cos(angle) * distance;
+    if (panner.positionX) {
+      panner.positionX.setValueAtTime(x, now); panner.positionY.setValueAtTime(height, now); panner.positionZ.setValueAtTime(z, now);
+    } else panner.setPosition(x, height, z);
+    node.connect(panner); panner.connect(crowd);
+    const reverb = ctx.createGain();
+    reverb.gain.setValueAtTime(send, now);
+    node.connect(reverb); reverb.connect(hall);
+  };
+  const VOWELS = [[700, 1150], [520, 1800], [480, 900], [620, 1450], [380, 820]];
+  const sections = 8, turn = rand(0, Math.PI * 2), roar = rand(0.88, 1.12);
+  const ripple = rand(0.08, 0.2), clockwise = Math.random() < 0.5;
+  for (let i = 0; i < sections; i++) {
+    const order = clockwise ? i : sections - 1 - i;
+    const start = now + 0.05 + rand(0, 0.04) + ripple * order / sections;
+    const peak = start + rand(0.28, 0.42), hold = peak + rand(0.2, 0.35), end = Math.max(hold + 0.3, now + rand(1.25, 1.65));
+    const loud = v * rand(0.7, 1.15);
+    const [f1, f2] = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+    const source = ctx.createBufferSource(), voice = ctx.createGain();
+    source.buffer = grainNoise(ctx); source.loop = true;
+    for (const [freq, q, level] of [[f1, rand(3, 4.5), 0.16], [f2, rand(3.5, 5), 0.1], [2500, 2.4, 0.04]]) {
+      const band = ctx.createBiquadFilter(), part = ctx.createGain();
+      const centre = freq * roar * rand(0.95, 1.05);
+      band.type = 'bandpass'; band.Q.setValueAtTime(q, start);
+      band.frequency.setValueAtTime(centre * 0.93, start);
+      band.frequency.linearRampToValueAtTime(centre * rand(1.03, 1.1), hold);
+      part.gain.setValueAtTime(level, start);
+      source.connect(band); band.connect(part); part.connect(voice);
+    }
+    voice.gain.setValueAtTime(0.0001, start);
+    voice.gain.linearRampToValueAtTime(loud, peak);
+    voice.gain.setValueAtTime(loud * rand(0.82, 0.95), hold);
+    voice.gain.exponentialRampToValueAtTime(0.0001, end);
+    seat(voice, turn + i * 2 * Math.PI / sections + rand(-0.25, 0.25), rand(5, 13), rand(1, 4), 0.5);
+    source.start(start, Math.random() * 0.9); source.stop(end + 0.05);
+  }
+
+  // A few individual shouts pop out of the stands, nearer than the roar.
+  const shouts = 2 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < shouts; i++) {
+    const start = now + rand(0.12, 0.9), length = rand(0.14, 0.3);
+    const from = rand(620, 900), to = from * (Math.random() < 0.5 ? rand(1.25, 1.5) : rand(0.7, 0.85));
+    const source = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
+    source.buffer = grainNoise(ctx);
+    band.type = 'bandpass'; band.Q.setValueAtTime(rand(5, 8), start);
+    band.frequency.setValueAtTime(from, start);
+    band.frequency.exponentialRampToValueAtTime(to, start + length);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(rand(0.2, 0.34) * v, start + length * 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+    source.connect(band); band.connect(gain);
+    seat(gain, rand(0, Math.PI * 2), rand(3, 8), rand(0.5, 3), 0.35);
+    source.start(start, Math.random() * 0.9); source.stop(start + length + 0.05);
+  }
+}
+
+// Arena room for the goal crowd: a short pre-delay, then about 1.9 s of decorrelated stereo
+// decay whose highs die first. Built once per audio context.
+const arenaHalls = new WeakMap();
+function arenaHall(ctx) {
+  if (arenaHalls.has(ctx)) return arenaHalls.get(ctx);
+  const rate = ctx.sampleRate, length = Math.floor(rate * 2.2), pre = Math.floor(rate * 0.028);
+  const impulse = ctx.createBuffer(2, length, rate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = impulse.getChannelData(channel);
+    let low = 0;
+    for (let i = pre; i < length; i++) {
+      const t = (i - pre) / rate;
+      low += (0.85 * Math.exp(-t * 1.6) + 0.08) * (Math.random() * 2 - 1 - low);
+      data[i] = low * Math.exp(-6.9 * t / 1.9);
+    }
+  }
+  arenaHalls.set(ctx, impulse);
+  return impulse;
+}
 
 function playSuper(key, phase = key === 'magnet' ? 'pull' : 'impact', options = {}) {
   const phases = { stalwart: ['launch', 'impact'], knockout: ['impact'], sticky: ['impact'],
@@ -1014,4 +1192,4 @@ function playDribbleTouch(options = {}) {
   });
 }
 
-module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };
+module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playGoalLight, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };

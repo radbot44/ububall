@@ -77,7 +77,7 @@ A Pulse turn ends after 1 s of simulation, or earlier on a goal or a settled fie
 
 Launches in Pulse steer instead of adding speed. A launch uses the normal impulse, but it moves the ubu's velocity toward the arrow's velocity, and the change is capped at one full launch. An ubu's own launches can turn or brake it but never push it past its full-launch speed; only collisions and supers can. From rest this is an ordinary launch, so turns that start settled play exactly like Standard. A launch with no power leaves the ubu coasting.
 
-When a turn ends without a goal, both modes keep the play going: ball responsibility, last touches, any pending assist and the meter cooldown all carry into the next turn. They reset only on a goal or a corner faceoff. A Standard turn that settles also ends what was in motion: it stops every body, ends active supers, puts out the fire, releases a Sticky hold and clears the ball's striker. A Pulse turn keeps all of those. An active super runs on until its time runs out (see [Arming and duration](#arming-and-duration)), a burning ball stays lit at its pace, and the ball keeps its striker, so a pass in flight can still be Snapped or trapped next turn.
+When a turn ends without a goal, both modes keep the play going: ball responsibility, last touches, any pending assist and the meter cooldown all carry into the next turn. They reset only on a goal or a centre-ice reset (corner stalling or delay of game). A Standard turn that settles also ends what was in motion: it stops every body, ends active supers, puts out the fire, releases a Sticky hold and clears the ball's striker. A Pulse turn keeps all of those. An active super runs on until its time runs out (see [Arming and duration](#arming-and-duration)), a burning ball stays lit at its pace, and the ball keeps its striker, so a pass in flight can still be Snapped or trapped next turn.
 
 ## Stats
 
@@ -314,7 +314,7 @@ Gains (`METER` in `shared/ububall-match.js`). Every gain is multiplied by `rate`
 
 ## Fouls
 
-`callFouls` in `shared/ububall-match.js` calls fouls at the end of every turn without a goal. The crease, corner and penalty settings are under `mechanics.crease.*` and `mechanics.corner.*`.
+`callFouls` in `shared/ububall-match.js` calls fouls at the end of every turn without a goal. The crease, corner, delay of game and penalty settings are under `mechanics.crease.*`, `mechanics.corner.*` and `mechanics.delay.*`.
 
 ### Goal camping
 
@@ -332,9 +332,18 @@ Each corner has a zone anchored to its corner wall, 100 px on the standard rink.
 - When the ball's centre ends 2 turns in a row in the same corner zone, without leaving it by more than the 45 px hysteresis margin in between, that corner is warned.
 - If the next turn also ends with the ball there, the team with more ubus overlapping that corner has those ubus yellow-carded. An even count cards nobody. The ball is then reset to rest at centre ice (or the nearest clear spot on the centre line) for a fresh play: responsibility, assists and last touches are cleared, and a Sticky carrier's super ends.
 
+### Delay of game
+
+Delay of game breaks a stalemate where nobody plays the ball. A turn counts as **dead** when it ends without a goal and the ball never got more than its own width (36 px on the standard rink) from where it began the turn. Only the ball counts: a Guard, a coasting ubu or a launch that misses the ball is not play, and creeping the ball a little each turn is still dead.
+
+- When the ball ends 3 dead turns in a row (`mechanics.delay.stallTurns`), delay of game is warned.
+- If the next turn is also dead, the ball is reset to centre ice as for corner stalling. Each team that launched no ubu that turn (a Guard is not a launch) has its ubu nearest the ball yellow-carded. If both teams coasted, both are carded; if one team launched, only the other is.
+
+The count is kept in `fouls.deadTurns`, with the ball's starting spot for the turn in `fouls.spot` (from centre ice). Any centre-ice reset starts the count afresh. Pulse and Blitz use the same count; a Blitz turn whose planning time runs out is an idle plan and counts like any other. The CPU treats a warned turn like the others: its search adds a scenario where the opponent coasts again and counts the cards a plan would draw, so it prefers to launch.
+
 ### Warnings lapse
 
-A warning lapses as soon as it stops applying during play: a camping team drops to its allowance, or the ball leaves the corner past its 45 px margin (which also resets the corner count). It stays clear until the turn's end calls fouls again. A team that clears a warning therefore cannot be carded that turn, only warned again. A goal clears every warning.
+A warning lapses as soon as it stops applying during play: a camping team drops to its allowance, the ball leaves the corner past its 45 px margin (which also resets the corner count), or the ball moves more than its own width (which also resets the delay of game count). It stays clear until the turn's end calls fouls again. A team that clears a warning therefore cannot be carded that turn, only warned again. A goal clears every warning.
 
 ### Yellow cards
 
@@ -352,9 +361,11 @@ Responsibility (`credit` in `shared/ububall-match.js`) decides who scored, and w
 - A live attacking shot toward the opponent's goal also survives defender deflections for 0.5 s (120 ticks), so close-range deflected shots credit the attacker instead of becoming own goals.
 - Directing the ball with Magnet assigns credit. Shockwave never moves the ball, so it assigns none. Boards do not change credit.
 
-Responsibility carries across turns in both modes, and resets on a goal or a corner faceoff.
+Responsibility carries across turns in both modes, and resets on a goal or a centre-ice reset.
 
 ### Goal calls
+
+Every goal turns on the goal light: on Sound, the ball buries in the net, the goal light clunks on and the crowd swells, under the scorer's fanfare on Music. Each replay loop repeats it more quietly at the goal.
 
 A goal is announced with the first matching call in place of "GOAL":
 
@@ -445,12 +456,12 @@ During a blink, a line replaces each iris and pupil. Blink lines and spirals use
 **Fouls:**
 
 - The crease and attack-zone lines are drawn dashed, like the centre line.
-- A warning shows an `alert-triangle` just outside the boards by that goal or corner, labelled "Goal Camping" or "Corner Stalling", and flashes at the top right of each ubu it would card.
-- While planning, a warning the planned turn is predicted to clear (with opponents held still) shows a green check instead of its alert. So does each offending ubu predicted to get its centre out of the crease, or every corner offender when the ball is predicted out of the corner.
-- Tapping a warning, in a match or the demo, opens a short explanation over the far half of the rink. It names the sides as the scoreboard does (You, CPU, the opponent's or a demo team's name), and gives the count against the allowance, what must happen this turn to clear it, and what happens if it doesn't, closed with Got it. Meanwhile the rink lights the crease and attack zone, or the corner, and rings the ubus that count. The explanation updates as the field changes and closes once the warning lapses. While it is open, local play and the demo hold still.
+- A warning shows an `alert-triangle` just outside the boards by that goal or corner, labelled "Goal Camping" or "Corner Stalling", and flashes at the top right of each ubu it would card. Delay of game shows "Delay of game" on the centre line just inside the bottom boards and flashes on each side's ubu nearest the ball.
+- While planning, a warning the planned turn is predicted to clear (with opponents held still) shows a green check instead of its alert. So does each offending ubu predicted to get its centre out of the crease, or every corner offender when the ball is predicted out of the corner. Under delay of game, a side's nearest ubu shows the check when the ball is predicted to move or that side plans a launch.
+- Tapping a warning, in a match or the demo, opens a short explanation over the far half of the rink. It names the sides as the scoreboard does (You, CPU, the opponent's or a demo team's name), and gives the count against the allowance, what must happen this turn to clear it, and what happens if it doesn't, closed with Got it. Meanwhile the rink lights the crease and attack zone, the corner, or (for delay of game) the circle the ball must leave, and rings the ubus that count. The explanation updates as the field changes and closes once the warning lapses. While it is open, local play and the demo hold still.
 - A new warning sounds a soft two-note alert, and a card a light whistle.
 - A carded ubu is drawn faded, without its reach ring, with a yellow card at its top right.
-- The scorebug's event tab calls each card, new warning and corner reset. It also calls a power play for the side with more ubus on the ice while the other sits out cards.
+- The scorebug's event tab calls each card, new warning and centre-ice reset ("Corner reset" or, for delay of game, "Centre-ice reset"). It also calls a power play for the side with more ubus on the ice while the other sits out cards.
 - The match summary counts each ubu's yellow cards as Fouls. A goal replay shows an ubu carded during it faded with its card.
 
 **Goal replays and full time:** During play, tap the rink to continue from a goal replay. A prompt appears after one cycle or three seconds, whichever comes first. The final goal plays once before results open. View results opens them early locally. Online the server holds both players through the first cycle.

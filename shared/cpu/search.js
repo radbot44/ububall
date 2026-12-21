@@ -313,6 +313,14 @@ module.exports = function build(K) {
         if (!responses.some(r => planKey(r, 0) === pKey)) responses.push(oppPred);
       }
     }
+    // Delay of game is warned: the opponent may coast again, and a side that launches nobody while the ball
+    // stays put is carded. A rollout cut off before the turn ends counts those cards here.
+    const delayWarned = Boolean(state.fouls) && M.delayWarned(P, state.fouls);
+    const launches = list => list.some(m => m.power > 0 && !m.guard);
+    if (delayWarned && responses.every(launches)) {
+      const coast = Array.from({ length: tr.oppCount }, () => HOLD);
+      if (responses.length >= 5) responses[responses.length - 1] = coast; else responses.push(coast);
+    }
     const respCount = responses.length;
 
     const canDecide = !advancedVictory && !pulse && !state.fouls?.crease?.[team] && !state.fouls?.crease?.[1 - team] && state.fouls?.corner === null;
@@ -367,8 +375,10 @@ module.exports = function build(K) {
         ? terminal ? rawWeights.goal * outcome(1 - team) : evaluateBodies(endBodies, result.state.fouls, 1 - team, goal, rawWeights, comp, toucher, false, 0.5, partial, pulse, nnCtx)
           + (goal === 1 - team ? rawWeights.goal * 0.0006 * speedShare : 0)
         : 0;
+      let delayCards = 0;
+      if (delayWarned && partial && result.state.fouls.deadTurns !== null) delayCards = (launches(response) ? 0 : 1) - (launches(moves) ? 0 : 1);
       return {
-        val, valOpp, ticksDone, activeMask: aMask, boards, multiTeamTouch,
+        val: val + delayCards * weights.card, valOpp: evalOpp ? valOpp - delayCards * rawWeights.card : 0, ticksDone, activeMask: aMask, boards, multiTeamTouch,
         endBallX: endBall.x, endBallY: endBall.y, goalScored: goal,
         settledState: (!partial && !hitDec) ? result.state : null
       };

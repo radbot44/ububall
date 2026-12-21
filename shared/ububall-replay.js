@@ -246,7 +246,7 @@
       clock: clock ?? (last ? last.progress.clock + last.ticks : 0),
       overtime: overtime ?? (last ? endOfTurn(replay.rules, last).outcome.overtime : null)
     } : null;
-    const entry = { turn, scores: [...scores], fouls: { crease: [...fouls.crease], corner: fouls.corner, cornerTurns: fouls.cornerTurns },
+    const entry = { turn, scores: [...scores], fouls: { crease: [...fouls.crease], corner: fouls.corner, cornerTurns: fouls.cornerTurns, deadTurns: fouls.deadTurns, spot: { x: fouls.spot.x, y: fouls.spot.y } },
       ...(progress ? { progress } : {}), bodies: snapshot(bodies), plans: plans.map(plan), ticks: 0, goal: null, cards: [], saves: [], stops: [] };
     replay.turns.push(entry);
     return entry;
@@ -325,10 +325,12 @@
     }
     const f = t.fouls, skaters = layout.skaters;
     const index = v => v === null || int(v, 0, skaters - 1);
-    exact(f, ['crease', 'corner', 'cornerTurns']);
+    exact(f, ['crease', 'corner', 'cornerTurns', 'deadTurns', 'spot']);
+    exact(f.spot, ['x', 'y']);
     if (!int(t.turn, 1, 1e6) || !Array.isArray(t.scores) || t.scores.length !== 2 || !t.scores.every(s => int(s, 0, advanced ? 1e6 : M.goalsToWin(rules) - 1)) ||
         !Array.isArray(f.crease) || f.crease.length !== 2 || !f.crease.every(c => typeof c === 'boolean') ||
         !(f.corner === null || int(f.corner, 0, 3)) || !int(f.cornerTurns, 0, W.option('mechanics.corner.stallTurns', M.FOULS.stallTurns)) ||
+        !int(f.deadTurns, 0, W.option('mechanics.delay.stallTurns', M.FOULS.delayTurns)) || !Number.isFinite(f.spot.x) || !Number.isFinite(f.spot.y) ||
         !Array.isArray(t.bodies) || t.bodies.length !== layout.total || !Array.isArray(t.plans) || t.plans.length !== skaters ||
         !int(t.ticks, 1, M.liveTurnTicks(rules, t.progress?.clock, t.progress?.overtime)) || !Array.isArray(t.cards) || !t.cards.every(c => int(c, 0, skaters - 1)) || new Set(t.cards).size !== t.cards.length) fail();
     let goal = null;
@@ -346,7 +348,7 @@
         !Array.isArray(t.stops) || !t.stops.every((s, i) => (exact(s, ['tick', 'ms']), at(t.stops, i) && int(s.ms, 1, 1000)))) fail();
     const bodies = t.bodies.map((b, i) => body(b, i, layout, W));
     if (bodies.filter(b => b.holding).length > 1) fail();
-    return { turn: t.turn, scores: [...t.scores], fouls: { crease: [...f.crease], corner: f.corner, cornerTurns: f.cornerTurns },
+    return { turn: t.turn, scores: [...t.scores], fouls: { crease: [...f.crease], corner: f.corner, cornerTurns: f.cornerTurns, deadTurns: f.deadTurns, spot: { x: f.spot.x, y: f.spot.y } },
       ...(advanced ? { progress: { clock: t.progress.clock, overtime: t.progress.overtime } } : {}),
       bodies, plans: t.plans.map(move), ticks: t.ticks, goal, cards: [...t.cards],
       saves: t.saves.map(s => ({ tick: s.tick, index: s.index, own: s.own, iron: s.iron })), stops: t.stops.map(s => ({ tick: s.tick, ms: s.ms })) };
@@ -501,7 +503,7 @@
       unscored = true;
       turn = t.turn;
       turnIndex = index;
-      const sim = restore(t.bodies, W), ball = sim[ballIdx], fouls = { ...t.fouls, crease: [...t.fouls.crease] };
+      const sim = restore(t.bodies, W), ball = sim[ballIdx], fouls = { ...t.fouls, crease: [...t.fouls.crease], spot: { ...t.fouls.spot } };
       let contact;
       const fx = {
         collide({ a, b, speed, plow, checker }) {
@@ -577,7 +579,8 @@
       }
       const corner = M.cornerOf(W, ball.x, ball.y);
       const faceoff = corner !== null && corner === fouls.corner && fouls.cornerTurns >= W.option('mechanics.corner.stallTurns', M.FOULS.stallTurns) && W.option('mechanics.corner.enabled', true);
-      if (t.goal || faceoff) {
+      const delayed = !t.goal && M.delayWarned(W, fouls) && !M.ballMoved(W, ball, fouls);
+      if (t.goal || faceoff || delayed) {
         play = M.newPlay({}, skaters);
         origins.fill(null);
         last = flight = lastPost = null;

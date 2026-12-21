@@ -1800,7 +1800,7 @@
     {
       id: 'fouls',
       title: '7. Fouls & Cards',
-      summary: 'Goal Camping & Corner Stalling boardside warnings, predicted-clear green checks, lit zone inspectors, and Yellow Cards.',
+      summary: 'Goal Camping, Corner Stalling & Delay of Game warnings, predicted-clear green checks, lit zone inspectors, and Yellow Cards.',
       items: [
         {
           id: 'foul-camping-warning',
@@ -1862,20 +1862,54 @@
           }
         },
         {
+          id: 'foul-delay-warning',
+          title: 'Delay of Game Warning & Ball Inspector',
+          when: 'The ball ends 3 turns in a row within its own width of where each began (`fouls.deadTurns`, `delaying()`, `drawFouls`).',
+          visual: '`Delay of game` warning on the centre line inside the bottom boards, flashing alerts on each side\'s ubu nearest the ball, a green check once your plan launches or moves the ball, and an amber circle the ball must leave.',
+          soundLabel: 'Play warning alert',
+          variants: [
+            { id: 'warn', label: 'Standing Warning' },
+            { id: 'clear', label: 'Predicted Clear (Green Check)' },
+            { id: 'inspect', label: 'Ball Inspector' }
+          ],
+          duration: 3.2,
+          playSound: ctx => ctx.audio()?.playFoul('warning'),
+          run: (ctx, variant = 'warn') => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.place(6, 300, 360);
+            ctx.place(0, 255, 400);
+            ctx.place(4, 360, 455);
+            ctx.fouls.deadTurns = ctx.ububallMatch.FOULS.delayTurns;
+            ctx.fouls.spot = { x: 300 - ctx.P.rink.cx, y: 360 - ctx.P.rink.cy };
+            if (variant === 'clear') ctx.plans[0] = { angle: -0.4, power: 0.8, spin: 0, guard: false };
+            ctx.presenter.dirtyPrediction();
+            ctx.bugTab('Delay of game');
+            ctx.audio()?.playFoul('warning');
+            if (variant === 'inspect') ctx.openFoulInfo({ kind: 'delay' });
+          }
+        },
+        {
           id: 'foul-yellow-card',
           title: 'Yellow Card Penalty, Trail Erase & Referee Whistle',
-          when: 'Standing Goal Camping or Corner Stalling warning is not cleared by end of turn (`callFouls`).',
+          when: 'Standing Goal Camping, Corner Stalling or Delay of Game warning is not cleared by end of turn (`callFouls`).',
           visual: 'Offenders teleport to spawn (discontinuous trails erased), fade to 30% opacity with tilted `#ffd60a` card badge, `"Yellow card"` popup, and `"Power play"` scorebug tab.',
           soundLabel: 'Play referee whistle',
           variants: [
             { id: 'crease-card', label: 'Crease Yellow Card + Power Play' },
-            { id: 'corner-card', label: 'Corner Card + Center Ball Reset' }
+            { id: 'corner-card', label: 'Corner Card + Center Ball Reset' },
+            { id: 'delay-card', label: 'Delay of Game Cards + Centre-Ice Reset' }
           ],
           duration: 3.0,
           playSound: ctx => ctx.audio()?.playFoul('card'),
           run: (ctx, variant = 'crease-card') => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
-            if (variant === 'corner-card') {
+            if (variant === 'delay-card') {
+              ctx.place(6, 300, 360);
+              ctx.place(0, 255, 400);
+              ctx.place(4, 360, 455);
+              ctx.fouls.deadTurns = ctx.ububallMatch.FOULS.delayTurns;
+              ctx.fouls.spot = { x: 300 - ctx.P.rink.cx, y: 360 - ctx.P.rink.cy };
+            } else if (variant === 'corner-card') {
               ctx.place(6, 115, 105);
               ctx.place(0, 135, 125);
               ctx.place(1, 155, 115);
@@ -1888,12 +1922,17 @@
               ctx.fouls.crease[0] = true;
             }
             const before = ctx.presenter.trailPositions();
-            ctx.ububallMatch.finishTurn(ctx.P, ctx.bodies, ctx.stats, [0, 0], null, 'standard', {}, ctx.fouls);
+            ctx.ububallMatch.finishTurn(ctx.P, ctx.bodies, ctx.stats, [0, 0], null, ububallRules.builtIn('standard'), {}, ctx.fouls);
             ctx.presenter.clearDiscontinuousTrails(before);
             for (const i of ctx.fouls.cards) ctx.presenter.popup(ctx.bodies[i], 'Yellow card');
-            if (ctx.fouls.faceoff) ctx.bugTab('Corner reset');
-            ctx.bugTab(`${ctx.fouls.cards.length} yellow cards · Home`, { team: 0 });
-            ctx.bugTab('Power play · Away', { team: 1, colour: true });
+            if (ctx.fouls.faceoff) ctx.bugTab(ctx.fouls.delayed ? 'Centre-ice reset' : 'Corner reset');
+            if (variant === 'delay-card') {
+              ctx.bugTab('Yellow card · Home', { team: 0 });
+              ctx.bugTab('Yellow card · Away', { team: 1 });
+            } else {
+              ctx.bugTab(`${ctx.fouls.cards.length} yellow cards · Home`, { team: 0 });
+              ctx.bugTab('Power play · Away', { team: 1, colour: true });
+            }
             ctx.syncMeters();
             ctx.audio()?.playFoul('card');
           }
@@ -1968,6 +2007,24 @@
             ctx.resetStage({ phase: 'goal', mode: 'standard' });
             const team = variant === 'ring' ? 1 : 0;
             ctx.presenter.celebrate(team, ctx.bodies[6], variant === 'ring' ? 'SNIPE!' : 'GOAL', ctx.bodies[team ? 3 : 0]);
+          }
+        },
+        {
+          id: 'goal-light',
+          title: 'Goal Light',
+          when: 'The moment a goal is called (`celebrate`, `playGoalLight`), and again, quieter and darker, at the goal in each slow-motion replay loop. Victory calls skip it.',
+          visual: 'Sound only, under the scorer’s fanfare: the ball buries in the twine, the goal judge’s light relay clunks on and a short crowd swell hands over to the fireworks. It plays on Sound, so a goal is heard with Music off.',
+          soundLabel: 'Play goal light',
+          variants: [
+            { id: 'live', label: 'Goal' },
+            { id: 'replay', label: 'Replay loop' }
+          ],
+          duration: 1.8,
+          playSound: (ctx, variant = 'live') => ctx.audio()?.playGoalLight?.({ replay: variant === 'replay' }),
+          run: (ctx, variant = 'live') => {
+            if (variant === 'replay') { ctx.audio()?.playGoalLight?.({ replay: true }); return; }
+            ctx.resetStage({ phase: 'goal', mode: 'standard' });
+            ctx.presenter.celebrate(0, ctx.bodies[6], 'GOAL', ctx.bodies[0]);
           }
         },
         {
@@ -2474,12 +2531,20 @@
     }
     function updateFoulInfo() {
       if (!foulInfo) return;
-      if (foulInfo.kind === 'crease' ? !fouls.crease[foulInfo.team] : !presenter.stalling(fouls)) {
+      const standing = { crease: () => fouls.crease[foulInfo.team], corner: () => presenter.stalling(fouls), delay: () => presenter.delaying(fouls) };
+      if (!standing[foulInfo.kind]()) {
         foulInfo = null; foulBox.hidden = true; return;
       }
       const ubus = view.bodies.slice(0, 6);
       let title, lines;
-      if (foulInfo.kind === 'corner') {
+      if (foulInfo.kind === 'delay') {
+        title = 'Delay of game';
+        lines = [
+          { text: `The ball has sat for ${fouls.deadTurns} turns.` },
+          { text: 'Play it this turn.', act: true },
+          { text: 'Otherwise it resets to centre ice, and each side that launches nobody has its ubu nearest the ball yellow-carded.' }
+        ];
+      } else if (foulInfo.kind === 'corner') {
         const [home, away] = presenter.cornerTeams(fouls).map(list => list.length);
         title = 'Corner stalling';
         lines = [
@@ -2507,7 +2572,7 @@
         }));
       }
       const rect = canvas.getBoundingClientRect(), areaRect = stageArea.getBoundingClientRect();
-      const far = foulInfo.kind === 'crease' ? foulInfo.team === 0 : (fouls.corner ?? 0) % 2 === 0;
+      const far = foulInfo.kind === 'crease' ? foulInfo.team === 0 : foulInfo.kind === 'corner' ? (fouls.corner ?? 0) % 2 === 0 : fouls.spot.x < 0;
       const along = view.portrait ? (far ? 0.27 : 0.73) : (far ? 0.7 : 0.3);
       foulBox.style.width = Math.min(320, rect.width * 0.46) + 'px';
       foulBox.style.left = (rect.left - areaRect.left + rect.width * (view.portrait ? 0.5 : along)) + 'px';
@@ -3822,7 +3887,7 @@
       if (phase !== 'plan' || postGoal || goalReplay || timedCallbacks.length || castState || stageChoreoActive) return true;
       if (planDriver || (presenter.pruneGuardSetTimes ? presenter.pruneGuardSetTimes() : Boolean(fx.guardSetTimes?.size)) || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp) return true;
       if (fx.kickoffGlow > 0 || fx.fireWarp || fx.koWarp || fx.particles.length || fx.shockwaves.length || fx.skids.length || fx.burns.length || fx.pings?.length || fx.popups?.length) return true;
-      if (fouls.crease.some(Boolean) || presenter.stalling(fouls)) return true;
+      if (fouls.crease.some(Boolean) || presenter.stalling(fouls) || presenter.delaying(fouls)) return true;
       if (activeDemo) return true;
       return false;
     }

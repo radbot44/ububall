@@ -70,6 +70,7 @@ function foulTurn(fouls, place, ball = { x: 500, y: 300 }) {
   bodies.slice(0, 6).forEach(b => { P.applyStats(b); b.meter = 100; });
   Object.assign(bodies[6], ball);
   for (const [i, at] of Object.entries(place)) Object.assign(bodies[i], at);
+  fouls.deadTurns = null; // each call is a fresh position, not a ball left where it was
   M.finishTurn(P, bodies, [], [0, 0], null, Rules.builtIn('standard'), {}, fouls);
   return bodies;
 }
@@ -396,6 +397,36 @@ test('guest seats, display name limits, registry quick-start, and Discord seat c
   assert.deepEqual(regRoom.state.rosters[0].map(e => e.superId), supers);
 });
 
+test('delay of game warns after three dead turns, cards each side that launches nobody, and lapses once the ball moves', () => {
+  const coast = () => Array.from({ length: 6 }, idle);
+  const warned = () => {
+    let state = shotState({ x: 300, y: 360 }, {}, { fouls: { ...M.newFouls(), spot: { x: -200, y: 60 } } });
+    for (let n = 1; n <= 3; n++) {
+      state = M.resolveTurn(P, state, coast(), { effects: false }).state;
+      assert.equal(state.fouls.deadTurns, n);
+      assert.deepEqual(state.fouls.cards, []);
+    }
+    assert.ok(M.delayWarned(M.physics(P, state.rules), state.fouls));
+    return state;
+  };
+  // Saffron launches an ubu away from the ball; Amethyst coasts, so only its ubu nearest the ball is carded.
+  const away = coast(); away[1] = { ...idle(), angle: -Math.PI / 2, power: .5 };
+  const called = M.resolveTurn(P, warned(), away, { effects: false }).state;
+  assert.deepEqual(called.fouls.cards, [5]);
+  assert.ok(called.fouls.delayed && called.fouls.faceoff && called.bodies[5].carded);
+  const ball = M.ballOf(called.bodies);
+  assert.deepEqual({ x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy }, { x: 500, y: 300, vx: 0, vy: 0 });
+  assert.deepEqual({ dead: called.fouls.deadTurns, spot: called.fouls.spot }, { dead: 0, spot: { x: 0, y: 0 } });
+  // Both sides coasting card both nearest ubus.
+  assert.deepEqual(M.resolveTurn(P, warned(), coast(), { effects: false }).state.fouls.cards, [2, 5]);
+  // Playing the ball clears the warning: no cards, no reset, and the count starts again.
+  const shot = coast(); shot[2] = { ...idle(), angle: Math.atan2(360 - 420, 300 - 310), power: .6 };
+  const played = M.resolveTurn(P, warned(), shot, { effects: false }).state;
+  assert.deepEqual(played.fouls.cards, []);
+  assert.equal(played.fouls.delayed, false);
+  assert.equal(played.fouls.deadTurns, 0);
+});
+
 test('goal camping and corner stalling warn, lapse during play, card offenders, and reset ball cleanly', () => {
   const fouls = M.newFouls(), crowd = { 0: { x: 80, y: 270 }, 1: { x: 80, y: 330 } };
   foulTurn(fouls, { 0: { x: 80, y: 300 } }); assert.deepEqual(fouls.crease, [false, false]);
@@ -578,7 +609,7 @@ test('1v8, 8v1, 8v8 and penalized one-ubu sides preserve team boundaries, fouls,
   const penState = {
     version: M.VERSION, rules: oneVsEight, bodies: b18, stats: Array.from({ length: 9 }, () => ({})),
     scores: [0, 0], turn: 3, phase: 'plan', winner: null,
-    fouls: { crease: [false, false], corner: 0, cornerTurns: 2, cards: [], faceoff: false }
+    fouls: { ...M.newFouls(), corner: 0, cornerTurns: 2 }
   };
   const carded = M.resolveTurn(P, penState, M.idlePlans(9), { effects: false });
   assert.deepEqual(carded.state.fouls.cards, [0]);
