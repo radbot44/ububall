@@ -1,0 +1,346 @@
+/* Live planning. The scoreboard, skaters and controls keep their slots during resolution. */
+#hud-team, #hud-others, .move-name, .knob-reading, .bench-info, body:not([data-hud]) #shot-undo { display: none; }
+.hud-flash { position: absolute; z-index: 4; pointer-events: none; aspect-ratio: 1; translate: -50% -50%; border: .15rem solid; border-radius: 50%; }
+body:not([data-shot="match"]) .hud-flash { display: none; }
+.knob-popover .knob-step { width: 2.75rem; height: 2.75rem; }
+body[data-shot="match"][data-hud] {
+  --hud-pink: #ff82a7;
+  --hud-blue: #87bcff;
+  --hud-green: #6ce3be;
+  --dock-gap: clamp(.375rem, .8vw, .875rem);
+  --key-h: 3.75rem;
+  --face-size: 2.125rem;
+  --face-cell: 3.5rem;
+  --dock-width: min(100%, 65rem);
+
+  & .stadium-actions {
+    box-sizing: border-box; width: var(--dock-width); justify-self: center; align-items: center;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.28fr);
+    grid-template-areas: "team knobs actions super launch";
+    padding: .625rem; margin: .25rem 0 .625rem; gap: var(--dock-gap);
+    border-radius: 1rem; background: linear-gradient(#222630,#191c24);
+    box-shadow: inset 0 1px #ffffff1f, 0 .25rem #0a0c11, 0 .625rem 2rem #0005;
+    transition: opacity .18s;
+  }
+  & .stadium:is([data-phase="play"], [data-phase="reveal"], [data-phase="cpu-wait"]) .stadium-actions { opacity: .52; }
+  & .shot-controls { display: contents; }
+  & .stadium-actions .knob-row { grid-area: knobs; width: 100%; gap: .25rem; }
+  /* The entire tile, including the value, is the slider's touch target. */
+  & .knob {
+    --label-h: 1.125rem;
+    --reading-h: 1.3125rem;
+    position: relative; justify-content: space-between; height: 4.875rem;
+    background: #11141b; box-shadow: inset 0 .125rem #090b11; border-radius: .625rem;
+    font-family: var(--font-display);
+  }
+  & .knob small, & .knob-reading { pointer-events: none; z-index: 1; line-height: 1; }
+  & .knob small { color: #c2c9d6; font-size: .6875rem; padding-top: .375rem; }
+  & .knob-reading { display: block; font-size: .9375rem; padding-bottom: .3125rem; font-variant-numeric: tabular-nums; }
+  & .stadium .stadium-actions .knob svg {
+    position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--label-h) 0 var(--reading-h);
+    box-sizing: border-box; border-radius: .625rem; touch-action: none;
+  }
+  & .knob-track { stroke: #383f4e; }
+  & .knob-face { fill: #292f3b; stroke: #50596a; }
+  & .knob-arrow { stroke: var(--primary); stroke-width: 7; }
+  & .knob:not(.disabled):is(:hover, :focus-within) { background: #212733; }
+  & .knob:not(.disabled):active .knob-face { fill: #444d60; }
+  & .shot-buttons {
+    grid-area: actions; gap: .25rem; margin: 0; display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr)); min-width: 0;
+  }
+  & .shot-buttons button {
+    display: flex; flex-direction: column; justify-content: center; gap: .25rem; padding: 0; min-width: 0;
+    height: calc(var(--key-h) - .1875rem); border-radius: .625rem; font-size: .6875rem; color: #dce1ed;
+  }
+  & .shot-buttons .icon { width: 1.25rem; height: 1.25rem; }
+  & #shot-guard[aria-pressed="true"] { color: #fff; background: #244f83; box-shadow: inset 0 0 0 .09375rem #77b4ff, 0 .1875rem #112944; }
+  & #shot-guard[aria-pressed="true"] svg { color: var(--hud-blue); }
+
+  & .stadium-actions > .stadium-super-controls { grid-area: super; min-width: 0; gap: .1875rem; }
+  & .stadium-actions #stadium-super-btn, & .stadium-actions #launch {
+    height: calc(var(--key-h) - .1875rem); border-radius: .75rem; gap: .25rem; padding: .125rem .25rem;
+    line-height: 1.15; transition: background .15s, box-shadow .15s, transform .15s;
+  }
+  & #stadium-super-btn { position: relative; overflow: hidden; }
+  & #stadium-super-btn:disabled { color: var(--hud-pink); opacity: 1; background: #332530; border: 0; box-shadow: inset 0 1px #ffffff0e; }
+  & #stadium-super-btn:not(:disabled) { background: var(--hud-pink); color: #320d19; }
+  & #stadium-super-btn.armed { background: #562335; color: #ffd1df; border-color: var(--hud-pink); }
+  & #stadium-super-btn .super-icon { width: 1.625rem; height: 1.625rem; object-fit: contain; }
+  & #stadium-super-text { display: grid; gap: .125rem; min-width: 0; }
+  & #super-action { font-size: .6875rem; font-weight: 700; }
+  & #super-title { font-size: .84375rem; font-weight: 800; text-overflow: ellipsis; overflow: hidden; }
+  & #super-charge { position: absolute; left: 0; bottom: 0; height: .1875rem; border-radius: .25rem; background: var(--hud-pink); }
+  & #super-info { min-width: 1.75rem; width: 1.75rem; height: 2.5rem; box-shadow: none; background: none; border: 0; color: #bbc3d0; }
+  & .stadium-actions #launch { grid-area: launch; font-size: 1.1875rem; font-weight: 840; min-width: 0; }
+  & #launch-plan:not([hidden]) { font-size: .6875rem; font-weight: 650; }
+  & #launch:active { transform: translateY(.1875rem); }
+
+  & #portrait-roster { display: none; }
+  & #hud-team { display: grid; grid-area: team; min-width: 0; position: relative; }
+  & #hud-own, & #hud-others {
+    position: relative; display: flex; justify-content: safe center; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; overscroll-behavior-inline: contain; touch-action: pan-x; align-items: center;
+    scroll-snap-type: x proximity; min-width: 0; pointer-events: auto;
+  }
+  & #hud-own::-webkit-scrollbar, & #hud-others::-webkit-scrollbar { display: none; }
+  & #hud-team::before, & #hud-team::after {
+    position: absolute; inset-block: 13%; width: .1875rem; background: var(--hud-pink); box-shadow: 0 0 .5rem var(--hud-pink);
+    z-index: 1; border-radius: .25rem; pointer-events: none;
+  }
+  & #hud-team[data-ready-left]::before { content: ""; left: 0; }
+  & #hud-team[data-ready-right]::after { content: ""; right: 0; }
+  & #hud-own .portrait-pill {
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .25rem;
+    width: var(--face-cell); height: var(--key-h); border-radius: .625rem;
+    scroll-snap-align: start; background: transparent;
+  }
+  & #hud-own .portrait-pill.selected {
+    background: color-mix(in srgb,var(--ring-color) 14%,#181b21);
+    box-shadow: inset 0 -.1875rem var(--ring-color);
+  }
+  & .portrait-pill .portrait-pill-ring { width: var(--face-size); height: var(--face-size); }
+  & .portrait-pill.selected .portrait-pill-ring { box-shadow: 0 0 0 .09375rem white; }
+  & #hud-own .portrait-pill-super { display: none; }
+  & #hud-own .portrait-pill:is(.ready,.armed) .portrait-pill-super { display: block; left: .0625rem; bottom: 33%; }
+  & #hud-own .portrait-pill-state { bottom: 33%; right: .125rem; }
+  & #hud-own .move-name { display: block; color: #c3cad6; font-size: .6875rem; line-height: 1; height: 1em; }
+  & #hud-own [data-move="Guard"] .move-name, & .plan-card[data-move="guard"] small { color: var(--hud-blue); }
+  & #hud-own [data-move="Aim"] .move-name, & .plan-card[data-move="aim"] small { color: var(--hud-green); }
+  & .bug-right { align-items: center; }
+  & #hud-others { max-width: min(15rem,16cqw); padding: .25rem 0; margin-left: .75rem; }
+  & #hud-others:empty { display: none; }
+  & #hud-others .portrait-pill {
+    display: grid; place-items: center; width: calc(var(--face-size) + .75rem); height: calc(var(--face-size) + .375rem);
+  }
+  & #hud-others .portrait-pill-super { left: .125rem; bottom: 0; }
+  & #hud-others .portrait-pill-state { right: .125rem; bottom: 0; }
+  & .bug-status:has(#clock-strip:not([hidden])) { --time-color: #74b8ff; }
+  & .bug-status:has(#clock-strip[data-time="soon"]) { --time-color: #ffba63; }
+  & .bug-status:has(#clock-strip[data-time="last"]) { --time-color: #ff7087; }
+  & #blitz-clock { color: var(--time-color); font-size: 1.17em; font-weight: 850; }
+  & #clock-strip { height: .25rem; border-radius: .25rem; overflow: hidden; }
+  & #clock-strip i { background: var(--time-color); }
+  & #match-progress { color: var(--team-home); font-weight: 750; }
+  & .mate-tag:has(svg) { background: #12382d; color: var(--hud-green); }
+  & .portrait-pill.armed .portrait-pill-ring { box-shadow: 0 0 0 .125rem var(--hud-pink),0 0 .625rem #ff719799; }
+  & #hud-own .portrait-pill.armed .move-name { color: var(--hud-pink); }
+  & .stadium:not(.goal-phase) #launch:disabled { opacity: .75; }
+}
+
+/* Bench shares the same selection and charge state. */
+@media (min-width: 68rem) and (orientation: landscape) and (min-height: 32.5625rem) and (not ((pointer: coarse) and (max-height: 600px))) {
+  body[data-shot="match"][data-hud]:not(.sidebars-hidden):not(.tabletop) {
+    & #hud-others, & #hud-own .portrait-pill:not(.selected) { display: none; }
+    & #hud-own .portrait-pill.selected {
+      width: 100%; display: grid; grid-template-columns: 2.875rem minmax(0,1fr); text-align: left;
+      align-content: center; gap: .1875rem .5rem; background: none; box-shadow: none;
+    }
+    & #hud-own .selected .portrait-pill-ring { grid-area: 1 / 1 / 3 / 2; justify-self: center; --face-size: 2.375rem; }
+    & #hud-own .selected::before {
+      content: attr(data-name); grid-area: 1 / 2; font-size: .9375rem; font-weight: 800; color: var(--text);
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    & #hud-own .selected .move-name { grid-area: 2 / 2; font-size: .75rem; }
+    & #hud-own .selected :is(.portrait-pill-super,.portrait-pill-state) { display: none; }
+    & .arena-layout { --roster-width: clamp(12rem,14.25vw,15rem); }
+    & .home-column { --side: var(--team-home); }
+    & .away-column { --side: var(--team-away); }
+    & .column-heading { font-weight: 830; text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
+    & .team-card { border-width: 1px; border-left: .22rem solid var(--side); padding: .625rem .625rem .5rem; }
+    & .team-card.selected { border-color: var(--side); background: color-mix(in srgb, var(--side) 10%, var(--card)); }
+    & .card-header { gap: .375rem; }
+    & .card-header .ball-thumb { width: 2.375rem; height: 2.375rem; }
+    & .card-guard { width: 1.375rem; min-height: 1.875rem; padding: 0; }
+    & .team-card .card-titles strong { font-size: .875rem; }
+    & .team-card .card-titles small { font-size: .75rem; }
+    & .super-panel { margin-top: .375rem; padding-top: .25rem; }
+    & .super-row { gap: .25rem; }
+    & .super-name-badge { font-size: .8125rem; gap: .25rem; }
+    & .super-pct { font-size: .75rem; margin-left: auto; flex: none; }
+    & .bench-info { display: grid; place-items: center; border: 0; padding: 0; width: 1.375rem; height: 1.5rem; min-height: 0; background: none; box-shadow: none; color: var(--muted); flex: none; }
+    & .bench-info svg { width: 1rem; height: 1rem; }
+    & .team:has(> :nth-child(5)) {
+      gap: .375rem;
+      & .team-card { padding: .25rem .5rem; }
+      & .super-panel { border: 0; padding: 0; margin-top: .125rem; gap: .125rem; }
+      & .super-meter-track { height: .1875rem; }
+      & .card-header .ball-thumb { width: 2rem; height: 2rem; }
+      & .card-header button { min-height: 0; }
+      & .card-header .card-select { line-height: 1.1; }
+      & .super-name-badge { font-size: .75rem; }
+      & .super-icon { width: 1.25rem; height: 1.25rem; }
+      & .card-titles strong { font-size: .875rem; }
+      & .card-titles small { font-size: .6875rem; margin: 0; }
+    }
+  }
+}
+@media (max-width: 75rem) {
+  body[data-shot="match"][data-hud] {
+    & #hud-others { max-width: 7.875rem; margin-left: 0; --face-size: 1.875rem; }
+    & .scoreboard[data-layout="row"] .bug-status { font-size: .8125rem; gap: .25rem; padding-inline: .375rem; }
+  }
+}
+@media (max-width: 61rem) {
+  body[data-shot="match"][data-hud] {
+    --face-cell: 2.875rem; --face-size: 1.875rem; --key-h: 3.375rem; --dock-gap: .375rem;
+    & #hud-others { max-width: 6.75rem; --face-size: 1.5rem; }
+    & .stadium-actions #launch { font-size: 1rem; }
+    & #launch-plan:not([hidden]) { font-size: .625rem; }
+    & #stadium-super-btn .super-icon { width: 1rem; height: 1rem; }
+    & #super-title { font-size: .75rem; }
+    & .knob-reading { font-size: .875rem; }
+  }
+}
+body[data-shot="match"][data-hud] .compact-hud {
+  & .knob { --label-h: .875rem; --reading-h: 1.0625rem; height: 4rem; }
+  & .knob small { font-size: .625rem; padding-top: .25rem; }
+  & .knob-reading { font-size: .8125rem; padding-bottom: .25rem; }
+}
+/* Compact uses a stable two-row dock, also on the short edge of a tabletop. */
+body[data-shot="match"][data-hud] .stadium.compact-hud {
+  --key-h: 3rem; --face-size: 1.625rem; --face-cell: 2.875rem;
+  & .stadium-actions {
+    grid-template-areas: "team actions actions" "knobs super launch";
+    grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr) minmax(0, 1.16fr);
+    width: min(calc(100% - .75rem), 33rem); padding: .375rem; gap: .3125rem; margin: .25rem 0 .5rem;
+  }
+  @media (max-width: 23.4375rem) {
+    & .stadium-actions { --face-cell: 2.6875rem; }
+    & .stadium-actions #launch:not([hidden]) { font-size: .875rem; padding-inline: 0; }
+  }
+  & .shot-buttons { gap: .375rem; }
+  & .shot-buttons button { font-size: .625rem; gap: .125rem; }
+  & .shot-buttons svg { width: 1.0625rem; height: 1.0625rem; }
+
+  & #hud-own .move-name { font-size: .625rem; }
+  & #hud-own .portrait-pill { gap: .125rem; }
+  & .stadium-actions .stadium-super-controls { display: block; position: relative; }
+  & #super-title { font-size: .6875rem; }
+  & #stadium-super-btn { gap: 0; }
+  & #stadium-super-btn .super-icon { width: 1rem; height: 1rem; position: absolute; top: .1875rem; left: .25rem; padding: 0; }
+  & #super-info {
+    position: absolute; right: 0; top: 0; height: 1.5rem; width: 1.375rem; min-width: 0;
+    color: inherit; padding-bottom: .25rem;
+  }
+  & #super-info .icon { width: .875rem; height: .875rem; }
+  & .stadium-super-controls:has(#stadium-super-btn:enabled:not(.armed)) #super-info { color: #360b18; }
+  & .stadium-actions #launch { font-size: .9375rem; gap: .1875rem; }
+  & #launch-plan:not([hidden]) { font-size: 0; }
+  & #launch-plan::before { content: attr(data-short); font-size: .5625rem; }
+  & .scoreboard[data-layout="stacked"] {
+    grid-template-columns: auto minmax(0,1fr) auto; grid-template-areas: "menu score tools" "brand status status";
+    gap: .125rem .375rem; padding: .375rem .5rem 0;
+    & .bug-team { font-size: .75rem; height: 2.25rem; }
+    &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .625rem; letter-spacing: 0; }
+    &:has(#btn-tabletop:not([hidden])) .bug-score { min-width: 1.5rem; padding: 0 .125rem; }
+    & .bug-team > span:not(.bug-score) { padding: 0 .25rem; text-align: center; flex: 1; }
+    & .bug-score { min-width: 1.875rem; padding: 0 .25rem; }
+    & .bug-score strong { font-size: 1.375rem; }
+    & .bug-right { justify-self: stretch; min-width: 0; justify-content: space-between; }
+    & .bug-status { font-size: .75rem; padding: 0 .25rem; min-width: 0; gap: .25rem; height: 2rem; }
+    & .bug-brand img { height: 1.125rem; }
+    & .bug-mode { font-size: .625rem; }
+    & .bug-left { min-width: 3.875rem; }
+    & #hud-others { max-width: 50%; --face-size: 1.625rem; padding: 0; margin: 0; }
+    & .stadium-tool-btn { width: 2rem; height: 2rem; }
+  }
+}
+body[data-shot="match"][data-hud] .stadium.tiny-hud {
+  & .stadium-actions {
+    grid-template-areas: "team super" "knobs actions" "launch launch";
+    grid-template-columns: repeat(2,minmax(0,1fr)); padding: .25rem; gap: .25rem;
+    --key-h: 2.75rem; --face-cell: 2.75rem; --face-size: 1.5rem;
+  }
+  & .stadium-actions #launch:not([hidden]) { height: 2.375rem; flex-direction: row; gap: .5rem; }
+  & #launch-plan::before { font-size: .625rem; }
+  & .scoreboard .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; }
+}
+/* Side dock keeps clear of the goal, whichever hand the player chose. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
+  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
+    --controls-width: clamp(10.25rem,24vw,13.75rem); --controls-inset: .5rem;
+    --key-h: clamp(2.75rem,12.5dvh,3.25rem); --face-size: 1.5rem; --face-cell: min(33.33%, 3rem);
+    & > .stadium-stage-area { margin-inline: 0; }
+    & > .stadium-actions {
+      width: calc(100% - 1rem); grid-template-columns: minmax(0,1fr);
+      grid-template-areas: "team" "knobs" "actions" "super" "launch";
+      padding: .375rem; gap: .3125rem; margin: 0 0 .5rem;
+    }
+    & .stadium-actions .knob-row { width: 100%; }
+    & .knob { --label-h: .875rem; --reading-h: 1.0625rem; height: clamp(3.375rem,16dvh,4.125rem); }
+    & .knob small { font-size: .625rem; padding-top: .25rem; }
+    & .knob-reading { font-size: .8125rem; padding-bottom: .25rem; }
+    & .shot-buttons button { font-size: .625rem; gap: .125rem; }
+    & .shot-buttons svg { width: 1.0625rem; height: 1.0625rem; }
+    & #hud-own .move-name { font-size: .625rem; }
+    & #hud-own .portrait-pill { gap: .125rem; }
+    & #launch-plan:not([hidden]) { font-size: 0; }
+    & #launch-plan::before { content: attr(data-short); font-size: .625rem; }
+    &:is(.classic-match *) .stadium-super-controls { height: 0; }
+    & > .scoreboard[data-layout="row"] {
+      grid-template-areas: "pause left tools" "home home away" "status status status";
+      grid-template-columns: 1fr 0 1fr; grid-template-rows: auto 2rem auto;
+      gap: .1875rem 0; padding: .375rem .5rem 0;
+      & .bug-team { font-size: .6875rem; }
+      &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .625rem; letter-spacing: 0; }
+      &:has(#btn-tabletop:not([hidden])) .bug-brand { display: none; }
+      & .bug-team > span:not(.bug-score) { padding: 0 .1875rem; }
+      & .bug-score { min-width: 1.375rem; padding: 0 .125rem; }
+      & .bug-left { flex-direction: column; gap: .125rem; min-width: max-content; }
+      & .bug-brand img { height: .9375rem; }
+      & .bug-mode { font-size: .5625rem; }
+      & .bug-status { font-size: .75rem; height: 1.5rem; min-width: 0; gap: .25rem; }
+      & #blitz-clock { flex-basis: auto; }
+      & .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; }
+      & .turn-long { display: inline; }
+      & .turn-short { display: none; }
+      & #hud-others { display: none; }
+    }
+  }
+}
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 365px) {
+  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
+    --key-h: 2.5rem;
+    & > .stadium-actions { padding: .25rem; gap: .1875rem; }
+    @media (max-height: 335px) {
+      & > .scoreboard[data-layout="row"] {
+        row-gap: 0; padding-top: .1875rem;
+        & .bug-status { height: 1.25rem; }
+      }
+      & > .stadium-actions { margin-bottom: .25rem; }
+    }
+  }
+}
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) and (max-width: 780px),
+       (orientation: landscape) and (pointer: coarse) and (max-height: 365px) {
+  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
+    & .scoreboard .bug-brand { display: none; }
+  }
+}
+body[data-shot="match"][data-hud]:is(.classic-match, :has(.stadium-super-controls.no-super)) {
+  & .stadium:not(.tiny-hud) .stadium-actions #launch { grid-column: super-start / launch-end; }
+  & .stadium.tiny-hud .shot-buttons { grid-area: super; }
+  & .stadium.tiny-hud .knob-row { grid-column: 1 / -1; }
+}
+body.tabletop[data-shot="match"][data-hud] {
+  & .team-column { max-height: calc(100% - 2 * var(--tabletop-band, 8rem)); }
+  & .stadium-actions { margin: 0; }
+  & .stadium:not(.compact-hud) > .stadium-actions {
+    grid-template-columns: minmax(0,1.25fr) minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.28fr);
+  }
+  & .scoreboard[data-layout="row"] .bug-team { height: 2.375rem; font-size: .8125rem; }
+  & .scoreboard[data-layout="row"] .bug-team > span:not(.bug-score) { padding: 0 .5rem; }
+  & .scoreboard[data-layout="row"] #hud-others { max-width: 9cqw; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-shot="match"][data-hud] {
+    & #hud-own .selected .portrait-pill-art { animation: hud-pick .2s ease-out; }
+    & .portrait-pill.ready .portrait-pill-ring { animation: hud-ready .55s ease-out; }
+    & .bug-status.new-plan { animation: hud-turn .65s ease-out; }
+    & .portrait-pill-state:not([hidden]), & #shot-guard[aria-pressed="true"] svg { animation: hud-pick .2s ease-out; }
+  }
+}
+@keyframes hud-pick { 0% { transform: scale(.8); } 62% { transform: scale(1.15); } }
+@keyframes hud-ready { 45% { box-shadow: 0 0 0 .18rem #ff7da5,0 0 1rem #ff7197; } }
+@keyframes hud-turn { 20% { background: #ff994432; color: #ffb071; } }

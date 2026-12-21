@@ -153,6 +153,20 @@
       summary: 'Aim arrows, spin arcs, trajectory previews, fireball ignition markers, and goal beacons.',
       items: [
         {
+          id: 'plan-hud',
+          title: 'Selection, Guard and super readiness',
+          when: 'Pick an ubu or start a turn with a newly charged super in a live match.',
+          visual: 'The dock bounces the selected face and its move badge. A white ring closes on the selected skater, pink on a newly ready super. The turn label lights up as planning returns. The launch button presses in and the controls dim during play. Reduced motion leaves the state changes in place without the pulses.',
+          sound: 'A single soft high spin tick when one or more of your supers become available.',
+          duration: 2,
+          run: ctx => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.setSelected(0);
+            ctx.bodies[0].meter = 100;
+            ctx.audio()?.playSpinTick?.({ spin: .82, volume: .36 });
+          }
+        },
+        {
           id: 'plan-aim',
           title: 'Aim Impulse Arrow, Tapered Spin Arcs & Guard Fade',
           when: 'Selecting and aiming skaters during the `plan` phase (`drawImpulse`, `drawSpin`).',

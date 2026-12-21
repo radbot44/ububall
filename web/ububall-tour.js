@@ -64,7 +64,7 @@
   const CHIPS = {
     launch: { label: 'Launch', kind: 'primary' },
     guard: { label: 'Guard', icon: 'shield' },
-    spin: { label: 'Spin', knob: true },
+    spin: { label: 'Spin' },
     tabletop: { icon: 'picnic-table', kind: 'tool', title: 'Tabletop' },
     friend: { label: 'Friend' },
     add: { icon: 'plus', kind: 'tool', title: 'More players' },
@@ -99,7 +99,6 @@
       if (c.kind) chip.dataset.kind = c.kind;
       if (c.colour) chip.style.setProperty('--mode', c.colour);
       if (c.img) { const img = document.createElement('img'); img.src = c.img; img.alt = ''; chip.append(img); }
-      if (c.knob) { const knob = document.createElement('span'); knob.className = 'tour-chip-knob'; chip.append(knob); }
       if (c.icon) chip.insertAdjacentHTML('beforeend', `<svg class="icon" aria-hidden="true"><use href="#icon-${c.icon}"/></svg>`);
       if (c.label) chip.append(c.label);
       else { chip.setAttribute('role', 'img'); chip.setAttribute('aria-label', c.title); chip.title = c.title; }

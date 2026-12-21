@@ -957,8 +957,7 @@
       const meters = state.dirtyMeters;
       if (!meters) return;
       const setFill = fn('setMeterFill');
-      const P = getP();
-      const hudSuperText = $('stadium-super-text');
+      const hudSuperText = $('super-action');
       for (const body of meters) {
         const idx = body.playerIndex;
         const meterVal = Math.max(0, Math.min(100, body.meter || 0));
@@ -970,9 +969,8 @@
           if (pct.textContent !== pctTxt) pct.textContent = pctTxt;
         }
         if (hudSuperText && idx === state.selected && !body.carded && !body.stunned && !body.superArm) {
-          const s = body.equippedSuper || P?.SUPERS?.[0];
-          const sName = s?.name || 'Super';
-          const hudTxt = `${sName} ${Math.floor(meterVal)}%`;
+          const hudTxt = `${Math.floor(meterVal)}%`;
+          $('super-charge').style.width = hudTxt;
           if (hudSuperText.textContent !== hudTxt) hudSuperText.textContent = hudTxt;
         }
         const pill = $(`portrait-pill-${idx}`);
@@ -1043,6 +1041,8 @@
       const strip = $('clock-strip');
       if (strip && strip.hidden !== hidden) strip.hidden = hidden;
       if (!hidden && strip?.firstChild) {
+        const urgent = left <= 1000 ? 'last' : left <= 2500 ? 'soon' : 'normal';
+        if (strip.dataset.time !== urgent) strip.dataset.time = urgent;
         const xf = `scaleX(${Math.min(1, left / total)})`;
         if (strip.firstChild.style.transform !== xf) strip.firstChild.style.transform = xf;
       }
@@ -1920,6 +1920,11 @@
         }
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' &&
+          playableShot() && !state.theater && !doc?.querySelector?.('dialog[open]') &&
+          !e.target?.closest?.('input, textarea, [contenteditable]') && !$('shot-undo')?.disabled) {
+        e.preventDefault(); fn('undoMove')(); return;
+      }
       if (!playableShot() || state.theater || e.ctrlKey || e.altKey || e.metaKey) return;
       if (doc?.querySelector?.('dialog[open]') || e.target?.closest?.('button, a, input, select, textarea, [tabindex], [contenteditable]')) return;
 
@@ -2005,9 +2010,11 @@
 
     const spinEl = $('shot-spin');
     if (spinEl) {
+      let sliding;
       spinEl.oninput = () => {
         if (!fn('knobEditable')(state.selected)) return;
         const prevSpin = state.plans[state.selected].spin || 0;
+        fn('rememberMove')(state.selected, sliding ??= {});
         const nextSpin = Number(spinEl.value) * 0.01;
         state.plans[state.selected].spin = nextSpin;
         state.plans[state.selected].guard = false;
@@ -2016,6 +2023,7 @@
         else { fn('sync')(); fn('draw')(); }
       };
       spinEl.onchange = () => {
+        sliding = null;
         if (state.dragDirty) { state.dragDirty = false; fn('sync')(); fn('draw')(); }
         if (state.phase === 'plan') fn('saveActiveMatch')();
       };
@@ -3617,8 +3625,9 @@
       return kind === 'angle' ? screenDegrees(plan.angle) : kind === 'power' ? plan.power * 100 : (plan.spin || 0) * 100;
     }
     const knobEditable = i => state.phase === 'plan' && !state.tourLock && ownsUbu(state, i) && Boolean(state.plans?.[i] && state.fieldView.bodies?.[i] && !state.fieldView.bodies[i].stunned && !state.fieldView.bodies[i].carded);
-    function setKnob(kind, i, value, deferDraw = false) {
+    function setKnob(kind, i, value, deferDraw = false, gesture = null) {
       if (!knobEditable(i)) return;
+      fn('rememberMove')(i, gesture);
       const plan = state.plans[i], [min, max] = KNOB_RANGE[kind];
       const prevSpin = kind === 'spin' ? (plan.spin || 0) : 0;
       if (kind === 'angle') plan.angle = (((value - 90 + (state.fieldView?.portrait ? 90 : 0)) % 360 + 360) % 360) * Math.PI / 180;
@@ -4403,6 +4412,7 @@
       if (!plan) return;
       const scale = getGameUi()?.scale?.() || 1;
       const prevSpin = plan.spin || 0;
+      fn('rememberMove')(state.selected, state.dragStart);
       plan.spin = computeSecondFingerSpin({
         startSpin: state.spinDrag.startSpin,
         startX: state.spinDrag.startX,
@@ -4512,6 +4522,7 @@
         state.dragMaxTravel = Math.max(state.dragMaxTravel || 0, travel);
         state.dragClient = { x: event.clientX, y: event.clientY };
         if (!state.dragPointerType && event.pointerType) state.dragPointerType = event.pointerType;
+        fn('rememberMove')(state.selected, state.dragStart);
         state.plans[state.selected].guard = false;
         const turn = uiTurn(), seen = turnPoint(event.clientX, event.clientY, -turn);
         const offsetPt = applyTouchAimOffset({

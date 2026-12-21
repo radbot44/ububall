@@ -117,6 +117,8 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
 
 17. **Home demo and compact Quick play** (2026-12-20). Demo sits beside the score. The hockey headline fades after four seconds, leaving the rink playable. Paused and live match labels stay visible. The lobby hand retires on this device after the first-turn guide is completed or skipped, or after a played match with recorded turns. The arrows, first-turn guide and tour demonstrations still work. Compact Quick play shows the matchup, CPU level and mode. The summary moves below the title when space is tight.
 
+18. **Live HUD**. Open ice is the default on desktop. The Bench button restores both team columns and remembers the choice on the device. Compact puts the active planner’s ubus next to the controls. Phones in landscape use the preferred side for the dock. The other portraits show public charge and stats. Only the planner’s own draft moves appear in the dock. An unpowered skater coasts even if a super is armed. The dock keeps its size while the turn plays. Angle, power and spin knobs show their exact values underneath. Drag anywhere on a knob or its value to adjust it, use the keyboard or wheel, or tap for precise steps. Undo (Ctrl/Cmd+Z) reverses a single adjustment, including an entire drag. Reset clears one skater. Undo history is local to one planner and one turn and is never recorded. See `web/ububall-hud.css`.
+
 ## Invariants
 
 - Physics, match rules, recordings, replay files and the online protocol do not change. Scatter,

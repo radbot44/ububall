@@ -24,7 +24,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="assets/UburoomSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-results.css">
+  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-results.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script>
   <script src="ubu-avatar.js" defer></script>
   <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
@@ -227,7 +227,7 @@
           <div class="bug-team bug-home"><span id="home-label">You</span><span class="bug-score"><strong id="home-score">0</strong></span></div>
           <div class="bug-team bug-away"><span class="bug-score"><strong id="away-score">0</strong></span><span id="opponent-label">CPU</span></div>
         </div>
-        <div class="bug-right"><div class="bug-status"><b><i class="turn-long">Turn </i><i class="turn-short">T</i><span id="turn-label">1</span></b><span id="phase">Plan</span><span id="blitz-clock" hidden></span><span id="match-progress" hidden></span><span class="bug-clock" id="clock-strip" aria-hidden="true" hidden><i></i></span></div></div>
+        <div class="bug-right"><div class="bug-status"><b><i class="turn-long">Turn </i><i class="turn-short">T</i><span id="turn-label">1</span></b><span id="phase">Plan</span><span id="blitz-clock" hidden></span><span id="match-progress" hidden></span><span class="bug-clock" id="clock-strip" aria-hidden="true" hidden><i></i></span></div><div id="hud-others" aria-label="Other skaters"></div></div>
         <div class="stadium-toolbar">
           <button id="btn-rotate" class="stadium-tool-btn" type="button" aria-pressed="false" aria-label="Switch to portrait orientation" title="Switch to portrait orientation">
             <span class="rotate-option rotate-portrait" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-portrait"/></svg><b>P</b></span>
@@ -328,17 +328,21 @@
           <button id="cpu-watch-sim" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#icon-player-skip-forward"/></svg>Sim it</button>
           <button id="cpu-watch-leave" type="button" hidden>Back to bracket</button>
         </div>
+        <div id="hud-team" aria-label="Your skaters">
+          <div id="hud-own"></div>
+        </div>
         <div class="shot-controls">
           <div class="knob-row" role="group" aria-label="Shot controls"></div>
           <div class="shot-buttons">
             <button id="shot-guard" class="guard-toggle" type="button" aria-pressed="false" data-tip="Guard makes your ubu brake and brace for hits this turn."><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg>Guard</button>
+            <button id="shot-undo" type="button" disabled data-tip="Undo last adjustment (Ctrl+Z)"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-back-up"/></svg>Undo</button>
             <button id="shot-reset" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-rotate"/></svg>Reset</button>
           </div>
         </div>
         <div class="stadium-super-controls">
         <button id="stadium-super-btn" type="button" class="stadium-super-btn" aria-label="Arm super for selected ubu">
           <img id="stadium-super-icon" class="super-icon" alt="" src="assets/00_stalwart.png">
-          <span id="stadium-super-text">Super 0%</span>
+          <span id="stadium-super-text"><small id="super-action"></small><b id="super-title"></b></span><i id="super-charge"></i>
         </button>
         <button id="super-info" class="icon-button" type="button" aria-label="About this super"><svg class="icon" aria-hidden="true"><use href="#icon-info-circle"/></svg></button>
         <div id="super-info-panel" class="super-info-panel" popover="auto"><strong id="super-info-name"></strong><p id="super-info-description"></p><p>Charge your meter by striking the ball, checking opponents, and making saves. At 100%, arm your super before launching. Its effect starts on launch or when its trigger happens during the turn.</p></div>
@@ -451,6 +455,7 @@
         <li><span><kbd>A</kbd> / <kbd>D</kbd></span> Aim counterclockwise / clockwise</li>
         <li><span><kbd>Q</kbd> / <kbd>E</kbd></span> Spin left / right</li>
         <li><span><kbd>G</kbd></span> Toggle guard</li>
+        <li><span><kbd>Ctrl</kbd> + <kbd>Z</kbd></span> Undo last adjustment</li>
         <li><span><kbd>Enter</kbd></span> Launch team / Next kickoff</li>
         <li><span><kbd>Esc</kbd></span> Pause menu</li>
       </ul>

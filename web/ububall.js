@@ -110,6 +110,18 @@
     // The stacked layout (tools above the score) when the players see a portrait screen, else one row.
     board.dataset.layout = seenPortrait() ? 'stacked' : 'row';
     if (!board.offsetWidth) return;
+    const shell = board.closest('.stadium');
+    const sideDock = !document.body.classList.contains('tabletop') && !shell.classList.contains('portrait-mode') &&
+      matchMedia('(orientation: landscape) and (pointer: coarse) and (max-height: 600px)').matches;
+    const opponents = $('hud-others');
+    opponents.style.removeProperty('width');
+    const compactHud = !sideDock && (seenPortrait() || board.offsetWidth < 810 * gameUi.scale());
+    shell.classList.toggle('compact-hud', compactHud);
+    shell.classList.toggle('tiny-hud', compactHud && board.offsetWidth < 356 * gameUi.scale());
+    if (compactHud && seenPortrait() && document.body.hasAttribute('data-hud') && document.body.dataset.shot === 'match') {
+      board.dataset.size = $('mode-tags').childElementCount > 2 ? 'compact' : 'compact-words';
+      return;
+    }
     const compact = getComputedStyle(board.querySelector('.bug-center')).display !== 'flex';
     const edge = (node, side) => node.offsetWidth ? boardBox(node, board)[side] : side === 'right' ? 0 : board.offsetWidth;
     // On phones the logo and rules sit between the menu and tools: rules in full when they fit there.
@@ -118,6 +130,12 @@
       fitStatus(status);
       const left = boardBox(board.querySelector('.bug-left'), board), right = compact ? left : boardBox(board.querySelector('.bug-right'), board);
       if (left.left >= edge(board.querySelector('.match-tools'), 'right') + 8 * gameUi.scale() && right.right <= edge(board.querySelector('.stadium-toolbar'), 'left') - 8 * gameUi.scale()) break;
+    }
+    // After the smallest score has been tried, leave room for the toolbar and scroll by whole portraits.
+    if (!compact && opponents.offsetWidth) {
+      const room = edge(board.querySelector('.stadium-toolbar'), 'left') - 8 * gameUi.scale() - boardBox(opponents, board).left;
+      const cell = opponents.firstElementChild?.offsetWidth;
+      if (cell && room < opponents.offsetWidth) opponents.style.width = Math.max(0, Math.floor(room / cell)) * cell + 'px';
     }
   }
   function fitStatus(status) {
@@ -735,7 +753,12 @@
     label.append(icon, nameSpan);
     const pct = document.createElement('span'); pct.className = 'super-pct'; pct.id = `super-pct-${playerIndex}`;
     pct.textContent = `${Math.round(state.fieldView.bodies?.[playerIndex]?.meter ?? 0)}%`;
-    topRow.append(label, pct);
+    const details = document.createElement('button');
+    details.type = 'button'; details.className = 'bench-info';
+    details.setAttribute('aria-label', 'About ' + initialSuper.name);
+    details.append(gameUi.icon('info-circle'));
+    details.onclick = () => openStatDrawer(playerIndex);
+    topRow.append(label, pct, details);
     const meterTrack = document.createElement('div'); meterTrack.className = 'super-meter-track';
     const meterFill = document.createElement('i'); meterFill.className = 'super-meter-fill'; meterFill.id = `super-fill-${playerIndex}`;
     setMeterFill(meterFill, state.fieldView.bodies?.[playerIndex]?.meter ?? 0);
@@ -743,6 +766,41 @@
     wrap.append(topRow, meterTrack);
     return wrap;
   }
+  // Draft history belongs to one planner and one turn. Capture before mutation, once per gesture.
+  const edits = [];
+  let draftPlans, draftPlanner;
+  function rememberMove(i, gesture = null) {
+    if (state.shot !== 'match' || !knobEditable(i) || state.demo || state.theater || state.touring) return;
+    if (gesture && edits.at(-1)?.gesture === gesture && edits.at(-1).i === i) return;
+    const b = state.fieldView.bodies[i];
+    edits.push({ i, gesture, plan: { ...state.plans[i] }, armed: Boolean(b.superArm) });
+    if (edits.length > 80) edits.shift();
+  }
+  function refreshUndo() {
+    if (state.phase !== 'plan' || draftPlans !== state.plans || draftPlanner !== state.planner) {
+      edits.length = 0;
+      draftPlans = state.plans;
+      draftPlanner = state.planner;
+    }
+    while (edits.length) {
+      const { i, plan, armed } = edits.at(-1);
+      const cur = state.plans[i];
+      if (knobEditable(i) && (armed !== Boolean(state.fieldView.bodies[i].superArm) ||
+        ['angle', 'power', 'spin', 'guard'].some(key => cur[key] !== plan[key]))) break;
+      edits.pop();
+    }
+    $('shot-undo').disabled = !edits.length || state.drag != null;
+  }
+  function undoMove() {
+    refreshUndo();
+    if ($('shot-undo').disabled) return;
+    const { i, plan, armed } = edits.pop();
+    state.selected = i;
+    state.plans[i] = plan;
+    state.fieldView.bodies[i].superArm = armed;
+    dirtyPrediction(); sync(); draw(); saveActiveMatch();
+  }
+  $('shot-undo').onclick = undoMove;
   // Up and right increase each knob. Angle wraps and its arrow follows the launch direction.
   const knobs = [];
   function formatKnobValue(kind, value) {
@@ -879,8 +937,10 @@
     const svg = wrap.querySelector('svg');
     const [min, max] = KNOB_RANGE[kind];
     svg.setAttribute('aria-valuemin', min); svg.setAttribute('aria-valuemax', max);
-    const knob = { kind, wrap, svg };
-    let grab = null;
+    const reading = document.createElement('b');
+    reading.className = 'knob-reading'; wrap.append(reading);
+    const knob = { kind, wrap, svg, reading };
+    let grab = null, tapped = false;
     const onFineTouchDown = ev => {
       if (!grab || ev.pointerType !== 'touch' || ev.pointerId === grab.id) return;
       grab.finePointers.add(ev.pointerId);
@@ -907,11 +967,12 @@
     };
     svg.onpointerdown = e => {
       if (grab || e.button !== 0 || !knobEditable(state.selected)) return;
+      tapped = false;
       const wasOpen = activeKnobPopover === knob && Boolean(knobPopover.matches?.(':popover-open'));
       e.preventDefault(); svg.setPointerCapture(e.pointerId);
       grab = {
         id: e.pointerId, pointerType: e.pointerType, index: state.selected,
-        startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
+        gesture: {}, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY,
         value: knobValue(kind, state.selected), dragged: false, fine: false, wasOpen, cancelled: false, finePointers: new Set()
       };
       if (e.pointerType === 'touch') {
@@ -934,7 +995,7 @@
       const r = -uiTurn() * Math.PI / 180, mx = e.clientX - grab.x, my = e.clientY - grab.y;
       const distance = (mx * Math.cos(r) - my * Math.sin(r)) - (mx * Math.sin(r) + my * Math.cos(r));
       const sensitivity = (e.shiftKey ? .25 : 1) * (grab.fine ? .5 : 1);
-      setKnob(kind, grab.index, grab.value + distance / (KNOB_SWEEP * gameUi.scale()) * (max - min) * sensitivity, typeof requestAnimationFrame === 'function');
+      setKnob(kind, grab.index, grab.value + distance / (KNOB_SWEEP * gameUi.scale()) * (max - min) * sensitivity, typeof requestAnimationFrame === 'function', grab.gesture);
       showKnobDragPill(knob, knobValue(kind, grab.index), grab.fine);
     };
     svg.onpointercancel = e => { if (grab?.id === e.pointerId) grab.cancelled = true; };
@@ -948,12 +1009,17 @@
         if (state.dragDirty) { state.dragDirty = false; sync(); draw(); }
         if (state.phase === 'plan') saveActiveMatch();
       } else if (!finished.cancelled) {
+        // Opening on lostpointercapture lets the same click immediately dismiss the popover.
+        tapped = !finished.wasOpen;
         if (finished.wasOpen) closeKnobPopover();
-        else openKnobPopover(knob);
       }
     };
+    svg.onclick = e => { if ((tapped || !e.detail) && knobEditable(state.selected)) openKnobPopover(knob); tapped = false; };
     svg.addEventListener('wheel', e => wheelKnob(e, kind, state.selected), { passive: false });
     svg.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault(); if (knobEditable(state.selected)) openKnobPopover(knob); return;
+      }
       const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
       if (!step) return;
       e.preventDefault(); setKnob(kind, state.selected, knobValue(kind, state.selected) + step * (e.shiftKey ? 10 : 1), Boolean(e.repeat && typeof requestAnimationFrame === 'function'));
@@ -995,6 +1061,8 @@
         }
       }
       const shown = Math.round(value) % (knob.kind === 'angle' ? 360 : Infinity);
+      const text = formatKnobValue(knob.kind, shown) + (knob.kind === 'spin' ? '%' : '');
+      if (knob.reading.textContent !== text) knob.reading.textContent = text;
       const editable = knobEditable(i);
       knob.wrap.classList.toggle('disabled', !editable);
       knob.svg.setAttribute('aria-disabled', String(!editable));
@@ -1004,6 +1072,92 @@
         shown === 0 ? 'No spin' : `${Math.abs(shown)}% ${shown < 0 ? 'counterclockwise' : 'clockwise'}`);
     }
     syncKnobPopover();
+  }
+  // The same portrait buttons serve the score, action dock and replay. Partition by
+  // control, not side: one planner can own ubus on both sides, or just one in a room.
+  let rosterKey, lastPick, lastPhase;
+  const hudOwn = $('hud-own'), hudOthers = $('hud-others');
+  function arrangeHud(own, cpuWatch) {
+    const active = !state.demo && !state.theater && !state.online?.spectating && !cpuWatch && own.length > 0;
+    const key = active ? own.join(',') : '';
+    if (rosterKey === key) return;
+    rosterKey = key; lastPick = null; lastPhase = null; readyMask = 0;
+    document.body.toggleAttribute('data-hud', active);
+    const groups = $('portrait-roster').children;
+    state.fieldView.entries.forEach((_, i) => {
+      const pill = $(`portrait-pill-${i}`);
+      if (!pill) return;
+      const dest = active ? (ownsUbu(i) ? hudOwn : hudOthers) : groups[Number(i >= leftCountOfView())];
+      dest?.append(pill);
+    });
+    fitScorebug();
+  }
+  function markOverflow() {
+    const box = $('hud-team');
+    let left = false, right = false;
+    if (hudOwn.scrollWidth > hudOwn.clientWidth) {
+      for (const pill of hudOwn.querySelectorAll('.ready, .armed')) {
+        left ||= pill.offsetLeft < hudOwn.scrollLeft - 1;
+        right ||= pill.offsetLeft + pill.offsetWidth > hudOwn.scrollLeft + hudOwn.clientWidth + 1;
+      }
+    }
+    box.toggleAttribute('data-ready-left', left);
+    box.toggleAttribute('data-ready-right', right);
+  }
+  function followPick() {
+    const pill = $(`portrait-pill-${state.selected}`);
+    if (pill?.parentNode !== hudOwn || !hudOwn.clientWidth) return;
+    const left = pill.offsetLeft, right = left + pill.offsetWidth;
+    if (left < hudOwn.scrollLeft) hudOwn.scrollLeft = left;
+    else if (right > hudOwn.scrollLeft + hudOwn.clientWidth) hudOwn.scrollLeft = right - hudOwn.clientWidth;
+    markOverflow();
+  }
+  hudOwn.addEventListener('scroll', markOverflow);
+  new ResizeObserver(followPick).observe(hudOwn);
+  for (const strip of [hudOwn, hudOthers]) {
+    strip.addEventListener('wheel', e => {
+      if (!e.deltaY || e.ctrlKey || strip.scrollWidth <= strip.clientWidth) return;
+      e.preventDefault(); strip.scrollLeft += e.deltaY;
+    }, { passive: false });
+  }
+  // Echo a selection or a newly charged super on the live ice only, never on the export canvas.
+  function pulseSkater(i, ready) {
+    if (!state.fieldBox || state.cameraMove || reducedMotion.matches) return;
+    const b = state.fieldView.bodies[i], at = stagePoint(b);
+    const size = 2 * b.radius * (state.fieldView.portrait ? state.fieldBox.height : state.fieldBox.width) /
+      ububallMatch.physics(P, state.fieldView.rules).rink.frame.w;
+    const ring = document.createElement('i');
+    ring.className = 'hud-flash';
+    Object.assign(ring.style, { left: at.x + 'px', top: at.y + 'px', width: size + 'px',
+      color: ready ? 'var(--hud-pink)' : 'white' });
+    $('mate-tags').parentNode.append(ring);
+    ring.animate([{ transform: 'scale(1.55)', opacity: 0 }, { opacity: .85, offset: .38 },
+      { transform: 'scale(1.1)', opacity: 0 }], { duration: ready ? 520 : 240 }).finished.then(() => ring.remove());
+  }
+  let readyMask = 0;
+  function syncHudPhase(charged) {
+    const phase = state.phase;
+    const live = rosterKey && state.shot === 'match';
+    if (live && phase === 'plan') {
+      if (lastPick !== state.selected || phase !== lastPhase) {
+        followPick();
+        if (lastPhase === 'plan') pulseSkater(state.selected, false);
+      }
+      if (lastPhase && lastPhase !== phase && !state.touring) {
+        restartClassAnimation(document.querySelector('.bug-status'), 'new-plan');
+      }
+      if (charged !== readyMask) {
+        const gained = charged & ~readyMask;
+        if (gained && lastPhase && !state.touring && !classicMode()) {
+          for (let i = 0; i < state.plans.length; i++) if (gained & (1 << i)) pulseSkater(i, true);
+          gameAudio()?.playSpinTick?.({ spin: .82, volume: .36 });
+        }
+        readyMask = charged;
+        markOverflow();
+      }
+    }
+    if (stadium.dataset.phase !== phase) stadium.dataset.phase = phase;
+    lastPhase = live ? phase : null; lastPick = state.selected;
   }
   function sync() {
     const _tSync = bench?.rec ? performance.now() : 0;
@@ -1039,6 +1193,7 @@
     const skaterCount = layout.skaters;
     document.body.dataset.planner = String(plannerTeam());
     if (planning || state.phase === 'handoff') document.body.dataset.facing = String(plannerTeam());
+    arrangeHud(own, cpuWatch);
     applyTabletop();
     keepSelectionOwn();
     if (!state.plans[state.selected]) state.plans[state.selected] = idlePlan(state.selected);
@@ -1054,12 +1209,13 @@
     document.querySelector('.stadium')?.classList.toggle('goal-phase', isGoal);
     $('launch-label').textContent = isGoal ? 'Next kickoff' : state.phase === 'over' ? 'View results' : state.phase === 'play' ? 'In motion…' : state.phase === 'cpu-wait' ? 'CPU planning…' : state.phase === 'handoff' ? 'Hand over…' : state.phase === 'reveal' ? 'Get ready…' : lockStep ? 'Lock in moves' : own.length === 1 ? 'Launch' : 'Launch team';
     const selPlan = state.plans[state.selected];
-    const hasResettablePlan = Boolean(selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
+    refreshUndo();
+    const hasResettablePlan = Boolean(selPlan?.angle !== idlePlan(state.selected).angle || selPlan?.power > 0 || selPlan?.spin || selPlan?.guard || curB?.superArm);
     const guardEnabled = state.fieldView.rules.settings.mechanics?.guard.enabled !== false;
     $('shot-guard').disabled = !guardEnabled || !knobEditable(state.selected);
     $('shot-reset').disabled = !knobEditable(state.selected) || !hasResettablePlan;
     $('shot-guard').setAttribute('aria-pressed', String(planning && Boolean(state.plans[state.selected]?.guard)));
-    const actions = { aimed: 0, guarding: 0, idle: 0 };
+    const actions = { aimed: 0, guarding: 0, coasting: 0, out: 0 };
     const spinValue = Math.round((state.plans[state.selected].spin || 0) * 100);
     $('shot-spin').value = spinValue;
     $('shot-spin').style.setProperty('--spin-start', Math.min(50, (spinValue + 100) / 2) + '%');
@@ -1070,10 +1226,13 @@
       const body = state.fieldView.bodies[i], plan = state.plans[i] || idlePlan(i);
       const canAct = body && !body.carded && !body.stunned;
       const guarded = canAct && (planning ? plan.guard : state.phase === 'play' && body.guarding);
-      const aimed = canAct && (plan.power > 0 || plan.spin || body.superArm);
-      return { body, plan, guarded, aimed };
+      const aimed = canAct && plan.power > 0;
+      return { body, plan, guarded, aimed, canAct };
     };
-    for (const i of own) { const { guarded, aimed } = cardState(i); actions[guarded ? 'guarding' : aimed ? 'aimed' : 'idle']++; }
+    for (const i of own) {
+      const { guarded, aimed, canAct } = cardState(i);
+      actions[!canAct ? 'out' : guarded ? 'guarding' : aimed ? 'aimed' : 'coasting']++;
+    }
     document.querySelectorAll('.team-card.plan-card').forEach(button => {
       const i = Number(button.dataset.index);
       button.classList.toggle('selected', i === state.selected);
@@ -1091,17 +1250,19 @@
         else if (body?.stunned) small.textContent = 'Stunned this turn';
         else if (guarded) small.textContent = dazeCut ? `Guarding · Dazed (-${dazeCut}%)` : 'Guarding';
         else if (!aimed) {
-          const idleLabel = archetypeOfModel(state.fieldView.entries[i]?.model) || 'Idle';
+          const idleLabel = planning ? 'Coasting' : archetypeOfModel(state.fieldView.entries[i]?.model) || 'Coast';
           small.textContent = dazeCut ? `${idleLabel} · Dazed (-${dazeCut}%)` : idleLabel;
         }
-        else small.textContent = `${Math.round(plan.power * 100)}% power · ${spin ? spin + '% spin' : 'no spin'}${dazeCut ? ` · Dazed (-${dazeCut}%)` : ''}`;
+        else small.textContent = `${Math.round(plan.power * 100)}%${spin ? ' · ' + (spin > 0 ? '+' : '') + spin + ' spin' : ' power'}${dazeCut ? ' · Dazed (-' + dazeCut + '%)' : ''}`;
+        button.dataset.move = guarded ? 'guard' : aimed ? 'aim' : 'coast';
       }
     });
-    const hasMoves = Boolean(actions.aimed || actions.guarding);
+    const summary = Object.entries(actions).filter(([, count]) => count).map(([action, count]) => count + ' ' + action);
     $('launch-plan').hidden = !planning;
-    $('launch-plan').textContent = !planning ? '' : hasMoves
-      ? Object.entries(actions).filter(([, count]) => count).map(([action, count]) => count + ' ' + action).join(' · ')
-      : 'No moves planned';
+    $('launch-plan').textContent = planning ? summary.join(' · ') : '';
+    $('launch-plan').dataset.short = [actions.aimed && actions.aimed + ' aim', actions.guarding && actions.guarding + ' guard',
+      actions.coasting && actions.coasting + ' coast', actions.out && actions.out + ' out'].filter(Boolean).join(' · ');
+    let charged = 0;
     delete $('launch').dataset.tip;
     state.fieldView.bodies.slice(0, skaterCount).forEach((b, i) => {
       const isHome = plansHere(i);
@@ -1136,15 +1297,17 @@
       // An ubu with no super (only in tour lessons, which equip just the ones they teach) shows no super row.
       if (panel && !classicMode()) panel.hidden = !b.equippedSuper;
       panel?.classList.toggle('armed', Boolean(b.superArm));
-      panel?.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b));
-      const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b) ? 'Ready' : `${Math.round(b.meter || 0)}%`;
+      const available = ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b);
+      if (isHome && available) charged |= 1 << i;
+      panel?.classList.toggle('ready', !b.superArm && available);
+      const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : available ? 'Ready' : `${Math.floor(b.meter || 0)}%`;
       if (pctNode) pctNode.textContent = statusText;
       const pill = $(`portrait-pill-${i}`);
       if (pill) {
         const meterVal = Math.max(0, Math.min(100, b.meter || 0));
         pill.style.setProperty('--meter', `${meterVal.toFixed(1)}%`);
         pill.classList.toggle('selected', isHome && i === state.selected);
-        pill.classList.toggle('ready', !b.superArm && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b));
+        pill.classList.toggle('ready', !b.superArm && available);
         pill.classList.toggle('armed', Boolean(b.superArm));
         pill.classList.toggle('carded', Boolean(b.carded));
         pill.classList.toggle('stunned', Boolean(b.stunned));
@@ -1157,7 +1320,7 @@
         const plan = isHome ? state.plans[i] : null;
         const canAct = !b.carded && !b.stunned;
         const pillGuarded = canAct && (isHome ? (planning ? Boolean(plan?.guard) : state.phase === 'play' && Boolean(b.guarding)) : (state.phase === 'play' && Boolean(b.guarding)));
-        const pillAimed = canAct && isHome && planning && !pillGuarded && Boolean((plan?.power || 0) > 0 || plan?.spin || b.superArm);
+        const pillAimed = canAct && isHome && planning && !pillGuarded && plan?.power > 0;
         const stateKind = b.carded ? 'carded'
           : b.stunned ? 'stunned'
           : pillGuarded ? (b.ironGuard ? 'iron-guard' : 'guard')
@@ -1188,18 +1351,22 @@
           : stateKind === 'iron-guard' || stateKind === 'guard' ? 'Guarding'
           : stateKind === 'aimed' ? 'Move planned'
           : '';
+        const move = b.carded ? 'Card' : b.stunned ? 'Stun' : pillGuarded ? 'Guard' : pillAimed ? 'Aim' : planning ? 'Coast' : '';
+        const tag = pill.querySelector('.move-name');
+        if (tag.textContent !== move) tag.textContent = move;
+        if (pill.dataset.move !== move) pill.dataset.move = move;
         const ubuName = state.fieldView.entries[i]?.model?.parts?.fullName || `Ubu ${i + 1}`;
-        pill.setAttribute('aria-label', [ubuName, !classicMode() && `${superTitle} ${statusText}`, stateLabel].filter(Boolean).join(' · '));
+        pill.setAttribute('aria-label', [ubuName, !classicMode() && `${superTitle} ${statusText}`, stateLabel || (planning && isHome ? 'Coasting' : '')].filter(Boolean).join(' · '));
       }
     });
     const hudSuperBtn = $('stadium-super-btn');
-    const hudSuperText = $('stadium-super-text');
+    syncHudPhase(charged);
     const hudSuperIcon = $('stadium-super-icon');
     // A lesson gives supers only to the ubus it teaches with: the others show no super button (not a "Stalwart 0%").
     hudSuperBtn?.parentElement.classList.toggle('no-super', Boolean(state.touring && curB && !curB.equippedSuper));
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
-      const sName = s.displayName || s.name;
+      const sName = s.name;
       if (!superHintSeen && !state.demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
         superHintSeen = true;
         superHintFor = curB;
@@ -1219,19 +1386,12 @@
       hudSuperBtn.disabled = !canArm;
       hudSuperBtn.setAttribute('aria-pressed', String(Boolean(curB.superArm)));
       hudSuperBtn.classList.toggle('armed', Boolean(curB.superArm));
-      if (hudSuperText) {
-        if (curB.carded) {
-          hudSuperText.textContent = 'Carded';
-        } else if (curB.stunned) {
-          hudSuperText.textContent = 'Stunned';
-        } else if (curB.superArm) {
-          hudSuperText.textContent = 'Armed';
-        } else if (ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB)) {
-          hudSuperText.textContent = `Arm ${s.name}`;
-        } else {
-          hudSuperText.textContent = `${s.name} ${Math.floor(curB.meter || 0)}%`;
-        }
-      }
+      const pct = Math.floor(curB.meter || 0) + '%';
+      $('super-action').textContent = curB.carded ? 'Carded' : curB.stunned ? 'Stunned' :
+        curB.superArm ? 'Armed' : canArm ? 'Arm' : pct;
+      $('super-title').textContent = sName;
+      $('super-charge').style.width = pct;
+      hudSuperBtn.setAttribute('aria-label', [s.displayName || sName, $('super-action').textContent].join(' · '));
     }
     renderKnobs();
     if (statDrawer.matches(':popover-open')) updateStatDrawerSuper(Number(statDrawer.dataset.player));
@@ -1352,19 +1512,22 @@
     if (!statDrawer.matches(':popover-open')) statDrawer.showPopover();
   }
   // Sidebars can be hidden for a bigger rink; each device remembers the choice.
-  function showSidebars(shown) {
+  function showSidebars(shown, remember = false) {
     document.body.classList.toggle('sidebars-hidden', !shown);
-    $('btn-sidebars').setAttribute('aria-pressed', String(!shown));
-    $('btn-sidebars').dataset.tip = shown ? 'Hide sidebars' : 'Show sidebars';
-    try { localStorage.setItem('ububall.sidebars', shown ? 'shown' : 'hidden'); } catch {}
+    $('btn-sidebars').setAttribute('aria-pressed', String(shown));
+    $('btn-sidebars').setAttribute('aria-label', 'Bench');
+    $('btn-sidebars').dataset.tip = shown ? 'Open ice' : 'Show Bench';
+    if (remember) {
+      try { localStorage.setItem('ububall.hud-layout', shown ? 'bench' : 'open'); } catch {}
+    }
   }
   if (inDiscord) $('btn-sidebars').hidden = true;
   else {
-    let sidebarsShown = true;
-    try { sidebarsShown = localStorage.getItem('ububall.sidebars') !== 'hidden'; } catch {}
-    showSidebars(sidebarsShown);
+    // The former sidebar setting was written on every load, even without a user choice.
+    showSidebars(storedIs('ububall.hud-layout', 'bench'));
     $('btn-sidebars').onclick = () => {
-      showSidebars(document.body.classList.contains('sidebars-hidden'));
+      showSidebars(document.body.classList.contains('sidebars-hidden'), true);
+      fitScorebug();
       state.layoutDirty = true;
       draw();
     };
@@ -1374,8 +1537,6 @@
     const own = plannerIndices(), n = own.length;
     if (!(n > 0)) return;
     state.selected = own[((pos % n) + n) % n];
-    const pill = $(`portrait-pill-${state.selected}`);
-    pill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     sync(); draw();
   }
   function buildTeam() {
@@ -1398,6 +1559,7 @@
       const select = document.createElement('button'); select.type = 'button'; select.className = 'card-select';
       const titles = document.createElement('div'); titles.className = 'card-titles';
       const strong = document.createElement('strong'); strong.textContent = entry.model.parts.fullName;
+      strong.dataset.tip = strong.textContent;
       const small = document.createElement('small'); small.textContent = archetypeOfModel(entry.model) || 'Idle';
       select.append(strong, small);
       const shield = document.createElement('button'); shield.type = 'button'; shield.className = 'card-guard guard-toggle';
@@ -1435,6 +1597,7 @@
         const header = document.createElement('div'); header.className = 'card-header';
         const titles = document.createElement('div'); titles.className = 'card-titles';
         const strong = document.createElement('strong'); strong.textContent = entry.model.parts.fullName;
+        strong.dataset.tip = strong.textContent;
         const small = document.createElement('small'); small.className = 'away'; small.textContent = archetypeOfModel(entry.model) || sideName(i < leftCount ? 0 : 1);
         const name = document.createElement('div'); name.className = 'card-select'; name.append(strong, small);
         const shield = document.createElement('span'); shield.className = 'card-guard'; shield.hidden = true;
@@ -1447,6 +1610,8 @@
     }
     const portraitRoster = $('portrait-roster');
     if (portraitRoster) {
+      rosterKey = null;
+      hudOwn.replaceChildren(); hudOthers.replaceChildren();
       const makeGroup = (side, start, count) => {
         const group = document.createElement('div');
         group.className = `portrait-roster-group ${side}`;
@@ -1458,6 +1623,7 @@
           pill.id = `portrait-pill-${i}`;
           pill.className = 'portrait-pill';
           pill.dataset.team = side;
+          pill.dataset.name = entry.model.parts.fullName;
           pill.style.setProperty('--meter', '0%');
           const ring = document.createElement('span');
           ring.className = 'portrait-pill-ring';
@@ -1473,7 +1639,9 @@
           stateBadge.className = 'portrait-pill-state';
           stateBadge.setAttribute('aria-hidden', 'true');
           stateBadge.hidden = true;
-          pill.append(ring, superImg, stateBadge);
+          const move = document.createElement('small');
+          move.className = 'move-name';
+          pill.append(ring, superImg, stateBadge, move);
           pill.onclick = () => {
             if (ownsUbu(i) && state.phase === 'plan' && !state.theater && !state.online?.spectating && state.selected !== i) {
               selectUbu(plannerIndices().indexOf(i));
@@ -1994,6 +2162,7 @@
       if (!knobEditable(state.selected)) return;
       const prevSpin = state.plans[state.selected].spin || 0;
       const nextSpin = Math.max(-1, Math.min(1, Math.round((prevSpin + delta) * 10) / 10));
+      rememberMove(state.selected);
       state.plans[state.selected].spin = nextSpin; state.plans[state.selected].guard = false;
       if (Math.abs(nextSpin - prevSpin) > 1e-4) {
         const b = state.fieldView.bodies[state.selected];
@@ -2028,6 +2197,7 @@
   function toggleGuard(i) {
     if (state.fieldView.rules.settings.mechanics?.guard.enabled === false) return;
     if (!knobEditable(i)) return;
+    rememberMove(i);
     const nextGuard = !state.plans[i].guard;
     state.plans[i] = { ...state.plans[i], guard: nextGuard };
     presenter.triggerGuardToggle?.(i, nextGuard);
@@ -2040,6 +2210,7 @@
   $('shot-guard').onclick = () => toggleGuard(state.selected);
   $('shot-reset').onclick = () => {
     if (!knobEditable(state.selected)) return;
+    rememberMove(state.selected);
     state.plans[state.selected] = idlePlan(state.selected);
     state.fieldView.bodies[state.selected].superArm = false;
     sync(); draw();
@@ -3077,7 +3248,7 @@
     body.classList.toggle('tabletop', on);
     if (!on || !stadium || !score || !dock) {
       delete body.dataset.tabletopAxis; delete body.dataset.tabletopTurn;
-      body.style.removeProperty('--tabletop-turn'); stadium?.style.removeProperty('--tabletop-band');
+      body.style.removeProperty('--tabletop-turn'); body.style.removeProperty('--tabletop-band');
       showRotateButton(''); fitScorebug();
       return;
     }
@@ -3092,7 +3263,7 @@
     // Measured once per layout and reused when the facing flips, so a flip can never move the rink.
     if (tabletopBand.key !== layoutKey) tabletopBand = { key: layoutKey, size: Math.max(score.offsetHeight, dock.offsetHeight) };
     const band = tabletopBand.size;
-    stadium.style.setProperty('--tabletop-band', `${band}px`);
+    body.style.setProperty('--tabletop-band', `${band}px`);
     const near = facing ? 1 : 0;
     const spot = end => axis === 'y' ? [w / 2, end ? band / 2 : h - band / 2] : [end ? w - band / 2 : band / 2, h / 2];
     for (const [el, end] of [[dock, near], [score, 1 - near]]) {
@@ -4244,6 +4415,7 @@
     hudSuperBtn.onclick = () => {
       const b = state.fieldView.bodies[state.selected];
       if (!classicMode() && b && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b) && knobEditable(state.selected)) {
+        rememberMove(state.selected);
         b.superArm = !b.superArm;
         dirtyPrediction();
         sync(); draw();
@@ -4482,7 +4654,7 @@
     prepareCPU, preplanNextTurn, preplanKickoff, scheduleTeammatePreplan, cancelPreplan, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
     beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
     setShot, fitScorebug, fitRoster, cornerTeams, isCreasing, stalling, sideName, sideHas, sideWins, sideScores, showTeamLabels, ubuCount, warningAt,
-    placeFinger, hideFinger, toggleGuard, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
+    placeFinger, hideFinger, toggleGuard, rememberMove, undoMove, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
     signedIn, teamSlotsOf, sameSlots, allowDiscard, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup, renderBoard: () => board.render(),
     accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,
     isMatchShot, playableShot, openPause, ownsFullscreen, knobValue, setKnob, stagePoint, updateFoulInfo,
