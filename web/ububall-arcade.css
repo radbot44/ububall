@@ -15,6 +15,7 @@ body[data-shot] :is(button, .button):is(
   .board-edit, #custom-open, #custom-edit, #size-less, #size-more, #team-expand, #team-less, #team-plus
 ) {
   --key-depth: .3125rem;
+  --key-impact: light;
   --key-drop: 0rem;
   --key-side: calc(var(--key-depth) - var(--key-drop));
   --key-pad: .125rem;
@@ -86,6 +87,7 @@ body[data-shot] :is(button, .button):is(
        #summary-rematch, #summary-bracket, #finish-again, .t-actions .primary, .result-tools .primary,
        #library-actions .primary, #film-take, #play-with-ubus) {
     --key-depth: .4375rem;
+    --key-impact: medium;
     --key-rim: .1875rem;
     border-radius: .8125rem;
     box-shadow: 0 0 0 var(--key-rim) #080a10, 0 .125rem 0 var(--key-rim) #ffffff24,

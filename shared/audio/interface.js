@@ -3,15 +3,66 @@
 // A separate fader keeps interface sounds out of gameplay recordings.
 const { setupAudioBuses, getAudioContext } = require('./buses.js');
 let level = .5, output;
+const keySamples = new Map();
+
+// A plastic cap landing on a rubber stop. Render once per depth at the
+// device sample rate, then reuse the buffer even for overlapping presses.
+function softThock(ctx, deep) {
+  if (keySamples.has(deep)) return keySamples.get(deep);
+  const hz = ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, Math.floor(hz * .19), hz);
+  const samples = buffer.getChannelData(0);
+  let seed = 0x886a + (deep ? 41 : 0);
+  const noise = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  };
+  // Each contact excites a short noise burst and a few damped resonances.
+  // Times are in ms. Each resonance is [frequency, amplitude, decay time].
+  function hit(offset, weight, rate, modes, air, decay, cutoff, bend = .035) {
+    const start = Math.round(offset * .001 * hz);
+    const lowPass = 1 - Math.exp(-2 * Math.PI * cutoff / hz);
+    const highPass = 1 - Math.exp(-2 * Math.PI * 240 / hz);
+    const phases = modes.map(() => noise() * 1.7);
+    let low = 0, dc = 0;
+    for (let j = start; j < samples.length; j++) {
+      const t = (j - start) / hz, ms = 1000 * t;
+      low += lowPass * (noise() - low);
+      dc += highPass * (low - dc);
+      let value = air * (low - dc) * Math.exp(-ms / decay);
+      const phase = 2 * Math.PI * rate * (t + .003 * bend * (1 - Math.exp(-ms / 3)));
+      for (let i = 0; i < modes.length; i++) {
+        const [frequency, gain, duration] = modes[i];
+        value += gain * Math.exp(-ms / duration) * Math.sin(phase * frequency + phases[i]);
+      }
+      samples[j] += value * weight * Math.min(1, ms / .24) * Math.min(1, (samples.length - 1 - j) / 300);
+    }
+  }
+  const rate = deep ? .77 : 1;
+  hit(0, .23, rate, [[1598, .46, 3], [2307, .18, 2.2]], .65, 2.5, 4100);
+  hit(deep ? 8 : 4, 1, deep ? .71 : 1, [
+    [351, .65, 12.2], [492, .34, 9.1], [772, .34, 7], [1132, .14, 4.4], [1771, .07, 2]
+  ], 1.18, 5.2, 1750, .18);
+  hit(deep ? 10 : 5, .68, rate, [[171, .46, 18], [264, .21, 9], [572, .3, 6]], .5, 4, 750, .22);
+  hit(deep ? 15 : 8, .29, rate, [[641, .32, 7], [1047, .18, 4]], .67, 4.6, 2400);
+  let energy = 0;
+  for (const s of samples) energy += s * s;
+  const gain = (deep ? .0077 : .0057) * Math.sqrt(hz / energy);
+  for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+  keySamples.set(deep, buffer);
+  return buffer;
+}
+
 function setInterfaceVolume(value) {
   level = Math.max(0, Math.min(1, Number(value) || 0));
   if (output) output.gain.setTargetAtTime(level, output.context.currentTime, .005);
 }
-function playInterface(cue) {
+function playInterface(cue = 'press') {
   if (!level) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   if (output?.context !== ctx) {
+    keySamples.clear();
     output = ctx.createGain();
     output.gain.value = level;
     output.connect(setupAudioBuses(ctx).masterGain);
@@ -32,24 +83,15 @@ function playInterface(cue) {
   }
   const melody = (notes, step) => notes.forEach((f, i) => ping(f, f, .33, i * step, .1, 'triangle'));
   switch (cue) {
-    case 'transition': {
-      const noise = ctx.createBuffer(1, Math.floor(.17 * ctx.sampleRate), ctx.sampleRate);
-      const samples = noise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() - .5) * Math.sin(Math.PI * i / samples.length) * .14;
-      const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter();
-      src.buffer = noise;
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(750, now);
-      filter.frequency.exponentialRampToValueAtTime(3100, now + .17);
-      src.connect(filter); filter.connect(output);
-      src.onended = () => { src.disconnect(); filter.disconnect(); };
-      src.start(now);
-      ping(290, 105, .16, .105);
+    case 'press':
+    case 'deep': {
+      const source = ctx.createBufferSource();
+      source.buffer = softThock(ctx, cue === 'deep');
+      source.connect(output);
+      source.onended = () => source.disconnect();
+      source.start(ctx.currentTime + .004);
       break;
     }
-    case 'tab': ping(610, 830, .09); break;
-    case 'select': ping(325, 740, .14); break;
-    case 'replay': ping(750, 500, .07, 0, .04); break;
     case 'join': melody([392, 523], .065); break;
     case 'ready': melody([659, 880], .065); break;
     case 'challenge': melody([523, 440, 659], .11); break;
@@ -58,7 +100,6 @@ function playInterface(cue) {
     case 'upset': melody([494, 740, 988], .085); break;
     case 'out': melody([440, 370, 294], .14); break;
     case 'win': melody([392, 494, 587, 784], .078); break;
-    default: ping(535, 195, .1, 0, .09, 'triangle'); ping(660, 815, .065, .05, .025);
   }
 }
 module.exports = { setInterfaceVolume, playInterface };

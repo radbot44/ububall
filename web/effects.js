@@ -129,10 +129,10 @@
         {
           id: 'arcade-feedback',
           title: 'Arcade Interface',
-          when: 'Buttons, tabs, selection, transitions, replay controls and results. Hover stays silent.',
+          when: 'Soft thock on buttons, tabs and replay controls. Deep keys have a lower pitch. Hover stays silent.',
           visual: 'Action keys sink into the panel and spring back on release. Start, Ready and Rematch have deeper sockets. Tab highlights slide, players settle into formation and a short confetti burst marks a win. Online, the search pulses and room notices slide in. Reduced motion skips these effects.',
-          variants: ['press', 'tab', 'select', 'transition', 'replay', 'advance', 'upset', 'out', 'win', 'join', 'ready', 'challenge', 'matched'].map((id, i) => ({
-            id, label: ['Press', 'Change tab', 'Select', 'Transition', 'Replay', 'Advance', 'Upset', 'Eliminated', 'Match win', 'Room arrival', 'Ready', 'Challenge', 'Match found'][i]
+          variants: ['press', 'deep', 'advance', 'upset', 'out', 'win', 'join', 'ready', 'challenge', 'matched'].map((id, i) => ({
+            id, label: ['Soft thock · Flush mount', 'Soft thock · Deep socket', 'Advance', 'Upset', 'Eliminated', 'Match win', 'Room arrival', 'Ready', 'Challenge', 'Match found'][i]
           })),
           duration: 1.5,
           soundLabel: 'Play cue',

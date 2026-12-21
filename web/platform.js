@@ -321,9 +321,19 @@
     } catch {}
   }
 
+  function hasHaptics() {
+    return isNative && Boolean(plugins().Haptics);
+  }
+
   function hapticsEnabled() {
-    if (!isNative || !plugins().Haptics) return false;
+    if (!hasHaptics()) return false;
     return readStorage(window.localStorage, HAPTICS_KEY) !== 'off';
+  }
+
+  function setHapticsEnabled(enabled) {
+    if (!hasHaptics()) return;
+    writeStorage(window.localStorage, HAPTICS_KEY, enabled ? 'on' : 'off');
+    if (enabled) haptic('light');
   }
 
   function haptic(kind = 'light') {
@@ -534,6 +544,9 @@
     exportFile,
     setOrientation,
     setImmersive,
+    hasHaptics,
+    hapticsEnabled,
+    setHapticsEnabled,
     haptic,
     markAppReady,
     checkForUpdate,

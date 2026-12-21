@@ -40,7 +40,7 @@ const ububallArcade = (() => {
   }
   // Touch browsers can defer :active until the tap is complete. Track the
   // primary finger without capturing it or interfering with scroll and click.
-  const cabinetKey = el => getComputedStyle(el).getPropertyValue('--key-depth');
+  const keyImpact = el => getComputedStyle(el).getPropertyValue('--key-impact').trim();
   let heldKey;
   function releaseKey(event) {
     if (!heldKey || (event.pointerId != null && event.pointerId !== heldKey.id)) return;
@@ -50,7 +50,7 @@ const ububallArcade = (() => {
   document.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.pointerType !== 'touch') return;
     const button = event.target.closest('button, .button');
-    if (!button || button.disabled || !cabinetKey(button)) return;
+    if (!button || button.disabled || !keyImpact(button)) return;
     heldKey = { button, id: event.pointerId };
     button.classList.add('key-held');
   }, true);
@@ -59,15 +59,16 @@ const ububallArcade = (() => {
   window.addEventListener('blur', releaseKey);
   const tabs = '.site-nav, .result-board nav, .t-views, .t-setup-tabs, .print-board nav, .setting-pill, #pause-menu nav, [role=tablist]';
   document.addEventListener('click', event => {
-    if (!event.isTrusted) return;
-    const btn = event.target.closest('button, .site-nav a');
-    if (!btn || btn.disabled || btn.matches('#pause-mute, #setting-motion, .t-cup-actions .t-tool')) return;
+    if (!event.isTrusted || document.hidden) return;
+    const btn = event.target.closest('button, .button, .site-nav a');
+    if (!btn || btn.matches(':disabled, [aria-disabled=true]')) return;
+    // A file label forwards its click to the enclosed input. Count it once.
+    if (btn.tagName === 'LABEL' && event.target !== btn.control) return;
+    const impact = keyImpact(btn);
+    cue(impact === 'medium' ? 'deep' : 'press');
+    if (btn.id !== 'setting-haptics') window.ubuPlatform?.haptic(impact || 'light');
+    if (motion.matches || btn.matches('#pause-mute, #setting-motion, .t-cup-actions .t-tool')) return;
     const group = btn.closest(tabs);
-    const name = group ? 'tab' : btn.closest('.replay-bar, #film-room, #viewer-finish') ? 'replay' :
-      btn.matches('.lobby-bar, #sheet-start, #start-match, #summary-bracket, #summary-leave, #summary-play-again, #new-match, #replays-open') ? 'transition' :
-      btn.closest('.team-step, .board-col, .t-entry, .t-round, .t-node, .result-podium') ? 'select' : 'press';
-    cue(name);
-    if (motion.matches) return;
     if (group) {
       const from = group.querySelector('[aria-pressed=true], [aria-selected=true], [aria-current=page], .is-on');
       if (from && from !== btn) {
@@ -94,13 +95,14 @@ const ububallArcade = (() => {
       }
     }
     // Cabinet keys already travel inside a stationary socket.
-    if (cabinetKey(btn)) return;
-    animate(btn, [{ scale: 1 }, { scale: .95, offset: .3 }, { scale: 1.025, offset: .72 }, { scale: 1 }], name === 'replay' ? 115 : 165);
+    if (impact) return;
+    const replay = btn.closest('.replay-bar, #film-room, #viewer-finish');
+    animate(btn, [{ scale: 1 }, { scale: .95, offset: .3 }, { scale: 1.025, offset: .72 }, { scale: 1 }], replay ? 115 : 165);
   }, true);
   function settle(slot) {
     const el = document.querySelectorAll('.formation-pick .formation-art')[slot];
     animate(el, [{ translate: '0 -10px', scale: .8 }, { translate: '0 2px', scale: 1.08 }, { scale: 1, translate: '0 0' }], 235);
-    cue('select');
+    cue('press');
   }
   function burst(host, count) {
     if (!host || motion.matches || document.hidden) return;

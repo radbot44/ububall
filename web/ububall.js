@@ -3211,7 +3211,18 @@
     window.ubuAudio.setInterfaceVolume(muted ? 0 : interfaceVolume / 100);
     try { localStorage.setItem('ububall-interface-volume', String(interfaceVolume)); } catch {}
   };
-  uiSlider.onchange = () => ububallArcade.cue('select');
+  uiSlider.onchange = () => ububallArcade.cue('press');
+  const platform = window.ubuPlatform;
+  if (platform?.hasHaptics()) {
+    const haptics = $('setting-haptics');
+    haptics.hidden = false;
+    showSetting(haptics.id, platform.hapticsEnabled());
+    haptics.onclick = event => {
+      const choice = clickedSettingValue(event);
+      platform.setHapticsEnabled(choice ? choice === 'on' : !platform.hapticsEnabled());
+      showSetting(haptics.id, platform.hapticsEnabled());
+    };
+  }
   const motionButton = $('setting-motion');
   function showMotion() {
     setSettingPill(motionButton, reducedMotion.matches ? 'reduced' : 'full');
