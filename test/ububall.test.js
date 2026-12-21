@@ -472,6 +472,21 @@ test('Ball control: Soft Touch, Cradle Cut mixup, Nose Slipstream, and Guard Sel
   assert.ok(raw.gap > soft.gap, `expected greater separation when dribble disabled (${raw.gap} <= ${soft.gap})`);
 });
 
+test('touching two ubus at once leaves the ball the spin one contact would', () => {
+  const spinAfter = touching => {
+    const b = P.kickoff(), ball = b.at(-1);
+    Object.assign(ball, { x: 500, y: 300, omega: 45 });
+    b.slice(0, 6).forEach((ubu, i) => Object.assign(ubu, { x: 200 + i * 100, y: 120 }));
+    for (let i = 0; i < touching; i++) {
+      Object.assign(b[i], { x: 500 + (i ? 1 : -1) * (P.ballHitRadius(b[i]) + ball.radius - 1e-3), y: 300 });
+    }
+    P.step(b);
+    return ball.omega;
+  };
+  assert.ok(spinAfter(1) > 40);
+  assert.equal(spinAfter(2), spinAfter(1));
+});
+
 test('non-interacting bodies are unaffected by another ubu triggering substepped contacts or settling', () => {
   const bodies = P.kickoff();
   const still = { angle: 0, power: 0, spin: 0 };

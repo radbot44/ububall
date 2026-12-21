@@ -483,7 +483,9 @@ module.exports = function build(C, X) {
             ball.wallBanked = false;
             ball.x = ball0.x + sumDx; ball.y = ball0.y + sumDy;
             ball.vx = ball0.vx + sumDvx; ball.vy = ball0.vy + sumDvy;
-            ball.omega = Math.max(-strikeSpinCap, Math.min(strikeSpinCap, ball0.omega + sumDomega));
+            // Uncapped, like a single contact: collide caps the spin a strike adds. Capping here would let
+            // rounding in who still touches the ball decide how much spin it keeps.
+            ball.omega = ball0.omega + sumDomega;
             if (!energySource) {
               let skaterKEAfter = 0;
               for (const idx of multi) skaterKEAfter += bodyKE(bodies[idx]);
