@@ -273,6 +273,7 @@
           if (changed) await save();
         } else startReal();
       }
+      if (t.champion !== null) releaseIdleWorkers();
       render();
     }
 
@@ -299,7 +300,9 @@
     const releaseIdleWorkers = () => {
       if (running.size || finishingJobs > 0) return;
       if (current && current.mode === 'real' && current.champion === null) return;
-      while (idleWorkers.length) dropTournamentWorker(idleWorkers.pop());
+      // A final result can arrive before the partner's last acknowledgement.
+      // No job owns a worker now, so release draining partners as well.
+      for (const w of liveWorkers) dropTournamentWorker(w);
     };
     const returnTournamentWorker = w => {
       if (!w || !liveWorkers.has(w)) return;
