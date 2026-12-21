@@ -12,7 +12,7 @@ mkdirSync(targetAssets, { recursive: true });
 
 // Explicit public files only; repository contents and secrets are never an asset root.
 const webFiles = [
-  'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall-hud.css', 'ububall-pause.css', 'ububall-pause.js', 'ububall.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-analysis.js', 'ububall-analysis.css', 'ububall-stats.js', 'ububall-results.js', 'ububall-results.css', 'ububall-arcade.js', 'ububall-arcade.css', 'ububall-share.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-viewer.js', 'ububall-viewer.css', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js', 'ububall-tournament-store.js', 'ububall-tournament-ui.js',
+  'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall-hud.css', 'ububall-pause.css', 'ububall-pause.js', 'ububall.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-analysis.js', 'ububall-analysis.css', 'ububall-stats.js', 'ububall-results.js', 'ububall-results.css', 'ububall-lobby.js', 'ububall-lobby.css', 'ububall-arcade.js', 'ububall-arcade.css', 'ububall-share.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-viewer.js', 'ububall-viewer.css', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js', 'ububall-tournament-store.js', 'ububall-tournament-ui.js',
   'redeem.js', 'pack-print.js', 'pack-studio.js', 'distribution.js', 'admin.html', 'admin-workspace.js', 'admin.js', 'admin-art.js', 'admin-designer.js', 'admin-audio.js', 'admin.css', 'index.html', 'platform.js', 'app.js', 'site.css', 'site.js', 'site-header.js', 'ubu-avatar.js', 'pack-scene.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html',
   'favicon.svg', 'favicon.ico', 'apple-touch-icon.png'
@@ -38,7 +38,7 @@ for (const name of readdirSync(targetAssets)) if (!assetFiles.includes(name)) rm
 
 for (const name of webFiles) {
   const source = join(root, 'web', name), outfile = join(target, name);
-  if (name === 'distribution.js') {
+  if (name === 'distribution.js' || name === 'ububall-lobby.js') {
     const notices = ['@liquid-js/qrcode-generator','fflate'].map(pkg =>
       readFileSync(join(root,'node_modules',pkg,'LICENSE'),'utf8').replaceAll('*/','* /'));
     buildSync({ entryPoints: [source], outfile, bundle: true, format: 'iife',

@@ -29,6 +29,8 @@
   <script src="ubu-avatar.js" defer></script>
   <link rel="stylesheet" href="ububall-arcade.css">
   <script src="ububall-arcade.js" defer></script>
+  <link rel="stylesheet" href="ububall-lobby.css">
+  <script src="ububall-lobby.js" defer></script>
   <script src="ububall-share.js" defer></script>
   <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-analysis.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-viewer.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
@@ -111,12 +113,10 @@
     <div id="activity-play" class="activity-play" hidden>
       <section class="activity-friends" aria-labelledby="activity-lobby-title">
         <header class="activity-lobby-heading"><div class="activity-lobby-title"><h1 id="activity-lobby-title">Lobby</h1><span class="activity-loading-slot"><span id="activity-loading" class="online-spinner" role="status" aria-label="Loading"></span></span></div><span id="activity-online-count"></span></header>
-        <div id="activity-users" class="activity-users" aria-label="Players in this Activity"></div>
         <section id="activity-challenge" class="activity-challenge" aria-label="Challenge" hidden>
-          <p id="activity-challenge-message" role="status"></p>
+          <div class="challenge-call"><p id="activity-challenge-message" role="status"></p><time id="challenge-clock"></time></div>
           <div class="activity-friend-actions"><button id="activity-challenge-accept" class="primary" type="button">Accept</button><button id="activity-challenge-decline" type="button">Decline</button><button id="activity-challenge-cancel" type="button">Cancel challenge</button></div>
         </section>
-        <div id="activity-rooms" class="activity-rooms"></div>
         <button id="online-friends" class="primary" type="button" disabled>Ready to play</button>
         <p id="activity-status" role="alert" hidden></p>
         <div class="activity-friend-actions">
@@ -124,6 +124,8 @@
           <button id="online-invite-friends" type="button">Invite a friend</button>
           <button id="activity-cancel" class="quiet" type="button" hidden>Leave queue</button>
         </div>
+        <div id="activity-rooms" class="activity-rooms"></div>
+        <div id="activity-users" class="activity-users" aria-label="Players in this Activity"></div>
       </section>
       <div class="activity-other">
         <button id="activity-cpu" type="button">Local match</button>
@@ -457,6 +459,7 @@
     </header>
     <button type="button" class="primary" id="pause-resume"><i data-icon="player-play"></i><span>Resume</span></button>
     <nav class="timeout-nav" aria-label="Match menu">
+      <button type="button" id="pause-cancel-search" hidden>Cancel 1v1 search</button>
       <button type="button" data-pane="stats"><i data-icon="chart-bar"></i>Match stats</button>
       <button type="button" data-pane="controls"><i data-icon="hand-finger-down"></i>Controls</button>
       <button type="button" data-pane="display"><i data-icon="columns-2"></i>Display</button>
@@ -748,7 +751,9 @@
         <div id="tournament-setup" class="tournament-setup" hidden></div>
         <div id="board-cols" class="board-cols"></div>
       </div>
-      <div class="rules-panel">
+      <div id="room-matchup"><span id="room-home"></span><b>VS</b><span id="room-away"></span></div>
+      <button id="room-rules" type="button" aria-expanded="false" aria-controls="room-options"></button>
+      <div class="rules-panel" id="room-options">
       <div id="play-style" class="play-style" role="group" aria-label="Play style"><button id="style-standard" type="button" data-style="standard" aria-pressed="true"><strong>Standard</strong><small>Plan every shot</small></button><button id="style-pulse" type="button" data-style="pulse" aria-pressed="false"><strong>Pulse</strong><small>1-second turns, momentum carries</small></button></div>
       <p class="mode-intro">Turn rules on to mix them. All off plays standard ububall.</p>
       <fieldset class="mode-options"><legend class="visually-hidden">Rules</legend>
@@ -780,8 +785,9 @@
       <div id="lobby-panel" class="lobby-panel" hidden>
         <div id="lobby-invite" class="lobby-invite"><input id="online-invite" readonly aria-label="Invite link"><button id="online-copy" type="button">Copy invite</button><button id="online-share" type="button" hidden>Share</button></div>
         <div id="lobby-players" hidden></div>
+        <div id="duel-wait" hidden></div>
         <p id="lobby-status" class="lobby-status" role="status"></p>
-        <p id="lobby-note" class="lobby-note"></p>
+        <details class="duel-help"><summary>Match rules &amp; guests</summary><p id="lobby-note" class="lobby-note"></p></details>
         <div class="lobby-actions"><a id="lobby-login" class="button" href="/auth/discord" hidden>Sign in with Discord</a><button id="lobby-leave" class="quiet" type="button">Leave match</button></div>
       </div>
       <div id="team-bar" class="team-bar" hidden>
@@ -827,6 +833,7 @@
     <footer class="team-sheet-foot">
       <span id="board-summary" aria-live="polite"></span>
       <button id="tournament-trophies" type="button" hidden>Trophies</button>
+      <button id="room-ready" class="primary" type="button" hidden>Ready</button>
       <button id="sheet-start" class="primary" type="button" hidden>
         <i data-icon="player-play"></i><span id="sheet-start-label">Start 3v3</span>
       </button>
@@ -837,15 +844,38 @@
     </footer>
   </section>
   <dialog id="team-versus" aria-label="Compare ubus"></dialog>
-  <dialog id="online-dialog" aria-labelledby="online-title"><div class="online-heading"><div><h2 id="online-title">Online Ububall</h2><p>Open a room for friends, or find a 1v1 match.</p></div><button id="online-close" class="icon-button" aria-label="Close online settings"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
-    <div id="online-entry" class="lobby-actions">
-      <button id="online-public" type="button">Find online match</button>
-      <button id="online-private" type="button">Invite friends</button>
+  <div id="room-news" role="status" hidden></div>
+  <dialog id="invite-sheet" class="game-dialog" aria-labelledby="invite-title">
+    <div class="online-heading"><h2 id="invite-title">Invite players</h2><button id="invite-close" class="icon-button" aria-label="Close invite"><i data-icon="x"></i></button></div>
+    <canvas id="invite-code" aria-label="Scan to join the room"></canvas>
+    <div class="invite-links">
+      <label for="invite-url">Anyone with the link can join before kickoff.</label>
+      <input id="invite-url" readonly>
+      <button type="button" class="primary" id="invite-copy">Copy link</button>
+      <button type="button" id="invite-share" hidden>Share</button>
+      <span role="status" id="invite-feedback"></span>
     </div>
-    <button id="online-cancel-queue" type="button" hidden>Cancel queue</button>
+  </dialog>
+  <dialog id="online-dialog" aria-labelledby="online-title">
+    <div class="online-heading"><h2 id="online-title">Online</h2><button id="online-close" class="icon-button" aria-label="Close online settings"><i data-icon="x"></i></button></div>
+    <div id="online-entry" class="lobby-menu">
+      <button id="online-public" class="lobby-bar" type="button" data-lobby="online"><strong>Find a 1v1</strong><small>3 ubus each · Public match</small><i data-icon="world"></i></button>
+      <button id="online-private" class="lobby-bar" type="button" data-lobby="tournament"><strong>Host a room</strong><small>Invite up to 15 friends</small><i data-icon="plus"></i></button>
+    </div>
+    <div id="online-search" hidden>
+      <div class="search-versus" aria-hidden="true"><span id="search-face">You</span><b>VS</b><span>?</span></div>
+      <strong>Finding an opponent <time id="search-clock">0:00</time></strong>
+      <small>1v1 · Three ubus per side</small>
+      <button id="online-practice" class="primary" type="button">Play CPU while waiting</button>
+      <button id="online-cancel-queue" type="button">Cancel search</button>
+    </div>
     <div id="online-ended" hidden><button id="online-leave">Leave online match</button></div>
-    <p id="online-status" role="status"></p><div class="online-account"><span id="online-account-status" role="status">Checking session…</span><a id="online-login" class="button" href="/auth/discord" hidden>Sign in with Discord</a><button id="online-guest" hidden>Play as guest</button></div>
-    <p class="legal-consent">By playing online or signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</p>
+    <p id="online-status" role="status" hidden></p>
+    <div class="online-account">
+      <div id="online-profile"><span id="online-face" hidden></span><span id="online-account-status">Checking session…</span></div>
+      <button id="online-guest" class="primary" autofocus hidden>Join as guest</button>
+      <a id="online-login" class="button" href="/auth/discord" hidden>Sign in with Discord</a>
+    </div>
   </dialog>
   </div>
   <section id="signed-out-panel" aria-labelledby="signed-out-title" hidden>

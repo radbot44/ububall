@@ -4,7 +4,8 @@ function ububallOnline(hooks) {
   const apiFetch = (path, init) => (window.ubuPlatform?.fetch ? window.ubuPlatform.fetch(path, init) : fetch(path, init));
   const publicOrigin = () => window.ubuPlatform?.publicOrigin?.() || session?.site || location.origin;
   const params = new URL(location.href).searchParams;
-  const watchInvite = params.get('watch'), invite = watchInvite ? null : params.get('match');
+  let watchInvite = params.get('watch');
+  let queueClock, challengeClock, invite = watchInvite ? null : params.get('match');
   const activity = window.ubuActivity;
   const queueStorageKey = activity ? 'ububall-queue:' + activity.instance : 'ububall-queue';
   let id = null, socket = null, session = null, state = null, retry = null, heartbeat = null;
@@ -33,12 +34,22 @@ function ububallOnline(hooks) {
     }
   };
   const playable = () => Boolean(session?.owner || session?.guest);
+  function updatePortrait() {
+    const art = session?.owner && window.ubuAvatar?.current();
+    $('online-face').hidden = !art;
+    $('online-face').replaceChildren(...(art ? [art] : []));
+    $('search-face').replaceChildren(art ? window.ubuAvatar.current() : 'You');
+  }
+  window.addEventListener('ubu:avatar', updatePortrait, { signal: requests.signal });
   function account() {
-    $('online-login').hidden = Boolean(session?.owner || queue);
-    $('online-guest').hidden = playable() || Boolean(activity || queue);
-    $('online-account-status').textContent = session?.owner ? 'Signed in with Discord' :
-      session?.guest ? 'Playing as a guest. Sign in with Discord to use your ubus; you keep your seat.' :
-        activity ? 'Connect your Discord account to play online.' : 'Sign in with Discord or play as a guest.';
+    updatePortrait();
+    const joining = Boolean(invite && !id);
+    $('online-login').hidden = Boolean(session?.owner || queue || activity);
+    $('online-guest').hidden = !joining || Boolean(activity || queue);
+    $('online-guest').textContent = playable() ? 'Join room' : 'Join as guest';
+    $('online-account-status').textContent = joining
+      ? session?.owner ? 'Join with your team.' : 'Join as a guest now. Sign in later to use your own ubus and keep your seat.'
+      : session?.owner ? (session.name || 'Discord') + ' · Playing with your ubus' : 'Play as a guest or sign in to use your ubus.';
   }
   async function joinInvite() {
     if (!invite || id || !playable()) return;
@@ -46,6 +57,7 @@ function ububallOnline(hooks) {
       const result = await api('/api/ububall/' + encodeURIComponent(invite) + '/join', {});
       $('online-dialog').close();
       await enter(invite, result);
+      invite = null;
     }
     catch (error) { showDialog(); status(error.message, true); }
   }
@@ -124,6 +136,7 @@ function ububallOnline(hooks) {
   function flagOutdated(next) {
     if (outdated) return;
     outdated = true; stopped = true; connecting = false; showLoading();
+    clearInterval(challengeClock); clearInterval(queueClock);
     pendingMatch = null;
     clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(retry); clearTimeout(reconcileTimer); clearInterval(heartbeat);
     try { socket?.close(); } catch { /* socket may already be closing */ }
@@ -171,6 +184,8 @@ function ububallOnline(hooks) {
     }
     $('lobby-invite').hidden = next.paired;
     $('online-invite').value = publicOrigin() + '/?match=' + id;
+    if (!next.room && before?.phase === 'lobby' && next.phase === 'lobby' &&
+        next.ready.some((ready, i) => ready && !before.ready[i])) ububallArcade.cue('ready');
     const other = 1 - next.seat, them = next.names[other] || (next.occupied[other] ? 'Your opponent' : 'Opponent'), ready = next.ready[next.seat];
     if (before && !before.occupied[other] && next.occupied[other]) nudge(`${them} joined`);
     if (before && !before.rematch[other] && next.rematch[other]) nudge(`${them} wants a rematch`);
@@ -186,7 +201,7 @@ function ububallOnline(hooks) {
     if (next.phase === 'lobby') {
       if (next.room) { hooks.room(next.room, reopen || !before || before.phase !== 'lobby'); status(''); hooks.onState(next); return; }
       // Entering the lobby (a new match or a rematch) brings up the team screen.
-      const note = next.guestTeam ? 'Guests play with three given ubus. Sign in with Discord to use your own ubus; you keep your seat.' : '';
+      const note = next.guestTeam ? 'Guests get three ubus. Sign in to use yours and keep your seat.' : '';
       hooks.lobby({ state: next, ready, guestTeam: next.guestTeam, guest: Boolean(session?.guest),
         note: note + (note ? ' ' : '') + 'Disconnects pause planning; after 60 seconds your opponent can claim a forfeit.' }, reopen || !before || before.phase !== 'lobby');
       status('');
@@ -198,8 +213,8 @@ function ububallOnline(hooks) {
       // The host left before kickoff: nothing to play, so the dialog explains and offers Leave.
       hooks.closeLobby();
       $('online-ended').hidden = false;
-      if (!$('online-dialog').open) $('online-dialog').showModal();
-      status('');
+      showDialog();
+      status('The host left before kickoff.', true);
       return;
     } else {
       hooks.closeLobby();
@@ -302,7 +317,7 @@ function ububallOnline(hooks) {
     if (disposed || outdated) return;
     if (isOutdatedState(initial)) { flagOutdated(initial); return; }
     hooks.prepareOnline();
-    id = matchId; watchKey = key; state = null; stopped = false; lastDraft = ''; retryAttempt = 0;
+    id = matchId; watchKey = key; watchInvite = null; state = null; stopped = false; lastDraft = ''; retryAttempt = 0;
     $('online-dialog').close();
     const url = new URL(location.href); url.pathname = '/';
     url.searchParams.delete(key ? 'match' : 'watch');
@@ -323,10 +338,19 @@ function ububallOnline(hooks) {
     if (disposed || outdated || pendingMatch?.id === match) return;
     if (isOutdatedState(initial)) { flagOutdated(initial); return; }
     if (initial.phase === 'over') { await ack(); status('Your opponent left before the match started.', true); return; }
+    nudge('Match found');
+    ububallArcade.cue('matched');
+    $('online-dialog').close();
     if (hooks.cpuActive()) {
       pendingMatch = { id: match, ack };
       $('activity-match-offer-error').hidden = true;
       $('activity-match-offer').showModal();
+      if (!activity) {
+        const timer = setInterval(() => {
+          if (disposed || pendingMatch?.id !== match) clearInterval(timer);
+          else void checkOffer();
+        }, 3000);
+      }
       if (lobby) renderLobby(lobby);
       return;
     }
@@ -425,22 +449,56 @@ function ububallOnline(hooks) {
     hooks.onLeave();
     if (activity) void lobbyRequest('poll');
   }
-  function showDialog() {
-    $('online-entry').hidden = Boolean(id || queue);
+  const dialog = $('online-dialog'), dialogParent = dialog.parentElement;
+  function layoutDialog() {
+    $('online-title').textContent = id ? watchKey ? 'Watching' : 'Online match' :
+      invite ? 'Join room' : watchInvite ? 'Watch match' : queue ? 'Ready check' : 'Online';
+    $('online-entry').hidden = Boolean(id || queue || invite || watchInvite);
     $('online-ended').hidden = !id;
+    $('online-search').hidden = !queue;
+    $('online-close').hidden = Boolean(queue);
+    dialog.querySelector('.online-account').hidden = Boolean(id || queue || watchInvite);
     $('online-leave').textContent = watchKey ? 'Stop watching' : 'Leave online match';
-    if (!$('online-dialog').open) $('online-dialog').showModal();
+    account();
+  }
+  function showDialog() {
+    layoutDialog();
+    if (!dialog.open) {
+      const home = !activity && !id && !invite && !watchInvite && document.body.dataset.shot === 'home';
+      dialog.classList.toggle('home-ice', home);
+      if (home) {
+        $('lobby-menu').after(dialog);
+        dialog.show();
+        dialog.dispatchEvent(new Event('homeice'));
+      } else {
+        dialogParent.append(dialog);
+        dialog.showModal();
+      }
+    }
     refreshSession().catch(error => status(error.message, true));
   }
+  dialog.addEventListener('close', () => {
+    if (!id && (invite || watchInvite)) {
+      invite = null; watchInvite = null;
+      const url = new URL(location.href); url.searchParams.delete('match'); url.searchParams.delete('watch');
+      history.replaceState(history.state, '', url);
+    }
+    if (dialog.classList.contains('home-ice') && !id && !queue) $('online-open').focus({ preventScroll: true });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && dialog.open && dialog.classList.contains('home-ice') && !queue && !document.querySelector('dialog:modal')) dialog.close();
+  });
   $('online-open').onclick = () => { if (id && !watchKey && state?.phase === 'lobby') receive(state.room ?? state, true); else showDialog(); };
   // An invite opens a room at once: its board has the link, the rules and the seats.
   $('online-private').onclick = async () => {
-    $('online-private').disabled = true;
+    $('online-public').disabled = $('online-private').disabled = true;
     try {
+      await ensureSession();
+      if (!dialog.open || disposed) return;
       const result = await api('/api/ububall', { mode: 'standard', team: true });
       await enter(result.id, result);
     } catch (error) { status(error.message, true); }
-    finally { $('online-private').disabled = false; }
+    finally { $('online-public').disabled = $('online-private').disabled = false; }
   };
   $('online-close').onclick = () => $('online-dialog').close();
   $('online-leave').onclick = leave;
@@ -464,12 +522,30 @@ function ububallOnline(hooks) {
       if (value) sessionStorage.setItem(queueStorageKey, value);
       else sessionStorage.removeItem(queueStorageKey);
     } catch { /* queue can still run */ }
-    $('online-entry').hidden = Boolean(value || id);
-    $('online-cancel-queue').hidden = !value;
+    const searching = value === 'public' && !activity;
     $('online-close').disabled = Boolean(value);
     $('online-friends').disabled = value === 'friends';
     $('activity-cancel').hidden = !value;
-    account();
+    $('pause-cancel-search').hidden = !searching;
+    if (!activity) {
+      $('online-open-label').textContent = searching ? 'Searching…' : 'Online';
+      $('online-practice').textContent = hooks.cpuActive() ? 'Resume CPU match' : 'Play CPU while waiting';
+    }
+    clearInterval(queueClock);
+    if (searching) {
+      const key = queueStorageKey + ':since';
+      let start = Date.now();
+      try { start = Number(sessionStorage.getItem(key)) || start; sessionStorage.setItem(key, String(start)); } catch {}
+      const tick = () => {
+        const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
+        $('search-clock').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+      };
+      tick(); queueClock = setInterval(tick, 1000);
+    } else {
+      try { sessionStorage.removeItem(queueStorageKey + ':since'); } catch {}
+    }
+    if (lobby) renderLobby(lobby);
+    layoutDialog();
   }
   function queueRequest(action) {
     if (disposed) return;
@@ -592,7 +668,7 @@ function ububallOnline(hooks) {
     readyButton.textContent = id && !watchKey && state?.phase !== 'over' ? 'Find another match' : me?.status === 'ready' ? 'Cancel ready' : 'Ready to play';
     readyButton.setAttribute('aria-pressed', String(me?.status === 'ready'));
     $('activity-cpu').textContent = hooks.cpuActive() ? 'Resume match' : 'Local match';
-    $('activity-public').textContent = queue === 'public' ? 'Cancel online search' : 'Find Online Match';
+    $('activity-public').textContent = queue === 'public' ? 'Cancel online search' : 'Public 1v1';
     $('activity-cpu').disabled = $('activity-public').disabled = Boolean(pendingMatch || lobbyBusy || switching);
     $('activity-team').disabled = Boolean(pendingMatch || lobbyBusy || switching || (state?.room && state.phase === 'lobby'));
     renderRooms(result);
@@ -607,7 +683,8 @@ function ububallOnline(hooks) {
         card = Object.assign(document.createElement('button'), { type: 'button', className: 'activity-user' });
         card.append(Object.assign(document.createElement('span'), { className: 'activity-user-avatar' }),
           Object.assign(document.createElement('span'), { className: 'activity-user-name' }),
-          Object.assign(document.createElement('span'), { className: 'activity-user-status' }));
+          Object.assign(document.createElement('span'), { className: 'activity-user-status' }),
+          Object.assign(document.createElement('span'), { className: 'activity-action' }));
         card.onclick = async () => {
           const target = lobby?.users.find(player => player.owner === user.owner);
           if (card.getAttribute('aria-disabled') === 'true' || !target) return;
@@ -636,6 +713,7 @@ function ububallOnline(hooks) {
       card.dataset.status = user.status; card.dataset.self = String(own);
       const watching = user.status === 'balling' && result.matches?.[user.match]?.watchable;
       const disabled = own || !available || (!watching && !user.cpu && !['idle', 'ready'].includes(user.status));
+      card.children[3].textContent = own ? 'You' : disabled ? '' : watching ? 'Watch' : 'Challenge';
       card.setAttribute('aria-disabled', String(disabled));
       card.setAttribute('aria-label', `${name}${own ? ', you' : ''}, ${labels[user.status]}${disabled ? '' : watching ? '. Watch match' : '. Challenge player'}`);
       card.title = name + (disabled ? '' : watching ? ' · Watch match' : ' · Challenge');
@@ -663,6 +741,7 @@ function ububallOnline(hooks) {
     for (let index = 0; index < nodes.length; index++) if (list.children[index] !== nodes[index]) list.insertBefore(nodes[index], list.children[index] || null);
     if (focused?.isConnected && document.activeElement !== focused && list.contains(focused)) focused.focus({ preventScroll: true });
     $('activity-challenge').hidden = !challenge;
+    clearInterval(challengeClock);
     document.querySelector('.site-nav a[href="/"]')?.classList.toggle('has-notice', Boolean(owner && challenge?.target === owner));
     for (const action of ['accept', 'decline', 'cancel']) $('activity-challenge-' + action).disabled = lobbyBusy;
     if (challenge) {
@@ -670,7 +749,16 @@ function ububallOnline(hooks) {
       const other = result.users.find(user => user.owner === (incoming ? challenge.sender : challenge.target));
       const message = $('activity-challenge-message');
       const label = incoming ? `${other?.name || 'A player'} challenged you!` : `Challenge to ${other?.name || 'your opponent'}`;
-      const key = JSON.stringify([label, other?.portrait]);
+      const key = JSON.stringify([challenge.id, label, other?.portrait]);
+      if (incoming && message.dataset.id !== challenge.id) {
+        nudge(label);
+        ububallArcade.cue('challenge');
+      }
+      message.dataset.id = challenge.id;
+      const tick = () => {
+        $('challenge-clock').textContent = challenge.expires ? Math.max(0, Math.ceil((challenge.expires - Date.now()) / 1000)) + 's' : '';
+      };
+      tick(); challengeClock = setInterval(tick, 1000);
       if (message.dataset.challenge !== key) {
         message.dataset.challenge = key;
         message.textContent = label;
@@ -748,6 +836,7 @@ function ububallOnline(hooks) {
   function dispose() {
     if (disposed) return;
     disposed = true; stopped = true;
+    clearInterval(challengeClock); clearInterval(queueClock);
     pendingMatch = null; $('activity-match-offer').close();
     clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(retry); clearTimeout(reconcileTimer); clearInterval(heartbeat);
     requests.abort();
@@ -798,7 +887,16 @@ function ububallOnline(hooks) {
   $('activity-team').onclick = () => openRoom();
   $('activity-cancel').onclick = () => switchActivity('off');
   $('online-public').onclick = () => startQueue('public');
-  $('online-cancel-queue').onclick = () => queueRequest('cancel');
+  $('online-cancel-queue').onclick = $('pause-cancel-search').onclick = async () => {
+    await queueTask;
+    if (queue) await queueRequest('cancel');
+  };
+  $('online-practice').onclick = () => {
+    if (!queue) return;
+    dialog.close();
+    if (hooks.cpuActive()) hooks.resumeCpu();
+    else $('home-play').click();
+  };
   $('online-dialog').addEventListener('cancel', event => { if (queue) event.preventDefault(); });
   $('online-invite-friends').onclick = async () => {
     try { await activity.invite(); }
@@ -861,7 +959,8 @@ function ububallOnline(hooks) {
   $('online-guest').onclick = async () => {
     $('online-guest').disabled = true;
     try {
-      await guestSession(); await joinInvite();
+      if (!playable()) await guestSession();
+      await joinInvite();
     } catch (error) { status(error.message, true); }
     finally { $('online-guest').disabled = false; }
   };
@@ -880,9 +979,9 @@ function ububallOnline(hooks) {
           await joinInvite();
         } else {
           showDialog();
-          status('Sign in with Discord or play as a guest to join this match.', true);
+          status('');
         }
-      }).catch(error => status(error.message, true));
+      }).catch(error => { showDialog(); status(error.message, true); });
   } else {
     let saved;
     try { saved = sessionStorage.getItem(queueStorageKey); } catch { /* storage can be disabled */ }

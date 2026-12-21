@@ -129,7 +129,7 @@
     }
   };
   window.ubuAvatar = {
-    image, set, results, get serial() { return profile?.serial; }, get saving() { return saving; },
+    image, set, results, current: () => profile && image(profile.portrait, profile.name), get serial() { return profile?.serial; }, get saving() { return saving; },
     artworkChanged(serial) {
       if (profile?.serial === serial) { void refresh(); channel?.postMessage('changed'); }
     }

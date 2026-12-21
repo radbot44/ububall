@@ -608,6 +608,27 @@ function teamRoom(seats) {
   return room;
 }
 
+test('room readiness follows the seat, resets on changes and never gates kickoff', () => {
+  const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 1, ubus: 3 }, { owner: 'c', side: 1, ubus: 1 }]);
+  const before = room.view('b').rosters[1];
+  room.signalReady('b', true);
+  room.advance(0);
+  assert.equal(room.state.phase, 'lobby');
+  assert.deepEqual(room.view('a').ready, [false, true, false]);
+  assert.equal(room.view('a').rosters[1], null);
+  room.setSide('b', 0);
+  assert.deepEqual(room.view('b').rosters[1], before);
+  assert.equal(room.view('a').ready[1], false);
+  room.signalReady('c', true);
+  room.setRules('a', { mode: 'pulse', size: 'auto', goals: null });
+  assert.equal(room.view('a').ready[2], false);
+  room.remove('a', 1);
+  assert.deepEqual(room.view('a').seatNumbers, [1, 3]);
+  room.start('a'); room.advance(1);
+  assert.equal(room.state.phase, 'plan');
+  assert.throws(() => room.signalReady('c', true), /Invalid lobby/);
+});
+
 test('a team room gives each seat its own ubus, and a seat can plan only those', () => {
   const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 1, ubus: 1 }, { owner: 'c', side: 0, ubus: 3 }, { owner: 'd', side: 1, ubus: 3 }]);
   assert.throws(() => room.start('b'), /Only the host/);

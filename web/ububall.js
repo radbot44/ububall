@@ -4050,7 +4050,7 @@
     $('rules-status').textContent = '';
     $('roster-dialog').toggleAttribute('data-room', board.inRoom());
     $('room-invite').hidden = !board.inRoom();
-    $('room-invite').textContent = inDiscord ? 'Invite a friend' : 'Copy invite';
+    $('room-invite').textContent = inDiscord ? 'Invite a friend' : 'Invite';
     if (purpose === 'rules') rulesGameNumber = state.online.state.gameNumber;
     if (purpose === 'cpu') syncBallisticOption();
     state.draft = (purpose === 'cpu' ? team.filter(Boolean) : team).map(selectedArtwork); rosterSlot = 0; $('roster-status').textContent = '';
@@ -4103,17 +4103,17 @@
   async function roomRequest(action, data) {
     roomBusy = true;
     try { await state.online.roomCall(action, data); }
-    catch (error) { $('rules-status').textContent = error.message; }
+    catch (error) { ububallLobby.notice(error.message); }
     finally { roomBusy = false; }
   }
   function roomRules({ size, goals }) { void roomRequest('rules', { mode: chosenMode(), size, goals }); }
   function sendRoomTeam() {
     if (!board.inRoom() || state.draft.some(entry => !entry?.model)) return;
-    clearTimeout(roomTimer);
+    clearTimeout(roomTimer); roomTimer = 0;
     const key = draftRosterKey();
     if (key === roomSent) return;
-    roomBusy = true;
     roomTimer = setTimeout(async () => {
+      roomTimer = 0;
       const supers = state.draft.map((entry, i) => resolveEquippedSuper(entry, i).id), guest = state.roomView.guestTeam;
       roomSent = key;
       await roomRequest('team', { ...(guest ? { picks: state.draft.map(entry => guest.findIndex(g => g.dna === entry.dna)) } : { serials: state.draft.map(entry => entry.key) }), supers, gameNumber: state.roomView.gameNumber });
@@ -4121,7 +4121,7 @@
     }, 250);
   }
   async function showRoom(view, open) {
-    const gen = ++state.lobbyGeneration, entering = !board.inRoom();
+    const gen = ++state.lobbyGeneration, entering = !board.inRoom(), previous = state.roomView;
     state.roomView = view;
     if (entering && !view.guestTeam && signedIn()) {
       try { await Promise.all([ubuList.load(), loadTeams()]); } catch {}
@@ -4135,10 +4135,17 @@
       openSetup('mode', 'cpu', view.mode, state.cpuLevel, draft, null);
       roomKeyFromServer(key);
     } else {
-      if (side !== setupSideIndex()) swapSetupSide(side);
+      // In a room the draft belongs to a player, even if they move to another bench.
+      const moved = side !== setupSideIndex();
+      if (moved) {
+        resetEditor();
+        state.setupSide = side;
+        state.setupDrafts = [null, null];
+        state.setupBench.reverse(); state.setupFillers.reverse(); state.setupTeamIndex.reverse();
+      }
       for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(view.mode, rule);
       // The server's team wins unless this player has just changed theirs.
-      if (!roomBusy && key !== lastServerKey) {
+      if ((moved || (!roomBusy && !roomTimer)) && key !== lastServerKey) {
         state.draft = roomDraft(view);
         state.setupBench[side] = [];
         state.setupFillers[side].clear();
@@ -4148,34 +4155,46 @@
       board.setRoom(view, Math.max(1, state.draft.length));
       if (!sheetOpen() && open) { openSheet(); setupStep('mode'); }
     }
+    ububallLobby.updateRoom(previous, view);
     $('roster-dialog').querySelector('.rules-panel').inert = !view.canChangeRules;
     if (sheetOpen()) { board.render(); syncSetupLineup(); }
   }
   // What the server last said this player's team is; what's on the board then needs no sending.
   let lastServerKey = null;
-  function roomKeyFromServer(key) { lastServerKey = key; roomSent = draftRosterKey(); }
+  function roomKeyFromServer(key) {
+    clearTimeout(roomTimer); roomTimer = 0;
+    lastServerKey = key; roomSent = draftRosterKey();
+  }
   // Leaving a room or reaching kickoff puts the local board back.
   function closeRoomBoard() {
     if (!board.inRoom()) return;
-    clearTimeout(roomTimer); roomBusy = false; roomSent = null; lastServerKey = null;
+    clearTimeout(roomTimer); roomTimer = 0; roomBusy = false; roomSent = null; lastServerKey = null;
     if (sheetOpen()) {
       if (state.online?.state?.game && state.online.state.phase !== 'lobby' && isSetupShot()) state.handoffToMatch = true;
       closeSheet();
     }
     board.leaveRoom(); state.roomView = null;
+    $('invite-sheet').close(); ububallLobby.notice('');
+    $('room-ready').hidden = true;
+    $('room-rules').setAttribute('aria-expanded', 'false');
+    $('roster-dialog').removeAttribute('data-host');
     const sheet = $('roster-dialog');
     sheet.removeAttribute('data-room'); sheet.querySelector('.rules-panel').inert = false;
     $('room-invite').hidden = true;
   }
+  $('room-ready').onclick = () => {
+    const room = state.roomView;
+    if (roomBusy || roomTimer) { ububallLobby.notice('Saving your lineup…'); return; }
+    void roomRequest('room-ready', { ready: !room.ready[room.seat] });
+  };
+  $('room-rules').onclick = () => {
+    const button = $('room-rules');
+    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+    board.renderRules();
+  };
   $('room-invite').onclick = async () => {
-    if (inDiscord) { try { await state.online.invite(); } catch (error) { $('rules-status').textContent = error.message; } return; }
-    const button = $('room-invite'), link = state.online.inviteLink(), native = window.ubuPlatform?.isNative;
-    if (native ? window.ubuPlatform.canShare() : navigator.share && matchMedia('(pointer: coarse)').matches) {
-      await (native ? window.ubuPlatform.shareUrl : navigator.share.bind(navigator))({ title: 'Ububall', text: 'Play in my Ububall room', url: link }).catch(() => {});
-      return;
-    }
-    try { await navigator.clipboard.writeText(link); button.textContent = 'Copied!'; setTimeout(() => { button.textContent = 'Copy invite'; }, 1500); }
-    catch { void gameUi.confirm({ title: 'Invite link', message: 'Copy this link to invite players.', confirmLabel: 'Done', input: { value: link, maxLength: link.length, readOnly: true } }); }
+    if (inDiscord) { try { await state.online.invite(); } catch (error) { ububallLobby.notice(error.message); } return; }
+    ububallLobby.invite(state.online.inviteLink());
   };
   // Teammates' arrows, kept by body and eased toward each update, so a 20-a-second relay draws smoothly.
   let mateTargets = [], mateFrame = 0;
@@ -4303,16 +4322,7 @@
     if (entering || teamChanged) matchActiveTeam();
     if (!view.guestTeam) void loadCollection();
     $('lobby-note').textContent = view.note;
-    const players = $('lobby-players'), { avatars, names, occupied, seat } = view.state;
-    players.hidden = !avatars?.some(Boolean);
-    players.replaceChildren();
-    if (!players.hidden) names.forEach((name, i) => {
-      if (!occupied[i]) return;
-      const label = node('span', { textContent: i === seat ? 'You' : name || 'Guest' });
-      const player = node('span', {}, label);
-      if (avatars[i]) player.prepend(window.ubuAvatar.image(avatars[i], label.textContent));
-      players.append(player);
-    });
+    ububallLobby.duel(view, state.draft);
     $('lobby-login').hidden = !view.guest;
     if (entering || before?.state.mode !== view.state.mode) {
       for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(view.state.mode, rule);
@@ -5521,14 +5531,21 @@
       x: (b.x - frame.x) * scale, y: (b.y - frame.y) * scale, r: b.radius * scale + 8, team: b.team
     }));
     if (kind === 'online') {
-      for (const { x, y, r } of players) {
+      const homeIce = $('online-dialog').matches('.home-ice[open]');
+      const publicGame = homeIce && $('online-dialog').dataset.preview !== 'room';
+      for (const { x, y, r, team } of players) {
+        if (publicGame && team === 1) {
+          add('circle', { cx: x, cy: y, r, class: 'preview-unknown' });
+          add('text', { x, y, 'font-size': r * 1.3, 'text-anchor': 'middle', dy: '.35em', class: 'preview-question' }).textContent = '?';
+          continue;
+        }
         const dx = 500 - x, dy = 300 - y, d = Math.hypot(dx, dy);
-        if (d > r + 42) add('line', { x1: x + dx * r / d, y1: y + dy * r / d, x2: 500, y2: 300, class: 'preview-link' });
+        if (!publicGame && d > r + 42) add('line', { x1: x + dx * r / d, y1: y + dy * r / d, x2: 500, y2: 300, class: 'preview-link' });
         add('circle', { cx: x, cy: y, r, class: 'online-ring' });
         add('circle', { cx: x + r * .707, cy: y - r * .707, r: 7, class: 'online-dot' });
       }
       add('circle', { cx: 500, cy: 300, r: 43, class: 'online-hub' });
-      add('use', { href: '#icon-world', x: 472, y: 272, width: 56, height: 56 });
+      add('use', { href: homeIce && !publicGame ? '#icon-plus' : '#icon-world', x: 472, y: 272, width: 56, height: 56 });
     } else if (kind === 'tour' && players.length) {
       const { x, y, r } = players.reduce((a, b) => a.x < b.x ? a : b);
       const dx = x < 500 ? 210 : -210, dy = y > 300 ? -80 : 80;
@@ -5541,7 +5558,8 @@
       add('use', { href: '#icon-hand-finger-down', x: -28, y: -66, width: 72, height: 72, class: 'tour-hand' }, hand);
     }
     preview.querySelector('.preview-caption').textContent = {
-      online: 'Invite friends or find a 1v1', tour: 'Drag from an ubu to aim', replays: 'Instant replay'
+      online: !$('online-dialog').matches('.home-ice[open]') ? 'Invite friends or find a 1v1'
+        : $('online-dialog').dataset.preview === 'room' ? 'Pick sides with friends' : '1v1 · Three ubus each', tour: 'Drag from an ubu to aim', replays: 'Instant replay'
     }[kind];
     preview.hidden = false;
     if (kind === 'replays') previewReplay();
@@ -5596,7 +5614,23 @@
       void showLobbyRink(prev, kind);
     }, delay);
   }
-  const menu = $('lobby-menu');
+  const menu = $('lobby-menu'), onlineDialog = $('online-dialog');
+  onlineDialog.addEventListener('homeice', () => {
+    onlineDialog.dataset.preview = 'public';
+    if (document.body.dataset.preview === 'online' && !state.cast) previewIce('online');
+    showLobby('online', 0);
+  });
+  onlineDialog.addEventListener('close', () => {
+    if (onlineDialog.classList.contains('home-ice') && state.shot === 'home') leaveLobbyPreview();
+  });
+  for (const button of [$('online-public'), $('online-private')]) {
+    const previewMode = () => {
+      onlineDialog.dataset.preview = button.id === 'online-private' ? 'room' : 'public';
+      if (document.body.dataset.preview === 'online' && !state.cast) previewIce('online');
+    };
+    button.addEventListener('pointerenter', previewMode);
+    button.addEventListener('focus', previewMode);
+  }
   for (const bar of menu.querySelectorAll('[data-lobby]')) {
     const icon = gameUi.icon(LOBBY[bar.dataset.lobby].icon);
     icon.classList.add('lobby-emblem');
@@ -5604,8 +5638,8 @@
     bar.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showLobby(bar.dataset.lobby, 220); });
     bar.addEventListener('focus', () => { if (bar.matches(':focus-visible')) showLobby(bar.dataset.lobby, 220); });
   }
-  menu.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') showLobby('quick', 450); });
-  menu.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) showLobby('quick', 450); });
+  menu.addEventListener('pointerleave', event => { if (!onlineDialog.open && event.pointerType === 'mouse') showLobby('quick', 450); });
+  menu.addEventListener('focusout', event => { if (!onlineDialog.open && !menu.contains(event.relatedTarget)) showLobby('quick', 450); });
   // New match, opened on the board's Match or Tournament side; Pulse turns its rule on.
   async function openLobbySetup(event, game, pulse) {
     leaveLobbyPreview();

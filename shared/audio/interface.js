@@ -50,6 +50,10 @@ function playInterface(cue) {
     case 'tab': ping(610, 830, .09); break;
     case 'select': ping(325, 740, .14); break;
     case 'replay': ping(750, 500, .07, 0, .04); break;
+    case 'join': melody([392, 523], .065); break;
+    case 'ready': melody([659, 880], .065); break;
+    case 'challenge': melody([523, 440, 659], .11); break;
+    case 'matched': melody([392, 587, 784], .09); break;
     case 'advance': melody([523, 784], .13); break;
     case 'upset': melody([494, 740, 988], .085); break;
     case 'out': melody([440, 370, 294], .14); break;

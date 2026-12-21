@@ -356,6 +356,7 @@ export class UbuballMatch extends DurableObject {
           }
           this.room.selectTeam(owner, entries, data.supers);
         }
+        if (path === '/room-ready') this.room.signalReady(owner, (await request.json())?.ready);
         if (path === '/side') this.room.setSide(owner, (await request.json())?.side);
         if (path === '/start') {
           if (this.room.state.phase !== 'lobby') throw new Error('Match already started.');

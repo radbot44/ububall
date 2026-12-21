@@ -3211,7 +3211,7 @@
       async playCpu() {
         if (await fn('ownTeamReady')()) fn('openSetup')('mode');
       },
-      cpuActive() { return Boolean(state.inDiscord && fn('matchInProgress')()); },
+      cpuActive() { return Boolean(fn('matchInProgress')()); },
       resumeCpu() { fn('enterMatch')(); $('pause-menu')?.close?.(); },
       prepareOnline() {
         const sheetOpenFn = fn('sheetOpen');
@@ -4597,7 +4597,7 @@
       if (!hint) return;
       const locked = Boolean(fn('teamLocked')());
       const fixed = Boolean(fn('fixedTeam')());
-      const text = locked ? 'Your team is locked in. Choose Change team to edit it.' :
+      const text = locked ? '' :
         fixed ? (classic ? 'Guests play with these ubus.' : 'Pick a position to change its super. Sign in to build your own team.') : '';
       hint.textContent = text;
     }

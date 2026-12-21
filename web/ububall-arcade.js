@@ -34,7 +34,7 @@ const ububallArcade = (() => {
   function cue(name) {
     if (document.hidden || window.__ubuBench?.flags.noAudio) return;
     const now = performance.now();
-    if (now - last < 45 && !['win', 'out', 'advance', 'upset'].includes(name)) return;
+    if (now - last < 45 && !['win', 'out', 'advance', 'upset', 'join', 'ready', 'challenge', 'matched'].includes(name)) return;
     last = now;
     window.ubuAudio?.playInterface(name);
   }

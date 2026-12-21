@@ -130,9 +130,9 @@
           id: 'arcade-feedback',
           title: 'Arcade Interface',
           when: 'Buttons, tabs, selection, transitions, replay controls and results. Hover stays silent.',
-          visual: 'Buttons spring back, tab highlights slide, players settle into formation and a short confetti burst marks a win. Reduced motion skips these effects.',
-          variants: ['press', 'tab', 'select', 'transition', 'replay', 'advance', 'upset', 'out', 'win'].map((id, i) => ({
-            id, label: ['Press', 'Change tab', 'Select', 'Transition', 'Replay', 'Advance', 'Upset', 'Eliminated', 'Match win'][i]
+          visual: 'Buttons spring back, tab highlights slide, players settle into formation and a short confetti burst marks a win. Online, the search pulses and room notices slide in. Reduced motion skips these effects.',
+          variants: ['press', 'tab', 'select', 'transition', 'replay', 'advance', 'upset', 'out', 'win', 'join', 'ready', 'challenge', 'matched'].map((id, i) => ({
+            id, label: ['Press', 'Change tab', 'Select', 'Transition', 'Replay', 'Advance', 'Upset', 'Eliminated', 'Match win', 'Room arrival', 'Ready', 'Challenge', 'Match found'][i]
           })),
           duration: 1.5,
           soundLabel: 'Play cue',

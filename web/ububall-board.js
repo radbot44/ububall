@@ -197,18 +197,14 @@
     const sprite = entry => entry?.model ? hooks.sprite(entry.model) : node('span', { className: 'board-art-empty' });
     // A room's row for someone else: a teammate's ubu shows, and an opponent's is a silhouette until kickoff.
     function roomRow({ kind, i }) {
-      const { seat, n } = owners[i], name = room.names[seat] || 'Guest';
+      const { seat, n } = owners[i];
       const entry = kind === 'mate' ? hooks.mateEntry(room.rosters[seat]?.[n]) : null;
       const title = entry?.model?.parts.fullName ?? '', power = entry?.model ? hooks.superOf(entry, n) : null;
       const row = node('div', { className: 'board-row' }, sprite(entry),
         node('div', { className: 'board-cycle' }, node('strong', { textContent: title }),
-          ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : []),
-          node('span', { className: 'board-who', textContent: name })));
+          ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : [])));
       row.dataset.kind = kind;
       row.toggleAttribute('data-absent', !room.connected[seat]);
-      if (n === 0 && room.avatars?.[seat]) row.querySelector('.board-who').prepend(window.ubuAvatar.image(room.avatars[seat], name));
-      // The host can remove a player, from their first row.
-      if (room.hostSeat === room.seat && n === 0) row.append(Object.assign(node('button', { type: 'button', className: 'board-remove', onclick: () => hooks.roomRemove(seat, name) }, gameUi.icon('x')), { ariaLabel: `Remove ${name} from this room` }));
       return row;
     }
     function slotRow({ kind, i }, n) {
@@ -225,11 +221,7 @@
         if (power) label.append(node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName })));
         row.append(label);
       }
-      if (room || control(side) === 'Mixed') {
-        const owner = node('span', { className: 'board-who', textContent: who });
-        if (place === 0 && room?.avatars?.[room.seat]) owner.prepend(window.ubuAvatar.image(room.avatars[room.seat], who));
-        row.append(owner);
-      }
+      if (!room && control(side) === 'Mixed') row.append(node('span', { className: 'board-who', textContent: who }));
       if (!compact) row.append(gameUi.icon('chevron-down'));
       wireToken(row, i);
       return row;
@@ -259,16 +251,13 @@
     }
     function roomMembers(side) {
       const seats = room.sides.flatMap((s, seat) => s === side ? [seat] : []);
-      const b = button(node('span', { textContent: seats.map(seat => seat === room.seat ? 'You' : room.names[seat] || 'Guest').join(', ') }), null, 'board-members');
-      for (const seat of seats.slice(0, 2).reverse()) {
-        if (room.avatars?.[seat]) b.prepend(window.ubuAvatar.image(room.avatars[seat], room.names[seat]));
-      }
+      const count = lineup(side).length;
+      const summary = seats.length + (seats.length === 1 ? ' player' : ' players') + ' · ' + count + (count === 1 ? ' ubu' : ' ubus');
+      const b = button(node('span', { textContent: summary }), null, 'board-members');
       b.append(gameUi.icon('chevron-down'));
       return dropdown(b, () => [heading(teamNames[side]), ...seats.map(seat => {
-        const name = room.names[seat] || 'Guest';
-        const label = node('div', { className: 'board-member' }, node('span', { textContent: name }),
-          node('small', { textContent: !room.connected[seat] ? 'Offline' : seat === room.hostSeat ? 'Host' : seat === room.seat ? 'You' : '' }));
-        if (room.avatars?.[seat]) label.prepend(window.ubuAvatar.image(room.avatars[seat], name));
+        const name = ububallLobby.label(room, seat);
+        const label = node('div', { className: 'board-member' }, ububallLobby.player(room, seat, room.counts[seat]));
         if (seat !== room.seat && room.hostSeat === room.seat) {
           const remove = item(gameUi.icon('x'), () => hooks.roomRemove(seat, name));
           remove.ariaLabel = 'Remove ' + name;
@@ -277,16 +266,30 @@
         return label;
       })]);
     }
+    function benchRows(players) {
+      const rows = [];
+      for (const player of players) {
+        const { seat, n } = owners[player.i];
+        if (!n) rows.push(ububallLobby.player(room, seat, seat === room.seat ? mine : room.counts[seat]));
+        if (player.kind !== 'foe') rows.push(slotRow(player));
+        else if (!n) {
+          const hidden = node('div', { className: 'bench-hidden', ariaLabel: 'Lineup hidden until kickoff' });
+          for (let i = 0; i < room.counts[seat]; i++) hidden.append(node('span', { textContent: '?' }));
+          rows.push(hidden);
+        }
+      }
+      return rows;
+    }
     function render() {
       const sizes = counts();
       $('size-less').disabled = sizes.includes(1);
       $('size-more').disabled = sizes.includes(SLOTS);
       $('size-count').textContent = sizes.join('v');
       $('size-pick').ariaLabel = 'Match size · ' + sizes.join('v');
-      $('board-heading').textContent = room ? sizes.includes(0) ? 'Invite room' : 'Room · ' + sizes.join('v') : 'Tournament';
+      $('board-heading').textContent = room ? 'Team room' : 'Tournament';
       $('board-cols').replaceChildren(...teamNames.map((name, side) => {
         const title = node('strong', { textContent: name });
-        const head = node('div', { className: 'board-head' }, title, room ? node('small', { textContent: sizes[side] }) : sideControl(side));
+        const head = node('div', { className: 'board-head' }, title, room ? node('small', { textContent: side === room.sides[room.seat] ? 'Your side' : '' }) : sideControl(side));
         const col = node('div', { className: 'board-col' }, head);
         col.dataset.side = String(side);
         const players = lineup(side);
@@ -294,7 +297,7 @@
         const picker = human ? hooks.teamPicker(side) : null;
         if (picker) col.append(picker);
         if (players.some(s => s.kind === 'cpu')) col.append(cpuPicker(side));
-        const rows = node('div', { className: 'board-rows' }, ...players.map(slotRow));
+        const rows = node('div', { className: 'board-rows' }, ...(room ? benchRows(players) : players.map(slotRow)));
         rows.classList.toggle('many', players.length > 4);
         if (!room && !human) {
           const edit = node('button', { type: 'button', className: 'board-edit cpu-edit' }, gameUi.icon('edit'), 'Edit lineup');
@@ -302,7 +305,7 @@
         }
         col.append(rows);
         if (room) {
-          if (players.length) col.append(roomMembers(side));
+          if (players.length) head.after(roomMembers(side));
           else col.append(button('Invite friend', () => $('room-invite').click(), 'board-add board-invite'));
           const on = side === room.sides[room.seat];
           if (!on && room.sides.filter(s => s === side).length < SLOTS) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => hooks.roomSide(side) }, gameUi.icon('arrows-shuffle'), 'Switch sides'));
@@ -324,7 +327,16 @@
       $('rink-label').textContent = choice.size === current ? 'Rink' : 'Auto rink';
       $('rink-value').textContent = Rules.RINK_SIZES[current].name;
       $('goal-value').textContent = goals() + (choice.target == null ? ' · Auto' : '');
-      $('board-summary').textContent = room ? room.canChangeRules ? 'You’re hosting' : 'Host sets the rules'
+      if (room) {
+        const rules = $('room-rules'), expanded = rules.getAttribute('aria-expanded') === 'true';
+        $('room-home').textContent = 'Saffron · ' + counts()[0];
+        $('room-away').textContent = 'Amethyst · ' + counts()[1];
+        const mode = room.mode.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join(' + ');
+        rules.textContent = expanded ? 'Done' : [mode, Rules.RINK_SIZES[current].name + ' rink', 'First to ' + goals()].join(' · ');
+        rules.disabled = !room.canChangeRules;
+        if (!rules.disabled && !expanded) rules.append(node('span', { className: 'room-edit', textContent: 'Rules' }), gameUi.icon('edit'));
+      }
+      $('board-summary').textContent = room ? room.hostSeat === room.seat ? room.sides.length + (room.sides.length === 1 ? ' player' : ' players') + ' · You host' : 'Host · ' + ububallLobby.label(room, room.hostSeat)
         : matchup(0) + ' vs ' + matchup(1) + (custom ? ' · Custom' : ' · First to ' + goals());
     }
     function updateChoice(key, value) {
@@ -344,7 +356,7 @@
       counts, humans, lineup, assign, wireToken, rules, render, renderRules, rinkSize, goals,
       inRoom: () => Boolean(room),
       // Who a room's row belongs to, with their ubu when this player may see it.
-      rowOwner: i => owners[i] ? { name: room.names[owners[i].seat] || 'Guest', entry: owners[i].kind === 'mate' ? hooks.mateEntry(room.rosters[owners[i].seat]?.[owners[i].n]) : null } : null,
+      rowOwner: i => owners[i] ? { name: ububallLobby.label(room, owners[i].seat), entry: owners[i].kind === 'mate' ? hooks.mateEntry(room.rosters[owners[i].seat]?.[owners[i].n]) : null } : null,
       // Shows a room's seats, with this player bringing count ubus. The local board comes back on leaving.
       setRoom(view, count) {
         if (!room) { saved = { slots, friend, size: choice.size, target: choice.target }; friend = null; }
