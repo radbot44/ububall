@@ -691,7 +691,7 @@
       const dlg = library();
       act.archive().close();
       dlg.classList.add('show-detail');
-      for (const li of $('replays-list').children) li.classList.toggle('chosen', Number(li.dataset.id) === e.id);
+      for (const li of $('replays-list').children) li.setAttribute('aria-current', String(Number(li.dataset.id) === e.id));
       detail().classList.add('loading');
       $('library-content').textContent = 'Reading replay…';
       try {
@@ -768,7 +768,8 @@
       } else photo.replaceChildren(gameUi.icon(e.clip ? 'movie' : 'player-play'));
     }
     function replayItem(e) {
-      const item = element('li', e.id === selected ? 'chosen' : '');
+      const item = element('li', '');
+      item.setAttribute('aria-current', String(e.id === selected));
       item.dataset.id = e.id;
       const open = element('button', 'replay-watch');
       open.type = 'button';
@@ -864,7 +865,7 @@
       gameUi.dropdown(filter, $('library-options'), { align: 'end', prepare: filterMenu });
       $('library-back').prepend(gameUi.icon('chevron-left'));
       $('library-back').onclick = () => {
-        const row = $('replays-list').querySelector('.chosen .replay-watch');
+        const row = $('replays-list').querySelector('[aria-current=true] .replay-watch');
         clearPreview();
         row?.focus({ preventScroll: true });
       };

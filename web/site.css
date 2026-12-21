@@ -178,22 +178,8 @@ a { color: inherit; text-decoration: none; }
 .site-header :is(.site-nav a, button):active { translate: 0 .125rem; }
 .site-header-actions :is(#login, #identity):active { transform: none; box-shadow: none; }
 .site-header :is(.site-nav a, button):active::before { box-shadow: var(--bevel-pressed); }
-/* Ubu Mint calls from the nav: a light sweeps round its tab's outline, faster while a Bonus Pack waits. */
-@property --mint-sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-.site-nav a[href="/mint"]:not([aria-current="page"]) span::before {
-  content: ''; position: absolute; inset: 0; padding: .125rem; border-radius: .4375rem; pointer-events: none;
-  transform: skewX(-11deg);
-  background: conic-gradient(from var(--mint-sweep), transparent 0 55%, color-mix(in srgb, var(--primary) 35%, transparent) 72%, var(--primary) 86%, #fff 89%, transparent 93%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: mint-sweep 3.2s linear infinite;
-}
+/* Bonus Pack availability follows the same state as the accessible description. */
 .site-nav a[href="/mint"].has-notice:not([aria-current="page"]) { color: var(--text); }
-.site-nav a[href="/mint"].has-notice:not([aria-current="page"]) span::before { animation-duration: 1.4s; }
-@keyframes mint-sweep { to { --mint-sweep: 360deg; } }
-@media (prefers-reduced-motion: reduce) {
-  .site-nav a[href="/mint"]:not([aria-current="page"]) span::before { animation: none; background: color-mix(in srgb, var(--primary) 55%, transparent); }
-}
 .more-menu {
   position: fixed; inset: auto; margin: 0;
   min-width: 11.25rem; padding: .375rem; border: .0625rem solid var(--border); border-radius: .875rem;
@@ -253,7 +239,7 @@ a { color: inherit; text-decoration: none; }
   }
   .site-nav :is(a, button) { flex-direction: column; gap: .1875rem; min-height: 3.375rem; padding: .375rem .125rem; font-size: .6875rem; }
   .site-header .site-nav :is(a, button)::before { content: none; }
-  .site-nav a[href="/mint"]:not([aria-current="page"]) span::before { transform: none; }
+  .site-nav a[href="/mint"].has-notice::after { right: calc(50% - 1.25rem); }
   .site-nav svg { width: 1.5rem; height: 1.5rem; }
   .site-nav :is(a[aria-current="page"], .active) { color: var(--primary); }
   .site-nav :is(a[aria-current="page"], .active) svg { filter: drop-shadow(0 0 .5rem color-mix(in srgb, var(--primary) 60%, transparent)); }
@@ -345,24 +331,17 @@ a { color: inherit; text-decoration: none; }
 
 button, .button, .quiet, .primary {
   display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem;
-  padding: .5625rem 1rem .8125rem; border: 0; border-radius: .75rem; background: var(--elevated);
+  padding: .6875rem 1rem; border: 0; border-radius: .5rem; background: var(--elevated);
   color: var(--text); font-size: .90625rem; line-height: 1.2;
   cursor: pointer; touch-action: manipulation; transition: background .15s ease, transform .08s ease, box-shadow .08s ease;
 }
 button:hover, .button:hover, .quiet:hover { background: var(--hover); }
-/* Everything a player presses is raised and sinks onto its lip when pressed: buttons, pills and
-   tiles. Menu items and plain icon actions stay flat. */
-:is(button:not([class]), .button, .quiet, .primary, .game-dialog-danger, .stadium-tool-btn, .stadium-super-btn,
-  .super-choice, .formation-super, .setting, .game-select, .ubu-direction, .ubu-filters-toggle, .ubu-chip, .voice-play-btn,
-  .ubu-tile-main, .mode-option) { box-shadow: var(--bevel); }
-.viewer-tabs [aria-selected="true"] { box-shadow: var(--bevel); }
-:is(button:not([class]), .button, .quiet, .primary, .stadium-tool-btn, .stadium-super-btn,
-  .super-choice, .formation-super, .setting, .game-select, .ubu-direction, .ubu-filters-toggle, .ubu-chip, .voice-play-btn,
-  .ubu-tile-main, .mode-option):active:not(:disabled) { transform: translateY(.125rem); box-shadow: var(--bevel-pressed); }
-/* Tiles and inner panels that hold controls are raised but do not press. */
-.home-ubu, .formation-slot, .lobby-panel, .roster-signin, .replays-list li, .viewer-stat-group, .viewer-voice { box-shadow: var(--bevel); }
+/* Reserve the physical press for primary actions. Secondary controls use a fill change. */
+:is(.primary,.game-dialog-danger) { box-shadow: var(--bevel); }
+:is(.primary,.game-dialog-danger):active:not(:disabled) { transform: translateY(.125rem); box-shadow: var(--bevel-pressed); }
+:where(button,.button,.quiet):active:not(:disabled) { filter: brightness(.88); }
 button:disabled { opacity: .4; cursor: default; }
-.primary { background: linear-gradient(color-mix(in srgb, var(--primary), white 14%), var(--primary)); color: #2B1608; }
+.primary { padding-block: .5625rem .8125rem; border-radius: .75rem; background: linear-gradient(color-mix(in srgb, var(--primary), white 14%), var(--primary)); color: #2B1608; }
 .primary:hover { background: linear-gradient(color-mix(in srgb, var(--primary), white 24%), color-mix(in srgb, var(--primary), white 8%)); }
 :focus-visible, .button:focus-within { outline: .125rem solid var(--text); outline-offset: .125rem; }
 .icon-button { width: 2.5rem; height: 2.5rem; flex: none; padding: .5rem; border-radius: .625rem; color: var(--muted); }
@@ -1347,10 +1326,11 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .ubu-chip-group { display: flex; flex-wrap: wrap; gap: .375rem; }
 .ubu-chip {
   display: inline-flex; align-items: center; gap: .25rem; min-height: 1.875rem; padding: .1875rem .625rem; border: .0625rem solid var(--border);
-  border-radius: 62.4375rem; background: var(--card); color: var(--text); font: .75rem var(--font-body);
+  border-radius: .375rem; background: var(--card); color: var(--text); font: .75rem var(--font-body);
 }
 .ubu-chip img { width: 1.25rem; height: 1.25rem; }
 .ubu-chip[aria-pressed="true"] { border-color: currentColor; background: color-mix(in srgb, var(--card), currentColor 16%); }
+@media (pointer: coarse) { .ubu-chip { min-height: 2.75rem; } }
 .ubu-chip[data-grade] { font-family: var(--font-display); font-weight: 700; font-size: .8125rem; }
 .ubu-chip[aria-pressed="false"]:not([data-grade]) { color: var(--muted); }
 .ubu-clear { margin-left: auto; color: var(--muted); }

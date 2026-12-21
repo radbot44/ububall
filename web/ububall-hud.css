@@ -97,7 +97,6 @@ body[data-shot="match"][data-hud] {
   }
   & #hud-own .portrait-pill.selected {
     background: color-mix(in srgb,var(--ring-color) 14%,#181b21);
-    box-shadow: inset 0 -.1875rem var(--ring-color);
   }
   & .portrait-pill .portrait-pill-ring { width: var(--face-size); height: var(--face-size); }
   & .portrait-pill.selected .portrait-pill-ring { box-shadow: 0 0 0 .09375rem white; }
@@ -147,8 +146,7 @@ body[data-shot="match"][data-hud] {
     & .home-column { --side: var(--team-home); }
     & .away-column { --side: var(--team-away); }
     & .column-heading { font-weight: 830; text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
-    & .team-card { border-width: 1px; border-left: .22rem solid var(--side); padding: .625rem .625rem .5rem; }
-    & .team-card.selected { border-color: var(--side); background: color-mix(in srgb, var(--side) 10%, var(--card)); }
+    & .team-card { padding: .625rem .625rem .5rem .75rem; }
     & .card-header { gap: .375rem; }
     & .card-header .ball-thumb { width: 2.375rem; height: 2.375rem; }
     & .card-guard { width: 1.375rem; min-height: 1.875rem; padding: 0; }
@@ -161,8 +159,7 @@ body[data-shot="match"][data-hud] {
     & .bench-info { display: grid; place-items: center; border: 0; padding: 0; width: 1.375rem; height: 1.5rem; min-height: 0; background: none; box-shadow: none; color: var(--muted); flex: none; }
     & .bench-info svg { width: 1rem; height: 1rem; }
     & .team:has(> :nth-child(5)) {
-      gap: .375rem;
-      & .team-card { padding: .25rem .5rem; }
+      & .team-card { padding: .25rem .5rem .25rem .75rem; }
       & .super-panel { border: 0; padding: 0; margin-top: .125rem; gap: .125rem; }
       & .super-meter-track { height: .1875rem; }
       & .card-header .ball-thumb { width: 2rem; height: 2rem; }

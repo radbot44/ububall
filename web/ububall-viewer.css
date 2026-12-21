@@ -98,14 +98,11 @@ body[data-shot="replay"]:not([data-live-watch]) {
 :is(#film-list,#viewer-nearby) .film-row {
   --side: var(--muted);
   display: grid; grid-template-columns: 2rem 2rem minmax(0,1fr) auto;
-  gap: .5rem; align-items: center; border: 0; border-left: 4px solid var(--side); border-radius: .625rem;
-  background: #252933; margin-bottom: .325rem; box-shadow: none; min-height: 3.625rem; padding: .5rem .625rem;
+  gap: .5rem; align-items: center; min-height: 3.625rem; padding: .5rem .625rem .5rem .75rem;
   width: 100%; font-size: .875rem; color: var(--text); text-align: left;
 }
 :is(#film-list,#viewer-nearby) .film-row[data-team="0"] { --side: var(--team-home); }
 :is(#film-list,#viewer-nearby) .film-row[data-team="1"] { --side: #ce83ea; }
-:is(#film-list,#viewer-nearby) .film-row:is(:hover,[aria-pressed=true]) { background: #373d49; }
-#film-list .film-row[aria-pressed=true] { background: color-mix(in srgb,var(--side) 13%,#252933); box-shadow: inset 0 0 0 1px var(--side); }
 .film-row .film-face { width: 100%; }
 .film-row small { font-weight: 800; color: var(--side); }
 .film-row span { display: block; color: var(--muted); font-size: .766rem; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
