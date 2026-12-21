@@ -143,28 +143,43 @@ def _ensure_decompressed(shard_dir: Path, filename: str) -> Path:
     return raw_path
 
 
-def load_shards(shard_dir: Path, fmt_arg: int | None = None):
-    """Loads `manifest.json` or the merged `manifest_t*.json` of a task array; configures the format."""
-    task_manifests = sorted(shard_dir.glob("manifest_t*.json"))
-    single = shard_dir / "manifest.json"
-    manifest_paths = task_manifests if task_manifests else ([single] if single.is_file() else [])
-    if not manifest_paths:
-        raise FileNotFoundError(f"No manifest.json or manifest_t*.json in {shard_dir}. Generate shards with scripts/nn-generate.cjs.")
-    first = json.loads(manifest_paths[0].read_text(encoding="utf-8"))
+def load_shards(shard_dirs: Path | list[Path], fmt_arg: int | None = None):
+    """Loads `manifest.json` or `manifest_t*.json` across one or more shard directories; configures the format."""
+    raw_dirs = [shard_dirs] if isinstance(shard_dirs, Path) else list(shard_dirs)
+    dirs: list[Path] = []
+    seen_dirs: set[Path] = set()
+    for d in raw_dirs:
+        rd = d.resolve()
+        if rd not in seen_dirs:
+            seen_dirs.add(rd)
+            dirs.append(d)
+
+    dir_manifests: list[tuple[Path, Path]] = []
+    for sdir in dirs:
+        task_manifests = sorted(sdir.glob("manifest_t*.json"))
+        single = sdir / "manifest.json"
+        mpaths = task_manifests if task_manifests else ([single] if single.is_file() else [])
+        if not mpaths:
+            raise FileNotFoundError(f"No manifest.json or manifest_t*.json in {sdir}. Generate shards with scripts/nn-generate.cjs.")
+        for mp in mpaths:
+            dir_manifests.append((sdir, mp))
+
+    first_dir, first_manifest = dir_manifests[0]
+    first = json.loads(first_manifest.read_text(encoding="utf-8"))
     fmt = int(first.get("format", 0))
     if fmt_arg is not None and fmt_arg != fmt:
-        raise ValueError(f"--format {fmt_arg} does not match the UBNN v{fmt} shards in {shard_dir}.")
+        raise ValueError(f"--format {fmt_arg} does not match the UBNN v{fmt} shards in {first_dir}.")
     configure_format(fmt)
     expected = {"format": NN_FORMAT, "rowFloats": ROW_FLOATS, "inputDim": INPUT_DIM, "policyDim": POLICY_DIM}
     phys_version = first.get("physVersion")
     if type(phys_version) is not int or not 0 < phys_version <= 0xFFFFFFFF:
-        raise ValueError(f"Invalid physics version in {manifest_paths[0]}.")
+        raise ValueError(f"Invalid physics version in {first_manifest}.")
     rules_defaults = int(first.get("rulesDefaults", 6 if fmt >= 4 else (3 if fmt == 3 else 1)))
     capabilities = 0
     modes = set()
 
     entries, arrays, seen = [], [], set()
-    for mpath in manifest_paths:
+    for sdir, mpath in dir_manifests:
         meta = json.loads(mpath.read_text(encoding="utf-8"))
         if any(meta.get(key) != value for key, value in expected.items()) or meta.get("physVersion") != phys_version:
             raise ValueError(f"Incompatible UBNN shard manifest {mpath}; every task must share format, shape and physics version.")
@@ -173,22 +188,22 @@ def load_shards(shard_dir: Path, fmt_arg: int | None = None):
         modes.add(str(meta.get("mode", "unified-v4" if fmt == 4 else "mixed")))
         task_entries = meta.get("shards")
         if task_entries is None:
-            task_entries = [{"file": file.name} for file in shard_dir.glob("*.bin")]
+            task_entries = [{"file": file.name} for file in sdir.glob("*.bin")]
         for entry in sorted(task_entries, key=lambda e: e["file"]):
             for game in entry.get("games", []):
                 if game["seed"] in seen:
-                    raise ValueError(f"Duplicate match seed {game['seed']} across manifests ({mpath}); check the --task-index seed offsets.")
+                    raise ValueError(f"Duplicate match seed {game['seed']} across manifests ({mpath}); check --seed / -SeedOffset.")
                 seen.add(game["seed"])
-            fpath = _ensure_decompressed(shard_dir, entry["file"])
+            fpath = _ensure_decompressed(sdir, entry["file"])
             mm = np.memmap(fpath, dtype="<f4", mode="r")
             if mm.size % ROW_FLOATS != 0:
                 raise ValueError(f"Shard {fpath} float count {mm.size} is not divisible by {ROW_FLOATS}.")
             arrays.append(np.array(mm.reshape(-1, ROW_FLOATS), dtype=np.float32, copy=True))
             entries.append(entry)
     if not arrays:
-        raise FileNotFoundError(f"No .bin shards listed in {shard_dir}. Run scripts/nn-generate.cjs first.")
+        raise FileNotFoundError(f"No .bin shards listed in {', '.join(str(d) for d in dirs)}. Run scripts/nn-generate.cjs first.")
     mode = modes.pop() if len(modes) == 1 else "mixed"
-    meta = {"format": fmt, "rulesDefaults": rules_defaults, "capabilitiesMask": capabilities, "manifests": len(manifest_paths)}
+    meta = {"format": fmt, "rulesDefaults": rules_defaults, "capabilitiesMask": capabilities, "manifests": len(dir_manifests), "dirs": len(dirs)}
     return arrays, phys_version, mode, entries, meta
 
 
@@ -514,7 +529,16 @@ def train_pytorch(
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs), eta_min=lr * 0.05)
 
-    vram_resident = device.type == "cuda" and train_data.nbytes <= 16 * (1024 ** 3)
+    dataset_bytes = train_data.nbytes + val_data.nbytes
+    if device.type == "cuda":
+        try:
+            free_vram, _ = torch.cuda.mem_get_info(device)
+            vram_cap = min(16 * (1024 ** 3), int(free_vram * 0.72))
+        except Exception:
+            vram_cap = 14 * (1024 ** 3)
+        vram_resident = dataset_bytes <= vram_cap
+    else:
+        vram_resident = False
     target_dev = device if vram_resident else torch.device("cpu")
 
     tr_val_np, tr_vmask_np = build_soft_value_targets(train_data[:, NEXT_GOAL], train_data[:, TURNS_TO_GOAL], gamma)
@@ -1488,7 +1512,7 @@ def train_numpy_fallback(
 def main() -> None:
     root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description="Train Ububall Neural CPU model and export UBNN fp16 weights.")
-    parser.add_argument("--shards", type=Path, default=root / "personal" / "nn-shards", help="Directory containing .bin shards")
+    parser.add_argument("--shards", type=Path, nargs="+", default=[root / "personal" / "nn-shards"], help="One or more directories containing .bin shards")
     parser.add_argument("--out", type=Path, default=None, help="Output .bin weight path (default: web/assets/ububall-net.bin for v4/v2, ububall-net-custom.bin for v3)")
     parser.add_argument("--format", type=int, choices=[2, 3, 4], default=None, help="Expected UBNN format (default: the shard manifest's)")
     parser.add_argument("--report", type=Path, default=root / "personal" / "nn-train-report.json", help="Training metrics JSON output")
@@ -1526,16 +1550,19 @@ def main() -> None:
     else:
         gamma = 0.993 if "pulse" in shard_mode.lower() else 0.985
 
+    shard_count = len(shards)
     train_data, val_data = split_train_val(shards, val_frac=0.10, entries=entries)
+    del shards, entries
     policy_weights = None if args.policy_focus == "uniform" else tactical_policy_weights(train_data, args.policy_focus)
     total_rows = len(train_data) + len(val_data)
+    dir_note = f" across {shard_meta['dirs']} dirs" if shard_meta.get("dirs", 1) > 1 else ""
     extra_meta = (
         f", He={args.entity_hidden}, Ht={args.hidden}, heads={args.heads}, rulesDefaults={EXPORT_META['rulesDefaults']}, capabilities=0x{EXPORT_META['capabilitiesMask']:02x}"
         if NN_FORMAT == 4
         else (f", rulesDefaults={EXPORT_META['rulesDefaults']}, capabilities=0x{EXPORT_META['capabilitiesMask']:02x}" if NN_FORMAT == 3 else "")
     )
     print(
-        f"[train-nn] Loaded UBNN v{NN_FORMAT}: {total_rows:,} rows across {len(shards)} shards from {shard_meta['manifests']} manifest(s) "
+        f"[train-nn] Loaded UBNN v{NN_FORMAT}: {total_rows:,} rows across {shard_count} shards from {shard_meta['manifests']} manifest(s){dir_note} "
         f"({len(train_data):,} train, {len(val_data):,} val), mode={shard_mode}, gamma={gamma}, focus={args.policy_focus}, physVersion={phys_version}{extra_meta}"
     )
 

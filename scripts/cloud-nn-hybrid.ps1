@@ -7,12 +7,13 @@
   Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 
 .EXAMPLE
-  # 100% Local on your PC (zero Cloud / GCP setup; checkpoints every 500 matches at BelowNormal CPU priority):
-  .\scripts\cloud-nn-hybrid.ps1 -LocalOnly -RunTag "v35-gen1"
+  # 100% Local Gen-1 on your PC (zero Cloud / GCP setup; checkpoints every 500 matches at BelowNormal CPU priority):
+  .\scripts\cloud-nn-hybrid.ps1 -LocalOnly -RunTag "v35-gen1" -Preset "balanced"
 
 .EXAMPLE
-  # Optional 100% Local Gen-2 self-play pass using Gen-1 `ububall-net.bin` as the teacher:
-  .\scripts\cloud-nn-hybrid.ps1 -LocalOnly -RunTag "v35-gen2" -SeedOffset 100000 -TeacherWeights "web/assets/ububall-net.bin"
+  # Pooled Gen-1 + Gen-2 Local polish pass (freezes a backup of Gen-1 teacher, generates 10k mixed Gen-2 matches, and trains on Gen-1 + Gen-2 shards together):
+  .\scripts\cloud-nn-hybrid.ps1 -LocalOnly -RunTag "v35-gen2" -Preset "mixed" -LocalTasksUnified 20 `
+    -SeedOffset 100000 -TeacherWeights "web/assets/ububall-net.bin" -ExtraShards "personal/nn-shards/v35-gen1-uni"
 
 .EXAMPLE
   # Hybrid Cloud Batch Spot + Local PC:
@@ -53,6 +54,7 @@ param(
 
   [int]$SeedOffset = 0,
   [string]$TeacherWeights = "",
+  [string[]]$ExtraShards = @(),
   [string]$Preset = "mixed",
   [switch]$BuildImage,
   [switch]$SkipTrain,
@@ -153,6 +155,16 @@ if (-not [string]::IsNullOrWhiteSpace($TeacherWeights)) {
   $ResolvedTeacher = (Resolve-Path $CandTeacher).Path
 }
 
+$ResolvedExtraShards = @()
+foreach ($es in $ExtraShards) {
+  if ([string]::IsNullOrWhiteSpace($es)) { continue }
+  $CandDir = if ([System.IO.Path]::IsPathRooted($es)) { $es } else { Join-Path $RepoRoot $es }
+  if (-not (Test-Path $CandDir)) {
+    throw "ExtraShards directory not found: $CandDir"
+  }
+  $ResolvedExtraShards += (Resolve-Path $CandDir).Path
+}
+
 $Vcpus = 16
 $CpuMilli = 16000
 $MemoryMib = 12288
@@ -221,6 +233,22 @@ function Invoke-HybridPass {
   $LocalShardDir = Join-Path $RepoRoot "personal/nn-shards/$RunId"
   New-Item -ItemType Directory -Force -Path $LocalShardDir | Out-Null
 
+  # Freeze a snapshot of TeacherWeights for this run so mid-run test trainings or final output overwrites
+  # never mutate the teacher mid-stream and the prior generation's weights stay preserved on disk.
+  $ActiveTeacher = $ResolvedTeacher
+  if ($ResolvedTeacher) {
+    $TeacherDir = Join-Path $RepoRoot "personal/teachers"
+    New-Item -ItemType Directory -Force -Path $TeacherDir | Out-Null
+    $FrozenTeacher = Join-Path $TeacherDir "$RunId-teacher.bin"
+    if (-not (Test-Path $FrozenTeacher)) {
+      Copy-Item $ResolvedTeacher $FrozenTeacher -Force
+      Write-Host "==> Preserved frozen teacher snapshot at $FrozenTeacher" -ForegroundColor Cyan
+    } else {
+      Write-Host "==> Reusing frozen teacher snapshot at $FrozenTeacher" -ForegroundColor DarkGray
+    }
+    $ActiveTeacher = $FrozenTeacher
+  }
+
   $JobName = $null
   if ($CloudTasks -gt 0) {
     $StateFile = Join-Path $JobDir "active-$RunId.txt"
@@ -236,12 +264,12 @@ function Invoke-HybridPass {
   # Submit Cloud Batch Spot job in background (t000 .. t{CloudTasks-1}) if enabled and not already submitted
   if (-not $JobName -and $CloudTasks -gt 0) {
     $CloudTeacherPath = ""
-    if ($ResolvedTeacher) {
-      $WeightsLeaf = Split-Path $ResolvedTeacher -Leaf
-      $GcsTeacherUri = "gs://$BucketName/models/$RunId-$WeightsLeaf"
+    if ($ActiveTeacher) {
+      $WeightsLeaf = Split-Path $ActiveTeacher -Leaf
+      $GcsTeacherUri = "gs://$BucketName/models/$WeightsLeaf"
       Write-Host "==> [Cloud] Uploading Gen-2 teacher weights ($WeightsLeaf) to $GcsTeacherUri..." -ForegroundColor Cyan
-      Invoke-GcloudStream -ArgsList @("storage", "cp", $ResolvedTeacher, $GcsTeacherUri, "--project=$ProjectId")
-      $CloudTeacherPath = "/mnt/disks/shards/models/$RunId-$WeightsLeaf"
+      Invoke-GcloudStream -ArgsList @("storage", "cp", $ActiveTeacher, $GcsTeacherUri, "--project=$ProjectId")
+      $CloudTeacherPath = "/mnt/disks/shards/models/$WeightsLeaf"
     }
 
     $TemplatePath = Join-Path $RepoRoot "cloud/nn-batch/batch-job.template.json"
@@ -318,8 +346,8 @@ function Invoke-HybridPass {
           "--threads", "$LocalThreads",
           "--out", "$LocalShardDir"
         )
-        if ($ResolvedTeacher) {
-          $GenArgs += @("--teacher-weights", "$ResolvedTeacher")
+        if ($ActiveTeacher) {
+          $GenArgs += @("--teacher-weights", "$ActiveTeacher")
         }
         & node @GenArgs
         if ($LASTEXITCODE -ne 0) {
@@ -369,10 +397,12 @@ function Invoke-HybridPass {
   if (-not $SkipTrain) {
     $OutWeightsPath = Join-Path $RepoRoot $OutWeights
     $ReportPath = Join-Path $RepoRoot "personal/nn-train-$RunId.json"
-    Write-Host "==> [RTX 4090] Training $PassKey ($TotalTasks merged manifests) -> $OutWeightsPath..." -ForegroundColor Magenta
+    $AllShardDirs = @($ResolvedExtraShards + @($LocalShardDir))
+    Write-Host "==> [RTX 4090] Training $PassKey across $($AllShardDirs.Count) shard dir(s) -> $OutWeightsPath..." -ForegroundColor Magenta
     $TrainArgs = @(
       (Join-Path $RepoRoot "scripts/train-nn.py"),
-      "--shards", "$LocalShardDir",
+      "--shards"
+    ) + $AllShardDirs + @(
       "--hidden", "$HiddenDim",
       "--epochs", "$Epochs",
       "--batch-size", "$BatchSize",
