@@ -15,7 +15,8 @@ module.exports = function build(K) {
     god: 'Ububall God',
     ballistic: 'Ballistic'
   });
-  const GOD_LEVEL = Object.freeze({ candidates: 160, opponents: 4, searchTicks: 720, wobble: true, godWobble: true, godRefine: true, risk: .55, temperature: .4, counterBudget: 20, counterTop: 6, counterRounds: 2, learn: true, lookaheadTop: 4, lookaheadBreadth: 4, lookaheadTicks: 340, lookaheadBudget: 52, godBridgeDual: true, pulseDepth: 3, nn: false });
+  // `foresee` is the budget for searching the opponent's side first (see createPlanStepper).
+  const GOD_LEVEL = Object.freeze({ foresee: Object.freeze({ candidates: 80, counterBudget: 0, lookaheadTop: 0 }), candidates: 160, opponents: 4, searchTicks: 720, wobble: true, godWobble: true, godRefine: true, risk: .55, temperature: .4, counterBudget: 20, counterTop: 6, counterRounds: 2, learn: true, lookaheadTop: 4, lookaheadBreadth: 4, lookaheadTicks: 340, lookaheadBudget: 52, godBridgeDual: true, pulseDepth: 3, nn: false });
   const LEVELS = Object.freeze({
     easy: Object.freeze({ candidates: 12, opponents: 1, searchTicks: 240, wobble: false, risk: .15, temperature: 45, nn: false }),
     medium: Object.freeze({ candidates: 36, opponents: 2, searchTicks: 420, wobble: true, risk: .35, temperature: 3.0, nn: false }),

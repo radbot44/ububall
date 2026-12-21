@@ -79,6 +79,8 @@ After giving the search its own physics copy (December 21, 2026, same desktop, b
 | Insane | 639 / 843 | 369 / 416 |
 | Ububall God | 1,097 / 2,306 | 623 / 714 |
 
+With God also searching the opponent's reply first (single thread, about 20 match turns per mode), its median turn went from 997 to 1,513 ms in Standard and from 338 to 533 ms in Pulse. In 60 matches per mode it beat the previous God 53-7 in Standard and 58-2 in Pulse.
+
 A script that both plans and plays turns must load `scripts/lib/separate-search.cjs` before `ububall-cpu.js`; without it the same search runs 1.5 to 2 times slower.
 
 Phone timings still need measuring in a phone browser. Custom-game timing budgets, including 8v8, are agreed against this baseline.

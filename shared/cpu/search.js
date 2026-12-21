@@ -107,6 +107,7 @@ module.exports = function build(K) {
         (settings.lookaheadTicks !== undefined && (!Number.isInteger(settings.lookaheadTicks) || settings.lookaheadTicks < 60 || settings.lookaheadTicks > 2880)) ||
         (settings.lookaheadBudget !== undefined && (!Number.isInteger(settings.lookaheadBudget) || settings.lookaheadBudget < 0 || settings.lookaheadBudget > 400)) ||
         (settings.pulseDepth !== undefined && (!Number.isInteger(settings.pulseDepth) || settings.pulseDepth < 1 || settings.pulseDepth > 3)) ||
+        (settings.foresee != null && (!Number.isInteger(settings.foresee.candidates) || settings.foresee.candidates < 1 || settings.foresee.candidates > 1000)) ||
         (settings.godBridgeDual !== undefined && typeof settings.godBridgeDual !== 'boolean') ||
         (settings.screenTop !== undefined && (!Number.isInteger(settings.screenTop) || settings.screenTop < 1 || settings.screenTop > 1000)) ||
         (settings.wobbleTop !== undefined && (!Number.isInteger(settings.wobbleTop) || settings.wobbleTop < 0 || settings.wobbleTop > 1000)) ||
@@ -159,6 +160,32 @@ module.exports = function build(K) {
       if (config.lookaheadTop === undefined && settings.lookaheadTop && tr.skaters >= 12) {
         settings.lookaheadTop = Math.min(settings.lookaheadTop, 2);
       }
+    }
+    // God first searches the turn from the opponent's side, with a smaller budget, and plans against the move it finds.
+    if (settings.foresee && !config.foreseen) {
+      const { foresee } = settings;
+      const cap = key => Math.min(foresee[key] ?? settings[key] ?? 0, settings[key] ?? 0);
+      return (function*() {
+        const rival = yield* createPlanStepper(input, 1 - team, {
+          level: 'god', nn: false, foresee: null, seed: ((config.seed ?? 1) ^ 0x5f3759df) >>> 0,
+          candidates: cap('candidates'), counterBudget: cap('counterBudget'), lookaheadTop: cap('lookaheadTop'),
+          ...(config.history ? { history: config.history } : {}), ...(config.shouldCancel ? { shouldCancel: config.shouldCancel } : {})
+        });
+        let result;
+        try {
+          result = yield* createPlanStepper(input, team, { ...config, foreseen: rival.plans });
+        } catch (err) {
+          // Cancelled while the second search was still setting up.
+          if (err !== CANCEL_ABORT) throw err;
+          result = { plans: M.validatePlans(legacy(state, team), ownCount), cancelled: true,
+            diagnostics: { level, cancelled: true, candidates: 0, simulations: 0, ticks: 0, score: 0 } };
+        }
+        const d = result.diagnostics;
+        d.simulations += rival.diagnostics.simulations;
+        d.ticks += rival.diagnostics.ticks;
+        d.milliseconds = performance.now() - started;
+        return result;
+      })();
     }
     const avgTrait = key => {
       let sum = 0;
@@ -293,6 +320,12 @@ module.exports = function build(K) {
           else responses.push(learned);
         }
       }
+    }
+    if (config.foreseen) {
+      // First in the list: every plan is tried against it, and it decides which plans are dropped early.
+      const key = planKey(config.foreseen, 0), same = responses.findIndex(r => planKey(r, 0) === key);
+      if (same >= 0) responses.splice(same, 1);
+      responses.unshift(config.foreseen);
     }
     if (nnModel && settings.nnOpponent !== false && settings.opponents >= 3 && (level === 'ballistic' || responses.length < 5)) {
       syncSlidesFromBodies(state.bodies);
