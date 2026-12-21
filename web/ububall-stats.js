@@ -112,6 +112,7 @@
     const P = deps.P ?? act.P ?? root.ububallPhysics;
     const ububallMatch = deps.ububallMatch ?? act.ububallMatch ?? root.ububallMatch;
     const ububallReplay = deps.ububallReplay ?? act.ububallReplay ?? root.ububallReplay;
+    const rawUbuRender = deps.ubuRender ?? act.ubuRender ?? root.ubuRender;
     const gameUi = deps.gameUi ?? act.gameUi ?? root.gameUi;
     const pbGlobal = root.ububallPlayback ?? (typeof require === 'function' ? (() => { try { return require('./ububall-playback.js'); } catch { return null; } })() : null);
     const onlineOrder = deps.onlineOrder ?? act.onlineOrder ?? pbGlobal?.onlineOrder;
