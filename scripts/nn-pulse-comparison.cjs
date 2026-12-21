@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const { parseArgs } = require('node:util');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { spawnSync } = require('node:child_process');
+require('./lib/separate-search.cjs');
 const C = require('../shared/ububall-cpu.js');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');

@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+require('./lib/separate-search.cjs');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const Rules = require('../shared/ububall-rules.js');

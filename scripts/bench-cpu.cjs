@@ -5,6 +5,7 @@
 const { readFileSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
 const { performance } = require('node:perf_hooks');
+require('./lib/separate-search.cjs');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const C = require('../shared/ububall-cpu.js');

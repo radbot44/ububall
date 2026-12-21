@@ -69,6 +69,18 @@ Baseline before custom games (December 1, 2026, physics v31, Node 22.22, Intel i
 | Ububall God | 1,841 / 2,182 | 1,102 / 1,476 |
 | Ballistic | 2,090 / 2,764 | 1,646 / 1,939 |
 
+After giving the search its own physics copy (December 21, 2026, same desktop, both modes run at once):
+
+| Level | Standard median / p90 ms | Pulse median / p90 ms |
+| --- | --- | --- |
+| Easy | 21 / 43 | 17 / 64 |
+| Medium | 149 / 218 | 64 / 118 |
+| Hard | 286 / 375 | 104 / 129 |
+| Insane | 639 / 843 | 369 / 416 |
+| Ububall God | 1,097 / 2,306 | 623 / 714 |
+
+A script that both plans and plays turns must load `scripts/lib/separate-search.cjs` before `ububall-cpu.js`; without it the same search runs 1.5 to 2 times slower.
+
 Phone timings still need measuring in a phone browser. Custom-game timing budgets, including 8v8, are agreed against this baseline.
 
 ## Study policy moves from the same position

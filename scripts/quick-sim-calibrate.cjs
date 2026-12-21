@@ -11,6 +11,7 @@
 // Offline only: not part of npm test.
 const os = require('node:os');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+require('./lib/separate-search.cjs');
 const Sim = require('../shared/ububall-sim.js');
 const T = require('../shared/ububall-tournament.js');
 const Rules = require('../shared/ububall-rules.js');

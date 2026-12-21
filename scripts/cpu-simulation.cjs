@@ -1,6 +1,7 @@
 'use strict';
 const os = require('node:os');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+require('./lib/separate-search.cjs');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const Rules = require('../shared/ububall-rules.js');

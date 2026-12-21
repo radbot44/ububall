@@ -2,6 +2,7 @@
 // Fits CPU position weights to self-play: which settled positions lead to the next goal, and how soon.
 const os = require('node:os');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+require('./lib/separate-search.cjs');
 const P = require('../shared/ububall-physics.js');
 const M = require('../shared/ububall-match.js');
 const C = require('../shared/ububall-cpu.js');
