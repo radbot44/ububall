@@ -1983,6 +1983,10 @@ body.online-match .bug-team { text-transform: none; letter-spacing: .01em; }
   transform: translate(-50%, -110%); opacity: 0; pointer-events: none; transition: transform .25s ease, opacity .25s ease;
 }
 .bug-tab.show { transform: translate(-50%, 0); opacity: 1; }
+/* A row under the score on phones (logo, turn status, other skaters) steps aside while a tab covers it.
+   A tab wider than a narrow scoreboard wraps instead of spilling past it. */
+.scoreboard:has(.bug-tab.show) .under-tab { visibility: hidden; }
+.bug-tab { width: max-content; max-width: 100%; box-sizing: border-box; white-space: normal; text-align: center; text-wrap: balance; }
 .bug-tab[data-tone="home"] { --tab: var(--team-home); --tab-ink: #1d1600; }
 .bug-tab[data-tone="away"] { --tab: var(--team-away); --tab-ink: #fff; }
 @media (prefers-reduced-motion: reduce) { .bug-tab { transition: opacity .2s; transform: translate(-50%, 0); } }

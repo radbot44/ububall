@@ -2882,8 +2882,8 @@
         state.phase = outcome.ended ? 'over' : 'goal';
         const segment = state.playSegments?.at(-1);
         if (segment) segment.goal = { scorer: call.scorer, assist: call.assist };
+        $('field-banner')?.classList?.remove?.('show');
         fn('celebrate')(goal, ububallMatch.ballOf(viewBodies), call.label, call.own ? null : viewBodies[call.scorer] || null, viewBodies[call.assist]);
-        if (call.assist !== null) fn('popup')(viewBodies[call.assist], 'Assist');
         const scorer = viewBodies[call.scorer] || viewBodies[goal === 0 ? 0 : L.counts[0]];
         const perfNow = getPerf()?.now?.() ?? 0;
         state.goalReplayAt = perfNow + ububallMatch.GOAL_REPLAY_DELAY + 800;
@@ -3055,9 +3055,9 @@
           const scorerBody = replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null;
           const segment = state.playSegments?.at(-1);
           if (segment) segment.goal = { scorer: scorerBody ? replay.scorer : null, assist: replay.assist };
+          $('field-banner')?.classList?.remove?.('show');
           fn('celebrate')(viewGoal, ububallMatch.ballOf(viewBodies), replay.label || 'GOAL', scorerBody, viewBodies[toViewIdx(replay.assist)]);
           if (fn('ballOnFire')()) fn('lightNet')(viewGoal);
-          if (toViewIdx(replay.assist) !== null) fn('popup')(viewBodies[toViewIdx(replay.assist)], 'Assist');
           const viewScorerIndex = toViewIdx(replay.scorer);
           const scorer = viewScorerIndex !== null ? viewBodies[viewScorerIndex] : viewBodies[viewGoal === 0 ? 0 : L.counts[0]];
           state.scoringPlayer = scorer;

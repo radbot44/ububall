@@ -175,11 +175,22 @@
     const cell = next.team === null ? null : boardBox(boardEl.querySelector(next.team ? '.bug-away' : '.bug-home'), boardEl);
     const x = cell ? cell.left + cell.width / 2 : boardWidth / 2;
     tab.style.left = Math.max(width / 2, Math.min(boardWidth - width / 2, x)) + 'px';
+    // The tab hangs from the score cells. Where the logo, turn status or other skaters sit in a
+    // row under the score (phones), the tab covers that row while it shows instead of dropping
+    // onto the rink or the dock below.
     const scoreBottom = boardBox(boardEl.querySelector('.bug-home'), boardEl).bottom;
-    const statusBottom = boardBox(boardEl.querySelector('.bug-status'), boardEl).bottom;
-    tab.style.top = Math.max(scoreBottom, statusBottom) + 'px';
+    tab.style.top = scoreBottom + 'px';
+    const tabBottom = scoreBottom + tab.offsetHeight;
+    for (const row of boardEl.querySelectorAll('.bug-left, .bug-status, #hud-others')) {
+      const box = boardBox(row, boardEl);
+      row.classList.toggle('under-tab', box.height > 0 && box.top < tabBottom && box.bottom > scoreBottom);
+    }
     tab.classList.add('show');
-    bugTabTimer = setTimeout(() => { tab.classList.remove('show'); bugTabTimer = setTimeout(nextBugTab, 300); }, 2600);
+    bugTabTimer = setTimeout(() => {
+      tab.classList.remove('show');
+      for (const row of boardEl.querySelectorAll('.under-tab')) row.classList.remove('under-tab');
+      bugTabTimer = setTimeout(nextBugTab, 300);
+    }, 2600);
   }
   // Whether a saved setting has this value (false when storage is unavailable).
   const storedIs = (key, value) => { try { return localStorage.getItem(key) === value; } catch { return false; } };

@@ -3238,11 +3238,9 @@
       scoringPlayer = scorerIdx >= 0 ? view.bodies[scorerIdx] : null;
       const label = forcedGoalLabel || (ownGoal ? 'OWN GOAL' : burning ? 'FIREBALL!' : 'GOAL');
       const assistIdx = !ownGoal && scorerIdx >= 0 ? play.assist[goalTeam] : null;
-      if (assistIdx != null && assistIdx !== scorerIdx && view.bodies[assistIdx]) {
-        presenter.popup(view.bodies[assistIdx], 'Assist');
-      }
+      const assist = assistIdx != null && assistIdx !== scorerIdx ? view.bodies[assistIdx] || null : null;
 
-      presenter.celebrate(goalTeam, ball, label, label === 'OWN GOAL' || label.endsWith('WINS!') ? null : scoringPlayer, view.bodies[assistIdx]);
+      presenter.celebrate(goalTeam, ball, label, label === 'OWN GOAL' || label.endsWith('WINS!') ? null : scoringPlayer, assist);
       const tabCall = label.replace(/!$/, '').toLowerCase();
       bugTab(scoringPlayer && !label.endsWith('WINS!') ? `${tabCall} · ${scoringPlayer.name}` : tabCall, { team: goalTeam, colour: true });
       if (scoringPlayer?.voice) presenter.loopFanfare(scoringPlayer.voice);

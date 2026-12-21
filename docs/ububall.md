@@ -378,6 +378,8 @@ A goal is announced with the first matching call in place of "GOAL":
 7. "REBOUND!": within 1 s (240 ticks) of a save by the conceding team.
 8. "ACE!": scored on the first turn of a round.
 
+The call appears over centre ice with the scorer's face and name, and the assist on its own line beneath. A goal clears the "Launch!" announcement if it is still showing.
+
 ### Assists
 
 The assist goes to the teammate who passed to the scorer, provided no significant opponent interception came between that pass and the scoring shot. Light poke-check grazes (impulse < 35) do not break the pass, and the scorer may touch the ball several times. The assist carries across turns. Own goals have no assist.
@@ -434,7 +436,7 @@ Smiles activate the lower two mouth corners and frowns the upper two. Each uses 
 
 During a blink, a line replaces each iris and pupil. Blink lines and spirals use each pupil's own material. The O and peanut mouths keep the ubu's mouth material, straight or curved corner cuts, lip notch and horizontal opening. Both peanut lobes squash and stretch in sync around a centered waist. The opening scales with the full mouth width. Only a stronger stage interrupts a reaction. Hit-stop freezes the expression, and reduced motion disables it. The face has no effect on daze, stun or play. Preview each stage at `/effects?impact=peanut`.
 
-**Callouts:** "Save!" or "Save..." over a saver, "Assist", "Big save!" on an Iron Save (with a metallic steam hiss and steam ring), "Trap!" on a friendly or self trap, and "Spin strike!" on a Spin strike. A Spin strike also gets a twirling sound, swirl-blade shockwaves and a twirl vortex over the striker, on top of the point-blank strike's impact ring and bullwhip sound.
+**Callouts:** "Save!" or "Save..." over a saver, "Big save!" on an Iron Save (with a metallic steam hiss and steam ring), "Trap!" on a friendly or self trap, and "Spin strike!" on a Spin strike. A Spin strike also gets a twirling sound, swirl-blade shockwaves and a twirl vortex over the striker, on top of the point-blank strike's impact ring and bullwhip sound.
 
 **Hit-stop** (`HIT_STOP`, `BIG_SHOT`), with a slight rink shake. The longest that applies is used:
 
@@ -461,7 +463,7 @@ During a blink, a line replaces each iris and pupil. Blink lines and spirals use
 - Tapping a warning, in a match or the demo, opens a short explanation over the far half of the rink. It names the sides as the scoreboard does (You, CPU, the opponent's or a demo team's name), and gives the count against the allowance, what must happen this turn to clear it, and what happens if it doesn't, closed with Got it. Meanwhile the rink lights the crease and attack zone, the corner, or (for delay of game) the circle the ball must leave, and rings the ubus that count. The explanation updates as the field changes and closes once the warning lapses. While it is open, local play and the demo hold still.
 - A new warning sounds a soft two-note alert, and a card a light whistle.
 - A carded ubu is drawn faded, without its reach ring, with a yellow card at its top right.
-- The scorebug's event tab calls each card, new warning and centre-ice reset ("Corner reset" or, for delay of game, "Centre-ice reset"). It also calls a power play for the side with more ubus on the ice while the other sits out cards.
+- The scorebug's event tab calls each card, new warning and centre-ice reset ("Corner reset" or, for delay of game, "Centre-ice reset"). It also calls a power play for the side with more ubus on the ice while the other sits out cards. On phones, where the turn status sits in a row under the score, the tab covers that row while it shows rather than the rink or the dock.
 - The match summary counts each ubu's yellow cards as Fouls. A goal replay shows an ubu carded during it faded with its card.
 
 **Goal replays and full time:** During play, tap the rink to continue from a goal replay. A prompt appears after one cycle or three seconds, whichever comes first. The final goal plays once before results open. View results opens them early locally. Online the server holds both players through the first cycle.

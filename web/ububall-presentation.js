@@ -2376,8 +2376,9 @@
 
     function celebrate(team, ball, label = 'GOAL', scorer = null, assist = null) {
       const fx = getEffects(), view = getView();
-      fx.goalCall = { team, label, scorer: scorer ? view.bodies.indexOf(scorer) : -1, name: scorer?.name || '', t: 0 };
-      if (!label.endsWith('WINS!')) gameAudio()?.playGoalLight?.({ x: ball.x, y: ball.y });
+      fx.goalCall = { team, label, scorer: scorer ? view.bodies.indexOf(scorer) : -1, name: scorer?.name || '',
+        assist: assist ? view.bodies.indexOf(assist) : -1, assistName: assist?.name || '', t: 0 };
+      if (!/ WINS?!$/.test(label)) gameAudio()?.playGoalLight?.({ x: ball.x, y: ball.y });
       if (isReducedMotion()) return;
       goalFaces(scorer, assist);
       burst(ball.x, ball.y, team, 1, true);
@@ -3211,58 +3212,71 @@
 
     const skaterStyleCache = new WeakMap();
 
+    // One goal-call badge for both renderers: the scorer's face, the call, the scorer's name and
+    // the assist on its own line, so no separate tag lands on the call. Cached per text, colour,
+    // face and canvas width.
+    function goalCallText(call) {
+      const view = getView();
+      const label = view.anonymous && call.scorer < 0 && call.label.endsWith(' WINS!') && ububallReplay?.ANONYMOUS
+        ? `${ububallReplay.ANONYMOUS[call.team].toUpperCase()} WINS!`
+        : call.label;
+      const named = (index, name) => view.anonymous && index >= 0 ? anonymousName(index) : name;
+      const assistName = call.assist >= 0 ? named(call.assist, call.assistName) : '';
+      return { label, name: named(call.scorer, call.name), assist: assistName ? `Assist · ${assistName}` : '' };
+    }
+    function paintGoalCall(target, { label, name, assist }, color, face, blur) {
+      const top = face ? 40 : 0;
+      const write = (str, y, size) => {
+        target.font = `900 ${size}px system-ui, sans-serif`; target.lineWidth = size / 14; target.strokeStyle = color;
+        target.strokeText(str, 0, y); target.fillStyle = '#ffffff'; target.fillText(str, 0, y);
+      };
+      target.shadowColor = color; target.shadowBlur = blur;
+      if (face) {
+        target.beginPath(); target.arc(0, -82, 74, 0, Math.PI * 2); target.fillStyle = color; target.fill();
+        target.shadowBlur = 0; target.drawImage(face, -66, -148, 132, 132);
+        target.shadowBlur = blur;
+      }
+      target.textAlign = 'center'; target.textBaseline = 'middle';
+      write(label, top, 88);
+      if (name) write(name, top + 66, 34);
+      if (assist) write(assist, top + (name ? 110 : 66), 28);
+    }
+    function goalCallBadge(call, color, face, pxScale) {
+      const fx = getEffects(), text = goalCallText(call);
+      const key = `${text.label}\0${text.name}\0${text.assist}\0${color}\0${pxScale}`;
+      const cached = fx.goalCallCache?.key === key && fx.goalCallCache.face === face ? fx.goalCallCache : null;
+      if (cached || !doc?.createElement) return { cache: cached, text };
+      const sc = doc.createElement('canvas'), sctx = sc?.getContext?.('2d');
+      if (!sctx || typeof sctx.fillText !== 'function') return { cache: null, text };
+      const width = (str, size, fallback) => {
+        if (!str) return 0;
+        sctx.font = `900 ${size}px system-ui, sans-serif`;
+        return typeof sctx.measureText === 'function' ? (sctx.measureText(str)?.width || fallback) : fallback;
+      };
+      const top = face ? 40 : 0;
+      const halfW = Math.ceil(Math.max(150, width(text.label, 88, 560) / 2, width(text.name, 34, 360) / 2, width(text.assist, 28, 300) / 2) + 76);
+      const lastLine = text.assist ? top + (text.name ? 110 : 66) + 22 : text.name ? top + 92 : top + 58;
+      const topExt = face ? 232 : 124, logicalW = halfW * 2, logicalH = topExt + lastLine + 76;
+      sc.width = Math.max(1, Math.ceil(logicalW * pxScale));
+      sc.height = Math.max(1, Math.ceil(logicalH * pxScale));
+      sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, topExt * pxScale);
+      paintGoalCall(sctx, text, color, face, 30 * pxScale);
+      const cache = fx.goalCallCache = { key, face, canvas: sc, halfW, topExt, logicalW, logicalH, rev: ++rinkCacheGen };
+      return { cache, text };
+    }
+
     function drawGoalCall(call, color) {
-      const view = getView(), fx = getEffects(), badgeCtx = view.badgeCtx, skaters = getSkaters();
+      const view = getView(), badgeCtx = view.badgeCtx, skaters = getSkaters();
       const pop = isReducedMotion() ? 1 : Math.min(1, call.t / .27), scale = 1 + 2.70158 * (pop - 1) ** 3 + 1.70158 * (pop - 1) ** 2;
       const skaterNode = skaters[call.scorer] || null;
       const face = call._skater === skaterNode && call._face !== undefined ? call._face : (call._skater = skaterNode, call._face = skaterNode?.querySelector?.('canvas') || null);
-      const top = face ? 40 : 0;
-      const callLabel = view.anonymous && call.scorer < 0 && call.label.endsWith(' WINS!') && ububallReplay?.ANONYMOUS
-        ? `${ububallReplay.ANONYMOUS[call.team].toUpperCase()} WINS!`
-        : call.label;
-      const callName = view.anonymous && call.scorer >= 0 ? anonymousName(call.scorer) : call.name;
-      const pxW = view.canvas.width || 1000, pxScale = Math.max(0.5, Math.min(4, pxW / 1000));
-      const paintBadge = (targetCtx, blurPx) => {
-        const write = (text, y, size) => {
-          targetCtx.font = `900 ${size}px system-ui, sans-serif`; targetCtx.lineWidth = size / 14; targetCtx.strokeStyle = color;
-          targetCtx.strokeText(text, 0, y); targetCtx.fillStyle = '#ffffff'; targetCtx.fillText(text, 0, y);
-        };
-        targetCtx.shadowColor = color; targetCtx.shadowBlur = blurPx;
-        if (face) {
-          targetCtx.beginPath(); targetCtx.arc(0, -82, 74, 0, Math.PI * 2); targetCtx.fillStyle = color; targetCtx.fill();
-          targetCtx.shadowBlur = 0; targetCtx.drawImage(face, -66, -148, 132, 132);
-          targetCtx.shadowBlur = blurPx;
-        }
-        targetCtx.textAlign = 'center'; targetCtx.textBaseline = 'middle';
-        write(callLabel, top, 88);
-        if (callName) write(callName, top + 66, 34);
-      };
-      const cacheKey = `${callLabel}\0${callName}\0${color}\0${pxW}`;
-      let cache = fx.goalCallCache?.key === cacheKey && fx.goalCallCache.face === face ? fx.goalCallCache : null;
-      if (!cache && doc?.createElement && typeof badgeCtx.drawImage === 'function') {
-        const sc = doc.createElement('canvas');
-        const sctx = sc?.getContext?.('2d');
-        if (sctx && typeof sctx.fillText === 'function') {
-          sctx.font = '900 88px system-ui, sans-serif';
-          const labelW = typeof sctx.measureText === 'function' ? (sctx.measureText(callLabel)?.width || 560) : 560;
-          sctx.font = '900 34px system-ui, sans-serif';
-          const nameW = callName ? (typeof sctx.measureText === 'function' ? (sctx.measureText(callName)?.width || 360) : 360) : 0;
-          const halfW = Math.ceil(Math.max(150, labelW / 2, nameW / 2) + 76);
-          const topExt = face ? 232 : 124;
-          const botExt = (callName ? top + 92 : top + 58) + 76;
-          const logicalW = halfW * 2, logicalH = topExt + botExt;
-          sc.width = Math.max(1, Math.ceil(logicalW * pxScale));
-          sc.height = Math.max(1, Math.ceil(logicalH * pxScale));
-          sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, topExt * pxScale);
-          paintBadge(sctx, 30 * pxScale);
-          cache = fx.goalCallCache = { key: cacheKey, face, canvas: sc, halfW, topExt, logicalW, logicalH };
-        }
-      }
+      const pxW = view.canvas.width || 1000;
+      const { cache, text } = typeof badgeCtx.drawImage === 'function' ? goalCallBadge(call, color, face, Math.max(0.5, Math.min(4, pxW / 1000))) : { cache: null, text: goalCallText(call) };
       const f = shownRink().frame;
       badgeCtx.save(); badgeCtx.translate(f.x + f.w / 2, f.y + f.h / 2); if (view.portrait) badgeCtx.rotate(Math.PI / 2); badgeCtx.scale(scale * f.w / 1000, scale * f.w / 1000);
       badgeCtx.globalAlpha = Math.max(0, Math.min(1, (GOAL_CALL_SECONDS - call.t) / .5));
       if (cache) badgeCtx.drawImage(cache.canvas, -cache.halfW, -cache.topExt, cache.logicalW, cache.logicalH);
-      else paintBadge(badgeCtx, 30 * pxW / 1000);
+      else paintGoalCall(badgeCtx, text, color, face, 30 * pxW / 1000);
       badgeCtx.restore();
     }
 
@@ -7383,44 +7397,7 @@
         const pop = reduced ? 1 : Math.min(1, call.t / 0.27);
         const scFactor = 1 + 2.70158 * (pop - 1) ** 3 + 1.70158 * (pop - 1) ** 2;
         const face = call.scorer >= 0 ? resolveSkaterArt(call.scorer) : null;
-        const top = face ? 40 : 0;
-        const callLabel = view.anonymous && call.scorer < 0 && call.label.endsWith(' WINS!') && ububallReplay?.ANONYMOUS
-          ? `${ububallReplay.ANONYMOUS[call.team].toUpperCase()} WINS!`
-          : call.label;
-        const callName = view.anonymous && call.scorer >= 0 ? anonymousName(call.scorer) : call.name;
-        const cacheKey = `${callLabel}\u0000${callName}\u0000${gcColor}\u0000${width || 1000}\u0000${face ? 1 : 0}`;
-        let cache = fx.goalCallCache?.key === cacheKey && fx.goalCallCache.face === face ? fx.goalCallCache : null;
-        if (!cache) {
-          const sc = doc.createElement('canvas');
-          const sctx = sc?.getContext?.('2d');
-          if (sctx && typeof sctx.fillText === 'function') {
-            sctx.font = '900 88px system-ui, sans-serif';
-            const labelW = sctx.measureText(callLabel)?.width || 560;
-            sctx.font = '900 34px system-ui, sans-serif';
-            const nameW = callName ? (sctx.measureText(callName)?.width || 360) : 0;
-            const halfW = Math.ceil(Math.max(150, labelW / 2, nameW / 2) + 76);
-            const topExt = face ? 232 : 124;
-            const botExt = (callName ? top + 92 : top + 58) + 76;
-            const logicalW = halfW * 2, logicalH = topExt + botExt;
-            sc.width = Math.max(1, Math.ceil(logicalW * pxScale));
-            sc.height = Math.max(1, Math.ceil(logicalH * pxScale));
-            sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, topExt * pxScale);
-            const write = (str, y, sz) => {
-              sctx.font = `900 ${sz}px system-ui, sans-serif`; sctx.lineWidth = sz / 14; sctx.strokeStyle = gcColor;
-              sctx.strokeText(str, 0, y); sctx.fillStyle = '#ffffff'; sctx.fillText(str, 0, y);
-            };
-            sctx.shadowColor = gcColor; sctx.shadowBlur = 30 * pxScale;
-            if (face) {
-              sctx.beginPath(); sctx.arc(0, -82, 74, 0, Math.PI * 2); sctx.fillStyle = gcColor; sctx.fill();
-              sctx.shadowBlur = 0; sctx.drawImage(face, -66, -148, 132, 132);
-              sctx.shadowBlur = 30 * pxScale;
-            }
-            sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-            write(callLabel, top, 88);
-            if (callName) write(callName, top + 66, 34);
-            cache = fx.goalCallCache = { key: cacheKey, face, canvas: sc, halfW, topExt, logicalW, logicalH, rev: ++rinkCacheGen };
-          }
-        }
+        const { cache } = goalCallBadge(call, gcColor, face, pxScale);
         if (cache) {
           const alpha = Math.max(0, Math.min(1, (GOAL_CALL_SECONDS - call.t) / 0.5));
           const f = shownRink().frame;
