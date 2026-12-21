@@ -31,6 +31,8 @@
   <script src="ububall-arcade.js" defer></script>
   <link rel="stylesheet" href="ububall-lobby.css">
   <script src="ububall-lobby.js" defer></script>
+  <link rel="stylesheet" href="ububall-live.css">
+  <script src="ububall-live.js" defer></script>
   <script src="ububall-share.js" defer></script>
   <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-analysis.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-viewer.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
@@ -225,6 +227,8 @@
           <button id="pause" class="stadium-tool-btn" type="button" aria-label="Open match menu" aria-haspopup="dialog" title="Menu"><svg class="icon" aria-hidden="true"><use href="#icon-menu"/></svg></button>
           <button id="match-stats" class="stadium-tool-btn" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg></button>
         </div>
+        <div id="watch-totals" aria-label="Live stats"></div>
+        <button type="button" id="live-line" aria-haspopup="dialog" hidden></button>
         <!-- Broadcast-style scorebug: the score sits centred over the rink, the logo and rules to its left, turn and phase to its right. -->
         <div class="bug-left">
           <div class="bug-brand"><img src="assets/ububall-logo.svg" alt="ububall"></div>
@@ -254,6 +258,9 @@
       </div>
       <div id="t-draw-head" class="t-draw-head"></div>
       <div class="stadium-stage-area">
+        <div id="cover-tabs" hidden></div>
+        <div id="room-banner" class="room-banner" role="status" aria-live="polite" hidden></div>
+        <div id="mate-tags" class="mate-tags" aria-hidden="true"></div>
       <div id="you-marker" class="you-marker" hidden aria-hidden="true"><span>You</span></div>
       <div class="spin-control" id="field-spin" hidden>
         <button id="spin-less" type="button" aria-label="Decrease spin by 10 percent"><svg class="icon" aria-hidden="true"><use href="#icon-rotate"/></svg></button>
@@ -290,8 +297,6 @@
           </div>
           <div id="roster-slots" class="roster-slots" aria-label="Your team in kickoff formation"></div>
           <div id="field-banner" class="field-banner" role="status" aria-live="polite"></div>
-          <div id="room-banner" class="room-banner" role="status" aria-live="polite" hidden></div>
-          <div id="mate-tags" class="mate-tags" aria-hidden="true"></div>
           <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" hidden><span class="demo-badge"></span></button>
           <div id="lobby-preview" aria-hidden="true" hidden>
             <svg viewBox="0 0 1000 600" class="preview-ice"></svg>
@@ -666,10 +671,23 @@
       <div class="summary-actions">
         <button id="summary-leave" class="quiet" type="button">Home</button>
         <button id="summary-bracket" class="primary" type="button" hidden>Back to bracket</button>
+        <button id="next-match" type="button" hidden>Options</button>
         <button id="summary-rematch" class="primary" type="button">Rematch</button>
         <button id="summary-play-again" type="button">New match</button>
       </div>
     </div>
+  </dialog>
+  <dialog id="live-players" aria-labelledby="live-title">
+    <header><h2 id="live-title">On the ice</h2><button type="button" class="icon-button" aria-label="Close"><i data-icon="x"></i></button></header>
+    <div id="live-roster"></div>
+    <p id="live-clock"></p>
+  </dialog>
+  <dialog id="next-options" aria-labelledby="next-title">
+    <header><h2 id="next-title">Next game</h2><button type="button" class="icon-button" aria-label="Close"><i data-icon="x"></i></button></header>
+    <button type="button" data-offer="same"><i data-icon="repeat"></i>Run it back<small>Same teams, same sides</small></button>
+    <button type="button" data-offer="swap"><i data-icon="arrows-left-right"></i>Swap sides<small>Keep your ubus and switch ends</small></button>
+    <button type="button" data-offer="teams"><i data-icon="edit"></i>Change teams<small>Pick new lineups together</small></button>
+    <button type="button" id="find-another"><i data-icon="world"></i>Find another opponent<small>Leave and join the public queue</small></button>
   </dialog>
   <dialog id="trophies-dialog" class="export-dialog trophies-dialog" aria-labelledby="trophies-title">
     <div class="trophies-head"><h2 id="trophies-title">Trophies</h2><button id="trophies-close" class="icon-button" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
@@ -746,6 +764,7 @@
           </div>
           <strong id="board-heading"></strong>
           <button id="custom-open" type="button" aria-label="Custom rules"><i data-icon="edit"></i>Custom</button>
+          <button id="room-last" type="button" hidden>Last game</button>
           <button id="room-invite" type="button" hidden>Copy invite</button>
         </div>
         <div id="tournament-setup" class="tournament-setup" hidden></div>

@@ -83,6 +83,7 @@ const ububallResults = (() => {
     const name = i => board.entries[i].model.parts.fullName;
     const face = (i, size = 128) => ubuRender.spriteImg(board.entries[i].model, 'result-face', size);
     const team = i => i < board.counts[0] ? 0 : 1;
+    let previous = null;
     let board = null, animation = 0, sequenceTimer = 0;
 
     function stop() {
@@ -110,6 +111,13 @@ const ububallResults = (() => {
     dialog.addEventListener('close', () => { if (!dialog.open && board) close(); });
 
     function series(s, winner) {
+      if (s?.series) {
+        const [a, b] = s.series;
+        if (a + b < 2) return '';
+        const front = a > b ? 0 : 1;
+        return (a === b ? 'Series tied' : front === s.seat ? 'You lead' : sideName(front) + ' leads') +
+          ' ' + Math.max(a, b) + '–' + Math.min(a, b);
+      }
       const id = s ? state.online.matchId : null;
       let run = state.resultsSeries;
       if (!run || run.id !== id || (s && s.gameNumber !== run.game + 1 && s.gameNumber !== run.game)) {
@@ -142,7 +150,8 @@ const ububallResults = (() => {
       const model = board = { replay, entries: state.fieldView.entries, counts, stars, t, mvp, winner, forfeit, tab, index, actor, plays: [], pending: Boolean(replay), s };
       const turns = s ? Math.max(0, s.game.turn - 1) : state.turn;
       const flags = [];
-      if (forfeit) flags.push('Won by forfeit');
+      if (forfeit) flags.push(winner == null ? 'Both sides disconnected' :
+        sideName(1 - winner) + (s.left[1 - winner] ? ' left · Forfeit' : ' disconnected · Forfeit'));
       else {
         const overtime = s ? s.game.overtime : state.matchOvertime;
         if (overtime === 'sudden-death') flags.push('Sudden death');
@@ -163,7 +172,12 @@ const ububallResults = (() => {
         flags.unshift(!bracket ? sideName(winner) + ' advances' : tm.at.round + 1 === bracket.rounds.length ? 'Tournament champion' :
           'Advances to the ' + tournaments.roundName(bracket, tm.at.round + 1).toLowerCase());
       } else if (!tm && !s?.spectator) flags.push(series(s, winner));
-      $('summary-share').onclick = () => ububallShare.match(model, scores, turns);
+      const share = () => ububallShare.match(model, scores, turns);
+      previous = s?.room && !s.spectator ? { model, share, id: state.online.matchId } : null;
+      $('summary-share').onclick = share;
+      dialog.removeAttribute('data-online');
+      $('next-match').hidden = true;
+      $('summary-leave').hidden = false;
       $('summary-title').textContent = ['Final', counts.join('v'), plural(turns, 'turn')].join('   /   ');
       $('summary-winner').textContent = winner === null ? 'Draw' : s && !s.spectator && winner === s.seat ? 'You win!' : sideWins(winner);
       $('summary-honours').textContent = flags.filter(Boolean).join('   ·   ');
@@ -618,7 +632,23 @@ const ububallResults = (() => {
       paint(tick);
       if (board.sequence || !state.reducedMotion.matches) toggle();
     }
-    return { open, close, preview, position, take };
+    function hasLast() {
+      return Boolean(previous && previous.id === state.online?.matchId &&
+        state.online?.state?.gameNumber === (previous.model.s.gameNumber || 0) + 1);
+    }
+    function last() {
+      if (!hasLast() || dialog.open) return;
+      board = previous.model;
+      dialog.dataset.online = 'last';
+      $('summary-share').onclick = previous.share;
+      $('summary-rematch-status').textContent = '';
+      $('summary-leave').hidden = true;
+      $('summary-rematch').textContent = 'Back to room';
+      if (board.replay) void setupPin(board);
+      render(); dialog.showModal();
+      if (board.pending) void analyse(board);
+    }
+    return { open, close, preview, position, take, hasLast, last };
   }
   return { create, keyPlays, leadIn };
 })();

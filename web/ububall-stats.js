@@ -909,9 +909,16 @@
       };
       $('summary-rematch').onclick = () => {
         const online = getOnline();
-        if (online?.active) { online.rematch(); return; }
+        if (online?.active) { ububallLive.again(online); return; }
         closeSummary();
         act.rematch();
+      };
+      $('find-another').onclick = async () => {
+        $('next-options').close();
+        const online = getOnline();
+        if (online?.active && await online.leave()) {
+          closeSummary(); exitMatchMode(); online.findAnother();
+        }
       };
       $('summary-leave').onclick = async () => {
         const online = getOnline();

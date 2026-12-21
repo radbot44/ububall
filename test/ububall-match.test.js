@@ -343,7 +343,9 @@ test('quick-start friends matches, rematch agreement, and lobby leave/concede ru
   qRoom.disconnect('friend', 1200);
   qRoom.claimForfeit('host', 61200);
   qRoom.connect('friend', 61300);
-  qRoom.rematch('host', 61300); qRoom.rematch('friend', 61300); qRoom.advance(61300);
+  qRoom.rematch('host', 61300); qRoom.rematch('friend', 61300); qRoom.advance(64299);
+  assert.equal(qRoom.state.phase, 'over');
+  qRoom.advance(64300);
   assert.equal(qRoom.state.phase, 'plan');
   assert.deepEqual(qRoom.state.rosters, rosters);
 
@@ -731,13 +733,13 @@ const droppable = () => {
 };
 test('a dropped player\'s ubus go to the teammate with the fewest after the grace, plan and all, and the clock keeps running', () => {
   const room = droppable();
-  room.submit('a', 1, plans(2, .4), false, 10);
-  room.disconnect('a', 1000);
+  room.submit('a', 1, plans(2, .4), false, 0);
+  room.disconnect('a', 0);
   assert.equal(room.state.deadline, 20000); assert.equal(room.view('b').planOpen, true);
-  room.advance(1000 + HANDOFF_MS - 1);
+  room.advance(HANDOFF_MS - 1);
   assert.deepEqual(room.state.owned, [[0, 1], [2], [3, 4]]);
   assert.equal(room.view('b').takers[0], 1);
-  room.advance(1000 + HANDOFF_MS);
+  room.advance(HANDOFF_MS);
   assert.deepEqual(room.state.owned, [[], [0, 1, 2], [3, 4]]);
   assert.deepEqual(room.state.drafts[1].map(move => move.power), [.4, .4, 0]);
   // Moves in flight for the old count are refused, and the new holder steers all three.
@@ -752,7 +754,7 @@ test('a dropped player\'s ubus go to the teammate with the fewest after the grac
 
 test('a returning player takes their ubus back at the next turn, not before', () => {
   const room = droppable();
-  room.disconnect('a', 1000); room.advance(1000 + HANDOFF_MS);
+  room.disconnect('a', 0); room.advance(HANDOFF_MS);
   room.connect('a', 17000);
   room.advance(17000);
   assert.deepEqual(room.state.owned[0], []);
@@ -785,11 +787,77 @@ test('a side with nobody online forfeits after twenty seconds, unless someone co
   assert.equal(room.state.phase, 'over'); assert.equal(room.state.winner, 1);
 });
 
-test('the host\'s rematch brings a room back to the board with its seats and teams', () => {
+test('a late handoff preserves the current plan and starts next turn', () => {
+  const room = droppable();
+  room.submit('a', 1, plans(2, .4), false, 10);
+  room.disconnect('a', 1000);
+  room.advance(16000);
+  assert.deepEqual(room.state.owned[1], [2]);
+  room.advance(20000);
+  assert.equal(room.state.replay.plans[0].power, .4);
+  room.advance(room.state.playUntil);
+  assert.deepEqual(room.state.owned[1], [0, 1, 2]);
+});
+
+test('a public rematch keeps real guest seats, supports cancellation and swaps only by agreement', () => {
+  const room = new MatchRoom('g_first', 'standard', true);
+  room.join('g_second', true);
+  for (const owner of room.state.players) {
+    room.connect(owner, 0);
+    const team = room.guestTeam(owner);
+    room.selectTeam(owner, team, team.map(e => ubu.decode(ubu.fromCode(e.dna)).supers[0] % 8));
+  }
+  room.advance(0);
+  const before = structuredClone(room.state.rosters);
+  room.endMatch(0);
+  room.rematch('g_first', 100, { offer: 'swap' });
+  assert.throws(() => room.rematch('g_second', 100, { offer: 'same' }));
+  room.rematch('g_first', 200, { offer: 'cancel' });
+  room.rematch('g_first', 300, { offer: 'swap' });
+  room.rematch('g_second', 400, { offer: 'swap' });
+  room.advance(3400);
+  assert.equal(room.state.phase, 'plan');
+  assert.deepEqual(room.view('g_first').series, [0, 1]);
+  assert.equal(room.state.turn, 1);
+  assert.deepEqual(room.state.rosters, before.reverse());
+  room.endMatch(0);
+  room.rematch('g_first', 4000, { offer: 'teams' });
+  room.rematch('g_second', 4000, { offer: 'teams' });
+  assert.equal(room.state.phase, 'lobby');
+  assert.equal(room.view('g_first').guestTeam.length, 3);
+  assert.deepEqual(room.view('g_first').series, [1, 1]);
+});
+
+test('a guest can return first without starting a game while others review', () => {
+  const room = droppable();
+  room.endMatch(0);
+  room.rematch('b', 2);
+  assert.deepEqual(room.state.reviewing, [true, false, true]);
+  assert.throws(() => room.start('a'), /reviewing/);
+  room.rematch('a', 3);
+  room.rematch('c', 4);
+  room.start('a'); room.advance(5);
+  assert.equal(room.state.phase, 'plan');
+  assert.deepEqual(room.view('c').series, [1, 0]);
+});
+
+test('host succession during results preserves the played seats until the board opens', () => {
+  const room = droppable();
+  room.endMatch(1);
+  room.disconnect('a', 10);
+  assert.equal(room.nextDropCheck(10), 10 + HANDOFF_MS);
+  room.advance(10 + HANDOFF_MS);
+  assert.equal(room.view('b').hostSeat, 1);
+  assert.deepEqual(room.state.players, ['a', 'b', 'c']);
+  room.rematch('c', 16000);
+  assert.equal(room.view('b').hostSeat, 0);
+  assert.deepEqual(room.state.players, ['b', 'a', 'c']);
+});
+
+test('returning to the board keeps seats and teams', () => {
   const room = droppable();
   room.leave('c', 1);
   assert.equal(room.state.winner, 0);
-  assert.throws(() => room.rematch('b', 2), /Only the host/);
   room.rematch('a', 2);
   assert.equal(room.state.phase, 'lobby');
   assert.deepEqual(room.state.players, ['a', 'b']);

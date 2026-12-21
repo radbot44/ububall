@@ -7,7 +7,7 @@ const label = (view, i) => view.names[i] || 'Guest ' + seatNumber(view, i);
 function portrait(view, i) {
   const name = label(view, i);
   return view.avatars?.[i] ? window.ubuAvatar.image(view.avatars[i], name)
-    : tag('span', view.names[i] ? name.slice(0, 2).toUpperCase() : 'G' + seatNumber(view, i), 'seat-icon');
+    : tag('span', view.names[i] && name !== 'Guest ' + seatNumber(view, i) ? name.slice(0, 2).toUpperCase() : 'G' + seatNumber(view, i), 'seat-icon');
 }
 function player(view, i, count) {
   const card = tag('div', '', 'seat-card'), host = i === view.hostSeat, own = i === view.seat;
@@ -18,7 +18,7 @@ function player(view, i, count) {
     title.prepend(crown);
   }
   const ready = view.ready[i] && view.connected[i];
-  const status = !view.connected[i] ? 'Offline' : host ? 'Hosting' : ready ? 'Ready' : 'Choosing';
+  const status = !view.connected[i] ? 'Offline' : view.reviewing?.[i] ? 'Results' : host ? 'Hosting' : ready ? 'Ready' : 'Choosing';
   card.dataset.state = status;
   card.append(portrait(view, i), title, tag('small', status + (count ? ' · ' + count + (count === 1 ? ' ubu' : ' ubus') : '')));
   return card;
@@ -101,4 +101,4 @@ function invite(url) {
   }
   dialog.showModal();
 }
-window.ububallLobby = { invite, notice, updateRoom, duel, player, label };
+window.ububallLobby = { invite, notice, updateRoom, duel, player, label, portrait };

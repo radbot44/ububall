@@ -4,7 +4,7 @@ const { MatchRoom } = roomModule;
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const CLIENT_HTTP_ERRORS = new Set([
   'Match already exists.', 'Invalid lobby.', 'Not a match player.', 'Invalid player.', 'Match is full.',
-  'Invalid team.', 'Super not available to this ubu.', 'Match already started.', 'Invalid rules.',
+  'Players are still reviewing results.', 'Invalid message.', 'Invalid team.', 'Super not available to this ubu.', 'Match already started.', 'Invalid rules.',
   'The game changed. Reopen the rules to try again.', 'Rules can only change before the first launch.',
   'The game changed. Choose your team again.', 'Guests play with their given team.',
   'Choose three different owned ubus.', 'Ubu not found in your collection.',
@@ -61,11 +61,11 @@ export class UbuballMatch extends DurableObject {
   }
   async schedule(now) {
     const s = this.room.state;
-    const deadlines = [s.expires, s.deadline, s.playUntil, s.phase === 'plan' ? s.pauseEnds ?? null : null, this.room.nextDropCheck(now)];
+    const deadlines = [s.expires, s.rematchAt ?? null, s.deadline, s.playUntil, s.phase === 'plan' ? s.pauseEnds ?? null : null, this.room.nextDropCheck(now)];
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (a.live) {
-        if (s.phase !== 'over') deadlines.push(this.seen(ws, a) + this.silentMs());
+        if (s.phase !== 'over' || s.team || s.rematchAt) deadlines.push(this.seen(ws, a) + this.silentMs());
         deadlines.push(a.expires);
       }
     }
@@ -390,7 +390,7 @@ export class UbuballMatch extends DurableObject {
           for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment().owner === owner) this.retire(ws, now, 4003);
           this.room.leave(owner, now);
         }
-        if (path === '/rematch') this.room.rematch(owner, now);
+        if (path === '/rematch') this.room.rematch(owner, now, await request.json() ?? {});
         if (path === '/skip-replay') this.room.skipReplay(owner, (await request.json())?.startedAt, now);
         const before = this.stage();
         this.room.advance(now);
@@ -425,7 +425,7 @@ export class UbuballMatch extends DurableObject {
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid message.');
         a.lastSeen = now; ws.serializeAttachment(a);
         if (data.type === 'rematch') {
-          this.room.rematch(a.owner, now);
+          this.room.rematch(a.owner, now, data);
           this.room.advance(now); this.save(); this.broadcast(now); await this.schedule(now);
           return;
         }

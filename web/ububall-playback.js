@@ -2970,39 +2970,7 @@
     }
 
     function updateRematch(s) {
-      if (s.spectator) {
-        const r1 = $('online-rematch'), r2 = $('summary-rematch');
-        if (r1) r1.hidden = true;
-        if (r2) r2.hidden = true;
-        const st = $('summary-rematch-status');
-        if (st) st.textContent = '';
-        return;
-      }
-      // A room's host takes everyone back to the board.
-      if (s.room) {
-        for (const button of [$('online-rematch'), $('summary-rematch')]) {
-          if (!button) continue;
-          button.hidden = s.phase !== 'over' || s.room.hostSeat !== s.room.seat;
-          button.disabled = false;
-          button.textContent = 'Rematch';
-        }
-        const note = $('summary-rematch-status');
-        if (note) note.textContent = s.phase === 'over' && s.room.hostSeat !== s.room.seat ? `Waiting for ${s.room.names[s.room.hostSeat] || 'the host'} to start a rematch.` : '';
-        return;
-      }
-      const them = onlineNames(s)[1], mine = s.rematch[s.seat], theirs = s.rematch[1 - s.seat];
-      for (const button of [$('online-rematch'), $('summary-rematch')]) {
-        if (!button) continue;
-        button.hidden = s.phase !== 'over' || s.left.some(Boolean);
-        button.disabled = mine;
-        button.textContent = mine ? 'Rematch requested' : theirs ? 'Accept rematch' : 'Rematch';
-      }
-      const note = $('summary-rematch-status');
-      if (note) {
-        note.textContent = s.phase !== 'over' ? '' : s.left[1 - s.seat] ? `${them} left the match.` :
-          mine && !s.connected[1 - s.seat] ? `${them} is offline. They can accept when they return.` :
-            mine ? `Waiting for ${them} to accept.` : theirs ? `${them} wants a rematch.` : '';
-      }
+      if (s.phase === 'over') root.ububallLive?.footer(state, s);
     }
 
     function recordOnline(s) {
@@ -3088,9 +3056,10 @@
           const viewScorerIndex = toViewIdx(replay.scorer);
           const scorer = viewScorerIndex !== null ? viewBodies[viewScorerIndex] : viewBodies[viewGoal === 0 ? 0 : L.counts[0]];
           state.scoringPlayer = scorer;
+          if (scorerBody) root.ububallLive?.goal(s, replay.scorer, scorer.name, replay.label);
           const them = onlineNames(s)[1], scoringTeam = sideNames(s)[viewGoal];
           const scorerName = scorer?.name || (mine ? 'Your ubu' : `${scoringTeam}'s ubu`);
-          fn('goalTab')(viewGoal, replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : scorerName);
+          if (!scorerBody) fn('goalTab')(viewGoal, replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : scorerName);
           const callTxt = fn('callText')(replay.label || 'GOAL', scorerName) || '';
           const honourTxt = fn('honourText')(viewGoal) || '';
           fn('say')(state.online.spectating
@@ -3231,6 +3200,7 @@
       },
       editRules(mode) { fn('openSetup')('mode', 'rules', mode); },
       onNewGame() {
+        root.ububallLive?.clear();
         fn('saveRecording')();
         state.lastCompletedReplay = null;
         state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
@@ -3240,7 +3210,7 @@
       lobby(view, open) { void fn('showLobby')(view, open); },
       room(view, open) { void fn('showRoom')(view, open); },
       onTeamMoves(data) { fn('teamMovesArrived')(data); },
-      closeLobby(...args) { fn('closeRoomBoard')(); return fn('closeLobby')(...args); },
+      closeLobby(...args) { if ($('match-summary')?.dataset?.online === 'last') fn('closeSummary')(); fn('closeRoomBoard')(); return fn('closeLobby')(...args); },
       // Each server state is applied in one order: the page around the rink, the teams, the turn, the
       // replay, the scoreboard and plans, then the field. Only showOnlineField moves the field's bodies.
       onState(s) {
@@ -3308,7 +3278,7 @@
         state.onlineDisconnected = reconnecting; state.phase = 'waiting'; state.drag = null;
         fn('sync')(); fn('draw')();
       },
-      onError(message) { fn('say')(message); fn('banner')(message, 3000); },
+      onError(message) { if ($('match-summary').open) $('summary-rematch-status').textContent = message; fn('say')(message); fn('banner')(message, 3000); },
       onOutdated() {
         const doc = getDoc();
         fn('stopDemo')();
@@ -3331,6 +3301,7 @@
         });
       },
       onLeave() {
+        root.ububallLive?.clear();
         const doc = getDoc(), win = getWin();
         const ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
         fn('saveRecording')();

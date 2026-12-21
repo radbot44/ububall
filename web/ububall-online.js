@@ -170,6 +170,17 @@ function ububallOnline(hooks) {
     if (isOutdatedState(next)) { flagOutdated(next); return; }
     if (state && next.revision < state.revision) return;
     if (next.spectator) next.seat = 0; // Fixed rink orientation for viewers.
+    // Keep seat numbers stable through a host transfer, a side swap and a reconnect.
+    if (next.phase !== 'lobby') next.names = next.names.map((name, i) => name || ububallLobby.label(next, i));
+    if (next.spectator && !next.game && state?.phase === 'over') {
+      $('summary-rematch-status').textContent = 'Waiting for the next faceoff';
+      return;
+    }
+    if (next.reviewing?.[next.seat] && state?.phase === 'over' && $('match-summary').open) {
+      // Keep the previous recording and Moments player until this viewer returns.
+      ububallLive.roomFooter(next);
+      return;
+    }
     next = sideView(next);
     const before = state; state = next; offset = next.now - Date.now();
     $('online-change-rules').hidden = !next.quickStart || !next.canChangeRules || next.spectator;
@@ -199,7 +210,12 @@ function ububallOnline(hooks) {
       return;
     }
     if (next.phase === 'lobby') {
-      if (next.room) { hooks.room(next.room, reopen || !before || before.phase !== 'lobby'); status(''); hooks.onState(next); return; }
+      if (next.room) {
+        if (next.reviewing?.[next.room.seat] && before?.phase !== 'lobby') {
+          // A fresh page has no local result to finish reviewing.
+          api('/api/ububall/' + encodeURIComponent(id) + '/rematch', { gameNumber: next.gameNumber }).then(receive).catch(error => hooks.onError(error.message));
+        }
+        hooks.room(next.room, reopen || !before || before.phase !== 'lobby'); status(''); hooks.onState(next); return; }
       // Entering the lobby (a new match or a rematch) brings up the team screen.
       const note = next.guestTeam ? 'Guests get three ubus. Sign in to use yours and keep your seat.' : '';
       hooks.lobby({ state: next, ready, guestTeam: next.guestTeam, guest: Boolean(session?.guest),
@@ -1011,12 +1027,14 @@ function ububallOnline(hooks) {
       const next = await api('/api/ububall/' + encodeURIComponent(match) + '/skip-replay', { startedAt: state.replay.startedAt });
       if (id === match) receive(next);
     },
-    rematch() {
+    findAnother() { if (activity) return switchActivity('public'); showDialog(); startQueue('public'); },
+    rematch(offer = state?.offer || 'same') {
       if (outdated || watchKey || !state || state.phase !== 'over') return;
+      const data = { offer, gameNumber: state.gameNumber };
       if (socket?.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ type: 'rematch' }));
+        socket.send(JSON.stringify({ type: 'rematch', ...data }));
       } else {
-        api('/api/ububall/' + encodeURIComponent(id) + '/rematch', {}).then(receive).catch(error => hooks.onError(error.message));
+        api('/api/ububall/' + encodeURIComponent(id) + '/rematch', data).then(receive).catch(error => hooks.onError(error.message));
       }
     },
     send(moves, lock = false) {

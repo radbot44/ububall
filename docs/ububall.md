@@ -59,7 +59,7 @@ Saffron is always the left team and Amethyst the right; every view of a match sh
 
 A *round* is the run of turns from one kickoff to the next goal.
 
-At full time a local match's summary offers **Rematch** (the same teams, rules, sides, names and CPU level, from turn 1) and **New match** (back to setup); online matches keep their own Rematch, which both players must accept.
+At full time a local match's summary offers **Rematch** (the same teams, rules, sides, names and CPU level, from turn 1) and **New match** (back to setup). Online duels require both players to accept a rematch. Invite-room players can [return to the board](ububall-online.md#rooms) independently.
 
 ### Launch, Guard or coast
 

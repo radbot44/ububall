@@ -1414,6 +1414,7 @@
     } else {
       $('launch').hidden = watchActive;
     }
+    if (state.online?.active) ububallLive.sync(state, i => { if (ownsUbu(i)) { state.selected = i; sync(); draw(); } });
     if (bench?.rec) bench.rec.syncMs += (performance.now() - _tSync);
   }
   // A sidebar card's portrait opens that ubu's stats in a drawer from its team's side of the screen.
@@ -1771,10 +1772,13 @@
     }
 
     availW = Math.max(120, availW);
+    // clientHeight includes the space reserved for the online banner and control groups.
+    const stageStyle = getComputedStyle(stageArea);
+    if (document.body.dataset.liveGame) availH -= parseFloat(stageStyle.paddingTop) + parseFloat(stageStyle.paddingBottom);
     availH = Math.max(120, availH);
 
     // Fit the playable view and trim only the vertical gutters in compact layouts.
-    const cssVisibleH = Number(getComputedStyle(stageArea).getPropertyValue('--visible-rink-height')) || 600;
+    const cssVisibleH = Number(stageStyle.getPropertyValue('--visible-rink-height')) || 600;
     const rk = presenter?.worldRink?.() ?? presenter?.shownRink?.();
     const minVisibleH = rk?.frame?.h ? Math.min(600, Math.ceil(((rk.bottom - rk.top) + 36) / rk.frame.h * 600)) : 516;
     state.visibleRinkHeight = state.fieldView.portrait ? 600 : Math.max(cssVisibleH, minVisibleH);
@@ -3849,11 +3853,12 @@
     // A rule change can change the teams' size, their seeding or the rink: the bracket on the ice follows.
     if (tournamentSetup()) { $('sheet-start-label').textContent = 'Start tournament'; tournaments.preview(); return; }
     const room = board.inRoom() ? state.roomView : null;
-    const canStart = !room || (room.hostSeat === room.seat && [0, 1].every(side => room.sides.some((s, i) => s === side && room.connected[i])));
+    const reviewing = room?.reviewing?.filter((v, i) => v && room.connected[i]).length;
+    const canStart = !room || (!reviewing && room.hostSeat === room.seat && [0, 1].every(side => room.sides.some((s, i) => s === side && room.connected[i])));
     // Whoever isn't here when the match starts doesn't play.
     const playing = room ? [0, 1].map(side => room.sides.reduce((sum, s, i) => s === side && room.connected[i] ? sum + (i === room.seat ? board.humans(side).length : room.counts[i]) : sum, 0)) : board.counts();
     const watching = !room && !board.humans(0).length && !board.humans(1).length;
-    $('sheet-start-label').textContent = canStart ? `${watching ? 'Watch' : 'Start'} ${playing.join('v')}` : room.hostSeat !== room.seat ? `Waiting for ${room.names[room.hostSeat] || 'the host'}` : 'Waiting for players';
+    $('sheet-start-label').textContent = canStart ? `${watching ? 'Watch' : 'Start'} ${playing.join('v')}` : room.hostSeat !== room.seat ? `Waiting for ${room.names[room.hostSeat] || 'the host'}` : reviewing ? reviewing + ' reviewing results' : 'Waiting for players';
     if (!canStart) $('sheet-start').disabled = true;
   }
   const customSheet = $('custom-sheet');
@@ -4155,6 +4160,7 @@
       board.setRoom(view, Math.max(1, state.draft.length));
       if (!sheetOpen() && open) { openSheet(); setupStep('mode'); }
     }
+    $('room-last').hidden = !results.hasLast();
     ububallLobby.updateRoom(previous, view);
     $('roster-dialog').querySelector('.rules-panel').inert = !view.canChangeRules;
     if (sheetOpen()) { board.render(); syncSetupLineup(); }
@@ -4180,8 +4186,10 @@
     $('roster-dialog').removeAttribute('data-host');
     const sheet = $('roster-dialog');
     sheet.removeAttribute('data-room'); sheet.querySelector('.rules-panel').inert = false;
+    $('room-last').hidden = true;
     $('room-invite').hidden = true;
   }
+  $('room-last').onclick = () => results.last();
   $('room-ready').onclick = () => {
     const room = state.roomView;
     if (roomBusy || roomTimer) { ububallLobby.notice('Saving your lineup…'); return; }
@@ -4260,19 +4268,29 @@
         tag.toggleAttribute('data-away', !room.connected[seat]);
         return tag;
       }));
+    if (!room.spectator && s.phase === 'plan') for (const body of room.owned ?? []) {
+      if (room.home?.[room.seat]?.includes(body)) continue;
+      const ring = node('i', { className: 'cover-ring' });
+      ring.dataset.body = String(body);
+      tags.push(ring);
+    }
     host.replaceChildren(...tags);
   }
   // Runs with the clock: the tags follow their ubus, and the banner counts down.
   function updateRoomStatus(s) {
     const room = s?.room, banner = $('room-banner');
-    if (!room?.game || s.phase === 'over') { if (!banner.hidden) banner.hidden = true; return; }
+    if (!s?.game || s.phase === 'over') { if (!banner.hidden) banner.hidden = true; return; }
+    if (!room || state.onlineDisconnected) { ububallLive.clock(state, s); return; }
+    if ($('live-players').open) $('live-clock').textContent = s.deadline ? 'Live · ' + Math.max(0, Math.ceil((s.deadline - state.online.now()) / 1000)) + 's left' : 'Live match';
     for (const tag of $('mate-tags').children) {
       const body = state.fieldView.bodies?.[Number(tag.dataset.body)];
       if (!body) continue;
       const box = state.fieldBox;
       if (!box) continue;
       const at = stagePoint(body), r = body.radius * (state.fieldView.portrait ? box.height : box.width) / ububallMatch.physics(P, state.fieldView.rules).rink.frame.w;
-      const xf = `translate3d(calc(${at.x}px - 50%), ${at.y - r - 18}px, 0)`;
+      const ring = tag.classList.contains('cover-ring');
+      if (ring) tag.style.width = (2 * r + 12) + 'px';
+      const xf = ring ? `translate3d(${at.x}px, ${at.y}px, 0)` : `translate3d(calc(${at.x}px - 50%), ${at.y - r - 18}px, 0)`;
       if (tag.style.transform !== xf) tag.style.transform = xf;
     }
     const now = state.online.now(), secs = ms => Math.max(1, Math.ceil(ms / 1000));
@@ -4280,13 +4298,22 @@
     let text = '';
     for (const side of [0, 1]) {
       const seats = room.sides.flatMap((own, i) => own === side ? [i] : []);
-      if (seats.every(i => !room.connected[i] && !room.left[i])) text ||= `${s.names[side]} ${seats.length > 1 ? 'are' : 'is'} offline · forfeit in ${secs(Math.max(...seats.map(i => room.disconnectedAt[i] ?? 0)) + 20000 - now)}s`;
+      if (seats.every(i => !room.connected[i])) text ||= `${s.names[side]} ${seats.length > 1 ? 'are' : 'is'} offline · forfeit in ${secs(Math.max(...seats.map(i => room.disconnectedAt[i] ?? 0)) + 20000 - now)}s`;
     }
     if (!text) room.sides.forEach((_, seat) => {
       if (text || room.connected[seat] || !room.owners?.[seat]?.length) return;
       const taker = room.takers?.[seat];
-      text = taker >= 0 ? `${room.names[seat] || 'Guest'} dropped · ${nameOf(taker)} ${taker === room.seat && !room.spectator ? 'take' : 'takes'} over in ${secs(room.disconnectedAt[seat] + 15000 - now)}s` : `${room.names[seat] || 'Guest'} dropped`;
+      const when = room.disconnectedAt[seat] + 15000;
+      const later = now >= when || (when <= room.deadline && room.deadline - when < 5000);
+      text = taker >= 0 ? `${nameOf(seat)} dropped · ${nameOf(taker)} ${taker === room.seat && !room.spectator ? 'take' : 'takes'} over ${later ? 'next turn' : 'in ' + secs(when - now) + 's'}` : nameOf(seat) + ' dropped';
     });
+    if (!room.spectator && !room.owned?.length) text ||= 'You’re back · Control returns next turn';
+    if (!text && !room.spectator) {
+      const extra = room.owned.length - (room.home?.[room.seat]?.length ?? room.owned.length);
+      const other = room.home?.findIndex((list, i) => i !== room.seat && list.some(id => room.owned.includes(id)));
+      if (extra > 0 && other >= 0) text = room.connected[other] ? nameOf(other) + ' is back · Control returns next turn' :
+        'Covering ' + nameOf(other) + ' · ' + extra + ' extra ' + (extra === 1 ? 'ubu' : 'ubus');
+    }
     if (!text && roomNote && now < roomNote.until) text = roomNote.text;
     if (banner.textContent !== text) banner.textContent = text;
     if (banner.hidden !== !text) banner.hidden = !text;
@@ -4378,8 +4405,10 @@
         else {
           if (state.draft.some(d => !d)) return;
           const supers = state.draft.map((d, i) => resolveEquippedSuper(d, i).id);
-          await state.online.ready(state.lobbyView.guestTeam ? { supers } : { serials: state.draft.map(d => d.key), supers });
-          if (!state.lobbyView.guestTeam) rememberTeam();
+          // The last ready response can close setup synchronously at kickoff.
+          const guest = Boolean(state.lobbyView.guestTeam);
+          await state.online.ready(guest ? { supers } : { serials: state.draft.map(d => d.key), supers });
+          if (!guest) rememberTeam();
         }
       } catch (error) { $('roster-status').textContent = error.message; }
       finally { button.disabled = state.draft.some(d => !d); }
