@@ -657,6 +657,37 @@ function arenaHall(ctx) {
   return impulse;
 }
 
+// Launch count-in: two low wooden knocks as each side's moves come in (beat 0 and 1), then a
+// brighter "go" knock as the skaters launch (beat 2). options.at schedules it that many seconds
+// ahead on the audio clock, so the beats stay exact whatever the frame rate.
+function playCountIn(options = {}) {
+  const ctx = options.ctx || getAudioContext();
+  if (!ctx) return;
+  const master = createMasterChain(ctx, null, 0.6 + (options.at || 0));
+  const t = ctx.currentTime + Math.max(0, Number(options.at) || 0);
+  const go = options.beat === 2;
+  const hz = go ? 230 : 150, level = (go ? 0.55 : 0.5) * COUNT_IN_LEVEL * Math.max(0.05, Math.min(1, options.volume ?? 1));
+  const knock = ctx.createOscillator(), body = ctx.createGain();
+  knock.type = 'sine';
+  knock.frequency.setValueAtTime(hz * 2.1, t);
+  knock.frequency.exponentialRampToValueAtTime(hz, t + 0.025);
+  body.gain.setValueAtTime(0.0001, t);
+  body.gain.linearRampToValueAtTime(level, t + 0.002);
+  body.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  knock.connect(body); body.connect(master);
+  knock.start(t); knock.stop(t + 0.15);
+  const source = ctx.createBufferSource(), band = ctx.createBiquadFilter(), tap = ctx.createGain();
+  source.buffer = grainNoise(ctx);
+  band.type = 'bandpass'; band.frequency.setValueAtTime(hz * 6, t); band.Q.setValueAtTime(2, t);
+  tap.gain.setValueAtTime(0.0001, t);
+  tap.gain.linearRampToValueAtTime(level * 0.35, t + 0.001);
+  tap.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  source.connect(band); band.connect(tap); tap.connect(master);
+  source.start(t, Math.random() * 0.5); source.stop(t + 0.05);
+}
+// Sits under the ball and board hits, a little above a light board tap.
+const COUNT_IN_LEVEL = 0.4;
+
 function playSuper(key, phase = key === 'magnet' ? 'pull' : 'impact', options = {}) {
   const phases = { stalwart: ['launch', 'impact'], knockout: ['impact'], sticky: ['impact'],
     cannonball: ['impact'], magnet: ['pull'], colossus: ['launch'], shockwave: ['impact'], ghost: ['launch', 'phase'] };
@@ -1192,4 +1223,4 @@ function playDribbleTouch(options = {}) {
   });
 }
 
-module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playGoalLight, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };
+module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playGoalLight, playCountIn, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };

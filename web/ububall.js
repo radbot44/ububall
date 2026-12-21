@@ -2103,19 +2103,35 @@
   const {
     replayStats, renderStats, openMatchStats, openStats, downloadReplay, openReplay, openReplays, listReplays
   } = statsController;
-  // Launch reveal: every planned arrow (and armed super) shows at once, like cards turned over together,
-  // before anything moves, in every rule set including Pulse; reduced motion shows the arrows without growing them.
-  const REVEAL_MS = 500;
+  // Launch reveal with a count-in: the side already on screen (the planner's) locks in on the first beat,
+  // the other side's arrows, guards and armed supers flip in on the second, and the skaters launch on
+  // "go", 500 ms after the press, in every rule set including Pulse. Each beat knocks and pulses centre
+  // ice. Reduced motion keeps the beats and the sound and shows each side without growing its arrows.
+  const REVEAL_MS = 500, REVEAL_BEAT_MS = 250;
   const revealsLaunch = turnPlans => revealMoves && !state.demo && !state.theater && state.shot === 'match' &&
     turnPlans.some(p => p && (p.power > 0 || p.guard || p.superArm));
   function revealPlans(turnPlans) {
-    turnPlans.forEach((p, i) => { const b = state.fieldView.bodies[i]; if (b) b.superArm = Boolean(p.superArm); });
-    state.reveal = { plans: turnPlans, start: performance.now() };
+    const bodies = state.fieldView.bodies, owned = turnPlans.findIndex((p, i) => bodies[i] && ownsUbu(i));
+    const first = owned >= 0 ? bodies[owned].team : 0;
+    const arm = second => turnPlans.forEach((p, i) => { const b = bodies[i]; if (b && (b.team !== first) === second) b.superArm = Boolean(p.superArm); });
+    arm(false);
+    state.reveal = { plans: turnPlans, start: performance.now(), first, steady: owned >= 0 };
     state.phase = 'reveal'; sync(); say('Moves revealed.');
+    const audio = gameAudio();
+    for (const [beat, ms] of [[0, 0], [1, REVEAL_BEAT_MS], [2, REVEAL_MS]]) audio?.playCountIn?.({ beat, at: ms / 1000 });
+    const pulse = () => { if (!reducedMotion.matches) restartClassAnimation($('count-pulse'), 'show', 320); };
+    pulse();
+    const reveal = state.reveal;
+    setTimeout(() => {
+      if (state.reveal !== reveal) return;
+      arm(true); pulse();
+      if (reducedMotion.matches || typeof requestAnimationFrame !== 'function') draw();
+    }, REVEAL_BEAT_MS);
     return new Promise(resolve => {
-      const end = state.reveal.start + REVEAL_MS;
-      if (reducedMotion.matches || typeof requestAnimationFrame !== 'function') { draw(); setTimeout(resolve, REVEAL_MS); return; }
-      const step = now => { draw(); if (state.phase === 'reveal' && now < end) requestAnimationFrame(step); else resolve(); };
+      const end = reveal.start + REVEAL_MS;
+      const done = () => { if (state.phase === 'reveal') pulse(); resolve(); };
+      if (reducedMotion.matches || typeof requestAnimationFrame !== 'function') { draw(); setTimeout(done, REVEAL_MS); return; }
+      const step = now => { draw(); if (state.phase === 'reveal' && now < end) requestAnimationFrame(step); else done(); };
       requestAnimationFrame(step);
     }).finally(() => { state.reveal = null; });
   }

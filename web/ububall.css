@@ -1754,6 +1754,14 @@ body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, 
   font-family: var(--font-display); font-weight: 700; font-size: clamp(2rem, 12cqmin, 4.75rem); line-height: 1; text-align: center; color: var(--text);
   -webkit-text-stroke: .08em #101217; paint-order: stroke fill; text-shadow: 0 .375rem 1.125rem #000a; opacity: 0;
 }
+/* Launch count-in: centre ice pulses on each beat (revealPlans). */
+.count-pulse {
+  position: absolute; left: 50%; top: 50%; z-index: 5; width: 15cqmin; aspect-ratio: 1; translate: -50% -50%;
+  border: .3125rem solid var(--primary); border-radius: 50%; opacity: 0; pointer-events: none;
+}
+.count-pulse.show { animation: count-pulse 320ms ease-out both; }
+@keyframes count-pulse { from { scale: 1; opacity: .75; } to { scale: 2; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .count-pulse { display: none; } }
 /* A foul's explanation, opened from its warning beside the boards; placed by updateFoulInfo. */
 .foul-info {
   position: absolute; z-index: 40; transform: translate(-50%, -50%); box-sizing: border-box;

@@ -1317,6 +1317,7 @@
       getPhase = () => s ? (s.cast ? 'cast' : (s.phase ?? 'play')) : 'play',
       getPlans = () => s?.plans ?? [],
       getRevealStart = () => s?.reveal?.start ?? null,
+      getRevealOrder = () => s?.reveal ? { first: s.reveal.first ?? 0, steady: Boolean(s.reveal.steady) } : null,
       getSelected = () => s?.selected ?? 0,
       getTurn = () => s?.turn ?? 1,
       getElapsed = () => s?.elapsed ?? 0,
@@ -4534,11 +4535,21 @@
     const GUARD_TOGGLE_MS = 160;
 
     // Launch reveal: each arrow grows out of its ubu over the first moments, all at once.
-    const REVEAL_GROW_MS = 180;
-    function revealPlan(plan, phase) {
+    // Launch count-in: the side whose moves were already on screen (`steady`, the planner's) locks
+    // in on the first beat; the other side's arrows, guards and supers flip in on the second.
+    const REVEAL_GROW_MS = 140, REVEAL_BEAT_MS = 250;
+    function revealAge(team, phase) {
       const start = getRevealStart();
-      if (phase !== 'reveal' || start == null || isReducedMotion()) return plan;
-      const t = Math.min(1, Math.max(0, (clockNow() - start) / REVEAL_GROW_MS));
+      if (phase !== 'reveal' || start == null) return Infinity;
+      const { first = 0 } = getRevealOrder() || {};
+      return clockNow() - start - (team === first ? 0 : REVEAL_BEAT_MS);
+    }
+    function revealPlan(plan, phase, team) {
+      const age = revealAge(team, phase);
+      if (age === Infinity) return plan;
+      if (age < 0) return null;
+      if (isReducedMotion() || (team === (getRevealOrder()?.first ?? 0) && getRevealOrder()?.steady)) return plan;
+      const t = Math.min(1, age / REVEAL_GROW_MS);
       return { ...plan, power: plan.power * (1 - (1 - t) ** 3) };
     }
     function pruneGuardSetTimes(fx = getEffects(), nowMs = clockNow(), phase = getPhase(), fieldPlans = getPlans()) {
@@ -6698,7 +6709,7 @@
           if (draft > 0.22) drawTailgateConeWebGL(b, draft);
         }
 
-        const showGuard = (inAction && b.guarding) || ((phase === 'plan' || phase === 'reveal') && fieldPlans?.[i]?.guard);
+        const showGuard = (inAction && b.guarding) || ((phase === 'plan' || phase === 'reveal') && fieldPlans?.[i]?.guard && revealAge(b.team, phase) >= 0);
         const shrinkGuard = !showGuard && phase === 'plan' && !reduced ? fx?.guardSetTimes?.get?.(i) : null;
         if (showGuard || (shrinkGuard && !shrinkGuard.on)) {
           const iron = showGuard
@@ -6752,7 +6763,8 @@
             }
           }
         }
-        if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulseWebGL(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        const shownPlan = fieldPlans[i] && (phase === 'plan' || phase === 'reveal') ? revealPlan(fieldPlans[i], phase, b.team) : null;
+        if (shownPlan) drawImpulseWebGL(b, shownPlan, b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         else if (deps.getTeamPlans?.()?.[i]) drawImpulseWebGL(b, deps.getTeamPlans()[i], b.team === 0 ? home : away);
       });
 
@@ -7994,7 +8006,7 @@
           const draft = P.tailgateFactor ? P.tailgateFactor(view.bodies, b) : 0;
           if (draft > 0.22) drawTailgateCone(b, draft);
         }
-        const showGuard = (inAction && b.guarding) || ((phase === 'plan' || phase === 'reveal') && fieldPlans?.[i]?.guard);
+        const showGuard = (inAction && b.guarding) || ((phase === 'plan' || phase === 'reveal') && fieldPlans?.[i]?.guard && revealAge(b.team, phase) >= 0);
         const shrinkGuard = !showGuard && phase === 'plan' && !reduced2D ? fx?.guardSetTimes?.get?.(i) : null;
         if (showGuard || (shrinkGuard && !shrinkGuard.on)) {
           const iron = showGuard
@@ -8097,7 +8109,8 @@
             view.ctx.restore();
           }
         }
-        if (fieldPlans[i] && (phase === 'plan' || phase === 'reveal')) drawImpulse(b, revealPlan(fieldPlans[i], phase), b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
+        const shownPlan = fieldPlans[i] && (phase === 'plan' || phase === 'reveal') ? revealPlan(fieldPlans[i], phase, b.team) : null;
+        if (shownPlan) drawImpulse(b, shownPlan, b.team === 0 ? home : away, pocketAimState(P, view.bodies, i, fieldPlans[i]), isDragging() && i === getSelected());
         else if (deps.getTeamPlans?.()?.[i]) drawImpulse(b, deps.getTeamPlans()[i], b.team === 0 ? home : away);
         if (view.field || !skaters[i] || bench?.flags.noDomSkaters) return;
         syncImpactNode(skaters[i], impactArt(view, fx, i));

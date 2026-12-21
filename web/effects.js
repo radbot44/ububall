@@ -207,9 +207,11 @@
         {
           id: 'launch-reveal',
           title: 'Launch Reveal',
-          when: 'A local match launches (hot-seat or vs CPU, any rules): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays.',
-          visual: 'Every planned arrow on both teams grows out of its ubu at once over 180 ms (`revealPlan`), with guards and armed supers shown, like cards turned over together. Reduced motion shows the arrows at full length.',
+          when: 'A local match launches (hot-seat or vs CPU, any rules): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays, as a count-in.',
+          visual: 'The side already on screen locks in on the first beat; the other side’s arrows grow out of their ubus over 140 ms on the second beat, 250 ms in (`revealPlan`), with their guards and armed supers. In a match, centre ice pulses on each beat (`#count-pulse`). Two low knocks and a brighter “go” knock as the skaters launch (`playCountIn`, Sound). Reduced motion keeps the beats and knocks and shows each side’s arrows at full length.',
+          soundLabel: 'Play count-in',
           duration: 3.2,
+          playSound: ctx => { for (const [beat, at] of [[0, 0], [1, 0.25], [2, 0.5]]) ctx.audio()?.playCountIn?.({ beat, at }); },
           run: ctx => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
             [[0.1, 0.9], [-0.35, 0.7], [0.4, 0.8], [Math.PI - 0.2, 0.85], [Math.PI + 0.3, 0.6], [Math.PI, 0]].forEach(([angle, power], i) => {
@@ -2328,6 +2330,7 @@
       getPhase: () => phase,
       getPlans: () => phase === 'reveal' ? plans : plans.slice(0, 3), // The catalog plans Saffron; Amethyst's show only at a reveal.
       getRevealStart: () => revealStart,
+      getRevealOrder: () => revealStart == null ? null : { first: 0, steady: true }, // Saffron's moves are on screen while planning.
       getSelected: () => selected,
       getTurn: () => turn,
       getElapsed: () => elapsed,
@@ -3450,7 +3453,10 @@
       runStageBracket,
       after: (sec, fn) => timedCallbacks.push({ at: sec, fn }),
       setPlanDriver: fn => { planDriver = typeof fn === 'function' ? fn : null; },
-      reveal: () => { phase = 'reveal'; revealStart = clockMs; syncScorebug(); },
+      reveal: () => {
+        phase = 'reveal'; revealStart = clockMs; syncScorebug();
+        for (const [beat, at] of [[0, 0], [1, 0.25], [2, 0.5]]) activeAudio()?.playCountIn?.({ beat, at });
+      },
       playTimedSizzle(seconds = 1.5) {
         const a = activeAudio();
         if (!a) return;
