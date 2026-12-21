@@ -23,9 +23,11 @@ module.exports = function build(K) {
   const defaultYield = (() => {
     if (typeof setImmediate === 'function') return () => new Promise(resolve => setImmediate(resolve));
     if (typeof MessageChannel === 'function') {
-      const ch = new MessageChannel();
+      // Searches for both teams can be waiting at once on one worker; each message wakes the oldest.
+      const ch = new MessageChannel(), waiting = [];
+      ch.port1.onmessage = () => waiting.shift()?.();
       return () => new Promise(resolve => {
-        ch.port1.onmessage = () => { ch.port1.onmessage = null; resolve(); };
+        waiting.push(resolve);
         ch.port2.postMessage(0);
       });
     }
