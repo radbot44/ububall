@@ -185,6 +185,7 @@
 
     // ---- A tournament on screen: the bracket on the ice and its panel beside the rink. ----
     let current = null, keepWatching = false, fresh = new Set(), watching = null;
+    let crowned = false, lastCue = '';
     let picked = null, following = null, view = 'round', zoom = 1, resultNote = '', noteTimer, freshTimer;
     const game = (t, at) => t.rounds[at.round][at.index];
     const mine = t => t.teams.flatMap((info, i) => info.control === 'human' ? [i] : []);
@@ -228,6 +229,9 @@
     async function show(t) {
       clearTimeout(freshTimer); clearTimeout(noteTimer);
       stopReal();
+      crowned = t.champion !== null;
+      lastCue = '';
+      hooks.stopCup?.();
       current = t; keepWatching = !hadHumans(t); fresh = new Set(); watching = null;
       focusKey = ''; picked = following = null; view = 'round'; zoom = 1; resultNote = '';
       try { localStorage.setItem(ACTIVE_KEY, String(t.id)); } catch {}
@@ -235,6 +239,7 @@
       await advance();
     }
     function leave() {
+      hooks.stopCup?.();
       stopReal();
       current = null; following = picked = null;
       sizer?.disconnect();
@@ -462,6 +467,38 @@
         finishingJobs--;
         releaseIdleWorkers();
       }
+    }
+    // An explicit spectator shortcut. Keep the final undecided on disk so leaving the
+    // rink or reloading never converts it into an Instant result.
+    async function watchFinal(t) {
+      if (current !== t || watching || t.mode !== 'instant' || t.champion !== null || T.humansAlive(t).length) return;
+      const final = address(t.rounds.length - 1, 0);
+      const left = T.alive(t).length - 2;
+      if (left) {
+        const ok = await gameUi.confirm({
+          title: 'Skip to the final?',
+          message: `Simulate ${left === 1 ? '1 match' : left + ' matches'} instantly, then watch the final live. These results will count.`,
+          confirmLabel: 'Watch the final', cancelLabel: 'Cancel'
+        });
+        if (!ok || current !== t || watching || !hooks.atBracket()) return;
+        const draw = T.quickToEnd(structuredClone(t), { stopBeforeFinal: true });
+        const panel = $('tournament-panel');
+        panel.inert = true;
+        try {
+          await store.put(draw);
+        } catch (error) {
+          await gameUi.confirm({ title: 'Could not save the draw', message: error.message, confirmLabel: 'OK' });
+          return;
+        } finally { panel.inert = false; }
+        if (current !== t) return;
+        for (const at of T.pending(t)) hooks.dropMatch?.(t, at);
+        current = draw;
+      }
+      following = picked = null;
+      keepWatching = true;
+      fresh.clear();
+      resultNote = '';
+      if (hooks.atBracket() && !watching) watch(final);
     }
     async function simToEnd() {
       following = null;
@@ -803,7 +840,7 @@
       };
       fit();
       enablePan(box, fit);
-      if (fresh.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (fresh.size && !(hooks.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)')).matches) {
         let delay = 0;
         for (const { n, el } of parts) {
           if (n.k === 0 || n.out || n.on || n.team === null || !fresh.has(key(address(n.k - 1, n.g >> 1)))) continue;
@@ -912,6 +949,7 @@
         tool('minus', 'Zoom out', () => scale(-.5), zoom <= 1), tool('plus', 'Zoom in', () => scale(.5), zoom >= 4));
       drawNote(t);
     }
+    const finalAction = (t, style = 't-final') => action('Watch the final', () => watchFinal(t), style, 'trophy');
     function matchCard(t, at) {
       const m = game(t, at), result = m.result, players = m.teams.filter(i => t.teams[i].control === 'human');
       const { number, scores, job } = liveInfo(t, at);
@@ -938,9 +976,12 @@
             if (await gameUi.confirm({ title: 'Simulate this match?', message: 'The result will count towards the tournament.', confirmLabel: 'Sim it', cancelLabel: 'Cancel' }) && t === current && !m.result) void simIt(at);
           }, 't-subtle')));
       } else if (!players.length) {
-        card.append(strip(action(number >= 2 ? 'Watch live' : 'Watch', () => watch(at), 'primary', 'player-play'),
-          ...(number >= 2 ? [action('From start', () => watch(at, { mode: 'start' }))] : [])));
-        if (following === null) {
+        const final = t.mode === 'instant' && at.round === t.rounds.length - 1;
+        const controls = strip(final && number < 2 ? finalAction(t, 'primary') :
+          action(number >= 2 ? 'Watch live' : 'Watch', () => watch(at), 'primary', 'player-play'),
+          ...(number >= 2 ? [action('From start', () => watch(at, { mode: 'start' }))] : []));
+        card.append(controls);
+        if (following === null && !final) {
           const trigger = action('Follow team', null, 't-follow', 'heart');
           gameUi.dropdown(trigger, teamCardPop(), { prepare: () => {
             const pop = teamCardPop(); pop._team = null;
@@ -948,7 +989,8 @@
               type: 'button', className: 't-follow', ariaLabel: t.teams[team].name, onclick: () => { pop.hidePopover(); follow(team); }
             }, lineup(t.teams[team].team, 'small'), t.teams[team].name)));
           } });
-          card.append(trigger);
+          if (t.mode === 'instant' && number < 2 && !T.humansAlive(t).length) controls.append(trigger);
+          else card.append(trigger);
         }
       }
       return card;
@@ -1013,8 +1055,15 @@
       const opponent = historyOf(t, teams[0]).at(-1).opponent;
       const card = node('div', { className: 't-card t-out' }, heading('Your run ends here'),
         ...teams.map(i => recap(t, i)));
-      if (!T.placement(t, opponent)) card.append(action('Follow ' + t.teams[opponent].name, () => follow(opponent), 'primary', 'heart'));
-      card.append(strip(action('Keep watching', () => { keepWatching = true; picked = null; void advance({ step: true }); }), action('Sim to the end', simToEnd)));
+      const final = t.mode === 'instant' && T.currentRound(t) === t.rounds.length - 1;
+      if (final) card.append(finalAction(t, 'primary'));
+      else {
+        if (!T.placement(t, opponent)) card.append(action('Follow ' + t.teams[opponent].name, () => follow(opponent), 'primary', 'heart'));
+        if (t.mode === 'instant') card.append(finalAction(t));
+      }
+      card.append(strip(action(final ? 'View matchup' : 'Keep watching', () => {
+        keepWatching = true; picked = null; void advance({ step: !final });
+      }), action('Sim to the end', simToEnd)));
       return card;
     }
     function winningRun(t) {
@@ -1022,7 +1071,13 @@
       const hero = node('div', { className: 't-card t-champion' },
         heading('Champion'), teamCard(t, t.champion, 'large'),
         node('strong', { textContent: `${final.goals}–${final.against} vs ${t.teams[final.opponent].name}` }));
-      if (final.replay != null) hero.append(action('Replay final', () => openReplay(final.replay), 'primary', 'player-play'));
+      const controls = strip(
+        ...(final.replay != null ? [action('Replay final', () => openReplay(final.replay), 'primary', 'player-play')] : []),
+        action('Share victory', () => hooks.shareCup(t, wins, modelOf), final.replay != null ? '' : 'primary', 'share'),
+        tool('music', 'Play team fanfare', () => hooks.celebrate(t.teams[t.champion].team.map(modelOf), false))
+      );
+      controls.classList.add('t-cup-actions');
+      hero.append(controls);
       const path = node('div', { className: 't-run' }, heading('Winning run'), ...wins.map(g =>
         node('button', { type: 'button', className: 't-win', onclick: () => g.replay != null ? openReplay(g.replay) : select(g) },
           hooks.sprite(modelOf(t.teams[g.opponent].team[0]), 48),
@@ -1061,7 +1116,14 @@
       if (!complete && !out) {
         if (following !== null) parts.push(action('Following ' + t.teams[following].name + ' · Stop', () => follow(following), 't-follow', 'heart'));
         if (busy) parts.push(node('div', { className: 't-row t-busy' }, caption(`${busy} simulating`), action('Finish instantly', finishInstantly, 't-subtle')));
-        else if (next && !T.humansAlive(t).length) parts.push(strip(action('Play the round', () => { picked = null; keepWatching = true; return advance({ step: true }); }), action('Sim to the end', simToEnd)));
+        else if (next && !T.humansAlive(t).length) {
+          const final = t.mode === 'instant' && next.round === t.rounds.length - 1;
+          if (t.mode === 'instant' && (!final || at.round !== next.round)) parts.push(finalAction(t));
+          const finish = action('Sim to the end', simToEnd);
+          parts.push(final ? finish : strip(action('Play the round', () => {
+            picked = null; keepWatching = true; return advance({ step: true });
+          }), finish));
+        }
       }
       if (winner) parts.push(action('Browse rounds', () => { view = 'list'; select(at); box.parentElement.scrollTop = 0; }, 't-browse', 'menu'), strip(action('Run it back', () => rematch(t), '', 'repeat'), action('New tournament', () => { leave(); hooks.openSetup(); })));
       const tabs = node('div', { className: 't-views' },
@@ -1085,6 +1147,19 @@
     function render() {
       if (watching || !current || hooks.atBracket && !hooks.atBracket()) return;
       renderPanel(); renderBracket();
+      const t = current;
+      if (t.champion !== null && !picked && !crowned) {
+        crowned = true;
+        hooks.celebrate?.(t.teams[t.champion].team.map(modelOf), true);
+      } else if (t.champion === null && fresh.size && !picked) {
+        const id = [...fresh].at(-1);
+        if (lastCue !== id) {
+          lastCue = id;
+          const m = game(t, address(...id.split('-').map(Number)));
+          const upset = t.teams[m.teams[m.result.winner]].seed > t.teams[m.teams[1 - m.result.winner]].seed;
+          hooks.roundCue?.(hadHumans(t) && !T.humansAlive(t).length && !keepWatching ? 'out' : upset ? 'upset' : 'advance');
+        }
+      }
       clearTimeout(freshTimer);
       if (fresh.size) {
         const drawn = [...fresh];

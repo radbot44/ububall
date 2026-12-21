@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const packShop = () => $('pack-title')?.closest('.pack-shop');
   const rinkStageEl = () => document.querySelector('.rink-stage');
-  const motionOff = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionOff = () => document.documentElement.hasAttribute('data-reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const waitMs = ms => motionOff() || ms <= 0 ? Promise.resolve() : new Promise(resolve => setTimeout(resolve, ms));
   const onMintShot = () => document.body?.dataset?.shot === 'mint';
   const onCollectionShot = () => document.body?.dataset?.shot === 'collection';
@@ -674,7 +674,7 @@
     art.append(ubuArt);
     let lastDance = -1, dancing = null;
     const dance = () => {
-      if (dancing || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (dancing || motionOff()) return;
       let pick;
       do pick = Math.floor(Math.random() * UBU_DANCES.length); while (pick === lastDance);
       lastDance = pick;
@@ -1678,7 +1678,7 @@
       if (flipping) return;
       flipping = true; flipButton.disabled = true; result.textContent = '';
       const land = Math.random() < .5 ? 0 : 1, from = side * 180, to = (4 + Math.floor(Math.random() * 2)) * 360 + land * 180;
-      const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1400;
+      const duration = motionOff() ? 0 : 1400;
       window.ubuAudio?.playCoin('flick');
       const toss = coin.animate([
         { transform: `translateY(0) rotateX(${from}deg) scale(1)`, easing: 'cubic-bezier(.2, .7, .4, 1)' },

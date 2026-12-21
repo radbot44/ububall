@@ -1,0 +1,70 @@
+/* Result images use the game's own fonts and controls at every size. */
+#print-dialog {
+  color: var(--text); background: #1c202a; padding: 0; border: 1px solid #404452; border-radius: 1.25rem;
+  width: min(36rem, calc(100vw - 1rem)); max-width: none; max-height: calc(100dvh - 1rem);
+  font-family: var(--font-display); box-shadow: 0 1rem 4rem #0008;
+}
+#print-dialog::backdrop { background: #05060bd9; }
+.print-board { display: grid; gap: .75rem; padding: 1rem; }
+.print-board :is(header, nav, footer) { display: flex; align-items: center; gap: .375rem; justify-content: space-between; }
+.print-board h2 { margin: 0; font: 800 1.5rem var(--font-display); }
+.print-board :is(nav,footer) button { flex: 1; min-height: 2.75rem; padding: .375rem .5rem; font-size: .875rem; line-height: 1.15; }
+.print-board nav button { color: var(--muted); }
+.print-board nav [aria-pressed=true] { background: #393e4d; box-shadow: inset 0 -.2rem var(--primary); color: var(--text); }
+.print-stage { display: grid; place-items: center; background: #0f1017; border-radius: .875rem; height: min(32rem, max(10rem, 100dvh - 16rem), 99vw); overflow: hidden; }
+#print-preview { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+#print-status { font: 700 .8125rem var(--font-display); text-align: center; color: var(--muted); }
+.print-board .icon, #summary-share .icon { width: 1rem; height: 1rem; flex: none; }
+#summary-share { font-size: .8125rem; padding: .375rem .625rem; gap: .375rem; flex: none; }
+#summary-title { flex: 1; text-align: center; }
+#pause-menu .setting-slider label { min-width: 4.3rem; }
+.t-cup-actions { grid-column: 1/-1; }
+.t-cup-actions button:not(.t-tool) { flex: 1; font-size: .875rem; padding-inline: .25rem; gap: .375rem; }
+.t-cup-actions .t-tool { flex: none; }
+@container (max-width: 640px) {
+  #summary-share { width: 2.5rem; padding: .25rem; }
+  #summary-share span { display: none; }
+}
+@media (max-width: 420px) {
+  .print-board { gap: .5rem; padding: .75rem; }
+  .print-board :is(nav,footer) button { font-size: .8125rem; padding-inline: .25rem; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  #print-dialog { width: min(55rem, calc(100vw - 1rem)); }
+  .print-board { grid-template-columns: minmax(0,1fr) clamp(16rem,35vw,22rem); padding: .75rem; align-items: center; gap: .5rem; }
+  .print-stage { grid-area: 1/1/5/2; height: calc(100dvh - 3rem); }
+  .print-board :is(nav,footer) button { font-size: .8125rem; padding-inline: .25rem; }
+  .result-top #summary-title { flex: 0 0 100%; }
+  .result-top #summary-share { padding-inline: .375rem; min-height: 2rem; }
+  .result-top #summary-share span { display: none; }
+  .t-champion > strong { grid-column: 1/-1; }
+  .tournament-panel[data-mode="victory"] .t-champion .t-card-team .t-art { max-width: 1.875rem; }
+  .tournament-panel[data-mode="victory"] .t-win { min-height: 2.25rem; padding-block: .125rem; }
+  .tournament-panel[data-mode="victory"] .t-run { gap: .125rem; }
+  .t-cup-actions button:not(.t-tool) { font-size: .8125rem; }
+  .t-cup-actions button:not(.t-tool) .icon { display: none; }
+}
+@media (max-width: 360px) {
+  .t-cup-actions button:not(.t-tool) .icon { display: none; }
+}
+/* Overlay effects are clipped to their own surface and never receive input. */
+.result-board, .t-champion { position: relative; }
+.arcade-spray, .cup-sweep { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; z-index: 3; }
+.arcade-spray i { position: absolute; top: 0; width: .34rem; height: .66rem; opacity: 0; }
+.cup-sweep::before { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg,transparent 38%,#ffe4764a 48%,transparent 58%); animation: cup-sweep .56s .21s both; }
+@keyframes cup-sweep { from { translate: -100% 0; } to { translate: 100% 0; } }
+@keyframes arcade-in { from { translate: 0 .5rem; opacity: .55; } }
+@keyframes faceoff-in { from { translate: var(--arrival, -1.125rem) 0; opacity: .45; } }
+@media (prefers-reduced-motion:no-preference) {
+  html:not([data-reduced]) {
+    & :is(.print-board, #pause-menu[open] [data-section]:not([hidden]), .team-sheet.open .team-step, #replays-dialog[open] > :first-child) { animation: arcade-in .18s ease-out; }
+    & .team-sheet.open .board-col { animation: faceoff-in .22s ease-out; }
+    & .team-sheet.open .board-col:last-child { --arrival: 1.125rem; }
+  }
+}
+:where(.site-nav, .result-board nav, .t-views, .t-setup-tabs, .print-board nav, .setting-pill, #pause-menu nav, [role=tablist]) { position: relative; }
+.arcade-tab-line { position: absolute; pointer-events: none; height: 3px; border-radius: 2px; background: var(--primary); transform-origin: left; z-index: 2; }
+html[data-reduced] *, html[data-reduced] *::before, html[data-reduced] *::after {
+  animation-duration: .001ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important;
+  transition-duration: 0s !important; transition-delay: 0s !important;
+}

@@ -78,7 +78,7 @@
     let print = null, snapshot = false, soundSource, generation = 0;
     const ink = (target, x, y) => { if (print) ubuPrint.draw(print, target, pointer, x, y); };
     let color, candyColors, previousColor = -1, currentType = null;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const reduced = typeof ububallArcade !== 'undefined' ? ububallArcade.motion : matchMedia('(prefers-reduced-motion: reduce)');
     const tokenCache = new Map();
     const logo = new Image(), mark = new Image();
     logo.onload = requestPaint;

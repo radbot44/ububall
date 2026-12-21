@@ -1,6 +1,6 @@
 /* Acoustic arena stages and master Goal Anthem fanfare playback. */
 'use strict';
-const { decaySeconds, parseVoiceInfo } = require('./theory.js');
+const { decaySeconds, parseVoiceInfo, scaleDegreeSemitones } = require('./theory.js');
 const { contextBuses, getAudioContext, getActivePlayback, setActivePlayback, isOfflineContext, stopAll, getMusicVolume, getAudioMode } = require('./buses.js');
 const { playTone } = require('./synth.js');
 const { scalePitches, scaleIndexOf, scaleSemitone, chordFor, loopVariations, scheduleSignatureDrop, accompany } = require('./anthem-accompany.js');
@@ -465,4 +465,68 @@ function playFanfare(voice, customCtx = null, onNoteCallback = null, options = {
   return handle;
 }
 
-module.exports = { scalePitches, chordFor, loopVariations, prepareClip, playFanfare };
+// A title is one performance. Trade short calls in roster order, using each
+// instrument and its original rhythm, then cadence together on the same root.
+function playTeamFanfare(voices, customCtx = null) {
+  if (!voices.length || !getMusicVolume()) return;
+  const ctx = customCtx || getAudioContext();
+  if (!ctx) return;
+  const band = voices.map(v => parseVoiceInfo(v));
+  const lead = band[0], n = band.length;
+  let root = lead.rootFreq;
+  while (root < 245) root *= 2;
+  while (root > 490) root /= 2;
+  const tempo = band.reduce((a, v) => a + v.tempoBpm, 0) / n;
+  const beat = 60 / Math.max(120, Math.min(156, tempo));
+  const span = beat * (n === 1 ? 4 : n === 2 ? 2.5 : n <= 4 ? 1.5 : 1);
+  const count = n === 1 ? 8 : n === 2 ? 5 : n <= 4 ? 3 : 2;
+  const start = ctx.currentTime + .035, end = start + n * span;
+  getActivePlayback()?.stop();
+  const mix = createFanfareChain(ctx, lead.acousticStageIndex);
+  function tone(v, freq, at, duration, gain) {
+    playTone(ctx, mix.lead, {
+      instrument: v.instrumentIndex, timbreMod: v.timbreMod, freq, startTime: at,
+      duration, decay: Math.max(.14, Math.min(duration * 1.25, v.decaySeconds)),
+      volume: FANFARE_LEVELS[v.instrumentIndex] * gain, soft: .009
+    });
+  }
+  // Quiet backing follows the opening note of each call. A shared downbeat
+  // gives even very short or percussive voices a continuous phrase.
+  const pitches = scalePitches(lead.scaleIndex);
+  function backing(semitones, at, length, level) {
+    const bass = root / 2 * 2 ** (semitones[0] / 12);
+    playTone(ctx, mix.dry, { instrument: 7, freq: bass, startTime: at, duration: .24, decay: .24, volume: .66 });
+    for (const semi of semitones) playTone(ctx, mix.pad, {
+      instrument: 6, freq: root / 2 * 2 ** (semi / 12), startTime: at,
+      duration: length, decay: length, volume: level, soft: .02
+    });
+  }
+  band.forEach((v, i) => {
+    const notes = v.notes.filter(note => !note.isRest).slice(0, count);
+    // An all-rest call still gets a beat in its own voice.
+    if (!notes.length) notes.push({ degree: 0, beats: 1 });
+    const total = notes.reduce((sum, note) => sum + note.beats, 0);
+    let at = start + i * span;
+    const first = scaleDegreeSemitones(lead.scaleIndex, notes[0].degree);
+    backing(chordFor(pitches, first, v.harmonyProgIndex, i).tones, at, span, .33);
+    for (const note of notes) {
+      const duration = span * note.beats / total;
+      const semi = scaleDegreeSemitones(lead.scaleIndex, note.degree);
+      tone(v, root * 2 ** (semi / 12), at, duration, .92);
+      at += duration;
+    }
+    const resolution = [1, 1.5, 2, .5][i % 4];
+    tone(v, root * resolution, end + i * .018, .64, 1 / Math.sqrt(n));
+  });
+  backing([0, 7, 12], end, .85, .58);
+  tone(lead, root * 2, end + .16, .62, .8);
+  const handle = { stop() {
+    mix.silence();
+    if (getActivePlayback() === handle) setActivePlayback(null);
+  } };
+  mix.disconnectAfter(end - ctx.currentTime + 1 + mix.tailSeconds);
+  setActivePlayback(handle);
+  return handle;
+}
+
+module.exports = { scalePitches, chordFor, loopVariations, prepareClip, playFanfare, playTeamFanfare };

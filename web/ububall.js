@@ -50,13 +50,16 @@
   let demoTeams, demoTransition, previewBodies;
   const demoFrames = [];
   const demoClient = createCPUClient(), DEMO_STOP = Symbol('demo stopped');
-  let soundVolume = 80;
+  let soundVolume = 80, interfaceVolume = 50;
   let musicVolume = 80;
   let muted = false;
   let audioMode = 'stereo';
   try {
     muted = localStorage.getItem('ububall-muted') === 'on';
     const legacySound = localStorage.getItem('ububall-sound');
+    const savedUI = localStorage.getItem('ububall-interface-volume');
+    if (savedUI !== null) interfaceVolume = Math.min(100, Math.max(0, Number(savedUI) || 0));
+    else if (legacySound === 'off' || localStorage.getItem('ububall-sound-volume') === '0') interfaceVolume = 0;
     const savedSound = localStorage.getItem('ububall-sound-volume');
     const savedMusic = localStorage.getItem('ububall-music-volume');
     const savedMode = localStorage.getItem('ububall-audio-mode');
@@ -416,7 +419,7 @@
   });
   const { projectBody, viewBodies, toViewBody, syncViewBodies, syncTickBodies, capturePose, clearPose, syncInterpolatedBodies } = projector;
   state.fieldEffects = createEffectsState([], materialStyles);
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const reducedMotion = ububallArcade.motion;
   state.reducedMotion = reducedMotion;
   let themeColors = null;
   const impulseGeometry = (body, plan) => calcImpulseGeometry(P, body, plan);
@@ -2336,7 +2339,7 @@
   }
   const superBonus = s => s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)} s, +${s.bonusRefund}% meter refund)` : '';
   const nextEmpty = from => { const n = Math.max(1, state.draft.length); for (let i = 1; i <= n; i++) if (!state.draft[(from + i) % n]) return (from + i) % n; return from; };
-  function changed(slot) { changedSlot = slot; rosterSlots(); }
+  function changed(slot) { changedSlot = slot; rosterSlots(); ububallArcade.settle(slot); }
   function swapSlots(a, b) {
     if (a === b || teamLocked() || fixedTeam()) return;
     checkpoint();
@@ -3173,6 +3176,7 @@
     mute.setAttribute('aria-label', mute.title);
     $('pause-audio-note').textContent = muted ? 'Muted. Unmute to hear these levels.' : 'Mute keeps your volume settings.';
     if (window.ubuAudio) {
+      window.ubuAudio.setInterfaceVolume(muted ? 0 : interfaceVolume / 100);
       window.ubuAudio.setSoundVolume?.(muted ? 0 : soundVolume / 100);
       window.ubuAudio.setMusicVolume?.(muted ? 0 : musicVolume / 100);
       window.ubuAudio.setAudioMode?.(audioMode);
@@ -3190,6 +3194,32 @@
     try { localStorage.setItem('ububall-muted', muted ? 'on' : 'off'); } catch {}
     applyAudioSettings();
   };
+  const uiSlider = $('setting-ui-volume');
+  function showInterfaceLevel() {
+    uiSlider.value = interfaceVolume;
+    uiSlider.style.setProperty('--fill-pct', interfaceVolume + '%');
+    $('setting-ui-val').textContent = interfaceVolume + '%';
+  }
+  showInterfaceLevel();
+  uiSlider.oninput = () => {
+    interfaceVolume = Number(uiSlider.value);
+    showInterfaceLevel();
+    window.ubuAudio.setInterfaceVolume(muted ? 0 : interfaceVolume / 100);
+    try { localStorage.setItem('ububall-interface-volume', String(interfaceVolume)); } catch {}
+  };
+  uiSlider.onchange = () => ububallArcade.cue('select');
+  const motionButton = $('setting-motion');
+  function showMotion() {
+    setSettingPill(motionButton, reducedMotion.matches ? 'reduced' : 'full');
+    motionButton.disabled = reducedMotion.system;
+    motionButton.title = reducedMotion.system ? 'Reduced motion is enabled on this device' : 'Reduce interface motion';
+  }
+  motionButton.onclick = e => {
+    const value = clickedSettingValue(e);
+    reducedMotion.set(value ? value === 'reduced' : !reducedMotion.matches);
+  };
+  reducedMotion.addEventListener('change', showMotion);
+  showMotion();
   const soundSlider = $('setting-sound-volume');
   if (soundSlider) {
     soundSlider.oninput = () => {
@@ -3586,6 +3616,8 @@
       image.addEventListener('load', () => { if (image.naturalWidth > 1) preview.replaceWith(image); });
       return preview;
     },
+    reducedMotion, shareCup: ububallShare.tournament,
+    celebrate: ububallArcade.cup, stopCup: ububallArcade.stopCup, roundCue: ububallArcade.round,
     miniature: model => ubuRender.miniature(model, 't-art'),
     levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
     teamSize: () => tournamentRules() ? ububallMatch.rosterLayout(tournamentRules()).counts[0] : 3,
@@ -4725,7 +4757,7 @@
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
     toggleRotate, point, fieldTarget, aimPower, measureField, teamHint, setupStep, fitSetupShot, skateLineup,
     resetSetupSlots, stepCollectionLength, compactPhoneStage, updateHome, leaveForHome, leavePlayOverlays,
-    screenTransition, demoPaused, finishTourTurn, isCpuSpectate, cancelAutoCpuTurn, resumeCpuSpectate
+    screenTransition, demoPaused, finishTourTurn, isCpuSpectate, cancelAutoIdleTurn, cancelAutoCpuTurn, scheduleAutoCpuTurn, resumeCpuSpectate
   });
   state.online = ububallOnline(onlineCallbacks);
   $('online-rematch').onclick = () => state.online.rematch();
@@ -5335,6 +5367,7 @@
       'Let the CPU coach one of your saved teams.',
       'Fill the open spots in your bracket with CPU teams.',
       'Choose Instant to skip the wait between CPU matches.',
+      'Once only CPUs remain in Instant, choose Watch the final to skip straight to the title game.',
       'Choose Real to let CPU matches play out while you play yours.',
       'Follow a CPU team to watch its run through the bracket.',
       'Open Trophies to resume a tournament saved on this device.'

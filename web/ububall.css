@@ -3177,11 +3177,14 @@ body[data-tournament][data-shot="home"] {
 .t-actions { gap: .5rem; }
 .t-actions button { flex: 1; padding-inline: .5rem; }
 .t-actions button.primary { flex: 2; }
+.t-actions button.t-follow { flex: none; white-space: nowrap; }
 .tournament-panel button, .t-team-pop .t-follow { column-gap: .5rem; }
 .tournament-panel .t-pair { column-gap: .875rem; }
 .t-actions .icon, .t-follow .icon, .t-find .icon, .t-rail .icon, .t-win .icon, .t-tool .icon { width: 1rem; height: 1rem; flex: none; }
 .t-tool { flex: none; padding: 0; justify-content: center; width: 2.5rem; min-height: 2.5rem; border-radius: .625rem; }
 .t-tool:disabled { opacity: .4; }
+.tournament-panel .t-final { color: #ffe474; background: #373124; gap: .5rem; }
+.t-final .icon { width: 1rem; height: 1rem; }
 .t-busy { padding: 0 .5rem; background: var(--card); border-radius: .75rem; }
 .t-busy small, .t-pair[data-kind="cpu"] .t-status { color: var(--cup); }
 .t-subtle, .t-follow { gap: .5rem; color: var(--muted); background: none; box-shadow: none; padding: .25rem .5rem; font-size: .875rem; }
@@ -3278,6 +3281,8 @@ dialog.trophies-dialog { width: min(46rem, calc(100vw - 1.25rem)); max-height: c
     & .rink-stage { width: min(100%, (100dvh - 8.5rem) * 5 / 3); margin: auto; }
     & .stadium-stage-area { min-height: 0; }
     & .t-rail { display: flex; align-items: center; }
+    /* The rail already identifies the selected match. Keep both spectator actions above it. */
+    & .tournament-panel:has(> .t-final) .t-feature[data-kind="cpu"]:has(.t-actions .t-follow) > .t-row { display: none; }
     & .t-card { gap: .375rem; padding: .625rem; }
     & .t-card-team { gap: .125rem; }
     & .t-card-team strong, & button { font-size: .8125rem; }

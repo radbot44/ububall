@@ -73,6 +73,7 @@ Tournament setup remembers the last format.
 - In **Real** mode, the round's CPU-only matches are queued to background workers when the round opens and run while people play. The board shows how many games are still simulating and offers **Finish instantly**.
 - In **Instant** mode, CPU-only matches resolve when the round opens; results land as a quick cascade with a callout when a lower seed wins.
 - **Center ice** keeps the current match and round list beside the rink on desktop. **Match first** on portrait phones puts the match above Matches and Bracket tabs. **Rink + rail** keeps the draw beside a compact match card in landscape. Browse completed rounds without losing progress.
+- In **Instant**, **Watch the final** is available in an all-CPU field or once the last local team is out. Confirm how many games to skip, then the game saves the draw through the semifinals and opens the championship live. If the finalists are already known, it opens directly. A final watched to completion counts and gets a replay. **Sim to the end** still settles the whole draw immediately.
 - **Follow team** reserves the selected CPU team's next game for live viewing, even in Instant mode. Following lasts for this session and stops when the team loses or the viewer leaves the watched match early.
 - The round closes when every match has a winner; the next round's matches are drawn from the bracket.
 
@@ -134,6 +135,10 @@ The source is `real_ubumfa_words.txt` (2,836 six-letter words), kept private in 
 A tournament record (`create` in `shared/ububall-tournament.js`) is plain JSON, about 55 KB for 64 teams: format and physics version, rules (with Draw made sudden death), Brain, Brawn, CPU match mode, seed, every team (name, control, ubus, strength, seed number) and every round's matches (teams, match seed, result: scores, winner, how it was decided, replay id). `currentRound`, `pending`, `matchSetup`, `record`, `quickRound`, `quickToEnd`, `alive`, `humansAlive` and `placement` run it; the bracket pairs seeds 1 v N, 2 v N−1 and so on, placed so the top seeds meet last.
 
 **Trophies** lists local tournaments in progress and finished cups. Resume a tournament or open **Victory lap** to see the champion, winning run, placements and final score. Replay the final when a compatible recording exists, or browse individual rounds. **Run it back** starts a separate tournament with the same field and rules and fresh match seeds.
+
+On a new championship, the winning ubus enter in order with a gold sweep and confetti. Their fanfares share a key and tempo. Each ubu contributes a phrase in its own voice, then the lineup plays together. Replay the music from Victory lap, including for a saved trophy. Reduced motion skips the entrance effects.
+
+**Share victory** opens a preview of Team photo, Road to the cup or Cup ticket. Save a PNG, copy it where supported or use the device share sheet. The picture uses the tournament lineup and scores. It contains no account details or replay data.
 
 ## Out of scope
 

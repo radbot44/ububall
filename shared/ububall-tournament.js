@@ -245,8 +245,9 @@
   }
   // Sim to the end: quick-sims everything left, round by round. Offered once no human team is left;
   // `all` also decides matches with human teams in them.
-  function quickToEnd(t, { all = false } = {}, now) {
-    for (let r = currentRound(t); r !== null; r = currentRound(t)) {
+  function quickToEnd(t, { all = false, stopBeforeFinal = false } = {}, now) {
+    const end = t.rounds.length - (stopBeforeFinal ? 1 : 0);
+    for (let r = currentRound(t); r !== null && r < end; r = currentRound(t)) {
       const left = pending(t).filter(at => all || !at.human);
       if (!left.length) break;
       for (const at of left) quick(t, at, now);

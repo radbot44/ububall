@@ -457,6 +457,10 @@ During a blink, a line replaces each iris and pupil. Blink lines and spirals use
 
 Three stars shows the MVP and up to two other unique leaders (saves, goals, assists, checks or shot speed). Select any star for its performance and key plays. The box score compares teams and expands each ubu for details and the same individual playback. Moments uses the replay’s sampled paths to show goals, saves and shots off the post. From here you can open the complete game log. Local matches also offer saving a clip, exporting a moment, playing from that turn and full replay with a return to results. Pin replay keeps an automatic save in the library. Tournament recordings stay in the bracket. Consecutive rematches count series wins for this session.
 
+**Share** on the results screen offers a Team photo, Faceoff or Match ticket as a PNG. The preview uses the match lineups and final score. You can download it, copy it or use the device share sheet where supported.
+
+Under **Audio**, Interface sets the level for button presses, selection, transitions, replay controls and result cues. Hover is silent. The tournament champion's team fanfare uses Music. **Display** lets you turn on Reduced motion for the game. The device's reduced motion preference always takes precedence.
+
 ## Other DNA fields
 
 These DNA fields do not affect match physics. Their encoding is in [dna.md](dna.md).

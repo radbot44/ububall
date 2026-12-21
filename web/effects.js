@@ -127,6 +127,23 @@
       summary: 'Opening faceoff ring, starting Ubuquity super meters, and multi-voice arena jingle.',
       items: [
         {
+          id: 'arcade-feedback',
+          title: 'Arcade Interface',
+          when: 'Buttons, tabs, selection, transitions, replay controls and results. Hover stays silent.',
+          visual: 'Buttons spring back, tab highlights slide, players settle into formation and a short confetti burst marks a win. Reduced motion skips these effects.',
+          variants: ['press', 'tab', 'select', 'transition', 'replay', 'advance', 'upset', 'out', 'win'].map((id, i) => ({
+            id, label: ['Press', 'Change tab', 'Select', 'Transition', 'Replay', 'Advance', 'Upset', 'Eliminated', 'Match win'][i]
+          })),
+          duration: 1.5,
+          soundLabel: 'Play cue',
+          playSound: (ctx, variant = 'press') => ctx.audio()?.playInterface(variant),
+          run: (ctx, variant = 'press') => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.banner(variant.toUpperCase(), 900, 'launch');
+            ctx.audio()?.playInterface(variant);
+          }
+        },
+        {
           id: 'kickoff-start',
           title: 'Match Start Jingle & Kickoff Glow',
           when: 'New match begins or round resets to center ice (`newMatch` / `kickoff`).',
@@ -2087,17 +2104,21 @@
           id: 'stage-tournament-bracket',
           title: 'Tournament Bracket on the Ice (`drawBracket`)',
           when: 'Opening or setting up a tournament (`showBracket`, setup `preview`), its results arriving (`advance`, Real mode `finished`) and the final.',
-          visual: 'The cast scatters off (`castTo(true)`) and stacks of ubus take their places on the ice. Winners slide inward over 480 ms in staggered steps. New results pop (`t-land`, 450 ms) and losing teams dim. Orange traces the selected route. Live teams pulse (`t-pulse`, 0.8 s). Victory lap traces the winning run in gold and crowns the champion at center ice.',
+          visual: 'The cast scatters off (`castTo(true)`) and stacks of ubus take their places on the ice. Winners slide inward over 480 ms in staggered steps. New results pop (`t-land`, 450 ms) and losing teams dim. Orange traces the selected route. Live teams pulse (`t-pulse`, 0.8 s). Victory lap traces the winning run in gold and crowns the champion at center ice. A gold sweep and confetti accompany the winning lineup as the ubus trade phrases and finish together.',
           variants: [
             { id: 'results', label: 'Results Land' },
             { id: 'simming', label: 'Real Matches Simming' },
             { id: 'champion', label: 'Champion Crowned' },
             { id: 'open', label: 'Scatter + Bracket Opens' }
           ],
-          duration: 3.4,
+          duration: 4.5,
+          soundLabel: 'Play team fanfare',
+          playSound: ctx => ctx.audio()?.playTeamFanfare(ctx.entries.slice(0, 3).map(e => e.model.voice)),
           run: (ctx, variant = 'results') => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
             ctx.runStageBracket?.(variant);
+            if (variant === 'champion') ctx.audio()?.playTeamFanfare(ctx.entries.slice(0, 3).map(e => e.model.voice));
+            if (variant === 'results') ctx.audio()?.playInterface('advance');
           }
         }
       ]

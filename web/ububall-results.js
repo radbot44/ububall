@@ -99,6 +99,8 @@ const ububallResults = (() => {
         board = null;
         return;
       }
+      if ($('print-dialog').open) $('print-dialog').close();
+      $('summary-share').onclick = null;
       pin.onclick = null;
       if ($('stats-dialog').open) $('stats-dialog').close();
       if (dialog.open) dialog.close();
@@ -161,6 +163,7 @@ const ububallResults = (() => {
         flags.unshift(!bracket ? sideName(winner) + ' advances' : tm.at.round + 1 === bracket.rounds.length ? 'Tournament champion' :
           'Advances to the ' + tournaments.roundName(bracket, tm.at.round + 1).toLowerCase());
       } else if (!tm && !s?.spectator) flags.push(series(s, winner));
+      $('summary-share').onclick = () => ububallShare.match(model, scores, turns);
       $('summary-title').textContent = ['Final', counts.join('v'), plural(turns, 'turn')].join('   /   ');
       $('summary-winner').textContent = winner === null ? 'Draw' : s && !s.spectator && winner === s.seat ? 'You win!' : sideWins(winner);
       $('summary-honours').textContent = flags.filter(Boolean).join('   ·   ');
@@ -188,6 +191,9 @@ const ububallResults = (() => {
       if (replay && !tm) void setupPin(model);
       render();
       dialog.showModal();
+      if (!tm && winner != null && !forfeit && !s?.spectator && (!s || winner === s.seat)) {
+        ububallArcade.win(dialog.querySelector('.result-board'), t);
+      }
       $('summary-winner').focus({ preventScroll: true });
       if (replay) void analyse(model);
     }
@@ -610,7 +616,7 @@ const ububallResults = (() => {
       board.exportClip = exportClip;
       board.pause = pause;
       paint(tick);
-      if (board.sequence || !matchMedia('(prefers-reduced-motion: reduce)').matches) toggle();
+      if (board.sequence || !state.reducedMotion.matches) toggle();
     }
     return { open, close, preview, position, take };
   }
