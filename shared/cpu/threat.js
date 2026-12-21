@@ -176,7 +176,7 @@ module.exports = function build(K) {
       entry[slot] = null;
       return null;
     }
-    const sim = [{ ...ball, team: -1, stickOffset: null }];
+    const sim = [M.cloneFastBall({ ...ball, stickOffset: null })]; // the shape rollouts use, so `step` stays fast
     const bSim = sim[0];
     let bounces = 0, prevX = bSim.x, prevY = bSim.y;
     const onWall = (_b, _v, type) => { if (type === 'wall' || type === 'post') bounces++; };

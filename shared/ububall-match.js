@@ -1304,7 +1304,7 @@
       radius: b.radius ?? 18, mass: b.mass ?? 1, friction: b.friction ?? 85, grip: b.grip ?? .3, maxSpin: b.maxSpin ?? 8, curveMult: b.curveMult ?? 1,
       fireTicks: b.fireTicks || 0, onFire: Boolean(b.onFire), pace: b.pace || 0,
       strikerPower: b.strikerPower ?? 1, strikerSynergy: b.strikerSynergy ?? 1, strikerTeam: b.strikerTeam ?? -1, strikerSlot: b.strikerSlot ?? -1,
-      openingShot: Boolean(b.openingShot), stuckTicks: b.stuckTicks || 0,
+      openingShot: Boolean(b.openingShot), wallBanked: Boolean(b.wallBanked), stuckTicks: b.stuckTicks || 0,
       stickOffset: b.stickOffset ? { x: b.stickOffset.x, y: b.stickOffset.y } : null
     };
   }
@@ -1546,6 +1546,6 @@
     }
     return next;
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, delayWarned, ballMoved, teamLaunched, nearestToBall, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, delayWarned, ballMoved, teamLaunched, nearestToBall, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, cloneFastBall, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

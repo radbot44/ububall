@@ -1,5 +1,12 @@
 'use strict';
-importScripts('ubu.js', 'ability.js', 'editions.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-cpu.js', 'ububall-replay.js', 'ububall-sim.js');
+importScripts('ubu.js', 'ability.js', 'editions.js', 'ububall-physics.js', 'ububall-rules.js', 'ububall-match.js');
+// The CPU search gets its own load of the physics and match scripts. Real turns pass these functions
+// differently shaped bodies than the search does, and sharing one compiled copy slows the search a lot.
+const playPhysics = self.ububallPhysics, playMatch = self.ububallMatch;
+importScripts('ububall-physics.js', 'ububall-match.js', 'ububall-cpu.js');
+self.ububallPhysics = playPhysics;
+self.ububallMatch = playMatch;
+importScripts('ububall-replay.js', 'ububall-sim.js');
 
 // Keep individual models cached so a worker can plan for either mode.
 const weightFiles = new Map();

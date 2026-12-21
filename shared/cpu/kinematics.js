@@ -3,7 +3,7 @@
 // Built once per world by ububall-cpu.js; K holds the world's physics, the match rules and every module built before this one.
 module.exports = function build(K) {
   const {
-    P, TWO_PI, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CY,
+    P, M, TWO_PI, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CY,
     goalAt, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, skaterDrive
   } = K;
 
@@ -144,7 +144,7 @@ module.exports = function build(K) {
     let cached = movingBallCache.get(ball);
     if (cached && cached.sig === sig) return cached.samples;
 
-    const sim = [{ ...ball, team: -1, stickOffset: null }];
+    const sim = [M.cloneFastBall({ ...ball, stickOffset: null })]; // the shape rollouts use, so `step` stays fast
     const bSim = sim[0];
     const samples = [];
     const maxTicks = 216; // 0.90s at 240 Hz
