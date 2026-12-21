@@ -3464,7 +3464,7 @@
 
     const foulsShowing = () => {
       const f = getFouls();
-      return f.crease[0] || f.crease[1] || stalling(f) || delaying(f) || getView().bodies.some(b => b.carded);
+      return f.crease[0] || f.crease[1] || stalling(f) || delaying(f) || getView().bodies.some(b => b.carded) || Boolean(lampFlashOn());
     };
 
     function drawAlert(x, y, size, alpha = 1) {
@@ -3483,16 +3483,6 @@
       badgeCtx.beginPath(); badgeCtx.arc(0, 0, 12, 0, Math.PI * 2); badgeCtx.fillStyle = '#0b0d10d9'; badgeCtx.fill();
       badgeCtx.translate(-12, -12); badgeCtx.scale(.8, .8); badgeCtx.translate(3, 3);
       badgeCtx.lineWidth = 3; badgeCtx.lineCap = badgeCtx.lineJoin = 'round'; badgeCtx.strokeStyle = '#3ddc84'; badgeCtx.stroke(CHECK);
-      badgeCtx.restore();
-    }
-
-    function drawFieldWarning(x, y, words, color, cleared = false) {
-      const view = getView(), badgeCtx = view.badgeCtx;
-      if (cleared) drawCheck(view.portrait ? x + 13 : x, view.portrait ? y : y - 13, 24);
-      else drawAlert(view.portrait ? x + 13 : x, view.portrait ? y : y - 13, 24);
-      badgeCtx.save(); badgeCtx.translate(x, y); if (view.portrait) badgeCtx.rotate(Math.PI / 2);
-      badgeCtx.font = '700 11px system-ui, sans-serif'; badgeCtx.textAlign = 'center'; badgeCtx.textBaseline = 'middle'; badgeCtx.fillStyle = color;
-      words.forEach((word, i) => badgeCtx.fillText(word, 0, 7 + i * 12));
       badgeCtx.restore();
     }
 
@@ -3545,13 +3535,10 @@
       return fieldFouls.corner > 1 ? 600 - inset : inset;
     }
 
-    // Warnings sit at fixed places in the overlay space (`inOverlay`).
+    // A tap on a warned zone's lamp opens its explanation.
     function warningAt(point, fieldFouls = getFouls()) {
-      const p = toOverlay(point), near = (x, y) => Math.abs(p.x - x) < 32 && Math.abs(p.y - y) < 34;
-      for (const team of [0, 1]) if (fieldFouls.crease[team] && near(team ? 970 : 30, 180)) return { kind: 'crease', team };
-      if (stalling(fieldFouls) && near(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls))) return { kind: 'corner' };
-      if (delaying(fieldFouls) && near(500, DELAY_WARNING_Y)) return { kind: 'delay' };
-      return null;
+      const spot = foulLampSpots(fieldFouls).find(s => Math.hypot(point.x - s.x, point.y - s.y) < 34);
+      return spot ? (spot.kind === 'crease' ? { kind: 'crease', team: spot.team } : { kind: spot.kind }) : null;
     }
 
     let predictionCache = null, predictionRev = 0;
@@ -3897,15 +3884,134 @@
       ctx.restore();
     }
 
+    // Foul lamps, lit zones and offender rims, written once for both renderers through a `pen`
+    // (penFor2D / penForGL). A warned zone lights up amber with a goal-judge lamp on the boards
+    // beside it, turns green while this turn's plan is predicted to clear it, and flashes red when
+    // the cards come (flashFoulLamps).
+    const FOUL_LIGHT = { amber: '#ffb020', green: '#3ddc84', red: '#ff3b3b' };
+    const FOUL_FLASH_MS = 900;
+    function penFor2D(ctx) {
+      const paint = (alpha, fn) => { ctx.save(); ctx.globalAlpha = alpha; fn(); ctx.restore(); };
+      return {
+        sector: (x, y, r, a0, a1, color, alpha) => paint(alpha, () => { ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r, a0, a1); ctx.closePath(); ctx.fill(); }),
+        arc: (x, y, r, a0, a1, color, width, alpha) => paint(alpha, () => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); }),
+        line: (x0, y0, x1, y1, color, width, alpha) => paint(alpha, () => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }),
+        rect: (x, y, w, h, color, alpha) => paint(alpha, () => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }),
+        ring: (x, y, r, color, width, alpha) => paint(alpha, () => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }),
+        stamp: (st, x, y, alpha) => paint(alpha, () => ctx.drawImage(st.canvas, x - st.lw / 2, y - st.lh / 2, st.lw, st.lh)),
+        inRink
+      };
+    }
+    function penForGL(gpu) {
+      return {
+        sector: (x, y, r, a0, a1, color, alpha) => gpu.fillArcSector(x, y, r, a0, a1, color, alpha, 24),
+        arc: (x, y, r, a0, a1, color, width, alpha) => gpu.strokeArc(x, y, r, a0, a1, color, width, alpha),
+        line: (x0, y0, x1, y1, color, width, alpha) => gpu.strokeLine(x0, y0, x1, y1, color, width, alpha),
+        rect: (x, y, w, h, color, alpha) => gpu.fillRect(x, y, w, h, color, alpha),
+        ring: (x, y, r, color, width, alpha) => gpu.strokeCircle(x, y, r, color, width, alpha),
+        stamp: (st, x, y, alpha) => gpu.drawTexture(st.key, st.canvas, x - st.lw / 2, y - st.lh / 2, st.lw, st.lh, alpha),
+        inRink: paint => { gpu.setClip(1); try { paint(); } finally { gpu.setClip(0); } }
+      };
+    }
+    // Where each warned zone's lamp sits, mounted on the boards: beside the net above the crease,
+    // on the corner's curve, or at both ends of the centre line for delay of game.
+    function foulLampSpots(fieldFouls = getFouls()) {
+      const k = shownRink(), spots = [];
+      for (const team of [0, 1]) if (fieldFouls.crease[team]) {
+        const g = k.goals[team];
+        spots.push({ kind: 'crease', team, x: team ? k.right : k.left, y: g.top - 26 });
+      }
+      if (stalling(fieldFouls)) {
+        const c = fieldFouls.corner, sx = c % 2 ? 1 : -1, sy = c > 1 ? 1 : -1, d = k.corner * (1 - Math.SQRT1_2);
+        spots.push({ kind: 'corner', x: (sx > 0 ? k.right : k.left) - sx * d, y: (sy > 0 ? k.bottom : k.top) - sy * d });
+      }
+      if (delaying(fieldFouls)) for (const y of [k.top, k.bottom]) spots.push({ kind: 'delay', x: k.cx, y });
+      return spots;
+    }
+    function zoneCleared(spot, fieldFouls, predicted) {
+      if (!predicted) return false;
+      return spot.kind === 'crease' ? Boolean(predicted.crease[spot.team]) : spot.kind === 'corner' ? Boolean(predicted.corner) : Boolean(predicted.delay);
+    }
+    const lampPulse = () => isReducedMotion() ? 1 : .6 + .4 * (.5 + .5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
+    function lampFlashOn() {
+      const flash = getEffects()?.foulFlash;
+      if (!flash) return null;
+      const age = clockNow() - flash.at;
+      if (age < 0 || age > FOUL_FLASH_MS) return null;
+      return { spots: flash.spots, lit: isReducedMotion() || Math.floor(age / 150) % 2 === 0 };
+    }
+    // Lit zones sit on the ice, under the skaters.
+    function drawFoulZones(pen, fieldFouls = getFouls()) {
+      const spots = foulLampSpots(fieldFouls);
+      if (!spots.length) return;
+      const predicted = getPhase() === 'plan' ? predictionCache?.fouls : null, pulse = lampPulse(), k = shownRink();
+      pen.inRink(() => {
+        for (const spot of spots) {
+          const color = zoneCleared(spot, fieldFouls, predicted) ? FOUL_LIGHT.green : FOUL_LIGHT.amber;
+          const glow = color === FOUL_LIGHT.green ? 1 : pulse;
+          if (spot.kind === 'crease') {
+            const g = k.goals[spot.team], mouth = spot.team ? k.right : k.left, from = spot.team ? Math.PI / 2 : -Math.PI / 2;
+            pen.sector(mouth, g.mid, g.crease, from, from + Math.PI, color, .16 * glow);
+            pen.arc(mouth, g.mid, g.crease, from, from + Math.PI, color, 3, .85 * glow);
+          } else if (spot.kind === 'corner') {
+            const box = ububallMatch.cornerBox(P, fieldFouls.corner);
+            pen.rect(box.x0, box.y0, box.spanX, box.spanY, color, .14 * glow);
+          } else if (spot.y === k.top) {
+            const ball = ballOf(getView().bodies), r = 2 * (ball?.radius ?? 18);
+            const x = k.cx + fieldFouls.spot.x, y = k.cy + fieldFouls.spot.y;
+            pen.sector(x, y, r, 0, Math.PI * 2, color, .14 * glow);
+            pen.ring(x, y, r, color, 2.5, .8 * glow);
+          }
+        }
+      });
+    }
+    function lampStamp(color, lit, pxScale) {
+      return getStampCanvas(`foulLamp:${lit ? color : 'off'}`, 96, 96, pxScale, g => {
+        g.translate(48, 48);
+        if (lit) {
+          const halo = g.createRadialGradient(0, 0, 10, 0, 0, 47);
+          halo.addColorStop(0, color + 'c0'); halo.addColorStop(.45, color + '55'); halo.addColorStop(1, color + '00');
+          g.fillStyle = halo; g.beginPath(); g.arc(0, 0, 47, 0, Math.PI * 2); g.fill();
+          g.fillStyle = color; g.beginPath(); g.arc(0, 0, 12, 0, Math.PI * 2); g.fill();
+          g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(-4, -4, 4, 0, Math.PI * 2); g.fill();
+        } else {
+          g.fillStyle = '#0b0d10'; g.beginPath(); g.arc(0, 0, 16.5, 0, Math.PI * 2); g.fill();
+          g.strokeStyle = '#4a505e'; g.lineWidth = 2.5; g.stroke();
+          g.fillStyle = '#22252d'; g.beginPath(); g.arc(0, 0, 12, 0, Math.PI * 2); g.fill();
+        }
+      });
+    }
+    // Lamps and offender rims draw over the skaters; the offenders keep their alert or check badge.
+    function drawFoulLamps(pen, pxScale, fieldFouls = getFouls()) {
+      const predicted = getPhase() === 'plan' ? predictionCache?.fouls : null, pulse = lampPulse(), flash = lampFlashOn();
+      const spots = flash ? flash.spots : foulLampSpots(fieldFouls);
+      const fx = getEffects();
+      if (fx && !flash) fx.foulLampSpots = spots;
+      const housing = lampStamp(null, false, pxScale);
+      for (const spot of spots) {
+        if (housing) pen.stamp(housing, spot.x, spot.y, 1);
+        const color = flash ? FOUL_LIGHT.red : zoneCleared(spot, fieldFouls, predicted) ? FOUL_LIGHT.green : FOUL_LIGHT.amber;
+        const alpha = flash ? (flash.lit ? 1 : 0) : color === FOUL_LIGHT.green ? 1 : pulse;
+        const lens = alpha > 0 ? lampStamp(color, true, pxScale) : null;
+        if (lens) pen.stamp(lens, spot.x, spot.y, alpha);
+      }
+      if (flash) return;
+      for (const b of offenders(fieldFouls)) {
+        if (b.carded) continue;
+        const cleared = offenderCleared(b, fieldFouls, predicted);
+        pen.ring(b.x, b.y, b.radius + 5, cleared ? FOUL_LIGHT.green : FOUL_LIGHT.amber, 3.5, cleared ? .9 : pulse);
+      }
+    }
+    // The cards just given: the lamps that were lit (as last drawn, or `spots`) flash red, then go dark.
+    function flashFoulLamps(spots = getEffects()?.foulLampSpots) {
+      const fx = getEffects();
+      if (fx && spots?.length) fx.foulFlash = { at: clockNow(), spots };
+    }
+
     function drawFouls(text, fieldFouls = getFouls()) {
       const view = getView();
       const predicted = getPhase() === 'plan' ? predictionCache?.fouls : null;
-      // Warnings draw on both canvases (marks and words), in the overlay space.
-      inOverlay(view.badgeCtx, () => inOverlay(view.ctx, () => {
-        for (const team of [0, 1]) if (fieldFouls.crease[team]) drawFieldWarning(team ? 970 : 30, 180, ['Goal', 'Camping'], text, predicted?.crease[team]);
-        if (stalling(fieldFouls)) drawFieldWarning(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls), ['Corner', 'Stalling'], text, predicted?.corner);
-        if (delaying(fieldFouls)) drawFieldWarning(500, DELAY_WARNING_Y, ['Delay', 'of game'], text, predicted?.delay);
-      }));
+      drawFoulLamps(penFor2D(view.badgeCtx), Math.max(0.5, Math.min(4, (view.canvas.width || 1000) / 1000)), fieldFouls);
       const flash = isReducedMotion() ? 1 : .35 + .65 * (.5 + .5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
       const skaters = skatersOf(view.bodies);
       for (const b of offenders(fieldFouls)) {
@@ -6112,7 +6218,8 @@
         gpu.strokeLine(x, g.top, x, g.bottom, col, 5, a);
       });
 
-      // 3. Foul Focus Inspector (when foul dialog is open)
+      // 3. Lit foul zones, then the Foul Focus Inspector (when foul dialog is open)
+      if (!view.field) drawFoulZones(penForGL(gpu), playback?.viewFouls ?? getFouls());
       const foulInfo = !view.field ? getFoulInfo() : null;
       if (foulInfo) {
         const foulsCur = getFouls(), amber = '#ffb020';
@@ -7453,33 +7560,7 @@
           gpu.drawTexture(st.key, st.canvas, -16, -16, 32, 32, 1);
           gpu.popTransform();
         };
-        const drawWarnWebGL = (wx, wy, words, cleared = false) => {
-          const ix = view.portrait ? wx + 13 : wx, iy = view.portrait ? wy : wy - 13;
-          if (cleared) drawCheckWebGL(ix, iy, 24);
-          else drawAlertWebGL(ix, iy, 24, 1);
-          const wKey = words.join(' ');
-          const st = getStampCanvas(`warnTxt:${wKey}:${text}`, 88, 36, pxScale, g => {
-            g.translate(44, 4);
-            g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = text;
-            words.forEach((word, idx) => g.fillText(word, 0, 7 + idx * 12));
-          });
-          if (st) {
-            gpu.pushTransform();
-            gpu.translate(wx, wy);
-            if (view.portrait) gpu.rotate(Math.PI / 2);
-            gpu.drawTexture(st.key, st.canvas, -44, -4, 88, 36, 1);
-            gpu.popTransform();
-          }
-        };
-        inOverlayGL(gpu, () => {
-          for (const team of [0, 1]) {
-            if (fieldFouls.crease[team]) drawWarnWebGL(team ? 970 : 30, 180, ['Goal', 'Camping'], predicted?.crease[team]);
-          }
-          if (stalling(fieldFouls)) {
-            drawWarnWebGL(fieldFouls.corner % 2 ? 970 : 30, cornerWarningY(fieldFouls), ['Corner', 'Stalling'], predicted?.corner);
-          }
-          if (delaying(fieldFouls)) drawWarnWebGL(500, DELAY_WARNING_Y, ['Delay', 'of game'], predicted?.delay);
-        });
+        drawFoulLamps(penForGL(gpu), pxScale, fieldFouls);
         const flash = reduced ? 1 : 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(clockNow() / 1000 * Math.PI * 2.4));
         const skaters = skatersOf(view.bodies);
         for (const b of offenders(fieldFouls)) {
@@ -7737,7 +7818,7 @@
       // The ice stands empty while the cast is away (the team setup shot).
       if (view.castHidden && !view.exporting) return;
       drawFieldUnder(colors);
-      if (!view.field) drawFoulFocus(text);
+      if (!view.field) { drawFoulZones(penFor2D(view.ctx), playback?.viewFouls ?? getFouls()); drawFoulFocus(text); }
       if (phase === 'plan') {
         drawPrediction(home, away);
         drawPredictedGoalGlow(home, away);
@@ -8517,6 +8598,8 @@
       drawPredictedGoalGlow,
       drawFouls,
       drawFoulFocus,
+      flashFoulLamps,
+      foulLampSpots,
       drawSpin,
       drawTailgateCone,
       trailPositions,

@@ -478,6 +478,39 @@ function playGoalHit(type = 'post', options = {}) {
   }
 }
 
+// The goal judge's light switching on: a relay "ka-chunk". Shared by the goal light and the
+// foul lamps, which use the same lamp in amber.
+function goalJudgeRelay(ctx, dest, start, v) {
+  const click = (at, length, freq, to, level) => {
+    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+    source.buffer = grainNoise(ctx);
+    filter.type = 'bandpass'; filter.Q.setValueAtTime(2, at);
+    filter.frequency.setValueAtTime(freq, at); filter.frequency.exponentialRampToValueAtTime(to, at + length);
+    gain.gain.setValueAtTime(0.0001, at); gain.gain.linearRampToValueAtTime(level, at + 0.0005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    source.connect(filter); filter.connect(gain); gain.connect(dest);
+    source.start(at, Math.random() * 0.8); source.stop(at + length + 0.03);
+  };
+  click(start, 0.012, 3200, 1800, 0.32 * v);
+  const coil = ctx.createOscillator(), lowpass = ctx.createBiquadFilter(), gain = ctx.createGain();
+  coil.type = 'square';
+  coil.frequency.setValueAtTime(190, start); coil.frequency.exponentialRampToValueAtTime(140, start + 0.05);
+  lowpass.type = 'lowpass'; lowpass.frequency.setValueAtTime(900, start);
+  gain.gain.setValueAtTime(0.0001, start); gain.gain.linearRampToValueAtTime(0.1 * v, start + 0.001);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.05);
+  coil.connect(lowpass); lowpass.connect(gain); gain.connect(dest);
+  coil.start(start); coil.stop(start + 0.08);
+  click(start + 0.045, 0.014, 2600, 1500, 0.22 * v);
+}
+
+// A foul lamp switching on beside a warned zone (options.x/y pan it toward the lamp).
+function playLampOn(options = {}) {
+  const ctx = options.ctx || getAudioContext();
+  if (!ctx) return;
+  const master = createMasterChain(ctx, null, 0.3);
+  goalJudgeRelay(ctx, routePanner(ctx, master, options), ctx.currentTime, 0.64 * Math.max(0.05, Math.min(1, options.volume ?? 1)));
+}
+
 // Crowd and room levels for the goal light, set so the spatial crowd matches the level
 // the owner approved for the centred one.
 const GOAL_CROWD_LEVEL = 0.57, GOAL_HALL_WET = 1.75;
@@ -547,10 +580,7 @@ function playGoalLight(options = {}) {
   }
 
   // 2. Goal-judge light relay: "ka-chunk"
-  const relay = now + 0.07;
-  hiss(relay, 0.012, { freq: 3200, to: 1800, q: 2, level: 0.32 * v, attack: 0.0005 });
-  tone(relay, 0.05, { type: 'square', from: 190, to: 140, level: 0.1 * v, attack: 0.001, lowpass: 900 });
-  hiss(relay + 0.045, 0.014, { freq: 2600, to: 1500, q: 2, level: 0.22 * v, attack: 0.0005 });
+  goalJudgeRelay(ctx, dest, now + 0.07, v);
 
   // 3. Crowd: sections of fans placed around and above the listener with HRTF 3D panning, in
   // front and behind at different distances, in an arena reverb that gives the room its depth.
@@ -1223,4 +1253,4 @@ function playDribbleTouch(options = {}) {
   });
 }
 
-module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playGoalLight, playCountIn, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };
+module.exports = { playWallHit, playBodyBump, playFireImpact, playSave, playFirework, playGoalHit, playGoalLight, playCountIn, playLampOn, playSuper, playGuardToggle, playGuardHit, playIronSave, playFoul, playGameStart, playDribbleTouch };

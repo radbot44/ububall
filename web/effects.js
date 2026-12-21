@@ -1808,7 +1808,7 @@
           id: 'foul-camping-warning',
           title: 'Goal Camping Warning, Green Check & Zone Inspector',
           when: 'Turn ends with more defenders in their crease than allowed (`fouls.crease`, `drawFouls`, `drawFoulFocus`).',
-          visual: 'Boardside `Goal Camping` alert triangle, flashing offender alerts, predicted-clear green check (`drawCheck`), scorebug tab, and amber Crease/Attack Zone overlay.',
+          visual: 'A goal-judge lamp on the boards beside the net pulses amber and the crease glows amber (`drawFoulLamps`, `drawFoulZones`); offenders get a pulsing amber rim with their alert badge. While the plan is predicted to clear it, the lamp, crease and rims turn green with check badges. Scorebug tab, relay click as the lamp comes on (`playLampOn`), and tap the lamp for the amber Crease/Attack Zone inspector.',
           soundLabel: 'Play warning alert',
           variants: [
             { id: 'warn', label: 'Standing Warning' },
@@ -1836,7 +1836,7 @@
           id: 'foul-corner-warning',
           title: 'Corner Stalling Warning & Lit Corner Inspector',
           when: 'Ball finishes 2 consecutive turns in the same corner (`stalling()`, `drawFouls`).',
-          visual: 'Boardside `Corner Stalling` warning, flashing alerts on the majority team in the corner, predicted-clear green check, and `100x100` amber corner highlight.',
+          visual: 'An amber lamp on the corner’s curve and a lit corner pocket; the majority team in the corner gets amber rims and alerts. Green lamp, pocket and rims while the plan is predicted to clear it. Tap the lamp for the corner inspector.',
           soundLabel: 'Play warning alert',
           variants: [
             { id: 'warn', label: 'Standing Warning' },
@@ -1867,7 +1867,7 @@
           id: 'foul-delay-warning',
           title: 'Delay of Game Warning & Ball Inspector',
           when: 'The ball ends 3 turns in a row within its own width of where each began (`fouls.deadTurns`, `delaying()`, `drawFouls`).',
-          visual: '`Delay of game` warning on the centre line inside the bottom boards, flashing alerts on each side\'s ubu nearest the ball, a green check once your plan launches or moves the ball, and an amber circle the ball must leave.',
+          visual: 'Amber lamps at both ends of the centre line and a lit circle the ball must leave; each side\'s ubu nearest the ball gets an amber rim and alert. Everything turns green once your plan launches or moves the ball. Tap a lamp for the ball inspector.',
           soundLabel: 'Play warning alert',
           variants: [
             { id: 'warn', label: 'Standing Warning' },
@@ -1894,7 +1894,7 @@
           id: 'foul-yellow-card',
           title: 'Yellow Card Penalty, Trail Erase & Referee Whistle',
           when: 'Standing Goal Camping, Corner Stalling or Delay of Game warning is not cleared by end of turn (`callFouls`).',
-          visual: 'Offenders teleport to spawn (discontinuous trails erased), fade to 30% opacity with tilted `#ffd60a` card badge, `"Yellow card"` popup, and `"Power play"` scorebug tab.',
+          visual: 'The warned zone’s lamp flashes red three times and goes dark (`flashFoulLamps`). Offenders teleport to spawn (discontinuous trails erased), fade to 30% opacity with tilted `#ffd60a` card badge, `"Yellow card"` popup, and `"Power play"` scorebug tab.',
           soundLabel: 'Play referee whistle',
           variants: [
             { id: 'crease-card', label: 'Crease Yellow Card + Power Play' },
@@ -1923,9 +1923,10 @@
               ctx.place(1, 100, 330);
               ctx.fouls.crease[0] = true;
             }
-            const before = ctx.presenter.trailPositions();
+            const before = ctx.presenter.trailPositions(), lamps = ctx.presenter.foulLampSpots(ctx.fouls);
             ctx.ububallMatch.finishTurn(ctx.P, ctx.bodies, ctx.stats, [0, 0], null, ububallRules.builtIn('standard'), {}, ctx.fouls);
             ctx.presenter.clearDiscontinuousTrails(before);
+            if (ctx.fouls.cards.length) ctx.presenter.flashFoulLamps(lamps);
             for (const i of ctx.fouls.cards) ctx.presenter.popup(ctx.bodies[i], 'Yellow card');
             if (ctx.fouls.faceoff) ctx.bugTab(ctx.fouls.delayed ? 'Centre-ice reset' : 'Corner reset');
             if (variant === 'delay-card') {

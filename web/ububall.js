@@ -562,8 +562,15 @@
     const out = [0, 1].map(team => skatersView.filter(b => b.team === team && b.carded).length);
     if (out[0] !== out[1]) { const team = out[0] < out[1] ? 0 : 1; bugTab(`Power play · ${sideName(team)}`, { team, colour: true }); }
     // A card whistles; a warning only just given sounds its alert.
-    if (state.fouls.cards.length) gameAudio()?.playFoul('card');
-    else if (state.fouls.crease[0] || state.fouls.crease[1] || state.fouls.cornerTurns === stallTurns || delayWarned) gameAudio()?.playFoul('warning');
+    if (state.fouls.cards.length) {
+      gameAudio()?.playFoul('card');
+      // The lamps that were lit flash red; a last frame clears them where nothing else is animating.
+      presenter.flashFoulLamps();
+      setTimeout(draw, 950);
+    } else if (state.fouls.crease[0] || state.fouls.crease[1] || state.fouls.cornerTurns === stallTurns || delayWarned) {
+      gameAudio()?.playLampOn?.();
+      gameAudio()?.playFoul('warning');
+    }
   }
   function foulText() {
     const notes = [];
