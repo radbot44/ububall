@@ -1,3 +1,122 @@
+/* The button is the stationary socket. Swap padding above and below its label
+   as the face descends. Only the face casts the colored side, so a pressed
+   key reveals the actual panel behind it, even over a team gradient. */
+body[data-shot] :is(button, .button):is(
+  .cabinet, .primary:not(#login, [data-range]), .game-dialog-danger, .game-dialog-random,
+  .icon-button[id$="-close"], .team-sheet-close, #pause-mute, #close-viewer,
+  .game-dialog-actions > button, .activity-friend-actions > button, .lobby-actions > *,
+  .team-sheet-foot > button, .shot-buttons > button, .tour-card-actions > button,
+  .stadium-tool-btn, .replay-controls > button:not(.game-select), .film-tools > button,
+  #library-actions > button, #library-filter, #stats-seek, #stats-slow, .ubu-filters-toggle,
+  .t-actions > button, .t-pop-watch, .t-tool, .result-tools > button, .moment-controls > button,
+  .summary-actions > button, .export-actions > button, .print-board footer button,
+  .account-dialog-actions > button, .collection-actions > *, .availability-actions > *,
+  .button:not(.site-header *, .site-nav *), #viewer-finish button, #stadium-super-btn:enabled,
+  .board-edit, #custom-open, #custom-edit, #size-less, #size-more, #team-expand, #team-less, #team-plus
+) {
+  --key-depth: .3125rem;
+  --key-drop: 0rem;
+  --key-side: calc(var(--key-depth) - var(--key-drop));
+  --key-pad: .125rem;
+  --key-face: var(--key-color, #383e4d);
+  --key-lip: color-mix(in srgb, var(--key-face) 57%, #070a12);
+  --key-light: color-mix(in srgb, var(--key-face) 89%, white);
+  --key-rim: .125rem;
+  --key-time: 115ms;
+  &:not(.team-sheet-close) { position: relative; }
+  isolation: isolate;
+  border: 0;
+  border-radius: .6875rem;
+  /* Compact layouts can set inline padding and --key-pad. A padding shorthand
+     must never decouple the label from the travel of its face. */
+  padding-block: calc(var(--key-pad) + var(--key-drop)) calc(var(--key-pad) + var(--key-side)) !important;
+  color: var(--key-ink, #fcfbfa);
+  background: transparent;
+  box-shadow: 0 0 0 var(--key-rim) #0b0e15, 0 .09375rem 0 var(--key-rim) #ffffff1a,
+    inset 0 .1875rem .25rem #05070b66;
+  transition: padding-block var(--key-time) ease-out;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+
+  &::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    inset: var(--key-drop) 0 var(--key-side);
+    border-radius: inherit;
+    background: linear-gradient(var(--key-light), var(--key-face));
+    box-shadow: inset 0 .125rem #ffffff40, inset 0 -.125rem #00000012,
+      0 var(--key-side) var(--key-lip);
+    transition: inset var(--key-time) ease-out, box-shadow var(--key-time) ease-out, filter 100ms;
+  }
+  &:is(.primary, #replay-take-over, #film-take) {
+    --key-face: var(--key-color, #ff9b50);
+    --key-lip: color-mix(in srgb, var(--key-face) 68%, #150b04);
+    --key-light: color-mix(in srgb, var(--key-face) 81%, #fff2b4);
+    color: var(--key-ink, #361b08);
+  }
+  &:is(.stadium-tool-btn, .replay-controls button, .film-tools button, #pause-mute,
+       #stats-slow, #library-filter, .ubu-filters-toggle):is([aria-pressed=true], [aria-expanded=true], .is-active) {
+    --key-face: #573623;
+    color: #ffbd85;
+  }
+  &:is(#custom-open, #custom-edit, #room-invite) {
+    color: #8af4d5;
+    &:is([aria-pressed=true], #custom-edit) { --key-face: #185041; }
+  }
+  &#stadium-super-btn {
+    --key-face: var(--hud-pink);
+    color: #320d19;
+    &.armed { --key-face: #722d46; color: #ffd1df; }
+  }
+  &:is(.game-dialog-danger, .timeout-danger, #online-forfeit) {
+    --key-face: #532d3a;
+    color: #ffb5c5;
+  }
+  &#new-match {
+    --key-face: var(--home-team-color);
+    --key-light: color-mix(in srgb, var(--key-face) 80%, #fff4b8);
+    --key-lip: color-mix(in srgb, var(--key-face) 70%, #4c2900);
+    color: #2c2006;
+  }
+  .home-team[data-side="1"] &#new-match { --key-face: #ce95fc; color: #270d37; }
+  &:is(#sheet-start, #sheet-next, #start-match, #room-ready, #pause-resume, #launch,
+       #online-practice, #online-friends, #online-rematch, #activity-match-join, #handoff-ready,
+       #summary-rematch, #summary-bracket, #finish-again, .t-actions .primary, .result-tools .primary,
+       #library-actions .primary, #film-take, #play-with-ubus) {
+    --key-depth: .4375rem;
+    --key-rim: .1875rem;
+    border-radius: .8125rem;
+    box-shadow: 0 0 0 var(--key-rim) #080a10, 0 .125rem 0 var(--key-rim) #ffffff24,
+      inset 0 .25rem .25rem #030509b3, inset 0 0 0 .0625rem #0006;
+  }
+  &:is(.icon-button, .shot-buttons button, .stadium-tool-btn, .t-tool, .board-edit, #pause-mute, #team-expand,
+       #team-less, #team-plus, #size-less, #size-more, #team-undo, #team-more, #team-random,
+       #stats-seek, #stats-slow, .ubu-filters-toggle,
+       #team-move, #team-compare, #summary-share, #summary-pin, #stats-prev, #stats-next) {
+    --key-depth: .1875rem;
+    --key-pad: 0rem;
+    --key-rim: .0625rem;
+    border-radius: .5625rem;
+  }
+  &:focus-visible { outline: .1875rem solid #fff; outline-offset: calc(var(--key-rim) + .0625rem); }
+  @media (hover: hover) {
+    &:hover:not(:disabled, :active)::before { filter: brightness(1.1); }
+  }
+  &:is(:active, .key-held):not(:disabled) {
+    --key-drop: calc(var(--key-depth) - .0625rem);
+    --key-time: 45ms;
+    transform: none;
+    filter: none;
+    @media (pointer: coarse) { --key-time: 0ms; }
+  }
+  @media (max-height: 560px), (max-width: 360px) {
+    --key-pad: 0rem;
+    --key-depth: .25rem;
+  }
+}
+
 /* Result images use the game's own fonts and controls at every size. */
 #print-dialog {
   color: var(--text); background: #1c202a; padding: 0; border: 1px solid #404452; border-radius: 1.25rem;

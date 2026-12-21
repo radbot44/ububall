@@ -54,18 +54,16 @@ body[data-shot="match"][data-hud] {
     height: calc(var(--key-h) - .1875rem); border-radius: .625rem; font-size: .6875rem; color: #dce1ed;
   }
   & .shot-buttons .icon { width: 1.25rem; height: 1.25rem; }
-  & #shot-guard[aria-pressed="true"] { color: #fff; background: #244f83; box-shadow: inset 0 0 0 .09375rem #77b4ff, 0 .1875rem #112944; }
+  & #shot-guard[aria-pressed="true"] { --key-color: #244f83; --key-ink: #fff; }
   & #shot-guard[aria-pressed="true"] svg { color: var(--hud-blue); }
 
   & .stadium-actions > .stadium-super-controls { grid-area: super; min-width: 0; gap: .1875rem; }
   & .stadium-actions #stadium-super-btn, & .stadium-actions #launch {
     height: calc(var(--key-h) - .1875rem); border-radius: .75rem; gap: .25rem; padding: .125rem .25rem;
-    line-height: 1.15; transition: background .15s, box-shadow .15s, transform .15s;
+    line-height: 1.15;
   }
   & #stadium-super-btn { position: relative; overflow: hidden; }
   & #stadium-super-btn:disabled { color: var(--hud-pink); opacity: 1; background: #332530; border: 0; box-shadow: inset 0 1px #ffffff0e; }
-  & #stadium-super-btn:not(:disabled) { background: var(--hud-pink); color: #320d19; }
-  & #stadium-super-btn.armed { background: #562335; color: #ffd1df; border-color: var(--hud-pink); }
   & #stadium-super-btn .super-icon { width: 1.625rem; height: 1.625rem; object-fit: contain; }
   & #stadium-super-text { display: grid; gap: .125rem; min-width: 0; }
   & #super-action { font-size: .6875rem; font-weight: 700; }
@@ -74,7 +72,6 @@ body[data-shot="match"][data-hud] {
   & #super-info { min-width: 1.75rem; width: 1.75rem; height: 2.5rem; box-shadow: none; background: none; border: 0; color: #bbc3d0; }
   & .stadium-actions #launch { grid-area: launch; font-size: 1.1875rem; font-weight: 840; min-width: 0; }
   & #launch-plan:not([hidden]) { font-size: .6875rem; font-weight: 650; }
-  & #launch:active { transform: translateY(.1875rem); }
 
   & #portrait-roster { display: none; }
   & #hud-team { display: grid; grid-area: team; min-width: 0; position: relative; }

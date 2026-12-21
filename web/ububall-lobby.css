@@ -31,7 +31,8 @@ body:has(.home-ice[data-preview="room"][open]) .online-hub { fill: #103b37; }
 #online-entry button small { font-size: .8125rem; }
 #online-entry .icon { position: absolute; right: .875rem; top: 50%; transform: translateY(-50%); width: 2rem; height: 2rem; color: var(--pick); }
 #online-entry button:is(:hover,:focus-visible) .icon { color: currentColor; }
-#online-search { display: grid; text-align: center; gap: .625rem; padding: .875rem; background: var(--card); border-radius: 1rem; }
+#online-search { display: grid; text-align: center; gap: .875rem; padding: .875rem; background: var(--card); border-radius: 1rem; }
+#online-search button { min-height: 3.25rem; gap: .5rem; font-size: 1rem; }
 #online-search strong { font: 750 1.125rem var(--font-display); }
 #online-search small { color: var(--muted); margin-bottom: .625rem; }
 #search-clock, #challenge-clock { font-variant-numeric: tabular-nums; color: var(--primary); }
@@ -135,7 +136,7 @@ html:not([data-reduced]) :is(#room-news, .activity-challenge, #duel-wait, #onlin
   &:has(#room-rules[aria-expanded="true"]) .team-sheet-foot { visibility: hidden; }
   &:not([data-host]) #sheet-start { display: none; }
   & #room-ready { width: 100%; min-height: 3rem; font: 800 1.125rem var(--font-display); }
-  & #room-ready[aria-pressed="true"] { background: #66dcb7; color: #0c201d; }
+  & #room-ready[aria-pressed="true"] { --key-color: #66dcb7; --key-ink: #0c201d; }
   & #room-invite { color: #85e6ca; }
 }
 .board-member .seat-card { flex: 1; }

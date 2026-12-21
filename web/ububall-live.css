@@ -68,7 +68,7 @@ body[data-hud] #hud-own .portrait-pill.off-group { display: none; }
 #summary-rematch-status > small { display: block; margin-top: .25rem; font-weight: 600; color: #bec6d5; }
 .returning { display: flex; flex-wrap: wrap; justify-content: center; gap: .375rem; max-height: 5.5rem; overflow-y: auto; }
 .returning .live-side { padding: .375rem .625rem; border-radius: .625rem; background: #222530; font-size: .8125rem; }
-#match-summary:is([data-online="room"],[data-online="last"]) #summary-rematch { background: #70dfba; color: #0b2921; box-shadow: 0 .25rem #367764; }
+#match-summary:is([data-online="room"],[data-online="last"]) #summary-rematch { --key-color: #70dfba; --key-ink: #0b2921; }
 #match-summary[data-online] .summary-actions { gap: .625rem; }
 #room-last { background: #272b35; padding: .375rem .75rem; font-size: .8125rem; white-space: nowrap; min-height: 2.5rem; }
 .board-bar:has(#room-last:not([hidden])) #board-heading { display: none; }

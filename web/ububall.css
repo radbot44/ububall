@@ -164,12 +164,10 @@ html:not(.discord-activity) .play-home .home-team::before {
 }
 html:not(.discord-activity) .play-home .home-team-head { margin-bottom: .5rem; }
 html:not(.discord-activity) .play-home .home-team-head h1 { margin: 0; font-size: 1rem; letter-spacing: .12em; text-transform: uppercase; }
-.lobby-tab, .lobby-tab:hover { position: relative; isolation: isolate; min-height: 2rem; padding: .25rem .875rem .3125rem; border: 0; background: none; box-shadow: none; color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: .8125rem; }
-.lobby-tab::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: .14rem; transform: skewX(-14deg); background: var(--elevated); transition: background .15s ease; }
-.lobby-tab:is(:hover, :focus-visible) { color: #1d1600; }
-.lobby-tab:is(:hover, :focus-visible)::before { background: var(--home-team-color, var(--team-home)); }
-.lobby-tab:active:not(:disabled) { translate: 0 .125rem; }
-.lobby-tab:disabled { opacity: .4; }
+#new-match { min-height: 2.375rem; padding-inline: .75rem; gap: .3125rem; font-size: .875rem; }
+@media (pointer: coarse) {
+  #new-match { min-height: 2.75rem; }
+}
 html:not(.discord-activity) .play-home .home-ubu { grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 0; background: none; box-shadow: none; }
 html:not(.discord-activity) .play-home .home-ubu-art { width: min(4.5rem, 100%); }
 html:not(.discord-activity) .play-home .home-ubu strong {
@@ -595,7 +593,7 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
   body[data-shot="home"] .home-team { padding: .625rem; border-radius: 1rem; }
   body[data-shot="home"] .home-team-head { margin-bottom: .5rem; }
   body[data-shot="home"] .home-team-head h1 { font-size: 1.125rem; }
-  body[data-shot="home"] .home-team-head button { min-height: 2rem; padding: .25rem .625rem; font-size: .8125rem; }
+  body[data-shot="home"] #new-match { min-height: 2.75rem; padding-inline: .625rem; font-size: .8125rem; }
   body[data-shot="home"] .home-lineup { gap: .375rem; }
   body[data-shot="home"] .home-ubu { padding: .5rem .25rem .4375rem; gap: .1875rem; }
   body[data-shot="home"] .home-ubu-art { width: min(3.75rem, 100%); }
@@ -1274,16 +1272,6 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
 .stadium.goal-phase #stadium-super-btn {
   visibility: hidden;
 }
-#launch {
-  font-weight: 700;
-  box-shadow: var(--bevel), 0 .25rem 1rem rgba(255, 153, 84, 0.35);
-  transition: all 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2);
-}
-#launch:hover:not(:disabled, :active) {
-  transform: translateY(-.0625rem);
-  box-shadow: var(--bevel), 0 .375rem 1.25rem rgba(255, 153, 84, 0.5);
-}
-
 /* Goal phase: the kickoff button stays below the rink so the goal and its replay stay visible */
 .stadium.goal-phase #launch {
   box-shadow: 0 .5rem 2rem #000e, 0 0 0 .1875rem var(--primary), 0 0 1.75rem rgba(255, 153, 84, 0.7);
@@ -2511,7 +2499,7 @@ body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-ste
 }
 .team-sheet[data-for="cpu"][data-step="mode"] {
   &.open, & :is(.mode-step,.board), &[data-game="match"] .board-cols { display: contents; }
-  & .team-sheet-close { position: static; grid-area: bar; place-self: center end; height: 2.75rem; width: 2.75rem; }
+  & .team-sheet-close { position: relative; inset: auto; grid-area: bar; place-self: center end; height: 2.75rem; width: 2.75rem; }
   & .team-sheet-foot { grid-area: start; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 0; background: none; border: none; min-width: 0; }
   & #sheet-start { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 4rem; font: 800 clamp(1.125rem,1.6vw,1.5rem) var(--font-display); }
   & #sheet-start .icon { width: 1.125rem; height: 1.125rem; flex: none; }
@@ -3150,7 +3138,7 @@ body[data-tournament][data-shot="home"] {
 .t-champ .t-ubus:has(> :nth-child(4)) .t-art { width: 20%; height: auto; aspect-ratio: 1; }
 .tournament-panel[data-mode="victory"] .t-round { display: none; }
 .tournament-panel .t-browse { min-height: 2.25rem; }
-.t-card[data-kind="cpu"] .primary { background: #59dcbe; color: #132320; box-shadow: 0 .1875rem #28755f; }
+.t-card[data-kind="cpu"] .primary { --key-color: #59dcbe; --key-ink: #132320; }
 .t-team-pop { max-height: calc(100dvh - 1rem); overflow: auto; }
 .t-tool .icon { display: block; }
 .t-entries .t-entry .t-control { background: #11161faa; border-radius: .5rem; }

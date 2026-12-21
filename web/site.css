@@ -336,7 +336,7 @@ button, .button, .quiet, .primary {
   cursor: pointer; touch-action: manipulation; transition: background .15s ease, transform .08s ease, box-shadow .08s ease;
 }
 button:hover, .button:hover, .quiet:hover { background: var(--hover); }
-/* Reserve the physical press for primary actions. Secondary controls use a fill change. */
+/* Standalone pages use a simple bevel. Game actions share the cabinet styles in ububall-arcade.css. */
 :is(.primary,.game-dialog-danger) { box-shadow: var(--bevel); }
 :is(.primary,.game-dialog-danger):active:not(:disabled) { transform: translateY(.125rem); box-shadow: var(--bevel-pressed); }
 :where(button,.button,.quiet):active:not(:disabled) { filter: brightness(.88); }

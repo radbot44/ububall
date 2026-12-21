@@ -11,7 +11,7 @@ slide in and out around it, like moving through the menus of a video game. Whate
 
 ## Implemented state
 
-- Primary actions such as Resume and Lock moves have a raised face. Settings and list entries share a surface with dividers. The current play or selection uses a small pointer and a change in fill. Keyboard focus remains independent of selection. Keep the slanted menu shapes and colored icons, with no colored stripe following a curved edge.
+- Action buttons use flush cabinet keys. Major actions such as Start, Resume, Lock moves and Rematch sit in deeper sockets. The face and label descend together, exposing the surrounding panel above the key as its colored underside disappears. The hit area stays fixed. Settings and list entries share a surface with dividers. The current play or selection uses a small pointer and a change in fill. Keyboard focus remains independent of selection. Keep the slanted menu shapes and colored icons, with no colored stripe following a curved edge.
 
 - An owned ubu’s **Ubu Stats** panel offers **Use as avatar** or **Remove avatar**. Collection marks the selected tile. In pack reveals, the name opens the same details and the artwork still dances. Account shows the current face, links to Collection and allows removal. The header uses the same face on every page.
 - Avatars identify people in the Activity roster, challenges, online setup, match status row, player list, goal credits and results. Keep them out of lineup art, the rink, spectator views and replay files. Changing teams and changing avatars are independent.

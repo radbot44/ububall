@@ -545,7 +545,7 @@ function ububallOnline(hooks) {
     $('pause-cancel-search').hidden = !searching;
     if (!activity) {
       $('online-open-label').textContent = searching ? 'Searching…' : 'Online';
-      $('online-practice').textContent = hooks.cpuActive() ? 'Resume CPU match' : 'Play CPU while waiting';
+      $('online-practice').querySelector('span').textContent = hooks.cpuActive() ? 'Resume CPU match' : 'Play CPU while waiting';
     }
     clearInterval(queueClock);
     if (searching) {

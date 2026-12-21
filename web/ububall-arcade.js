@@ -38,6 +38,25 @@ const ububallArcade = (() => {
     last = now;
     window.ubuAudio?.playInterface(name);
   }
+  // Touch browsers can defer :active until the tap is complete. Track the
+  // primary finger without capturing it or interfering with scroll and click.
+  const cabinetKey = el => getComputedStyle(el).getPropertyValue('--key-depth');
+  let heldKey;
+  function releaseKey(event) {
+    if (!heldKey || (event.pointerId != null && event.pointerId !== heldKey.id)) return;
+    heldKey.button.classList.remove('key-held');
+    heldKey = null;
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.pointerType !== 'touch') return;
+    const button = event.target.closest('button, .button');
+    if (!button || button.disabled || !cabinetKey(button)) return;
+    heldKey = { button, id: event.pointerId };
+    button.classList.add('key-held');
+  }, true);
+  document.addEventListener('pointerup', releaseKey, true);
+  document.addEventListener('pointercancel', releaseKey, true);
+  window.addEventListener('blur', releaseKey);
   const tabs = '.site-nav, .result-board nav, .t-views, .t-setup-tabs, .print-board nav, .setting-pill, #pause-menu nav, [role=tablist]';
   document.addEventListener('click', event => {
     if (!event.isTrusted) return;
@@ -74,6 +93,8 @@ const ububallArcade = (() => {
         });
       }
     }
+    // Cabinet keys already travel inside a stationary socket.
+    if (cabinetKey(btn)) return;
     animate(btn, [{ scale: 1 }, { scale: .95, offset: .3 }, { scale: 1.025, offset: .72 }, { scale: 1 }], name === 'replay' ? 115 : 165);
   }, true);
   function settle(slot) {
