@@ -19,9 +19,6 @@ body.tabletop:is([data-tabletop-turn="90"], [data-tabletop-turn="-90"]) #pause-m
   /* Auto margins clamp oversized unrotated dialogs to the near edge. Centre before turning. */
   inset: 50% auto auto 50%; margin: 0; translate: -50% -50%;
 }
-body.tabletop:is([data-tabletop-turn="90"], [data-tabletop-turn="-90"]) #stats-dialog[open] {
-  inset: 50% auto auto 50%; margin: 0; translate: -50% -50%; width: calc(100dvh - 1.5rem); height: calc(100dvw - 1.5rem);
-}
 #pause-menu :where(button) { gap: .5625rem; }
 #pause-menu .icon { width: 1.25rem; height: 1.25rem; flex: none; }
 #pause-menu :is(.timeout-header, .timeout-nav, .timeout-detail, .timeout-body, button) { min-width: 0; }

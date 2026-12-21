@@ -156,7 +156,7 @@
           id: 'plan-hud',
           title: 'Selection, Guard and super readiness',
           when: 'Pick an ubu or start a turn with a newly charged super in a live match.',
-          visual: 'The dock bounces the selected face and its move badge. A white ring closes on the selected skater, pink on a newly ready super. The turn label lights up as planning returns. The launch button presses in and the controls dim during play. Reduced motion leaves the state changes in place without the pulses. Pause and switch aim styles in Controls to see the drag direction. Display previews the moves and trails settings.',
+          visual: 'The dock bounces the selected face and its move badge. A white ring closes on the selected skater, pink on a newly ready super. The turn label lights up as planning returns. The launch button presses in and the controls dim during play. Reduced motion leaves the state changes in place without the pulses. Pause and switch aim styles in Controls to see the drag direction. Display previews the moves and trails settings. The game log plays recorded movement on a miniature rink, with separate ball and ubu trail controls in playback and Overview.',
           sound: 'A single soft high spin tick when one or more of your supers become available. Mute in the pause menu silences music and effects together and restores their previous levels on unmute.',
           duration: 2,
           run: ctx => {

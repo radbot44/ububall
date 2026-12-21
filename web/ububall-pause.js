@@ -87,10 +87,8 @@ window.ububallPause = (() => {
 
     function updateStats() {
       const th = state.theater;
-      const recording = th?.replay || (!state.touring && !state.online?.spectating && state.recording);
+      const { recording, count: n } = statsController.completedTurns();
       const turns = recording?.turns || [];
-      const n = th ? th.index + (th.tick >= turns[th.index]?.ticks ? 1 : 0) :
-        turns.length - (turns.length && !turns.at(-1).ticks ? 1 : 0);
       if (source === recording && count === n) return;
       source = recording;
       count = n;
@@ -98,7 +96,7 @@ window.ububallPause = (() => {
       details = null;
       if (!n) client.cancel();
       const initial = statsController.getStatsForContext({});
-      initial.control = [0, 0];
+      initial.control = initial.side = [0, 0];
       if (th) {
         initial.shots = initial.shots.map(() => 0);
         initial.saves = initial.saves.map(() => 0);

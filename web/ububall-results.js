@@ -293,7 +293,18 @@ const ububallResults = (() => {
     function log() {
       board.pause?.();
       if (archive) statsController.archiveLog(board);
-      else statsController.openMatchStats('game', 'log', board.stats);
+      else {
+        const { replay, tab, index, actor } = board;
+        const seek = replay && !state.online?.active ? event => {
+          $('stats-dialog').close();
+          watchFinishedMatch(replay, () => open(tab, index, actor));
+          if (state.theater) {
+            state.theater.paused = true;
+            theaterController.seekReplay(event.tick, state.theater, event.turnIndex);
+          }
+        } : null;
+        statsController.openMatchStats('game', 'log', board.stats, seek);
+      }
     }
     function select(tab, index = 0) {
       board.tab = tab;
@@ -485,48 +496,8 @@ const ububallResults = (() => {
     }
 
     function renderBox() {
-      const { t, stats, mvp, counts } = board;
-      const data = stats || t, box = el('div', 'result-box');
-      const sum = (key, n) => data[key].slice(n ? counts[0] : 0, n ? undefined : counts[0]).reduce((a, b) => a + b, 0);
-      const comparisons = el('div', 'result-comparisons');
-      function compare(label, a, b, unit = '') {
-        const meter = el('div', 'result-meter');
-        meter.style.setProperty('--split', (a + b ? 100 * a / (a + b) : 50) + '%');
-        comparisons.append(el('div', 'result-comparison', el('b', '', a + unit), label, el('b', '', b + unit), meter));
-      }
-      compare('Shots on goal', sum('shots', 0), sum('shots', 1));
-      for (const [key, label] of [['control', 'Possession'], ['side', 'Time on side']]) {
-        const values = stats?.[key];
-        if (values && values[0] + values[1]) {
-          const a = Math.round(100 * values[0] / (values[0] + values[1]));
-          compare(label, a, 100 - a, '%');
-        }
-      }
-      const columns = [['Goals', 'goals'], ['Assists', 'assists'], ['Saves', 'saves'], ['Shots', 'shots'], ['Checks', 'checks']];
-      box.append(comparisons, el('div', 'result-line result-head', el('span', '', 'Ubu'), ...columns.map(([label]) => el('span', '', label)), ''));
-      for (let i = 0; i < t.goals.length; i++) {
-        const details = el('div', 'result-detail-grid');
-        const extra = [['Big saves', 'bigSaves'], ['Fouls', 'cards'], ['Top shot', stats ? 'topShot' : 'topSpeed']];
-        if (stats) extra.push(['Touches', 'touches'], ['Passes', 'passes'], ['Rink lengths', 'skated']);
-        for (const [label, key] of [...columns.slice(3), ...extra]) {
-          const n = data[key]?.[i] ?? 0;
-          details.append(el('span', '', label, el('b', '', key === 'skated' ? (n / (stats.rink.right - stats.rink.left)).toFixed(1) : Math.round(n))));
-        }
-        const info = el('span', 'result-ubu', face(i, 64), el('span', '', name(i)));
-        if (i === mvp) info.append(el('small', '', 'MVP'));
-        details.append(button('View plays', () => showPerson(i), 'player-play', 'quiet'));
-        const row = button('', () => {
-          details.hidden = !details.hidden;
-          row.setAttribute('aria-expanded', String(!details.hidden));
-          if (!details.hidden) details.scrollIntoView({ block: 'nearest' });
-        }, null, 'result-line');
-        row.dataset.team = team(i);
-        row.append(info, ...columns.map(([, key]) => el('span', '', data[key][i])), gameUi.icon('chevron-down'));
-        row.setAttribute('aria-expanded', 'false');
-        details.hidden = true;
-        box.append(row, details);
-      }
-      content.append(box);
+      board.sort ||= {};
+      content.append(ububallAnalysis.boxScore(board, gameUi, showPerson));
     }
 
     // The stats worker samples every body at 30 Hz. Animate the actual track up to

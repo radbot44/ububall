@@ -24,10 +24,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="assets/UburoomSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-pause.css"><link rel="stylesheet" href="ububall-results.css">
+  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-pause.css"><link rel="stylesheet" href="ububall-results.css"><link rel="stylesheet" href="ububall-analysis.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script>
   <script src="ubu-avatar.js" defer></script>
-  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
+  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-analysis.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
@@ -596,18 +596,16 @@
     <div id="trophies-list" class="trophies-list"></div>
   </dialog>
   <dialog id="stats-dialog" class="stats-dialog" aria-labelledby="stats-title">
-    <div class="stats-heading">
-      <h2 id="stats-title">Game stats</h2>
-      <div class="stats-header-actions">
-        <button id="stats-watch-replay" type="button">Watch replay</button>
-        <div class="stats-tabs" role="group" aria-label="Stats view">
-          <button id="stats-box-tab" type="button" aria-pressed="true" aria-controls="stats-box">Box score</button>
-          <button id="stats-log-tab" type="button" aria-pressed="false" aria-controls="stats-log">Game log</button>
-        </div>
-        <button id="stats-close" class="icon-button" type="button" aria-label="Close stats"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+    <header class="analysis-top">
+      <div class="analysis-state"><h2 id="stats-title">Game stats</h2><span id="stats-turn"></span></div>
+      <div id="stats-score" class="analysis-score"><span></span><b></b><b></b><span></span></div>
+      <div class="stats-tabs" role="group" aria-label="Stats view">
+        <button id="stats-box-tab" type="button" aria-pressed="true" aria-controls="stats-box">Box score</button>
+        <button id="stats-log-tab" type="button" aria-pressed="false" aria-controls="stats-log">Game log</button>
       </div>
-    </div>
-    <p id="stats-honours" class="summary-honours"></p>
+      <button id="stats-close" type="button" class="icon-button" aria-label="Close stats"><i data-icon="x"></i></button>
+    </header>
+    <p id="stats-honours" hidden></p>
     <section id="stats-status" class="stats-status" role="status" aria-live="polite" hidden>
       <span id="stats-spinner" class="online-spinner" aria-hidden="true"></span>
       <p id="stats-status-message">Calculating replay stats…</p>
@@ -616,28 +614,41 @@
         <button id="stats-fallback" type="button">Calculate here</button>
       </div>
     </section>
-    <section id="stats-box" aria-labelledby="stats-box-tab">
-    <div id="stats-table" class="stats-table"></div>
-    <div class="stats-more-details">
-      <p class="stats-label">Possession</p>
-      <div id="stats-control" class="stats-control"></div>
-      <p class="stats-label">Time on side</p>
-      <div id="stats-side" class="stats-control"></div>
-    </div>
-    <p id="stats-note" class="stats-note"></p>
-    </section>
+    <section id="stats-box" aria-labelledby="stats-box-tab"></section>
     <section id="stats-log" aria-labelledby="stats-log-tab" hidden>
-      <div class="stats-map-panel">
-        <canvas id="stats-map" class="stats-map" width="1000" height="504" aria-label="Rink event map. Event details are also listed below."></canvas>
-        <p id="stats-map-detail" class="stats-map-detail" aria-live="polite"></p>
-        <div class="stats-map-controls" role="group" aria-label="Map and event filters">
-          <button id="stats-highlights" type="button" aria-pressed="false">All events</button>
-          <button id="stats-ball-trail" type="button" aria-pressed="false">Show ball trail</button>
-          <button id="stats-ubu-trails" type="button" aria-pressed="false">Show ubu trails</button>
+      <div id="stats-film">
+        <div class="film-info" aria-live="polite"><strong id="stats-action"></strong><button type="button" id="stats-time" disabled></button></div>
+        <div class="film-frame">
+          <div id="stats-stage"><canvas id="stats-map" aria-label="Play preview. Choose an event in the list or on the overview map."></canvas></div>
         </div>
-        <div id="stats-rounds" class="stats-rounds" role="group" aria-label="Rounds"></div>
+        <div class="film-names"><b id="stats-actor"></b><span id="stats-partner"></span></div>
+        <div class="film-play">
+          <button id="stats-prev" type="button" aria-label="Earlier play"><i data-icon="chevron-left"></i></button>
+          <button id="stats-play" class="primary" type="button"><i data-icon="player-play"></i><span>Watch play</span></button>
+          <button id="stats-next" type="button" aria-label="Later play"><i data-icon="chevron-right"></i></button>
+          <button id="stats-slow" type="button" aria-label="Slow motion">Slow</button>
+          <button id="stats-seek" type="button" aria-label="Jump to play in full replay" title="Jump to play in full replay" hidden><i data-icon="movie"></i></button>
+        </div>
+        <div class="film-layers">
+          <button id="stats-overview" type="button">Overview</button>
+          <button id="stats-ball-trail" type="button">Ball trail</button>
+          <button id="stats-ubu-trails" type="button">Ubu trails</button>
+        </div>
       </div>
-      <div id="stats-events"></div>
+      <div id="stats-empty"></div>
+      <div class="analysis-feed">
+        <div id="stats-filter" role="group" aria-label="Event filter">
+          <button type="button" data-filter="key">Key plays</button>
+          <button type="button" data-filter="scoring">Scoring</button>
+          <button type="button" data-filter="physical">Physical</button>
+          <button type="button" data-filter="all">All events</button>
+        </div>
+        <div class="analysis-selection">
+          <button id="stats-person" type="button" title="Clear player filter" hidden></button>
+          <div id="stats-rounds" role="group" aria-label="Scoring sequence"></div>
+        </div>
+        <div id="stats-events" aria-label="Plays, newest first"></div>
+      </div>
     </section>
   </dialog>
   <section id="roster-dialog" class="team-sheet" data-step="mode" aria-labelledby="roster-title">

@@ -52,7 +52,7 @@ Exporting with Hide names writes an anonymous replay (`anonymize`): the teams be
 
 On desktop the selected match opens beside the list. Phones open the list first. Select a match for Three stars, Box score and Moments. Tap a star or choose View plays in an expanded box score row for that ubu’s stats and plays. Watch all plays runs through them chronologically. An unfinished game or clip has no final awards. Win and loss filters apply only when the local side is known.
 
-Full replay returns to the previous selection. In the viewer, Moments opens near the current turn. Watch on rink and game log timestamps jump to the corresponding event. Replay options contains Moves, Trails and Rules. Supported browsers can export the automatic highlight reel from match details.
+Full replay returns to the previous selection. In the viewer, Moments opens near the current turn. In the game log, select a row or Overview marker. Watch play follows the recorded motion on a miniature rink. Toggle Slow, Ball trail or Ubu trails independently. The time and movie button jump to that play in the full replay when available. Replay options contains Moves, Trails and Rules. Supported browsers can export the automatic highlight reel from match details.
 
 **Play from here** on a Moment starts at the beginning of that turn. **Continue playing** on an unfinished recording resolves the last complete turn with the saved moves and opens the next planning position. When that position cannot be reconstructed, the dialog offers a retry of the last recorded turn instead. Both start a separate local game with the chosen side or hot-seat. The saved recording remains unchanged.
 
