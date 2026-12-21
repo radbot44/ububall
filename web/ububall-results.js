@@ -60,6 +60,14 @@ const ububallResults = (() => {
     return plays.reverse();
   }
 
+  function leadIn(replay, trails, e) {
+    const round = ububallReplay.roundRange(replay, e.turnIndex)[0];
+    let first = e.turnIndex;
+    const start = Math.max(trails[round].startTick, e.tick - Math.round(3 / ububallPhysics.DT));
+    while (first > round && trails[first].startTick > start) first--;
+    return { first, start };
+  }
+
   function create({ $, node, gameUi, state, viewTally, sideName, sideWins, updateRematch,
     statsController, replayStore, theaterController, tournaments, watchFinishedMatch, archive = false }) {
     const dialog = $(archive ? 'replays-dialog' : 'match-summary'), content = $(archive ? 'library-content' : 'summary-content'), pin = $('summary-pin');
@@ -346,7 +354,6 @@ const ububallResults = (() => {
           tools.append(button('Export', board.exportClip, 'share', 'quiet'));
         }
         if (board.actor != null) tools.prepend(button(name(board.actor), () => showPerson(board.actor), 'chevron-left', 'quiet'));
-        if (board.options?.viewer) tools.append(button('Watch on rink', () => board.options.seek(plays[board.index].e), 'movie', 'quiet'));
       }
       if (tab && replay && !pending) tools.append(button('Game log', log, 'chart-bar', 'quiet'));
       if (!archive && replay && !s) {
@@ -506,10 +513,7 @@ const ububallResults = (() => {
       const { replay, plays, index, stats } = board;
       const { e, title } = plays[index];
       const { rink, trails, simLayout } = stats;
-      const startOfRound = ububallReplay.roundRange(replay, e.turnIndex)[0];
-      let first = e.turnIndex;
-      const start = Math.max(trails[startOfRound].startTick, e.tick - Math.round(3 / ububallPhysics.DT));
-      while (first > startOfRound && trails[first].startTick > start) first--;
+      const { first, start } = leadIn(replay, trails, e);
       const field = el('div', 'moment-rink', el('div', 'moment-circle'));
       const width = rink.right - rink.left, height = rink.bottom - rink.top;
       field.style.aspectRatio = width + ' / ' + height;
@@ -610,5 +614,5 @@ const ububallResults = (() => {
     }
     return { open, close, preview, position, take };
   }
-  return { create };
+  return { create, keyPlays, leadIn };
 })();

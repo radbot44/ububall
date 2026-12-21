@@ -24,10 +24,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="assets/UburoomSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/DMSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-pause.css"><link rel="stylesheet" href="ububall-results.css"><link rel="stylesheet" href="ububall-analysis.css">
+  <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="ububall.css"><link rel="stylesheet" href="ububall-hud.css"><link rel="stylesheet" href="ububall-pause.css"><link rel="stylesheet" href="ububall-results.css"><link rel="stylesheet" href="ububall-analysis.css"><link rel="stylesheet" href="ububall-viewer.css">
   <script src="platform.js" defer></script><script src="ububall-activity.js" defer></script><script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="ability.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script>
   <script src="ubu-avatar.js" defer></script>
-  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-analysis.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
+  <script src="ububall-rules.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-analysis.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-viewer.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
@@ -42,6 +42,8 @@
       <symbol id="icon-arrows-shuffle" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3.2 16.12 H6.39 L14.67 6.11 A1.08 1.08 0 0 1 15.5 5.72 H18.07 L17.08 4.88 A0.96 0.96 0 0 1 18.32 3.42 L21.47 6.07 A0.96 0.96 0 0 1 21.47 7.53 L18.32 10.18 A0.96 0.96 0 0 1 17.08 8.72 L18.07 7.88 H16.01 L7.73 17.89 A1.08 1.08 0 0 1 6.9 18.28 H3.2 A1.08 1.08 0 0 1 3.2 16.12 Z M3.2 5.72 H6.9 A1.08 1.08 0 0 1 7.73 6.11 L10.32 9.25 L8.92 10.94 L6.39 7.88 H3.2 A1.08 1.08 0 0 1 3.2 5.72 Z M13.48 13.06 L16.01 16.12 H18.07 L17.08 15.28 A0.96 0.96 0 0 1 18.32 13.82 L21.47 16.47 A0.96 0.96 0 0 1 21.47 17.93 L18.32 20.58 A0.96 0.96 0 0 1 17.08 19.12 L18.07 18.28 H15.5 A1.08 1.08 0 0 1 14.67 17.89 L12.08 14.75 Z"/></symbol>
       <symbol id="icon-arrows-left-right" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.54 6.4 H19.4 A1.2 1.2 0 0 1 19.4 8.8 H7.54 L8.92 9.9 A1.15 1.15 0 0 1 7.48 11.7 L3.48 8.5 A1.15 1.15 0 0 1 3.48 6.7 L7.48 3.5 A1.15 1.15 0 0 1 8.92 5.3 Z M4.6 15.2 H16.46 L15.08 14.1 A1.15 1.15 0 0 1 16.52 12.3 L20.52 15.5 A1.15 1.15 0 0 1 20.52 17.3 L16.52 20.5 A1.15 1.15 0 0 1 15.08 18.7 L16.46 17.6 H4.6 A1.2 1.2 0 0 1 4.6 15.2 Z"/></symbol>
       <symbol id="icon-filter-2" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3.6 4.7 H20.4 A1.3 1.3 0 0 1 20.4 7.3 H3.6 A1.3 1.3 0 0 1 3.6 4.7 Z M6.4 10.7 H17.6 A1.3 1.3 0 0 1 17.6 13.3 H6.4 A1.3 1.3 0 0 1 6.4 10.7 Z M9.2 16.7 H14.8 A1.3 1.3 0 0 1 14.8 19.3 H9.2 A1.3 1.3 0 0 1 9.2 16.7 Z"/></symbol>
+      <symbol id="icon-repeat" viewBox="0 0 24 24"><path d="M4 12v-3a3 3 0 0 1 3-3h13m-3 -3l3 3l-3 3m3 3v3a3 3 0 0 1 -3 3h-13m3 -3l-3 3l3 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-screen" viewBox="0 0 24 24"><path d="M3 6h18v12h-18zM6 3h12m-12 18h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="icon-arrows-sort" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.5 7.69 V19.2 A1.2 1.2 0 0 1 6.1 19.2 V7.69 L5.27 8.79 A1.15 1.15 0 0 1 3.43 7.41 L6.38 3.51 A1.15 1.15 0 0 1 8.22 3.51 L11.17 7.41 A1.15 1.15 0 0 1 9.33 8.79 Z M17.9 4.8 V16.31 L18.73 15.21 A1.15 1.15 0 0 1 20.57 16.59 L17.62 20.49 A1.15 1.15 0 0 1 15.78 20.49 L12.83 16.59 A1.15 1.15 0 0 1 14.67 15.21 L15.5 16.31 V4.8 A1.2 1.2 0 0 1 17.9 4.8 Z"/></symbol>
       <symbol id="icon-chart-bar" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 18.9 H21 A1.1 1.1 0 0 1 21 21.1 H3 A1.1 1.1 0 0 1 3 18.9 Z M5.45 12 H6.55 A1.45 1.45 0 0 1 8 13.45 V16.05 A1.45 1.45 0 0 1 6.55 17.5 H5.45 A1.45 1.45 0 0 1 4 16.05 V13.45 A1.45 1.45 0 0 1 5.45 12 Z M11.45 4 H12.55 A1.45 1.45 0 0 1 14 5.45 V16.05 A1.45 1.45 0 0 1 12.55 17.5 H11.45 A1.45 1.45 0 0 1 10 16.05 V5.45 A1.45 1.45 0 0 1 11.45 4 Z M17.45 8.4 H18.55 A1.45 1.45 0 0 1 20 9.85 V16.05 A1.45 1.45 0 0 1 18.55 17.5 H17.45 A1.45 1.45 0 0 1 16 16.05 V9.85 A1.45 1.45 0 0 1 17.45 8.4 Z"/></symbol>
       <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7.49 10.68 H19.6 A1.32 1.32 0 0 1 19.6 13.32 H7.49 L11.03 16.87 A1.32 1.32 0 0 1 9.17 18.73 L3.37 12.93 A1.32 1.32 0 0 1 3.37 11.07 L9.17 5.27 A1.32 1.32 0 0 1 11.03 7.13 Z"/></symbol>
@@ -214,6 +216,7 @@
     <section class="stadium" aria-label="Ububall match">
       <div class="scoreboard">
         <div class="match-tools">
+          <button id="viewer-back" class="stadium-tool-btn" type="button" aria-label="Back"><i data-icon="arrow-left"></i></button>
           <button id="pause" class="stadium-tool-btn" type="button" aria-label="Open match menu" aria-haspopup="dialog" title="Menu"><svg class="icon" aria-hidden="true"><use href="#icon-menu"/></svg></button>
           <button id="match-stats" class="stadium-tool-btn" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg></button>
         </div>
@@ -229,6 +232,7 @@
         </div>
         <div class="bug-right"><div class="bug-status"><b><i class="turn-long">Turn </i><i class="turn-short">T</i><span id="turn-label">1</span></b><span id="phase">Plan</span><span id="blitz-clock" hidden></span><span id="match-progress" hidden></span><span class="bug-clock" id="clock-strip" aria-hidden="true" hidden><i></i></span></div><div id="hud-others" aria-label="Other skaters"></div></div>
         <div class="stadium-toolbar">
+          <button id="viewer-cinema" class="stadium-tool-btn" type="button" title="Cinema" aria-label="Cinema" aria-pressed="false"><i data-icon="screen"></i></button>
           <button id="btn-rotate" class="stadium-tool-btn" type="button" aria-pressed="false" aria-label="Switch to portrait orientation" title="Switch to portrait orientation">
             <span class="rotate-option rotate-portrait" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-portrait"/></svg><b>P</b></span>
             <span class="rotate-option rotate-landscape" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#icon-crop-landscape"/></svg><b>L</b></span>
@@ -316,6 +320,27 @@
           </div>
         </div>
       </div>
+      <aside id="film-room" aria-label="Film room" hidden>
+        <header><div><small>Film room</small><h2>Moments</h2></div>
+          <button id="film-close" class="icon-button" aria-label="Close moments"><i data-icon="x"></i></button>
+        </header>
+        <div id="film-list"></div>
+        <div class="film-tools">
+          <button id="film-loop" aria-pressed="false"><i data-icon="repeat"></i>Loop sequence</button>
+          <button id="film-save"><i data-icon="plus"></i>Save clip</button>
+          <button id="film-export"><i data-icon="share"></i>Export</button>
+          <button id="film-take"><i data-icon="player-play"></i>Play from here</button>
+          <button id="film-log"><i data-icon="activity"></i>Game log</button>
+        </div>
+      </aside>
+      <div id="viewer-finish" hidden>
+        <strong id="finish-title"></strong>
+        <button id="finish-again" class="primary"><i data-icon="rotate-clockwise"></i>Watch again</button>
+        <button id="finish-moments">Highlights</button>
+        <button id="finish-stats">Match stats</button>
+        <button id="finish-back">Back</button>
+      </div>
+      <div id="viewer-note" role="status" hidden></div>
       <p id="game-status" role="status" aria-live="polite">Set a direction and power for each ubu, then launch.</p>
       <div class="stadium-actions">
         <span class="online-loading-slot"><span id="online-loading" class="online-spinner" role="status" aria-label="Loading" hidden></span></span>
@@ -350,32 +375,57 @@
         </div>
         <button class="primary" id="launch"><span id="launch-label">Launch team</span><small id="launch-plan" hidden></small></button>
         <div id="replay-bar" class="replay-bar">
-          <div class="replay-track"><input id="replay-seek" type="range" min="0" max="1" step="1" value="0" aria-label="Replay position"><div id="replay-marks" class="replay-marks"></div></div>
+          <div class="viewer-position">
+            <div class="viewer-caption"><strong id="viewer-turn"></strong><span id="viewer-event"></span><span id="replay-time" class="replay-time"></span></div>
+            <div class="replay-track">
+              <div id="replay-marks" class="replay-marks"></div>
+              <input id="replay-seek" type="range" min="0" max="1" step="1" value="0" aria-label="Replay position">
+              <div id="viewer-preview" hidden><canvas width="360" height="216"></canvas><span></span></div>
+              <div id="viewer-nearby" popover="auto"></div>
+            </div>
+          </div>
           <div class="replay-controls">
             <button id="replay-prev" class="icon-button" type="button" aria-label="Previous turn" title="Previous turn (Left arrow)"><svg class="icon" aria-hidden="true"><use href="#icon-player-skip-back"/></svg></button>
             <button id="replay-play" class="icon-button primary" type="button" aria-label="Pause" title="Play or pause (Space)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><g class="icon-pause"><use href="#icon-player-pause"/></g><g class="icon-play"><use href="#icon-player-play"/></g></svg></button>
             <button id="replay-next" class="icon-button" type="button" aria-label="Next turn" title="Next turn (Right arrow)"><svg class="icon" aria-hidden="true"><use href="#icon-player-skip-forward"/></svg></button>
-            <span id="replay-time" class="replay-time">0:00 / 0:00</span>
             <select id="replay-speed" aria-label="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
-            <button id="replay-moments" type="button">Moments</button>
-            <button id="replay-stats" type="button">Stats</button>
-            <button id="replay-more" type="button" class="icon-button" aria-label="Replay options"><svg class="icon" aria-hidden="true"><use href="#icon-dots"/></svg></button>
+            <button id="viewer-again" title="Watch again" aria-label="Watch again"><i data-icon="rotate-clockwise"></i><span>Watch again</span></button>
+            <button id="viewer-loop" title="Loop turn" aria-label="Loop turn" aria-pressed="false"><i data-icon="repeat"></i><span>Loop turn</span></button>
+            <button id="viewer-earlier" title="Previous moment" aria-label="Previous moment"><i data-icon="chevron-left"></i></button>
+            <button id="replay-moments" type="button" aria-controls="film-room" aria-expanded="false" aria-label="Moments"><i data-icon="movie"></i><span>Moments</span></button>
+            <button id="viewer-later" title="Next moment" aria-label="Next moment"><i data-icon="chevron-right"></i></button>
+            <button id="replay-export-open" type="button" aria-label="Share" aria-haspopup="menu"><i data-icon="share"></i><span>Share</span></button>
+            <button id="replay-more" type="button" aria-label="Replay options"><i data-icon="dots"></i></button>
             <div id="replay-options" class="replay-export-menu">
-            <button id="replay-moves" class="replay-toggle" type="button" aria-pressed="false" title="Show each ubu's launch from where the turn started">Moves</button>
-            <button id="replay-trails" class="replay-toggle" type="button" aria-pressed="false" title="Show the path each ubu has taken this turn">Trails</button>
-            <button id="replay-rules" type="button" aria-haspopup="dialog">Rules</button>
+              <strong>Playback</strong>
+              <div class="viewer-pair"><button id="frame-prev">Frame back</button><button id="frame-next">Frame forward</button></div>
+              <div class="viewer-pair"><button id="moment-prev">Previous moment</button><button id="moment-next">Next moment</button></div>
+              <button id="option-again">Watch again</button>
+              <button id="option-turn" aria-pressed="false">Loop turn</button>
+              <button id="option-loop" aria-pressed="false">Loop sequence</button>
+              <button id="option-cinema">Cinema</button>
+              <button id="viewer-clean" aria-pressed="false">Hide score in cinema</button>
+              <strong>Analysis</strong>
+              <button id="replay-moves" class="replay-toggle" aria-pressed="false">Show moves</button>
+              <button id="replay-trails" class="replay-toggle" aria-pressed="false">Ubu trails</button>
+              <button id="replay-ball" class="replay-toggle" aria-pressed="false">Ball trail</button>
+              <div class="viewer-pair"><button id="replay-stats">Stats</button><button id="viewer-log">Game log</button></div>
+              <button id="replay-rules" type="button" aria-haspopup="dialog">Rules</button>
+              <button id="option-share"><i data-icon="share"></i>Share</button>
+              <button id="replay-take-over" type="button"><i data-icon="player-play"></i>Play from here</button>
             </div>
-            <button id="replay-take-over" class="replay-export" type="button" title="Play on from the start of this turn">Play from here<svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
-            <div id="replay-take-over-menu" class="replay-export-menu">
+            <div id="replay-take-over-menu" class="replay-export-menu game-popover" popover="auto">
+              <strong id="take-turn"></strong>
               <button id="replay-take-saffron" type="button">As Saffron</button>
               <button id="replay-take-amethyst" type="button">As Amethyst</button>
               <button id="replay-take-hotseat" type="button">Hot-seat (both, this device)</button>
             </div>
-            <button id="replay-export-open" class="replay-export" type="button" aria-haspopup="menu"><svg class="icon" aria-hidden="true"><use href="#icon-share"/></svg>Share<svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg></button>
             <div id="replay-export-menu" class="replay-export-menu">
-              <button id="replay-export-video" class="replay-export" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-movie"/></svg>Export video</button>
-              <button id="replay-export-file" class="replay-export" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>Export replay</button>
-              <button id="replay-card" class="replay-export" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-share"/></svg>Share card</button>
+              <button id="viewer-save"><i data-icon="plus"></i>Save clip</button>
+              <button id="viewer-export"><i data-icon="share"></i>Export clip</button>
+              <button id="replay-export-video" class="replay-export" type="button"><i data-icon="movie"></i>Export video</button>
+              <button id="replay-export-file" class="replay-export" type="button"><i data-icon="download"></i>Export replay</button>
+              <button id="replay-card" class="replay-export" type="button"><i data-icon="share"></i>Share card</button>
             </div>
             <button id="replay-skip" type="button" title="Skip to the final score"><svg class="icon" aria-hidden="true"><use href="#icon-player-skip-forward"/></svg>Skip</button>
             <button id="replay-exit" type="button">Exit replay</button>

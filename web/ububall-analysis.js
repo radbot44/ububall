@@ -248,6 +248,7 @@ const ububallAnalysis = (() => {
     };
     return { stop, draw, select, switchMap };
   }
+  const eventKey = e => [e.turnIndex, e.tick, e.type, e.actor, e.target].join('/');
   function gameLog(options) {
     const { $, ctx, gameUi } = options;
     const { stats, fieldView } = ctx, { events, rounds } = stats;
@@ -273,7 +274,7 @@ const ububallAnalysis = (() => {
       return e.type + ' · ' + extra[0] + extra.slice(1).toLowerCase().replace(/!$/, '');
     };
     const format = e => ububallStats.statsEventTime(e, ububallPhysics.DT);
-    const key = e => [e.turnIndex, e.tick, e.type, e.actor, e.target].join('/');
+    const key = eventKey;
     const view = stats.rink && rinkView({ ...options, onPick: e => select(e, true) });
     let chosen, visible = [], rows;
     function select(e, scroll) {
@@ -387,5 +388,5 @@ const ububallAnalysis = (() => {
     };
   }
 
-  return { boxScore, gameLog };
+  return { boxScore, gameLog, eventKey };
 })();

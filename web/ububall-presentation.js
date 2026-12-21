@@ -4381,11 +4381,14 @@
 
     function drawGuides(home, away, text, guide) {
       const view = getView(), ctx = view.ctx, badgeCtx = view.badgeCtx;
-      if (guideShown('trails', guide)) {
+      const trails = guideShown('trails', guide);
+      const ballTrail = guide && (guide.ballTrail ?? trails);
+      if (trails || ballTrail) {
         ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
         guide.paths.forEach((path, i) => {
           const b = guide.start?.[i];
           const isSkater = b ? b.team >= 0 : i < guide.paths.length - 1;
+          if (isSkater ? !trails : !ballTrail) return;
           const color = !isSkater ? text : b.team === 0 ? home : away;
           ctx.globalAlpha = .6; ctx.lineWidth = isSkater ? 3 : 2; ctx.strokeStyle = color;
           ctx.beginPath(); ctx.moveTo(path[0], path[1]);
@@ -6243,11 +6246,14 @@
       // 6. Turn guides (scene layer) & queue guide badges for post-refraction overlay
       const activeGuide = playback ? playback.guide : getGuide();
       const overlayGuideMoves = Boolean(guideShown('moves', activeGuide) && activeGuide);
-      if (guideShown('trails', activeGuide) && activeGuide) {
+      const ubuPaths = guideShown('trails', activeGuide);
+      const ballPath = activeGuide?.ballTrail ?? ubuPaths;
+      if (activeGuide && (ubuPaths || ballPath)) {
         activeGuide.paths.forEach((path, i) => {
           if (!path || path.length < 2) return;
           const b = activeGuide.start?.[i];
           const isSkater = b ? b.team >= 0 : i < activeGuide.paths.length - 1;
+          if (isSkater ? !ubuPaths : !ballPath) return;
           const col = !isSkater ? text : b.team === 0 ? home : away;
           const pts = [];
           for (let k = 0; k < path.length; k += 2) pts.push({ x: path[k], y: path[k + 1] });

@@ -2001,11 +2001,15 @@
     setTheater: next => {
       const prev = state.theater;
       state.theater = next;
-      if (prev && prev !== next) statsController.cancelReplayStats(prev);
+      if (prev && prev !== next) {
+        prev.viewer?.dispose();
+        statsController.cancelReplayStats(prev);
+      }
     },
     playback: { ...ububallPlayback, runPlaybackTicks, syncViewBodies },
     actions: {
       viewFouls: (f, seat) => viewFouls(f, seat),
+      openViewer: session => ububallViewer.open({ $, session, gameUi, statsController, theaterController, P, draw }),
       replayEvents: (turnObj, tick, sim) => replayEvents(turnObj, tick, sim),
       getReplayFx: () => replayFx,
       replayHitStop: th => replayHitStop(th),

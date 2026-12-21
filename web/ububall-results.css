@@ -284,7 +284,7 @@
   .result-ubu { flex-wrap: wrap; }
 }
 
-/* Saved matches and in-viewer details share the post-match board. */
+/* Saved matches share the post-match board. */
 .replays-dialog {
   --gold: var(--team-home); --purple: color-mix(in srgb, var(--team-away), white 24%);
   width: min(75rem, calc(100% - 3rem)); height: min(47rem, calc(100dvh - 3rem));
@@ -308,7 +308,7 @@
 .replays-undo { justify-content: center; padding: .25rem 1rem; background: var(--elevated); }
 .replays-undo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .replays-undo button, #library-back { color: var(--primary); gap: .25rem; }
-.replays-undo.idle, #library-back, .replays-dialog.viewer :is(.replays-tools,.library-browser),
+.replays-undo.idle, #library-back,
 .replays-dialog.blank #library-detail { display: none; }
 .library-body { display: grid; grid-template-columns: minmax(20rem, 33%) minmax(0, 1fr); min-height: 0; flex: 1; }
 .library-browser { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: .875rem; padding: 1rem; border-right: 1px solid var(--border); }
@@ -342,9 +342,9 @@
 .library-points strong { font-size: 1.25rem; white-space: nowrap; }
 .replay-heading small { font: 650 .75rem/1.3 var(--font-body); color: #c0c5cf; overflow-wrap: anywhere; }
 .replay-heading b { font-size: .9375rem; }
-.replays-dialog.viewer, .replays-dialog.blank { width: min(51rem, 96%); }
+.replays-dialog.blank { width: min(51rem, 96%); }
 .replays-dialog.blank { width: min(30rem, 96%); height: min(29rem, 90dvh); }
-.replays-dialog:is(.viewer,.blank) .library-body { grid-template-columns: minmax(0,1fr); }
+.replays-dialog.blank .library-body { grid-template-columns: minmax(0,1fr); }
 #library-detail { container-type: inline-size; min-height: 0; }
 #library-detail.loading .result-board > :not(#library-content) { visibility: hidden; }
 #library-detail .result-board { display: flex; flex-direction: column; padding: 1rem 3.5cqw 1.25rem; height: 100%; gap: .625rem; }
@@ -417,8 +417,8 @@
   .replays-dialog .library-body { grid-template-columns: minmax(0,1fr); }
   .replays-dialog:not(.show-detail) #library-detail,
   .replays-dialog.show-detail :is(.library-browser,.replays-tools),
-  .replays-dialog.show-detail:not(.viewer) h2 { display: none; }
-  .replays-dialog.show-detail:not(.viewer) #library-back { display: inline-flex; margin-right: auto; padding-inline: .5rem; }
+  .replays-dialog.show-detail h2 { display: none; }
+  .replays-dialog.show-detail #library-back { display: inline-flex; margin-right: auto; padding-inline: .5rem; }
   .library-browser { gap: .625rem; padding: .75rem; }
   .library-filters button, .replays-list .icon-button { min-height: 2.75rem; }
   .replays-list .icon-button { width: 2.75rem; }

@@ -264,7 +264,13 @@
     function disposeAnalysis() {
       clearInterval(refresh);
       liveClient?.cancel();
-      activeStatsContext?.log?.dispose();
+      const ctx = activeStatsContext;
+      if (ctx?.log && (ctx.type === 'archive' || ctx.type === 'replay')) {
+        ctx.scroll = $('stats-events').scrollTop;
+        ctx.timeline = $('stats-rounds').scrollLeft;
+      }
+      ctx?.log?.dispose();
+      if (ctx) ctx.log = null;
       activeStatsContext = null;
       $('stats-box').replaceChildren();
     }
@@ -359,6 +365,7 @@
       th.statsJob = null;
       if (activeReplayJob === job) activeReplayJob = null;
       th.stats = transformReplayStats(rawStats, th.seat, th.replay.rules);
+      th.viewer?.ready();
       if (activeStatsContext?.type === 'replay' && activeStatsContext.theater === th && $('stats-dialog')?.open) {
         renderStats(activeStatsContext);
       }
@@ -366,6 +373,7 @@
 
     function failReplayStats(th, job, error) {
       if (job.cancelled || error?.cancelled || getTheater() !== th || th.statsJob !== job) return;
+      th.viewer?.failed();
       th.statsJob = null;
       if (activeReplayJob === job) activeReplayJob = null;
       if (activeStatsContext?.type === 'replay' && activeStatsContext.theater === th && $('stats-dialog')?.open) {
@@ -388,7 +396,7 @@
       const job = { theater: th, cancelled: false, mode: 'sync' };
       th.statsJob = job;
       activeReplayJob = job;
-      showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
+      if (ctx) showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
       afterPaint(() => {
         if (job.cancelled || getTheater() !== th || th.statsJob !== job) return;
         try {
@@ -409,7 +417,7 @@
       const job = { theater: th, cancelled: false, mode: 'worker' };
       th.statsJob = job;
       activeReplayJob = job;
-      showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
+      if (ctx) showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
       client.compute(th.replay).then(
         rawStats => completeReplayStats(th, job, rawStats),
         error => failReplayStats(th, job, error)
@@ -480,10 +488,11 @@
       dialog().close();
       $('pause-menu').close();
       th.paused = true;
-      seekReplay(event.tick, th, event.turnIndex);
+      if (th.viewer) th.viewer.jump(event.tick, event.turnIndex);
+      else seekReplay(event.tick, th, event.turnIndex);
     }
 
-    function openMatchStats(type, tab = 'box', stats = null, seek = null) {
+    function openMatchStats(type, tab = 'box', stats = null, seek = null, event = null) {
       disposeAnalysis();
       if (type === 'replay') {
         const th = getTheater();
@@ -491,11 +500,15 @@
         th.paused = true;
         th.steps = 0;
         updateReplayBar();
-        const ctx = { type, theater: th, replay: th.replay, tab, seek: th.live ? null : jumpFromViewer };
+        if (event) th.analysis = null;
+        const ctx = th.analysis ||= { type, theater: th, replay: th.replay, seek: th.live ? null : jumpFromViewer };
+        if (event) Object.assign(ctx, { filter: 'all', selected: ububallAnalysis.eventKey(event) });
+        ctx.tab = tab;
         if (th.stats) renderStats(ctx);
         else if (th.statsJob && !th.statsJob.cancelled) showStatsStatus(ctx, { message: 'Calculating replay stats…', busy: true });
         else startReplayStatsWorker(th, ctx);
         dialog().showModal();
+        if (event) $('stats-events').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'center' });
         return;
       }
       const { recording, count } = completedTurns();
@@ -520,7 +533,7 @@
 
     function openStats() {
       if (getTheater()?.live) openMatchStats('pause');
-      else viewerDetails(1);
+      else if (getTheater()) openMatchStats('replay');
     }
 
     function downloadReplay(file, recorded, title = null) {
@@ -546,7 +559,6 @@
     const ordered = (e, list) => e.seat ? [...list].reverse() : list;
     const normalMode = e => e.rulesName || ububallMatch.modeName(e.mode);
     const modeName = e => normalMode(e) === 'Standard ububall' ? 'Standard' : normalMode(e);
-    const isViewer = () => library().classList.contains('viewer');
     function outcomeOf(e) {
       if (e.clip) return '';
       if (!e.final) return 'Unfinished';
@@ -608,13 +620,13 @@
       if (!replay.final && last.goal) scores[last.goal.team]++;
       const ctx = { type: 'archive', names: ordered(replay, replay.names), scores: ordered(replay, scores),
         fieldView: { entries, rules: replay.rules }, stats, replay, tab: 'log',
-        seek: e => { dialog().close(); void options.seek(e); } };
+        seek: e => { dialog().close(); void options.seek(e, ctx); } };
       renderStats(ctx);
       dialog().showModal();
       $('stats-rounds').scrollLeft = $('stats-rounds').scrollWidth;
     }
 
-    function preview(e, replay, resume = {}, th = null) {
+    function preview(e, replay, resume = {}) {
       const scores = ordered(e, e.scores), names = ordered(e, e.names);
       const actions = $('library-actions');
       const meta = [e.clip ? 'Clip' : e.draw ? 'Draw' : e.final ? 'Final' : 'Unfinished', modeName(e),
@@ -629,19 +641,25 @@
         return side;
       }));
       const start = () => prepare(replay, e.file);
-      async function watch(event) {
+      async function watch(event, log) {
         if (!await prepare(replay, e.file, snapshot())) return;
+        const th = getTheater();
+        if (log) th.analysis = { ...log, type: 'replay', theater: th, log: null, scores: null,
+          scroll: $('stats-events').scrollTop, timeline: $('stats-rounds').scrollLeft, seek: jumpFromViewer };
+        if (options.stats && !th.stats) {
+          th.stats = options.stats;
+          th.viewer?.ready();
+        }
         if (event) {
-          const viewer = getTheater();
-          viewer.paused = true;
-          seekReplay(event.tick, viewer, event.turnIndex);
+          th.paused = true;
+          seekReplay(event.tick, th, event.turnIndex);
         }
       }
       const options = {
-        ...resume, viewer: !!th, prepare: start, stats: th?.stats, seek: watch,
+        ...resume, prepare: start, seek: watch,
         ready(stats, mvp) {
-          if (th) th.stats = stats;
-          else if (mvp && !e.mvp) {
+          options.stats = stats;
+          if (mvp && !e.mvp) {
             e.mvp = mvp;
             const photo = $('replays-list').querySelector('[data-id="' + e.id + '"] .library-photo');
             if (photo) paintPhoto(photo, e);
@@ -651,28 +669,14 @@
       };
       detail().classList.remove('loading');
       actions.replaceChildren();
-      if (!th && !e.final && !e.clip) {
+      if (!e.final && !e.clip) {
         actions.append(iconButton('player-play', 'Continue playing', () => act.archive().take(e.turns - 1, true), 'primary'));
       } else if (!e.clip && !$('replay-export-video').hidden && ububallReplay.highlightTurns(replay).indices.length) {
         actions.append(iconButton('movie', 'Export highlights', () => thCtrl.openExport('video', replay, true), 'quiet'));
       }
-      actions.append(iconButton(th ? 'chevron-left' : 'player-play', th ? 'Back to rink' : e.clip ? 'Watch clip' : 'Full replay',
-        () => th ? library().close() : watch(), !th && !e.final && !e.clip ? 'quiet' : 'primary'));
+      actions.append(iconButton('player-play', e.clip ? 'Watch clip' : 'Full replay',
+        () => watch(), !e.final && !e.clip ? 'quiet' : 'primary'));
       act.archive().preview(replay, options);
-    }
-
-    function viewerDetails(tab) {
-      const th = getTheater();
-      if (!th || th.live || th.exporting) return;
-      th.paused = true;
-      updateReplayBar();
-      const dlg = library();
-      dlg.classList.add('viewer', 'show-detail');
-      dlg.classList.remove('blank');
-      $('replays-title').textContent = 'Match details';
-      $('replays-undo').classList.add('idle');
-      dlg.showModal();
-      preview(libraryEntry(th.replay, th.file, false), th.replay, { tab, turn: tab === 2 ? th.index : null }, th);
     }
 
     function clearPreview() {
@@ -703,7 +707,6 @@
     // portrait reference on first view, never a stored rink or frame buffer.
     async function openReplays(resume = null) {
       const dlg = library();
-      dlg.classList.remove('viewer');
       $('replays-title').textContent = 'Replays';
       if (!resume) {
         deletedReplays.length = 0;
@@ -724,7 +727,7 @@
         if (stale.length) await Promise.all(stale.map(e => replayStore.remove(e.id)));
         entries = entries.filter(e => !stale.includes(e));
       } catch { storageUnavailable = true; }
-      if (token !== listing || !library().open || isViewer()) return;
+      if (token !== listing || !library().open) return;
       catalog = [...sessionReplays, ...entries].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.recorded - a.recorded || b.id - a.id);
       replaysNote(problem, storageUnavailable ? 'Storage unavailable. Imports last for this session.' : '');
       const undo = $('replays-undo'), last = deletedReplays.at(-1);
@@ -832,7 +835,7 @@
     async function saveClip(clip) {
       const file = await ububallReplay.write(clip);
       await replayStore.add(libraryEntry(clip, file, false));
-      if (library().open && !isViewer()) await listReplays();
+      if (library().open) await listReplays();
     }
     function filterMenu() {
       const menu = $('library-options');
@@ -866,7 +869,7 @@
         row?.focus({ preventScroll: true });
       };
       dlg.addEventListener('cancel', event => {
-        if (narrow() && selected != null && !isViewer()) { event.preventDefault(); $('library-back').click(); }
+        if (narrow() && selected != null) { event.preventDefault(); $('library-back').click(); }
       });
       dlg.addEventListener('close', () => {
         if (dlg.open) return;
@@ -877,9 +880,8 @@
         $('library-menu').replaceChildren();
       });
       addEventListener('resize', () => {
-        if (dlg.open && !isViewer() && !narrow() && selected == null && catalog.length) drawLibrary();
+        if (dlg.open && !narrow() && selected == null && catalog.length) drawLibrary();
       });
-      $('replay-moments').onclick = () => viewerDetails(2);
     }
 
     function bindEvents() {
@@ -981,6 +983,9 @@
       replayStats,
       transformReplayStats,
       getStatsClient,
+      prepareViewer(th) {
+        if (th === getTheater() && !th.stats && !th.statsJob && !th.live) startReplayStatsWorker(th, null);
+      },
       cancelReplayStats,
       completedTurns,
       getStatsForContext,

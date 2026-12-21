@@ -716,26 +716,26 @@ body[data-shot="lobby"] .play-home { align-self: center; gap: .6875rem; }
   body:is([data-shot="match"], [data-shot="replay"]) .arena-layout { grid-template-columns: 1fr; padding: 0; }
   body:is([data-shot="match"], [data-shot="replay"]) .team-column { display: none; }
   body:is([data-shot="match"], [data-shot="replay"]) .stadium { grid-column: 1; border: 0; border-radius: 0; box-shadow: none; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) {
+  body:is([data-shot="match"], [data-live-watch]) .stadium:not(.portrait-mode) {
     --controls-width: clamp(9.5rem, 24vw, 14rem);
     --controls-inset: 1.75rem;
     --controls-shift: var(--controls-inset);
     grid-template: "score field" auto ". field" minmax(0, 1fr) "actions field" auto / var(--controls-width) minmax(0, 1fr);
   }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode)[data-controls-side="right"] {
+  body:is([data-shot="match"], [data-live-watch]) .stadium:not(.portrait-mode)[data-controls-side="right"] {
     --controls-shift: calc(-1 * var(--controls-inset));
     grid-template: "field score" auto "field ." minmax(0, 1fr) "field actions" auto / minmax(0, 1fr) var(--controls-width);
   }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) > .stadium-stage-area {
+  body:is([data-shot="match"], [data-live-watch]) .stadium:not(.portrait-mode) > .stadium-stage-area {
     --visible-rink-height: 536;
     grid-area: field; width: auto; height: 100%; margin-inline-start: -1rem; justify-content: flex-start;
   }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode)[data-controls-side="right"] > .stadium-stage-area {
+  body:is([data-shot="match"], [data-live-watch]) .stadium:not(.portrait-mode)[data-controls-side="right"] > .stadium-stage-area {
     margin-inline: 0 -1rem; justify-content: flex-end;
   }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) > :is(.scoreboard, .stadium-actions) { translate: var(--controls-shift) 0; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium:not(.portrait-mode) > .scoreboard { grid-area: score; border-bottom: 0; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) > .stadium-actions {
+  body:is([data-shot="match"], [data-live-watch]) .stadium:not(.portrait-mode) > :is(.scoreboard, .stadium-actions) { translate: var(--controls-shift) 0; }
+  body:is([data-shot="match"], [data-live-watch]) .stadium:not(.portrait-mode) > .scoreboard { grid-area: score; border-bottom: 0; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) > .stadium-actions {
     grid-area: actions; grid-template-columns: minmax(0, 1fr); padding: .375rem 1rem .5rem;
     z-index: 1;
   }
@@ -1993,34 +1993,34 @@ body.online-match .bug-team { text-transform: none; letter-spacing: .01em; }
 @media (prefers-reduced-motion: reduce) { .bug-tab { transition: opacity .2s; transform: translate(-50%, 0); } }
 /* Compact: phones in landscape (the sidebar) and portrait. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) .scoreboard:where([data-layout="row"]) {
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) .scoreboard:where([data-layout="row"]) {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: 2rem 1.5rem 1.875rem; gap: .25rem 0;
     grid-template-areas: "pause pause tools" "left left left" "home status away"; padding: .375rem;
   }
 }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) :is(.bug-center, .bug-right) { display: contents; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .match-tools { grid-area: pause; justify-self: start; position: static; transform: none; gap: .125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .match-tools .stadium-tool-btn { width: 2rem; height: 2rem; min-height: 0; padding: .25rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .stadium-toolbar { grid-area: tools; position: static; transform: none; justify-self: end; gap: .125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]) .stadium-toolbar .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; padding: .3125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-left { grid-area: left; justify-self: center; align-items: center; gap: .375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) :is(.bug-brand, .bug-modes) { height: auto; padding: 0; background: none; border: 0; gap: .25rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-brand img { height: 1.375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-mode { font-size: .75rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-team { height: 1.875rem; justify-content: space-between; font-size: .8125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-team > span:not(.bug-score) { padding: 0 .375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-score { min-width: 1.625rem; padding: 0 .3125rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-score strong { font-size: 1.375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .turn-long { display: none; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .turn-short { display: inline; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-home { grid-area: home; border-radius: .375rem 0 0 .375rem; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-away { grid-area: away; border-radius: 0 .375rem .375rem 0; }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-status {
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) :is(.bug-center, .bug-right) { display: contents; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .match-tools { grid-area: pause; justify-self: start; position: static; transform: none; gap: .125rem; }
+  body:is([data-shot="match"], [data-live-watch]) .match-tools .stadium-tool-btn { width: 2rem; height: 2rem; min-height: 0; padding: .25rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .stadium-toolbar { grid-area: tools; position: static; transform: none; justify-self: end; gap: .125rem; }
+  body:is([data-shot="match"], [data-live-watch]) .stadium-toolbar .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; padding: .3125rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-left { grid-area: left; justify-self: center; align-items: center; gap: .375rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) :is(.bug-brand, .bug-modes) { height: auto; padding: 0; background: none; border: 0; gap: .25rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-brand img { height: 1.375rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-mode { font-size: .75rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-team { height: 1.875rem; justify-content: space-between; font-size: .8125rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-team > span:not(.bug-score) { padding: 0 .375rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-score { min-width: 1.625rem; padding: 0 .3125rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-score strong { font-size: 1.375rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .turn-long { display: none; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .turn-short { display: inline; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-home { grid-area: home; border-radius: .375rem 0 0 .375rem; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-away { grid-area: away; border-radius: 0 .375rem .375rem 0; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) .bug-status {
     grid-area: status; height: 1.875rem;
     flex-wrap: wrap; justify-content: center; align-content: center; gap: 0 .25rem; padding: 0 .25rem; font-size: .625rem; line-height: .75rem;
   }
-  body:is([data-shot="match"], [data-shot="replay"]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) #blitz-clock { flex-basis: 100%; margin: 0; text-align: center; }
+  body:is([data-shot="match"], [data-live-watch]):where(:not(.tabletop)) .stadium:not(.portrait-mode) :where(.scoreboard[data-layout="row"]) #blitz-clock { flex-basis: 100%; margin: 0; text-align: center; }
 }
 .portrait-roster { display: none; }
 /* Stacked scoreboard: menu and tools above the score, the status below it. Phones in portrait use it, and so
@@ -2162,13 +2162,6 @@ body[data-shot="replay"] .stadium-actions > :not(.replay-bar), body[data-shot="r
 body[data-cpu-watch][data-shot="match"] .stadium-actions { grid-template-columns: minmax(0, 1fr); justify-items: center; }
 body[data-cpu-watch][data-shot="match"] .stadium-actions > :is(.shot-controls, .stadium-super-controls),
 body[data-cpu-watch][data-shot="match"] #field-spin { display: none !important; }
-.replay-track { position: relative; padding-top: .875rem; }
-#replay-seek { display: block; width: 100%; margin: 0; accent-color: var(--primary); }
-.replay-marks { position: absolute; top: 0; left: .5rem; right: .5rem; height: .75rem; }
-.replay-mark { position: absolute; top: 0; width: .75rem; height: .75rem; min-height: 0; margin-left: -.375rem; padding: 0; border: .125rem solid var(--card); border-radius: 50%; cursor: pointer; }
-.replay-mark.home { background: var(--team-home); }
-.replay-mark.away { background: var(--team-away); }
-.replay-mark.card { top: .125rem; width: .375rem; height: .5625rem; margin-left: -.1875rem; border: 0; border-radius: .0625rem; background: #ffd166; pointer-events: none; }
 .replay-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; }
 .replay-controls .icon-button { color: var(--text); }
 /* A tournament match watched live as it sims: no scrubbing, only Skip and Back to bracket. */
@@ -2206,43 +2199,9 @@ body[data-live-watch] .replay-track, body[data-live-watch] .replay-controls > :n
   body[data-shot="match"] #launch { height: 2.5rem; }
   body[data-shot="match"] .shot-buttons button { min-height: 1.5rem; }
 }
-@media (orientation: portrait) and (max-width: 40rem) {
-  body[data-shot="replay"] .stadium-actions { padding: .25rem .5rem .5rem; }
-  .replay-bar { gap: .25rem; }
-  .replay-controls { gap: .25rem .375rem; }
-  .replay-controls .icon-button { width: 2rem; height: 2rem; min-height: 0; padding: .3125rem; }
-  .replay-controls button:not(.icon-button) { min-height: 2rem; padding: .25rem .5rem; font-size: .75rem; }
-  .replay-time { min-width: 4.75rem; font-size: .75rem; }
-  .game-select[data-for="replay-speed"] { min-height: 2rem; padding: .25rem .375rem; font-size: .75rem; }
-}
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body[data-shot="replay"] .stadium:not(.portrait-mode) > .stadium-actions {
-    min-height: 0; max-height: 100%; overflow-y: auto; padding: .25rem .5rem .375rem;
-  }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-bar { gap: .25rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-track { padding-top: .6875rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-controls { gap: .25rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-controls .icon-button { width: 1.75rem; height: 1.75rem; min-height: 0; padding: .25rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-controls button:not(.icon-button) { min-height: 1.75rem; padding: .1875rem .4375rem; font-size: .6875rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-export svg { width: .9375rem; height: .9375rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .replay-time { min-width: 4.5rem; font-size: .6875rem; }
-  body[data-shot="replay"] .stadium:not(.portrait-mode) .game-select[data-for="replay-speed"] { min-height: 1.75rem; padding: .1875rem .375rem; font-size: .6875rem; }
-}
-
-/* Secondary viewer actions stay off the transport row. */
-#replay-options button[aria-pressed=true] { color: var(--primary); }
-.replay-controls #replay-more { order: 3; }
-.replay-controls #replay-exit { order: 4; }
-@media (max-width: 640px) {
-  .replay-controls #replay-more { order: 0; }
-  .replay-controls { column-gap: .25rem; }
-  .replay-controls #replay-export-open .icon:last-child { display: none; }
-  .replay-controls button:not(.icon-button) { padding-inline: .375rem; }
-  .replay-controls #replay-take-over { gap: .125rem; }
-  .replay-controls #replay-exit { font-size: .6875rem; }
-  .replay-controls .replay-time { min-width: 0; }
-  .replay-controls #replay-exit { order: -1; }
-  .replay-controls :is(#replay-prev,#replay-play,#replay-next,.replay-time,.game-select) { order: -2; }
+@media (max-height: 600px), (max-width: 640px) {
+  body[data-live-watch] .replay-controls { gap: .25rem; }
+  body[data-live-watch] .replay-controls button { min-height: 2.5rem; padding: .25rem .5rem; font-size: .8125rem; }
 }
 
 /* Export: the range to export, then its progress and result. */

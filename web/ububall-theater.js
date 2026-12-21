@@ -408,36 +408,11 @@
       if (!th) return;
       const at = th.starts[th.index] + th.tick, seek = $('replay-seek'), play = $('replay-play');
       seek.max = th.total;
-      if (!seek.matches?.(':active')) seek.value = at;
+      if (!th.viewer?.scrubbing && !seek.matches?.(':active')) seek.value = at;
+      th.viewer?.update(at);
       $('replay-time').textContent = `${formatClock(at)} / ${formatClock(th.total)}`;
       play.classList.toggle('paused', th.paused);
       play.setAttribute('aria-label', th.paused ? 'Play' : 'Pause');
-    }
-
-    function replayMarks() {
-      const th = getTheater(), fieldView = getFieldView(), marks = [];
-      th.replay.turns.forEach((t, k) => {
-        const end = th.starts[k] + t.ticks, left = `${end / th.total * 100}%`;
-        if (t.goal) {
-          const team = th.seat ? 1 - t.goal.team : t.goal.team;
-          const scorer = t.goal.scorer === null ? null : fieldView.entries[viewIndex(t.goal.scorer, th.seat, th.layout)];
-          const mark = document.createElement('button');
-          mark.type = 'button';
-          mark.className = `replay-mark ${team ? 'away' : 'home'}`;
-          mark.style.left = left;
-          mark.title = [t.goal.label, scorer?.model.parts.fullName].filter(Boolean).join(' · ');
-          mark.setAttribute('aria-label', mark.title);
-          mark.onclick = () => seekReplay(Math.max(th.starts[k], end - 3 / P.DT));
-          marks.push(mark);
-        }
-        if (t.cards.length) {
-          const mark = document.createElement('span');
-          mark.className = 'replay-mark card';
-          mark.style.left = left;
-          marks.push(mark);
-        }
-      });
-      $('replay-marks').replaceChildren(...marks);
     }
 
     function seekReplay(at, th = currentReplay(), turnIndex = null) {
@@ -476,6 +451,12 @@
         else setHitStopUntil(0);
         updateReplayFouls(th);
         if (!th.exporting) {
+          // A seek can land on the exact final goal without going through endReplayTurn.
+          const last = turns[k];
+          if (!th.live && k === turns.length - 1 && th.tick === last.ticks && last.goal) {
+            th.scores[last.goal.team ^ th.seat]++;
+            th.called = true;
+          }
           syncShownScores?.(getScores());
           sync(); updateReplayBar();
         }
@@ -503,6 +484,10 @@
         if (typeof lightNet === 'function' && (t.goal.fireball || (typeof ballOnFire === 'function' && ballOnFire()))) lightNet(team);
         if (!th.exporting && assist && typeof popup === 'function') popup(assist, 'Assist');
         if (!th.exporting) goalTab(team, t.goal.label, scorer?.name || null);
+        return false;
+      }
+      if (th.loop && th.index === th.loop.last) {
+        seekReplay(th.loop.start, th, th.loop.first);
         return false;
       }
       // The match's winning goal: once its call clears, the winner is called before the replay goes on.
@@ -652,6 +637,11 @@
         }
         if (!th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
           runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
+            if (th.loop && th.index === th.loop.last && th.tick < th.replay.turns[th.index].ticks &&
+              th.starts[th.index] + th.tick >= th.loop.end) {
+              seekReplay(th.loop.start, th, th.loop.first);
+              return 'stop';
+            }
             if (th.tick >= th.replay.turns[th.index].ticks) return endReplayTurn(th) ? 'continue' : 'stop';
             stepReplay(true, th); syncReplay(th); recordTrails();
           });
@@ -715,7 +705,9 @@
         return;
       }
       say(`Replay · ${names[0]} vs ${names[1]} · ${new Date(replay.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`);
-      replayMarks(); enterMatch('replay'); seekReplay(0, session);
+      enterMatch('replay');
+      session.viewer = act.openViewer?.(session);
+      seekReplay(0, session);
     }
 
     function clearReplayViewer(toMatch = true) {
@@ -1465,22 +1457,21 @@
     function bindEvents() {
       $('replay-rules').onclick = showReplayRules;
       $('replay-rules-close').onclick = () => $('replay-rules-dialog').close();
-      $('replay-seek').oninput = event => { if (getTheater()) seekReplay(Number(event.target.value)); };
       $('replay-play').onclick = () => {
         const th = getTheater();
         if (!th) return;
-        if (th.paused && th.index === th.replay.turns.length - 1 && th.tick >= th.replay.turns[th.index].ticks) seekReplay(0);
+        if (th.paused && th.index === th.replay.turns.length - 1 && th.tick >= th.replay.turns[th.index].ticks) seekReplay(th.loop?.start || 0);
         th.paused = !th.paused; th.steps = 0;
         if (th.paused) { stopFanfare(); if (typeof quench === 'function') quench(); }
         updateReplayBar();
       };
       $('replay-prev').onclick = () => {
         const th = getTheater();
-        if (th) seekReplay(th.starts[Math.max(0, th.tick > 120 ? th.index : th.index - 1)]);
+        if (th && !th.live) th.viewer?.step(-1);
       };
       $('replay-next').onclick = () => {
         const th = getTheater();
-        if (th && th.index + 1 < th.replay.turns.length) seekReplay(th.starts[th.index + 1]);
+        if (th && !th.live) th.viewer?.step(1);
       };
       gameUi?.select?.($('replay-speed'));
       if ($('replay-more')) gameUi?.dropdown?.($('replay-more'), $('replay-options'), { align: 'end' });
@@ -1544,8 +1535,7 @@
       $('share-close').onclick = () => $('share-dialog').close();
       $('export-close').onclick = () => { if (isExporting()) cancelExport(); else $('export-dialog').close(); };
       $('export-dialog').addEventListener?.('cancel', event => { if (isExporting()) { event.preventDefault(); cancelExport(); } });
-      const takeMenu = $('replay-take-over-menu'), takeOpen = $('replay-take-over');
-      if (takeOpen && takeMenu && gameUi?.dropdown) gameUi.dropdown(takeOpen, takeMenu, { haspopup: 'menu' });
+      const takeMenu = $('replay-take-over-menu');
       const takeOver = side => { if (takeMenu?.matches?.(':popover-open')) try { takeMenu.hidePopover(); } catch {} playFromHere(side); };
       $('replay-take-saffron').onclick = () => takeOver(0);
       $('replay-take-amethyst').onclick = () => takeOver(1);
@@ -1568,7 +1558,6 @@
       endReplayTurn,
       advanceReplay,
       updateReplayBar,
-      replayMarks,
       watchReplay,
       skipLive,
       clearReplayViewer,
