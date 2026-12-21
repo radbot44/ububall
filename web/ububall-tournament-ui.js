@@ -36,10 +36,19 @@
     // A row of small ubus: a team is remembered by them as much as by its name.
     const lineup = (dnas, size = 'small') => node('span', { className: `t-ubus t-ubus-${size}` },
       ...dnas.map(dna => hooks.sprite(modelOf(dna), size === 'large' ? 160 : size === 'medium' ? 72 : 48)));
+    let setupTab = 'Teams';
+    const drafts = new WeakMap();
+    const teamSource = entry => drafts.has(entry) ? { label: 'Edited lineup', team: drafts.get(entry) } : sourceOf(entry);
+    function entrants(entry, n, size) {
+      const own = teamSource(entry).team.slice(0, size);
+      const fill = own.length < size ? rolled(`entry-${n}`, size - own.length).map(dna => ({ dna, super: null, filled: true })) : [];
+      return [...own, ...fill];
+    }
     function addEntry() {
       const taken = setup.entries.map(e => e.name);
-      setup.entries.push({ name: T.teamNames(1, randomSeed(), taken)[0], source: sources.find(s => s.id !== 'random')?.id ?? 'random', control: 'human' });
+      setup.entries.push({ name: T.teamNames(1, randomSeed(), taken)[0], source: sources.find(s => s.id !== 'random' && !setup.entries.some(e => e.source === s.id))?.id ?? 'random', control: 'human' });
       remember(); renderSetup();
+      $('tournament-setup').querySelector('.t-entry:last-of-type')?.scrollIntoView({ block: 'nearest' });
     }
     async function rename(entry) {
       const taken = () => setup.entries.filter(e => e !== entry).map(e => e.name);
@@ -61,7 +70,7 @@
         })));
     }
     function entryRow(entry, n) {
-      const source = sourceOf(entry), size = hooks.teamSize();
+      const source = teamSource(entry), size = hooks.teamSize();
       const dnas = source.team.slice(0, size);
       const at = sources.indexOf(source);
       const picker = node('button', { type: 'button', className: 't-source' },
@@ -70,14 +79,17 @@
         label: s.label, team: s.team.slice(0, 3).map(u => ({ model: modelOf(u) })),
         note: !s.team.length ? 'CPU' : s.team.length < size ? s.team.length + ' + ' + (size - s.team.length) + ' CPU' : String(s.team.length)
       })), () => at, i => {
-        entry.source = sources[i].id; remember(); renderSetup();
+        drafts.delete(entry); entry.source = sources[i].id; remember(); renderSetup();
       });
       const control = node('button', { type: 'button', className: 't-control', textContent: entry.control === 'human' ? 'You' : 'CPU',
         onclick: () => { entry.control = entry.control === 'human' ? 'cpu' : 'human'; remember(); renderSetup(); } });
       control.ariaLabel = `Played by ${entry.control === 'human' ? 'a person' : 'the CPU'}; change`;
       const row = node('div', { className: 't-entry' },
-        dnas.length ? lineup(dnas) : node('span', { className: 't-ubus t-ubus-small t-ubus-random', textContent: '?' }),
+        node('button', { type: 'button', className: 't-edit', ariaLabel: `Edit lineup for ${entry.name}`, onclick: () =>
+          hooks.editEntrant(entrants(entry, n, size), entry.name, team => { drafts.set(entry, team); renderSetup(); })
+        }, lineup(entrants(entry, n, size), 'medium'), gameUi.icon('edit')),
         node('div', { className: 't-entry-text' },
+          node('small', { className: 't-seed' }),
           Object.assign(node('button', { type: 'button', className: 't-name', textContent: entry.name, onclick: () => rename(entry) }), { ariaLabel: `Rename ${entry.name}` }),
           picker),
         control,
@@ -89,12 +101,16 @@
       const box = $('tournament-setup');
       if (!box) return;
       const set = key => value => { setup[key] = value; remember(); renderSetup(); };
+      const scroll = box.querySelector('.t-entries')?.scrollTop || 0;
+      box.dataset.tab = setupTab;
       box.replaceChildren(
+        node('div', { className: 't-setup-tabs' }, ...['Teams', 'Format', 'Draw'].map(tab =>
+          node('button', { type: 'button', textContent: tab, ariaPressed: String(tab === setupTab), onclick: () => { setupTab = tab; renderSetup(); } }))),
         node('div', { className: 't-entries' },
-          node('div', { className: 'board-title' }, node('strong', { textContent: 'Your teams' }), node('small', { textContent: `${setup.entries.length} of ${setup.size}` })),
+          node('div', { className: 'board-title' }, node('strong', { textContent: 'Lineups' }), node('small', { textContent: `${setup.entries.length} of ${setup.size}` })),
           ...setup.entries.map(entryRow),
-          setup.entries.length < setup.size ? node('button', { type: 'button', className: 'board-add', onclick: addEntry }, gameUi.icon('plus'), node('span', { textContent: 'Add a team' })) : '',
-          node('p', { className: 't-hint', textContent: `CPU teams fill the other ${setup.size - setup.entries.length} places.` })),
+          setup.entries.length < setup.size ? node('button', { type: 'button', className: 'board-add', onclick: addEntry }, gameUi.icon('plus'), node('span', { textContent: 'Add local team' })) : '',
+          node('p', { className: 't-hint', textContent: setup.entries.length === setup.size ? 'All places filled.' : `CPU teams fill ${setup.size - setup.entries.length} open places.` })),
         node('div', { className: 't-settings' },
           choices('Teams', T.SIZES.map(n => ({ value: n, label: String(n) })), setup.size, value => { setup.size = value; setup.entries.length = Math.min(setup.entries.length, value); remember(); renderSetup(); }),
           stepper('Team size', TEAM_SIZES.map(n => ({ value: n, label: `${n} a side` })), setup.teamSize,
@@ -102,10 +118,13 @@
             hooks.custom() ? { off: true, shown: `${hooks.teamSize()} a side · Custom` } : {}),
           stepper('Brain', hooks.levels(), setup.brain, set('brain')),
           stepper('Brawn', Object.entries(T.BRAWN).map(([value, b]) => ({ value, label: b.label })), setup.brawn, set('brawn')),
-          choices('CPU matches', MODES, setup.mode, set('mode'))));
+          choices('CPU matches', MODES, setup.mode, set('mode')),
+          node('p', { className: 't-hint', textContent: setup.mode === 'real' ? 'Full games with live viewing and replays.' : 'Immediate scores. No replays for simulated games.' })));
+      box.querySelector('.t-entries').scrollTop = scroll;
       preview();
     }
     async function openSetup() {
+      setupTab = 'Teams'; zoom = 1;
       try { sources = [...await hooks.sources(), { id: 'random', label: 'Random team', team: [] }]; } catch {}
       if (!setup.entries.length) addEntry();
       renderSetup();
@@ -122,10 +141,9 @@
       if (!rules) return null;
       const size = Rules.rosterLayout(rules).counts[0];
       const entries = teams.map((entry, n) => {
-        const source = sourceOf(entry);
-        const own = source.team.slice(0, size).map(u => ({ dna: u.dna, super: u.super ?? null, ...(u.edition && { edition: u.edition }) }));
-        const fill = own.length < size ? rolled(`entry-${n}`, size - own.length).map(dna => ({ dna, super: null, filled: true })) : [];
-        return { name: entry.name, control: entry.control, team: [...own, ...fill] };
+        const team = entrants(entry, n, size).map(({ dna, super: power, edition, filled }) =>
+          ({ dna, super: power ?? null, ...(edition && { edition }), ...(filled && { filled }) }));
+        return { name: entry.name, control: entry.control, team };
       });
       const cpu = Array.from({ length: setup.size - entries.length }, (_, n) => rolled(`cpu-${n}`, size));
       return T.create({ size: setup.size, rules, entries, brain: setup.brain, brawn: setup.brawn, mode: setup.mode, seed: previewSeed, cpu });
@@ -140,6 +158,10 @@
         let t = null;
         try { t = draw(); } catch {}
         renderBracket(t);
+        if (t) {
+          const entries = $('tournament-setup').querySelectorAll('.t-entry');
+          entries.forEach((el, i) => { el.querySelector('.t-seed').textContent = 'Seed ' + t.teams[i].seed; });
+        }
       });
     }
     async function start() {
@@ -162,7 +184,39 @@
     }
 
     // ---- A tournament on screen: the bracket on the ice and its panel beside the rink. ----
-    let current = null, keepWatching = false, fresh = new Set(), finishing = false, watching = null;
+    let current = null, keepWatching = false, fresh = new Set(), watching = null;
+    let picked = null, following = null, view = 'round', zoom = 1, resultNote = '', noteTimer, freshTimer;
+    const game = (t, at) => t.rounds[at.round][at.index];
+    const mine = t => t.teams.flatMap((info, i) => info.control === 'human' ? [i] : []);
+    function historyOf(t, team) {
+      return t.rounds.flatMap((matches, round) => {
+        const index = matches.findIndex(m => m.result && m.teams.includes(team));
+        if (index < 0) return [];
+        const { teams, result } = matches[index], side = teams.indexOf(team);
+        return [{ round, index, opponent: teams[1 - side], win: side === result.winner, goals: result.scores[side], against: result.scores[1 - side], replay: result.replay }];
+      });
+    }
+    const address = (round, index) => ({ round, index });
+    function select(at, find = false) {
+      fresh.clear(); resultNote = '';
+      picked = at;
+      if (find) focusKey = '';
+      render();
+    }
+    function target(t) {
+      const pending = T.pending(t);
+      return pending.find(at => at.human && !running.has(key(at))) ?? pending.find(at => game(t, at).teams.includes(following)) ?? pending[0];
+    }
+    function highlight(t, at) {
+      const m = game(t, at);
+      if (!m.result) return;
+      const winner = t.teams[m.teams[m.result.winner]], loser = t.teams[m.teams[1 - m.result.winner]];
+      if (winner.seed > loser.seed || m.teams.some(i => t.teams[i].control === 'human')) {
+        resultNote = winner.seed > loser.seed ? `Upset · Seed ${winner.seed} knocked out seed ${loser.seed}` : `${winner.name} advance · ${m.result.scores.join('–')}`;
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(() => { resultNote = ''; if (current === t) drawNote(t); }, 3400);
+      }
+    }
     const key = at => `${at.round}-${at.index}`;
     const roundName = (t, r) => {
       const left = t.rounds.length - r;
@@ -172,16 +226,18 @@
     const hadHumans = t => t.teams.some(team => team.control === 'human');
     async function save() { if (current) { current.updated = Date.now(); await store.put(current); } }
     async function show(t) {
+      clearTimeout(freshTimer); clearTimeout(noteTimer);
       stopReal();
       current = t; keepWatching = !hadHumans(t); fresh = new Set(); watching = null;
-      focusKey = '';
+      focusKey = ''; picked = following = null; view = 'round'; zoom = 1; resultNote = '';
       try { localStorage.setItem(ACTIVE_KEY, String(t.id)); } catch {}
       hooks.showBracket(true);
       await advance();
     }
     function leave() {
       stopReal();
-      current = null;
+      current = null; following = picked = null;
+      sizer?.disconnect();
       try { localStorage.removeItem(ACTIVE_KEY); } catch {}
       hooks.showBracket(false);
     }
@@ -189,19 +245,27 @@
     async function advance({ step = false } = {}) {
       const t = current;
       if (!t) return;
+      // Reserve the followed team's game for the regular match loop, including in Instant mode.
+      if (following !== null && T.placement(t, following)) following = null;
+      const tracked = following === null ? null : T.pending(t).find(at => game(t, at).teams.includes(following));
+      const follow = tracked && !tracked.human && !watching;
+      if (follow && hooks.atBracket?.()) {
+        picked = tracked;
+        watch(tracked);
+      }
       // With your teams in, each round starts by itself; after that (or with none), one round per tap.
-      if (t.champion === null && (T.humansAlive(t).length || step)) {
+      if (t.champion === null && (T.humansAlive(t).length || step || following !== null)) {
         if (t.mode === 'instant') {
           const pendingBefore = T.pending(t);
-          const before = new Set(pendingBefore.map(key));
-          T.quickRound(t);
+          let changed = false;
           for (const at of pendingBefore) {
-            if (!T.pending(t).some(p => key(p) === key(at))) {
-              hooks.dropMatch?.(t, at);
-              fresh.add(key(at));
-            }
+            if (at.human || key(at) === watching || tracked && key(at) === key(tracked)) continue;
+            T.quick(t, at);
+            hooks.dropMatch?.(t, at);
+            changed = true;
+            fresh.add(key(at));
           }
-          if (before.size) await save();
+          if (changed) await save();
         } else startReal();
       }
       render();
@@ -274,7 +338,7 @@
     };
 
     function startReal() {
-      for (const at of T.pending(current)) if (!at.human) queue(at, 'real');
+      for (const at of T.pending(current)) if (!at.human && key(at) !== watching && !game(current, at).teams.includes(following)) queue(at, 'real');
     }
     function queue(at, how, watch = false) {
       const k = key(at);
@@ -311,7 +375,7 @@
           if (job.cancelled || (data?.id !== undefined && data.id !== job.id)) return;
           // The match as it sims: its replay grows a turn at a time, and a watched match opens on its first.
           if (data.live) job.live = data.live;
-          else if (data.turn) { job.live?.turns.push(data.turn); refreshOpenTeamCard(job.at); if (job.watch && !job.shown) openLive(job); }
+          else if (data.turn) { job.live?.turns.push(data.turn); refreshOpenTeamCard(job.at); updateLive(job); if (job.watch && !job.shown) openLive(job); }
           else void finished(job, data, true);
         };
         lead.onerror = lead.onmessageerror = () => void finished(job, { error: 'Worker failed' }, false);
@@ -331,7 +395,6 @@
     async function finished(job, data, keepLead = true) {
       if (job.cancelled) return;
       job.cancelled = true;
-      running.delete(key(job.at));
       finishingJobs++;
       try {
         const lead = job.lead, partner = job.partner;
@@ -357,13 +420,18 @@
         if (data.error || !data.result || data.result.capped) {
           T.quick(t, job.at);
         } else {
-          const replay = await store.addReplay(t.id, data.file);
+          const replay = await store.addReplay(t.id, data.file).catch(() => null);
+          if (current !== t || running.get(key(job.at)) !== job || game(t, job.at).result) return;
           T.record(t, job.at, { scores: data.result.scores, winner: data.result.winner, how: job.how, replay });
         }
+        running.delete(key(job.at));
         fresh.add(key(job.at));
+        if (!watching && !picked) highlight(t, job.at);
         refreshOpenTeamCard(job.at);
         await save();
-        if (!T.pending(t).length || T.pending(t).every(at => at.human)) await advance(); else { pump(); render(); }
+        if (current !== t) return;
+        if (T.currentRound(t) !== job.at.round || T.pending(t).every(at => at.human)) await advance();
+        else { pump(); render(); }
       } finally {
         finishingJobs--;
         releaseIdleWorkers();
@@ -396,6 +464,7 @@
       }
     }
     async function simToEnd() {
+      following = null;
       stopReal();
       for (const at of T.pending(current)) hooks.dropMatch?.(current, at);
       T.quickToEnd(current);
@@ -404,7 +473,9 @@
     }
 
     // A person's match: played on the rink. The page calls back with the result when it ends.
-    function play(at) { hooks.startMatch(current, at, T.matchSetup(current, at)); }
+    function play(at) {
+      if (current && !game(current, at).result && !running.has(key(at))) hooks.startMatch(current, at, T.matchSetup(current, at));
+    }
     async function matchEnded(tournamentId, at, { scores, winner }, recording, how = 'played') {
       const t = current?.id === tournamentId ? current : await store.get(tournamentId);
       if (!t || t.rounds[at.round][at.index].result) return;
@@ -413,18 +484,20 @@
       let replay = null;
       try { if (recording) replay = await store.addReplay(t.id, await R.write(recording)); } catch {}
       T.record(t, at, { scores, winner, how: how === 'watched' ? 'watched' : 'played', replay });
-      fresh.add(k);
+      if (t === current) { picked = null; fresh.add(k); }
       if (current?.id === t.id) await save(); else { t.updated = Date.now(); await store.put(t); }
     }
     async function simIt(at) {
       if (!current) return;
       if (watching === key(at)) watching = null;
+      picked = null;
       // A match left partway through is over once it is simmed instead.
       hooks.dropMatch?.(current, at);
       hooks.showBracket?.(true);
       if (current.mode === 'real') { queue(at, 'real'); render(); return; }
       if (!current.rounds[at.round]?.[at.index]?.result) {
         T.quick(current, at);
+        highlight(current, at);
         fresh.add(key(at));
         await save();
       }
@@ -433,7 +506,7 @@
     // Watched CPU matches run on the regular Match loop (with move reveals, instant goal replays, and summary),
     // either dropping in live at the turn reached so far or starting fresh from Turn 1 ("From start").
     function watch(at, { mode = 'live' } = {}) {
-      if (!current || current.rounds[at.round]?.[at.index]?.result) return;
+      if (!current || current.rounds[at.round]?.[at.index]?.result || T.currentRound(current) !== at.round) return;
       const k = key(at), job = running.get(k);
       const liveReplay = mode === 'live' && job?.live?.turns?.length ? structuredClone(job.live) : null;
       if (job) {
@@ -447,10 +520,15 @@
 
     async function openReplay(id) {
       const saved = await store.replay(id);
-      if (saved?.file) try { hooks.watch(await R.read(saved.file), saved.file); } catch (error) { await gameUi.confirm({ title: 'Replay unavailable', message: error.message, confirmLabel: 'OK', cancelLabel: 'Close' }); }
+      try {
+        if (!saved?.file) throw new Error('The replay is no longer on this device.');
+        hooks.watch(await R.read(saved.file), saved.file);
+      } catch (error) {
+        await gameUi.confirm({ title: 'Replay unavailable', message: error.message, confirmLabel: 'OK', cancelLabel: 'Close' });
+      }
     }
 
-    // Phones have no room on the rink for a bracket: it sits above the panel there instead.
+    // Compact views share the same physical rink and bracket.
     const phone = matchMedia('(orientation: portrait) or (width < 56rem) or ((pointer: coarse) and (max-height: 600px))');
 
     // ---- The bracket: two halves that meet in the middle, each team a stack of its ubus. ----
@@ -475,13 +553,13 @@
     }
     // Sizes the bracket to its box in pixels. Only the first round sits directly above or below the
     // next; later rounds never share a column, so each steps in by a part of a stack, not a whole one.
-    const peekOf = count => count > 3 ? .3 : .4;
+    const peekOf = count => count > 3 ? .27 : .4;
     function measure(R, s, count) {
       const h = s * (1 + peekOf(count) * (count - 1)) + 6, gap = Math.max(8, s * .5);
       const y = [h / 2, h / 2 + h + gap];
       for (let k = 2; k <= R - 2; k++) y.push(y[k - 1] + h * .62);
       y.length = R - 1;
-      const champ = 1.4 * s + 10, middle = Math.max(10, s * .6);
+      const champ = 1.4 * s + 10, middle = Math.max(6, s * .55);
       return { h, y, champ, middle, half: y[R - 2] + h / 2, total: 2 * (y[R - 2] + h / 2 + middle) + champ };
     }
     function fitBracket(box, tree, parts, R, cols) {
@@ -491,17 +569,17 @@
       const padX = Math.max(6, corner * .3), padY = Math.max(6, corner * .22);
       let W = Math.max(0, box.clientWidth - padX * 2), H = Math.max(0, box.clientHeight - padY * 2);
       let s;
-      if (phone.matches) {
-        // A phone's ice is too small for a whole bracket: the ubus stay readable and the bracket scrolls on the ice.
-        W = Math.max(W, cols * 28);
-        s = Math.min(W / cols * .92 - 6, 22);
-        H = Math.max(H, measure(R, s, count).total);
-      } else {
-        let lo = 4, hi = Math.min(48, W / cols * .92 - 6);
-        if (measure(R, hi, count).total <= H) lo = hi;
-        else for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (measure(R, mid, count).total <= H) lo = mid; else hi = mid; }
-        s = lo;
+      // Start at a whole-draw view where possible. Larger fields have a readable floor and can pan.
+      const scale = box.hasAttribute?.('data-preview') ? 1 : zoom;
+      const floor = phone.matches ? (cols > 8 ? 15 : 10) : 7;
+      let lo = floor, hi = Math.max(lo, Math.min(48, W / cols * .92 - 6));
+      for (let i = 0; i < 18; i++) {
+        const mid = (lo + hi) / 2;
+        if (measure(R, mid, count).total <= H) lo = mid; else hi = mid;
       }
+      s = lo * scale;
+      W = Math.max(W * scale, cols * (s + 7));
+      H = Math.max(H * scale, measure(R, s, count).total);
       const m = measure(R, s, count);
       // Spare height spreads the rounds out rather than leaving a gap in the middle.
       const room = H / 2 - m.champ / 2 - m.middle, spread = m.half > m.h ? Math.max(1, (room - m.h) / (m.half - m.h)) : 1;
@@ -584,8 +662,58 @@
         node('div', { className: 't-pop-head' }, lineup(info.team, 'medium'),
           node('div', {}, node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed} · ${info.control === 'human' ? 'Yours' : 'CPU'}${place ? ` · ${place}` : ''}` }))),
         node('ul', {}, ...games));
+      if (t === current && !place && info.control === 'cpu') {
+        pop.append(action(following === team ? 'Stop following' : 'Follow team', () => { pop.hidePopover(); follow(team); }, 't-follow', 'heart'));
+      }
     }
     let focusKey = '', sizer = null;
+    function enablePan(box, fit) {
+      const points = new Map();
+      let drag = false;
+      const midpoint = () => {
+        const [a, b = a] = points.values(), rect = box.getBoundingClientRect();
+        return { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top, d: Math.hypot(a.x - b.x, a.y - b.y) };
+      };
+      box.onpointerdown = e => {
+        if (e.button !== 0) return;
+        for (const animation of box.getAnimations?.({ subtree: true }) ?? []) {
+          if (animation.effect?.getTiming().iterations === 1) animation.finish();
+        }
+        if (!points.size) drag = false;
+        points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      };
+      box.onpointermove = e => {
+        const p = points.get(e.pointerId);
+        if (!p || !e.buttons) return;
+        if (!drag && points.size === 1 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 5) return;
+        drag = true;
+        box.setPointerCapture(e.pointerId);
+        const old = midpoint(), w = box.scrollWidth, h = box.scrollHeight;
+        const x = (box.scrollLeft + old.x) / w, y = (box.scrollTop + old.y) / h;
+        p.x = e.clientX; p.y = e.clientY;
+        const next = midpoint();
+        if (old.d && next.d && current) { zoom = Math.max(1, Math.min(4, zoom * next.d / old.d)); fit(); }
+        box.scrollLeft = x * box.scrollWidth - next.x;
+        box.scrollTop = y * box.scrollHeight - next.y;
+      };
+      box.onpointerup = box.onpointercancel = box.onlostpointercapture = e => points.delete(e.pointerId);
+      box.onpointerleave = e => { if (!box.hasPointerCapture(e.pointerId)) points.delete(e.pointerId); };
+      box.ondragstart = () => false;
+      box.onclick = e => { if (drag && e.detail) e.preventDefault(); };
+      box._dragged = () => drag;
+    }
+    function markRoute(t, at) {
+      const tree = $('tournament-bracket');
+      const sides = at ? game(t, at).teams : [];
+      for (const el of tree.querySelectorAll?.('[data-slot]') ?? []) {
+        const [r, i] = el.dataset.slot.split('-').map(Number);
+        const team = Number(el.dataset.team);
+        const selected = at && (r === at.round && i === at.index || sides.includes(team) && team >= 0 && r < at.round);
+        const future = at && !game(t, at).result && r > at.round && (at.index >> (r - at.round - 1)) === Number(el.dataset.g);
+        el.toggleAttribute('data-route', !!(selected || future));
+        el.toggleAttribute('data-gold', team >= 0 && team === t.champion && !at);
+      }
+    }
     function renderBracket(t = current, { busy = null, miniature = false } = {}) {
       const box = $('tournament-bracket');
       sizer?.disconnect(); sizer = null;
@@ -604,34 +732,50 @@
       svg.setAttribute('class', 't-lines');
       tree.append(svg);
       const parts = [];
-      const next = T.pending(t).find(at => at.human);
+      const next = t === current ? picked ?? target(t) : T.pending(t).find(at => at.human);
+      const annotate = (el, n) => {
+        el.dataset.slot = key(n.at); el.dataset.g = n.g; el.dataset.team = n.team ?? -1;
+      };
       let focus = null;
       for (const n of nodes) {
         // The line from this slot to the next one in, lit once this slot's team has won it.
         const path = document.createElementNS(svg.namespaceURI, 'path');
         if (n.on) path.dataset.state = teamOf(t, n.team).control === 'human' ? 'mine' : 'on';
-        svg.append(path);
+        annotate(path, n); svg.append(path);
         // An open slot waits as a dot; a slot its team has moved on from keeps a lit dot where its line starts.
         if (n.team === null || n.on) {
           const dot = node('span', { className: 't-open' });
           if (n.on) dot.dataset.state = teamOf(t, n.team).control === 'human' ? 'mine' : 'on';
+          annotate(dot, n);
+          if (next && key(next) === key(n.at)) focus ??= dot;
           tree.append(dot);
           parts.push({ n, el: dot, path });
           continue;
         }
         const info = teamOf(t, n.team), m = t.rounds[n.k][n.at.index];
         const button = node('button', { type: 'button', className: 't-node' },
-          ...info.team.map(u => miniature ? hooks.miniature(modelOf(u)) : hooks.sprite(modelOf(u), 48)),
+          ...info.team.map(u => (miniature || t.size * info.team.length > 48) && hooks.miniature ? hooks.miniature(modelOf(u)) : hooks.sprite(modelOf(u), 48)),
           node('span', { className: 't-node-name', textContent: info.name }));
         button.ariaLabel = `${info.name}, seed ${info.seed}`;
         button.dataset.control = info.control;
+        annotate(button, n);
         button.dataset.half = String(n.h);
         button.dataset.edge = n.x < .18 ? 'start' : n.x > .82 ? 'end' : '';
         if (n.out) button.dataset.out = '';
         if ((busy ? busy.has(key(n.at)) : running.has(key(n.at))) && !m.result) button.dataset.busy = '';
-        if (next && key(next) === key(n.at)) { button.dataset.next = ''; focus ??= button; }
-        if (n.k > 0 && fresh.has(key({ round: n.k - 1, index: n.g >> 1 })) || m.result && fresh.has(key(n.at))) button.classList.add('t-fresh');
-        gameUi.dropdown(button, teamCardPop(), { prepare: () => fillTeamCard(t, n.team) });
+        if (next && key(next) === key(n.at)) focus ??= button;
+        if (m.result && fresh.has(key(n.at))) button.classList.add('t-fresh');
+        button.addEventListener?.('click', e => {
+          if (box._dragged?.() && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); }
+        });
+        gameUi.dropdown(button, teamCardPop(), { prepare: () => {
+          if (t === current) {
+            picked = n.k > T.currentRound(t) && t.champion === null ? address(n.k - 1, n.g >> 1) : n.at;
+            markRoute(t, picked);
+            renderPanel();
+          }
+          fillTeamCard(t, n.team);
+        } });
         tree.append(button);
         parts.push({ n, el: button, path });
       }
@@ -648,16 +792,38 @@
       tree.append(centre);
       parts.centre = centre; parts.svg = svg; parts.count = t.teams[0].team.length;
       box.replaceChildren(tree);
-      const fit = () => fitBracket(box, tree, parts, R, cols);
+      markRoute(t, next);
+      const fit = () => {
+        fitBracket(box, tree, parts, R, cols);
+        const tools = t === current ? $('t-draw-head') : null;
+        const minus = tools?.querySelector?.('[aria-label="Zoom out"]');
+        const plus = tools?.querySelector?.('[aria-label="Zoom in"]');
+        if (minus) minus.disabled = zoom <= 1;
+        if (plus) plus.disabled = zoom >= 4;
+      };
       fit();
+      enablePan(box, fit);
+      if (fresh.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        let delay = 0;
+        for (const { n, el } of parts) {
+          if (n.k === 0 || n.out || n.on || n.team === null || !fresh.has(key(address(n.k - 1, n.g >> 1)))) continue;
+          const from = parts.find(p => p.n.k === n.k - 1 && p.n.team === n.team)?.el;
+          if (from) el.animate?.([{ translate: `${from.offsetLeft - el.offsetLeft}px ${from.offsetTop - el.offsetTop}px` }, { translate: '0 0' }], { duration: 480, delay: Math.min(240, delay++ * 50), fill: 'backwards', easing: 'cubic-bezier(.2,.7,.25,1)' });
+        }
+      }
       let size = `${box.clientWidth}x${box.clientHeight}`;
       sizer = new ResizeObserver(() => { const now = `${box.clientWidth}x${box.clientHeight}`; if (now !== size) { size = now; fit(); } });
       sizer.observe(box);
       // Where the bracket is wider than the screen (a phone), it opens on your next match.
-      const want = focus ? key(next) : '';
+      const want = focus ? key(next) : t.champion !== null ? 'cup' : '';
       if (want !== focusKey) {
         focusKey = want;
-        if (focus) requestAnimationFrame(() => { box.scrollLeft = focus.offsetLeft - box.clientWidth / 2; box.scrollTop = focus.offsetTop - box.clientHeight / 2; });
+        if (focus || t.champion !== null) requestAnimationFrame(() => {
+          const point = focus ?? centre;
+          if (!point.isConnected) return;
+          box.scrollLeft = point.offsetLeft - box.clientWidth / 2;
+          box.scrollTop = point.offsetTop - box.clientHeight / 2;
+        });
       }
     }
     phone.addEventListener('change', () => {
@@ -668,69 +834,300 @@
     });
     function teamCard(t, team, size = 'medium') {
       const info = teamOf(t, team);
-      return node('div', { className: 't-card-team' }, lineup(info.team, size), node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed}` }));
+      return node('div', { className: 't-card-team' }, lineup(info.team, size), node('strong', { textContent: info.name }), node('small', { textContent: `Seed ${info.seed} · ${info.control === 'human' ? 'You' : 'CPU'}` }));
+    }
+    // The same selection drives the route, the featured matchup and the round browser.
+    const action = (label, onclick, className = '', icon = null) => node('button', {
+      type: 'button', className, onclick, ...(!icon && { textContent: label })
+    }, ...(icon ? [gameUi.icon(icon), node('span', { textContent: label })] : []));
+    const tool = (icon, label, onclick, disabled = false) => node('button', {
+      type: 'button', className: 't-tool', onclick, ariaLabel: label, title: label, disabled
+    }, gameUi.icon(icon));
+    const strip = (...children) => node('div', { className: 't-actions' }, ...children);
+    const heading = text => node('strong', { className: 't-kicker', textContent: text });
+    const caption = text => node('small', { textContent: text });
+    const versus = (t, m, centre) => node('div', { className: 't-versus' }, teamCard(t, m.teams[0]),
+      node('span', { className: 't-vs', textContent: centre }), teamCard(t, m.teams[1]));
+    function follow(team) {
+      if (!current || T.placement(current, team)) return;
+      if (team === following) { following = null; render(); return; }
+      following = team;
+      keepWatching = true; picked = null;
+      void advance({ step: true });
+    }
+    function locate() {
+      const t = current;
+      const team = following ?? mine(t)[0];
+      const match = T.pending(t).find(at => following !== null ? game(t, at).teams.includes(team) : at.human);
+      const last = team == null ? null : historyOf(t, team).at(-1);
+      const at = match ?? last ?? target(t);
+      if (at) select(address(at.round, at.index), true);
+    }
+    function liveInfo(t, at) {
+      const job = running.get(key(at)), turn = job?.live?.turns.at(-1);
+      const number = Math.max(hooks.pausedMatchTurn?.(t, at) || 0, turn ? job.live.turns.length + 1 : 0);
+      const scores = turn?.scores?.map((s, i) => s + Number(turn.goal?.team === i));
+      return { job, number, scores };
+    }
+    function updateLive(job) {
+      if (!current || watching || hooks.atBracket && !hooks.atBracket()) return;
+      const box = $('tournament-panel');
+      const { number, scores } = liveInfo(current, job.at);
+      for (const item of box.querySelectorAll?.('[data-live="' + key(job.at) + '"]') ?? []) {
+        for (const el of item.querySelectorAll('.t-score')) el.textContent = scores?.[el.dataset.side] ?? '';
+        const vs = item.querySelector('.t-vs');
+        if (vs) {
+          if (number === 2 && !job.at.human) { renderPanel(); return; }
+          vs.textContent = scores?.join('–') ?? 'vs';
+          item.querySelector('.t-kicker').textContent = 'Live · Turn ' + number;
+        } else item.querySelector('.t-status').textContent = 'Live';
+      }
+    }
+    function drawNote(t) {
+      const note = $('t-draw-note');
+      const at = picked ?? target(t);
+      const flash = $('tournament-panel').querySelector?.('.t-flash');
+      if (flash) flash.textContent = resultNote;
+      let text = '';
+      if (t.champion !== null && !picked) text = `${t.teams[t.champion].name} · ${t.rounds.length} wins to the cup`;
+      else if (at) {
+        const m = game(t, at), next = t.rounds[at.round + 1]?.[at.index >> 1];
+        const other = next?.teams[1 - (at.index & 1)];
+        if (m.result) text = `${t.teams[m.teams[m.result.winner]].name} won · ${m.result.scores.join('–')}`;
+        else if (other != null) text = 'Winner faces ' + t.teams[other].name;
+        else if (next) {
+          const possible = t.rounds[at.round][at.index ^ 1].teams;
+          text = 'Up next · ' + possible.map(i => t.teams[i].name).join(' or ');
+        } else text = 'Final · Winner takes the cup';
+      }
+      note.textContent = resultNote || text;
+    }
+    function drawTools(t) {
+      const complete = t.champion !== null;
+      const scale = by => { zoom = Math.max(1, Math.min(4, zoom + by)); focusKey = ''; render(); };
+      const jump = following !== null || hadHumans(t);
+      $('t-draw-head').replaceChildren(
+        node('div', { className: 't-title' }, gameUi.icon('trophy'), node('strong', { textContent: complete ? 'Road to the cup' : 'The draw' })),
+        ...(jump ? [action(following !== null ? 'Following' : 'Find my team', locate, 't-find', 'pin')] : []),
+        tool('minus', 'Zoom out', () => scale(-.5), zoom <= 1), tool('plus', 'Zoom in', () => scale(.5), zoom >= 4));
+      drawNote(t);
+    }
+    function matchCard(t, at) {
+      const m = game(t, at), result = m.result, players = m.teams.filter(i => t.teams[i].control === 'human');
+      const { number, scores, job } = liveInfo(t, at);
+      const human = players.length > 0 && !job;
+      const status = result ? result.how === 'quick' ? 'Instant result' : 'Full time' :
+        human ? number ? 'Paused · Turn ' + number : 'Your match' : number ? 'Live · Turn ' + number : job ? 'Simulating' : 'CPU match';
+      const label = result ? `Won by ${t.teams[m.teams[result.winner]].name}` :
+        human ? players.length > 1 ? 'Pass the device between teams' : 'Pass to ' + t.teams[players[0]].name : '';
+      const card = node('div', { className: 't-card t-feature' },
+        node('div', { className: 't-row' }, heading(status), caption(t.rounds[at.round].length > 1 ? 'Match ' + (at.index + 1) : 'Final')),
+        versus(t, m, (result?.scores ?? scores)?.join('–') ?? 'vs'));
+      if (label) card.append(node('p', { className: 't-pass', textContent: label }));
+      card.dataset.kind = result ? 'result' : human ? 'human' : 'cpu';
+      if (!result) card.dataset.live = key(at);
+      if (result) {
+        const replay = result.replay != null ? action('Replay', () => openReplay(result.replay), 'primary', 'player-play') : null;
+        const next = target(t);
+        const back = next ? action(next.human ? 'My match' : 'Up next', () => select(null, true)) :
+          action('Champion', () => select(null, true), '', 'trophy');
+        card.append(strip(...(replay ? [replay] : []), back));
+      } else if (human) {
+        card.append(strip(action(number ? 'Resume' : 'Play match', () => play(at), 'primary', 'player-play'),
+          action('Sim it', async () => {
+            if (await gameUi.confirm({ title: 'Simulate this match?', message: 'The result will count towards the tournament.', confirmLabel: 'Sim it', cancelLabel: 'Cancel' }) && t === current && !m.result) void simIt(at);
+          }, 't-subtle')));
+      } else if (!players.length) {
+        card.append(strip(action(number >= 2 ? 'Watch live' : 'Watch', () => watch(at), 'primary', 'player-play'),
+          ...(number >= 2 ? [action('From start', () => watch(at, { mode: 'start' }))] : [])));
+        if (following === null) {
+          const trigger = action('Follow team', null, 't-follow', 'heart');
+          gameUi.dropdown(trigger, teamCardPop(), { prepare: () => {
+            const pop = teamCardPop(); pop._team = null;
+            pop.replaceChildren(heading('Follow team'), ...m.teams.map(team => node('button', {
+              type: 'button', className: 't-follow', ariaLabel: t.teams[team].name, onclick: () => { pop.hidePopover(); follow(team); }
+            }, lineup(t.teams[team].team, 'small'), t.teams[team].name)));
+          } });
+          card.append(trigger);
+        }
+      }
+      return card;
+    }
+    function matchRow(t, at, selected) {
+      const m = game(t, at), res = m.result;
+      const { scores, job, number } = liveInfo(t, at);
+      const human = m.teams.some(i => t.teams[i].control === 'human');
+      const label = res ? res.replay != null ? 'Replay' : res.how === 'quick' ? 'Instant' : 'Final' :
+        human && !job ? number ? 'Resume' : 'You' : number ? 'Live' : job ? 'Queued' : 'Watch';
+      const row = node('button', { type: 'button', className: 't-pair', ariaPressed: String(selected), onclick: () => {
+        if (view === 'list') view = 'round';
+        select(at, true);
+        $('tournament-panel').querySelector('.t-panel-head')?.scrollIntoView({ block: 'nearest' });
+      } },
+        ...m.teams.map((id, side) => node('span', { className: 't-club' + (res && res.winner !== side ? ' t-lost' : '') },
+          hooks.sprite(modelOf(t.teams[id].team[0]), 48), node('span', { textContent: t.teams[id].name }),
+          node('b', { className: 't-score', textContent: (res?.scores ?? scores)?.[side] ?? '' }))),
+        node('span', { className: 't-status' }, ...(res?.replay != null ? [gameUi.icon('player-play')] : []), label));
+      row.dataset.kind = res ? 'result' : human && !job ? 'human' : 'cpu';
+      if (!res) row.dataset.live = key(at);
+      row.querySelectorAll?.('.t-score').forEach((el, i) => { el.dataset.side = i; });
+      return row;
+    }
+    function roundList(t, at) {
+      const round = at.round, games = t.rounds[round];
+      const selected = picked ?? target(t);
+      const browse = r => {
+        const next = target(t);
+        select(next?.round === r ? null : address(r, 0), true);
+      };
+      const nav = node('div', { className: 't-row t-round-head' },
+        tool('chevron-left', 'Previous round', () => browse(round - 1), round === 0),
+        node('div', {}, node('strong', { textContent: roundName(t, round) }),
+          caption(`${games.filter(m => m.result).length} of ${games.length} complete`)),
+        tool('chevron-right', 'Next round', () => browse(round + 1), round >= (T.currentRound(t) ?? t.rounds.length - 1)));
+      const list = node('div', { className: 't-games' }, ...games.map((m, i) => matchRow(t, address(round, i), selected?.index === i)));
+      return node('div', { className: 't-round' }, nav, list);
+    }
+    function rail(t, at) {
+      const n = t.rounds[at.round].length;
+      const move = by => select(address(at.round, (at.index + n + by) % n), true);
+      return node('div', { className: 't-rail t-row' }, tool('chevron-left', 'Previous match', () => move(-1), n === 1),
+        action(view === 'list' ? 'Close list' : `Match ${at.index + 1} of ${n}`, () => {
+          view = view === 'list' ? 'round' : 'list';
+          render();
+          if (view === 'list') $('tournament-panel').querySelector('.t-round')?.scrollIntoView({ block: 'nearest' });
+        }, 't-subtle', 'menu'),
+        tool('chevron-right', 'Next match', () => move(1), n === 1));
+    }
+    function recap(t, team) {
+      const games = historyOf(t, team), wins = games.filter(g => g.win).length;
+      const closest = games.reduce((a, b) => Math.abs(a.goals - a.against) <= Math.abs(b.goals - b.against) ? a : b);
+      const score = games.reduce((n, g) => n + g.goals, 0);
+      return node('div', { className: 't-recap' },
+        node('div', { className: 't-row' }, lineup(t.teams[team].team.slice(0, 3), 'small'), node('strong', { textContent: t.teams[team].name }), caption(T.placement(t, team))),
+        node('span', { textContent: `${wins}W · ${games.length - wins}L · ${score} goals` }),
+        caption(`Closest · ${closest.goals}–${closest.against} vs ${t.teams[closest.opponent].name}`));
+    }
+    function eliminated(t) {
+      const teams = mine(t).sort((a, b) => historyOf(t, b).length - historyOf(t, a).length);
+      const opponent = historyOf(t, teams[0]).at(-1).opponent;
+      const card = node('div', { className: 't-card t-out' }, heading('Your run ends here'),
+        ...teams.map(i => recap(t, i)));
+      if (!T.placement(t, opponent)) card.append(action('Follow ' + t.teams[opponent].name, () => follow(opponent), 'primary', 'heart'));
+      card.append(strip(action('Keep watching', () => { keepWatching = true; picked = null; void advance({ step: true }); }), action('Sim to the end', simToEnd)));
+      return card;
+    }
+    function winningRun(t) {
+      const wins = historyOf(t, t.champion), final = wins.at(-1);
+      const hero = node('div', { className: 't-card t-champion' },
+        heading('Champion'), teamCard(t, t.champion, 'large'),
+        node('strong', { textContent: `${final.goals}–${final.against} vs ${t.teams[final.opponent].name}` }));
+      if (final.replay != null) hero.append(action('Replay final', () => openReplay(final.replay), 'primary', 'player-play'));
+      const path = node('div', { className: 't-run' }, heading('Winning run'), ...wins.map(g =>
+        node('button', { type: 'button', className: 't-win', onclick: () => g.replay != null ? openReplay(g.replay) : select(g) },
+          hooks.sprite(modelOf(t.teams[g.opponent].team[0]), 48),
+          node('span', {}, caption(roundName(t, g.round)), node('strong', { textContent: t.teams[g.opponent].name })),
+          node('b', { textContent: `${g.goals}–${g.against}` }), gameUi.icon(g.replay != null ? 'player-play' : 'chevron-right'))));
+      const others = mine(t).filter(i => i !== t.champion);
+      return [hero, path, ...others.map(i => recap(t, i))];
+    }
+    async function rematch(t) {
+      const entries = t.teams.filter(team => !team.generated);
+      const cpu = t.teams.filter(team => team.generated).map(team => team.team.map(u => u.dna));
+      const copy = T.create({ ...t, entries, cpu, seed: randomSeed() });
+      copy.teams.forEach((info, i) => { info.name = t.teams[i].name; });
+      try { await store.add(copy); }
+      catch (error) { await gameUi.confirm({ title: 'Tournament not started', message: error.message, confirmLabel: 'OK' }); return; }
+      $('trophies-dialog').close();
+      await show(copy);
     }
     function renderPanel() {
       const t = current, box = $('tournament-panel');
       if (!t) { box.replaceChildren(); return; }
-      const r = T.currentRound(t), pending = T.pending(t), next = pending.find(at => at.human);
+      const next = target(t), complete = t.champion !== null;
+      const at = picked ?? next ?? address(t.rounds.length - 1, 0);
+      const winner = complete && !picked;
+      const out = !complete && hadHumans(t) && !T.humansAlive(t).length && !keepWatching && !picked;
       const busy = [...running.values()].filter(job => !job.watch).length;
-      const mine = t.teams.map((team, i) => team.control === 'human' ? i : -1).filter(i => i >= 0);
+      const old = box.querySelector?.('.t-games'), top = old?.scrollTop || 0;
+      const changeView = to => { view = to; focusKey = ''; render(); };
       const parts = [node('header', { className: 't-panel-head' },
-        node('h2', { textContent: t.champion !== null ? 'Champion' : roundName(t, r) }),
-        node('small', { textContent: `${t.size} teams · ${hooks.levels().find(l => l.value === t.brain)?.label ?? t.brain} · ${T.BRAWN[t.brawn].label} · ${t.mode === 'real' ? 'Real' : 'Instant'}` }))];
-      const actions = (...buttons) => node('div', { className: 't-actions' }, ...buttons);
-      const button = (label, onclick, primary = false) => node('button', { type: 'button', className: primary ? 'primary' : '', textContent: label, onclick });
-      if (t.champion !== null) {
-        parts.push(node('div', { className: 't-card t-champion' }, teamCard(t, t.champion, 'large'), node('p', { textContent: `${teamOf(t, t.champion).name} win the tournament!` })));
-        if (mine.length) parts.push(node('ul', { className: 't-places' }, ...mine.map(i => node('li', {}, node('strong', { textContent: teamOf(t, i).name }), ` · ${T.placement(t, i)}`))));
-        parts.push(actions(button('New tournament', () => { leave(); hooks.openSetup(); }, true), button('Trophies', openTrophies), button('Home', leave)));
-      } else if (next) {
-        const m = t.rounds[next.round][next.index], humans = m.teams.filter(team => teamOf(t, team).control === 'human');
-        parts.push(node('div', { className: 't-card' }, node('small', { textContent: 'Up next' }),
-          node('div', { className: 't-versus' }, teamCard(t, m.teams[0]), node('span', { className: 't-vs', textContent: 'vs' }), teamCard(t, m.teams[1])),
-          node('p', { className: 't-pass', textContent: humans.length > 1 ? `Both teams are played here: pass the device between ${teamOf(t, humans[0]).name} and ${teamOf(t, humans[1]).name}.` : `Pass to ${teamOf(t, humans[0]).name}.` }),
-          actions(button('Play', () => play(next), true), button('Sim it', () => simIt(next)))));
-      } else if (!T.humansAlive(t).length && hadHumans(t) && !keepWatching) {
-        parts.push(node('div', { className: 't-card' }, node('p', { textContent: 'Your teams are out.' }),
-          node('ul', { className: 't-places' }, ...mine.map(i => node('li', {}, node('strong', { textContent: teamOf(t, i).name }), ` · ${T.placement(t, i)}`))),
-          actions(button('Sim to the end', simToEnd, true), button('Keep watching', () => { keepWatching = true; void advance({ step: true }); }))));
-      } else if (busy) {
-        parts.push(node('div', { className: 't-card' }, node('p', { textContent: `Simming ${busy} match${busy > 1 ? 'es' : ''} on the real engine…` }), actions(button('Finish instantly', finishInstantly))));
-      } else if (pending.length) {
-        parts.push(node('div', { className: 't-card' }, node('p', { textContent: 'The next round is ready.' }), actions(button('Play the round', () => advance({ step: true }), true), button('Sim to the end', simToEnd))));
+        node('div', {}, node('h2', { textContent: winner ? 'Victory lap' : roundName(t, at.round) }),
+          caption(`${t.size} teams · ${t.teams[0].team.length}v${t.teams[0].team.length} · ${t.mode === 'real' ? 'Real' : 'Instant'}`)),
+        tool('trophy', 'Trophies', openTrophies), tool('x', 'Back to home', leave))];
+      if (winner) parts.push(...winningRun(t));
+      else if (out) parts.push(eliminated(t));
+      else parts.push(matchCard(t, at));
+      if (!complete && !out) {
+        if (following !== null) parts.push(action('Following ' + t.teams[following].name + ' · Stop', () => follow(following), 't-follow', 'heart'));
+        if (busy) parts.push(node('div', { className: 't-row t-busy' }, caption(`${busy} simulating`), action('Finish instantly', finishInstantly, 't-subtle')));
+        else if (next && !T.humansAlive(t).length) parts.push(strip(action('Play the round', () => { picked = null; keepWatching = true; return advance({ step: true }); }), action('Sim to the end', simToEnd)));
       }
-      if (t.champion === null) parts.push(actions(button('Trophies', openTrophies), button('Leave', leave)));
+      if (winner) parts.push(action('Browse rounds', () => { view = 'list'; select(at); box.parentElement.scrollTop = 0; }, 't-browse', 'menu'), strip(action('Run it back', () => rematch(t), '', 'repeat'), action('New tournament', () => { leave(); hooks.openSetup(); })));
+      const tabs = node('div', { className: 't-views' },
+        action(winner ? 'Winning run' : 'Matches', () => changeView('round'), view !== 'draw' ? 'is-on' : ''),
+        action('Bracket', () => changeView('draw'), view === 'draw' ? 'is-on' : ''));
+      parts.push(node('div', { className: 't-flash', ariaLive: 'polite', textContent: resultNote }), tabs);
+      if (!winner && !out) parts.push(rail(t, at));
+      if (!winner) parts.push(roundList(t, at));
+      box.dataset.view = view;
+      box.dataset.mode = winner ? 'victory' : out ? 'out' : 'games';
       box.replaceChildren(...parts);
+      drawTools(t);
+      const list = box.querySelector?.('.t-games');
+      if (list) {
+        list.scrollTop = top;
+        const active = list.querySelector('[aria-pressed="true"]');
+        if (active && (focusKey === '' || box._last !== key(at))) list.scrollTop = active.offsetTop - (list.clientHeight - active.offsetHeight) / 2;
+      }
+      box._last = key(at);
     }
-    // While a match is watched live the bracket waits, so its new results land when it is back.
-    function render() { if (watching) return; renderBracket(); renderPanel(); setTimeout(() => { fresh.clear(); }, 2000); }
+    function render() {
+      if (watching || !current || hooks.atBracket && !hooks.atBracket()) return;
+      renderPanel(); renderBracket();
+      clearTimeout(freshTimer);
+      if (fresh.size) {
+        const drawn = [...fresh];
+        freshTimer = setTimeout(() => drawn.forEach(k => fresh.delete(k)), 800);
+      }
+    }
 
-    // ---- Trophies: every tournament on this device. ----
+    // Trophies always opens the latest record, even when a background round has just finished.
     async function openTrophies() {
       const dialog = $('trophies-dialog'), list = $('trophies-list');
       const all = await store.all().catch(() => []);
-      list.replaceChildren(...(all.length ? all.map(t => {
-        const mine = t.teams.map((team, i) => team.control === 'human' ? i : -1).filter(i => i >= 0);
-        const champ = t.champion !== null ? t.teams[t.champion] : null;
-        const status = champ ? `${new Date(t.finished).toLocaleDateString()} · ${t.size} teams` : `In progress · ${roundName(t, T.currentRound(t))} · ${t.size} teams`;
-        const row = node('div', { className: 't-trophy' },
-          champ ? lineup(champ.team, 'medium') : node('span', { className: 't-ubus t-ubus-medium t-ubus-random', textContent: '…' }),
-          node('div', { className: 't-trophy-text' },
-            node('strong', { textContent: champ ? `${champ.name} won` : 'Tournament in progress' }),
-            node('small', { textContent: status }),
-            ...mine.map(i => node('small', { textContent: `${t.teams[i].name}: ${T.placement(t, i) ?? 'still in'}` }))),
-          node('div', { className: 't-actions' },
-            node('button', { type: 'button', className: 'primary', textContent: 'Open', onclick: () => { dialog.close(); void show(t); } }),
-            Object.assign(node('button', { type: 'button', className: 't-remove', onclick: async () => {
+      list.replaceChildren();
+      if (!all.length) list.append(node('p', { className: 't-hint', textContent: 'Start a tournament to save it here.' }));
+      for (const done of [false, true]) {
+        const group = all.filter(t => (t.champion !== null) === done);
+        if (!group.length) continue;
+        list.append(heading((done ? 'Completed' : 'In progress') + ' · ' + group.length));
+        for (const t of group) {
+          const champ = done ? t.teams[t.champion] : null;
+          const team = champ ?? t.teams[T.humansAlive(t)[0] ?? game(t, T.pending(t)[0]).teams[0]];
+          const final = done ? historyOf(t, t.champion).at(-1) : null;
+          const title = done ? champ.name : roundName(t, T.currentRound(t));
+          const status = done ? `Won ${final.goals}–${final.against} vs ${t.teams[final.opponent].name}` : `${t.rounds.flat().filter(m => m.result).length} of ${t.size - 1} matches complete`;
+          const row = node('div', { className: 't-trophy' }, lineup(team.team.slice(0, 3), 'medium'),
+            node('div', { className: 't-trophy-text' }, node('strong', { textContent: title }), caption(status),
+              caption(`${new Date(t.updated).toLocaleDateString()} · ${t.size} teams · ${t.mode === 'real' ? 'Real' : 'Instant'}`),
+              ...mine(t).map(i => caption(`${t.teams[i].name} · ${T.placement(t, i) ?? 'Still in'}`))),
+            strip(action(done ? 'Open' : 'Resume', async () => {
+              dialog.close();
+              if (current?.id === t.id) { picked = null; render(); return; }
+              const saved = await store.get(t.id);
+              if (saved) await show(saved);
+            }, 'primary'), ...(done ? [action('Run it back', () => rematch(t))] : []),
+            tool('trash', 'Delete this tournament', async () => {
               if (!await gameUi.confirm({ title: 'Delete this tournament?', message: 'It and its replays are removed from this device for good.', confirmLabel: 'Delete', cancelLabel: 'Keep', danger: true })) return;
-              await store.remove(t.id);
               if (current?.id === t.id) leave();
+              await store.remove(t.id);
               void openTrophies();
-            } }, gameUi.icon('trash')), { ariaLabel: 'Delete this tournament' })));
-        row.dataset.finished = String(Boolean(champ));
-        return row;
-      }) : [node('p', { className: 't-hint', textContent: 'Finished tournaments land here. Start one from New match.' })]));
+            })));
+          row.dataset.finished = String(done);
+          list.append(row);
+        }
+      }
       if (!dialog.open) dialog.showModal();
     }
 
@@ -774,10 +1171,15 @@
     // Back to the bracket after a match, with background sims still running.
     async function back() {
       const wasWatching = watching;
+      if (current && fresh.size) {
+        const landed = [...fresh].at(-1).split('-').map(Number);
+        highlight(current, address(...landed));
+      }
       watching = null;
       for (const job of running.values()) if (job.shown) job.watch = false;
       if (!current) return resume();
       // A Real-mode CPU match left partway through resumes simming in the background (Finish instantly includes it).
+      if (wasWatching && following !== null && T.pending(current).some(at => key(at) === wasWatching && game(current, at).teams.includes(following))) following = null;
       if (wasWatching && current.mode === 'real') {
         const [r, i] = wasWatching.split('-').map(Number);
         const m = current.rounds[r]?.[i];
@@ -795,7 +1197,7 @@
       teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
       drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded, peek, unpeek,
-      roundName, active: () => current,
+      roundName, active: () => current, redraw: render,
       refresh: () => (current ? advance() : null)
     };
   }

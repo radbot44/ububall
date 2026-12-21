@@ -4751,6 +4751,7 @@
 
     function cancelSheet() {
       if (!sheetOpen()) return;
+      if (state.setupFor === 'tournament') { $('team-back').click(); return; }
       if ($('roster-dialog')?.dataset?.step === 'team' && state.setupFor !== 'lobby' && state.setupFor !== 'pick') setupStep('mode');
       else void fn('allowDiscard')().then(ok => { if (ok) closeSheet(); });
     }

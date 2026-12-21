@@ -2273,7 +2273,7 @@
     : (customOn() ? !rulesEditor.settings()?.supers?.enabled : !ububallMatch.supersOn(ububallRules.builtIn(chosenMode())));
   const desiredTeamSize = () => {
     if (state.setupFor === 'lobby') return 3;
-    if (managing()) return state.draft.length || 3;
+    if (managing() || state.setupFor === 'tournament') return state.draft.length || 3;
     if (boardSetup()) return board.humans(state.setupSide ? 1 : 0).length;
     const side = state.setupSide ? 1 : 0;
     if (customOn()) return rulesEditor.settings()?.roster?.[side ? 'right' : 'left']?.count ?? 3;
@@ -3533,7 +3533,7 @@
   }
   // Teams a tournament entry can bring: your team now, then your saved teams.
   async function tournamentSources({ cached = false } = {}) {
-    const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, ...ubuEditions.visual(entry.model), super: entry.equippedSuper?.id ?? null }));
+    const entryTeam = list => list.filter(entry => entry?.dna).map(entry => ({ dna: entry.dna, ...ubuEditions.visual(entry.model), super: entry.equippedSuper?.id ?? null, player: entry }));
     const out = [{ id: 'current', label: 'Your team', team: entryTeam(state.roster.map(selectedArtwork)) }];
     if (signedIn() && (cached || await loadTeams())) {
       if (!cached) try { await ubuList.load(); } catch {}
@@ -3541,13 +3541,57 @@
     }
     return out.filter(source => source.team.length);
   }
+  // The lineup editor works on a separate draft. Done applies it only to this entrant.
+  let tournamentDraft = null;
+  function editEntrant(team, name, done) {
+    const saved = {};
+    for (const field of ['setupSide', 'draft', 'setupBench', 'setupFillers', 'teamIndex', 'setupFor']) saved[field] = state[field];
+    tournamentDraft = { saved, done };
+    state.setupFor = 'tournament';
+    state.setupSide = 0;
+    state.draft = team.map(u => u.player ? { ...u.player } : {
+      key: 'cup-' + u.dna, dna: u.dna, model: ubu.decode(ubu.fromCode(u.dna)), temporary: true, label: 'CPU ubu'
+    });
+    state.setupBench = [[], []];
+    state.setupFillers = [new Set(), new Set()];
+    state.teamIndex = -1;
+    rosterSlot = 0;
+    resetEditor();
+    $('tournament-trophies').hidden = true;
+    $('roster-status').textContent = '';
+    setupStep('team');
+    $('team-title').textContent = name;
+    $('team-back').lastChild.textContent = 'Back';
+    $('start-match').textContent = 'Done';
+    updateTeamBar();
+  }
+  function returnEntrant(apply) {
+    const { saved, done } = tournamentDraft;
+    const players = teamEntries().filter(Boolean).map(entry => ({ player: entry, dna: entry.dna, ...ubuEditions.visual(entry.model), super: entry.equippedSuper?.id ?? null }));
+    Object.assign(state, saved);
+    tournamentDraft = null;
+    rosterSlot = 0;
+    resetEditor();
+    $('tournament-trophies').hidden = false;
+    setupStep('mode');
+    if (apply && players.length) done(players);
+    syncSetupLineup();
+  }
   const tournaments = ububallTournamentUi.create({ $, node, gameUi, T: ububallTournament, store: ububallTournamentStore, R: ububallReplay, ubu, Rules: ububallRules, hooks: {
-    sprite: (model, size) => ubuRender.spriteImg(model, 't-art', size),
+    sprite(model, size) {
+      const image = ubuRender.spriteImg(model, 't-art', size);
+      if (image.tagName !== 'IMG' || image.alt) return image;
+      // Uncached art initially has a transparent 1px source. Show its own miniature until ready.
+      const preview = ubuRender.miniature(model, 't-art');
+      image.addEventListener('load', () => { if (image.naturalWidth > 1) preview.replaceWith(image); });
+      return preview;
+    },
     miniature: model => ubuRender.miniature(model, 't-art'),
     levels: () => CPU_LEVELS.filter(level => level.value !== 'ballistic' || ballisticOffered),
     teamSize: () => tournamentRules() ? ububallMatch.rosterLayout(tournamentRules()).counts[0] : 3,
     rules: tournamentRules,
-    sources: tournamentSources, teamMenu,
+    sources: tournamentSources, teamMenu, editEntrant,
+    atBracket: () => state.shot === 'home' && 'tournament' in document.body.dataset && !$('trophies-dialog').open && !state.theater,
     custom: () => customOn(),
     // The Team size stepper: every side of the board takes that size, so the rink and goal target follow it.
     teamSizeChanged(n) { board.fixCount(n); syncSetupLineup(); },
@@ -3590,7 +3634,15 @@
       state.tournamentMatch = null;
       leaveMixed();
     },
-    watch: (replay, file) => watchReplay(replay, file),
+    watch(replay, file) {
+      watchReplay(replay, file);
+      $('replay-exit').textContent = 'Back to bracket';
+      state.theater.returnToBracket = () => {
+        exitReplay();
+        castTo(true);
+        tournaments.redraw();
+      };
+    },
     watchLive: replay => watchReplay(replay, null, { live: true, onEnd: leaveLiveWatch })
   } });
   // A match watched live (decision 26) returns to the bracket when it ends or on Back; it keeps simming.
@@ -3633,7 +3685,7 @@
 
   const exitReplay = $('replay-exit').onclick;
   $('replay-exit').onclick = event => state.theater?.live ? leaveLiveWatch() : state.theater?.returnToResults ? state.theater.returnToResults() :
-    state.theater?.returnToLibrary ? state.theater.returnToLibrary() : exitReplay?.(event);
+    state.theater?.returnToLibrary ? state.theater.returnToLibrary() : state.theater?.returnToBracket ? state.theater.returnToBracket() : exitReplay?.(event);
   $('replay-skip').onclick = () => skipLive();
   function showSetupGame() {
     const on = tournamentSetup();
@@ -3647,6 +3699,7 @@
   }
   $('tournament-trophies').onclick = () => tournaments.openTrophies();
   $('trophies-close').onclick = () => $('trophies-dialog').close();
+  $('trophies-dialog').addEventListener('close', () => { if (tournaments.active() && state.shot === 'home') tournaments.redraw(); });
   // A tournament match on the rink: each team's people (or the CPU at the tournament's Brain, including
   // watched CPU-vs-CPU matches) play it on the regular Match loop. The result goes back to the bracket when it ends.
   function startTournamentMatch(t, at, setup, { watched = false, fromStart = false, liveReplay = null } = {}) {
@@ -3736,6 +3789,7 @@
   const sizedTeamRules = (mode, n) => ububallRules.sized(mode, { left: n, right: n });
   const chosenRules = () => {
     if (managing()) return sizedTeamRules(chosenMode(), desiredTeamSize());
+    if (state.setupFor === 'tournament') return tournamentRules();
     if (state.setupFor !== 'cpu') return ububallRules.builtIn(chosenMode());
     if (!customOn()) return board.rules(chosenMode());
     if (tournamentSetup()) return tournamentRules();
@@ -3934,6 +3988,7 @@
   // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
   function openSetup(step, purpose = 'cpu', mode = state.cpuRules || !state.lastCpuSetup?.rules ? state.cpuMode : state.lastCpuSetup.mode, level = state.cpuLevel,
     team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null, game = 'match') {
+    tournamentDraft = null;
     setupGame = game;
     setQuickPlayStatus('');
     state.setupFor = purpose; resetSetupSlots();
@@ -4262,6 +4317,7 @@
     }
   };
   $('team-back').onclick = async () => {
+    if (state.setupFor === 'tournament') return returnEntrant(false);
     if (state.setupFor === 'lobby' && state.lobbyView.ready) {
       try { await state.online.unready(); }
       catch (error) { $('roster-status').textContent = error.message; return; }
@@ -4270,6 +4326,7 @@
   };
 
   $('start-match').onclick = async () => {
+    if (state.setupFor === 'tournament') return returnEntrant(true);
     if (boardSetup()) { setupStep('mode'); return; }
     if (state.setupFor === 'lobby') {
       const button = $('start-match');
@@ -4417,6 +4474,7 @@
   }
   $('cancel-roster').onclick = async () => {
     if (!await allowDiscard()) return;
+    if (state.setupFor === 'tournament') return returnEntrant(false);
     if (board.inRoom()) void state.online.leave(); else closeSheet();
   };
   $('lobby-leave').onclick = () => state.online.leave();
@@ -4589,7 +4647,7 @@
         if (history.state.setup === 'pick') $('new-match').click();
         else openSetup(history.state.setup, 'cpu');
       }
-    } else if (isSetupShot() && state.returnShot === 'home' && (boardSetup() || managing()) && !board.inRoom()) {
+    } else if (isSetupShot() && state.returnShot === 'home' && (boardSetup() || managing() || state.setupFor === 'tournament') && !board.inRoom()) {
       void allowDiscard().then(ok => {
         if (ok) closeSheet();
         else history.pushState({ setup: managing() ? 'pick' : $('roster-dialog').dataset.step }, '', location.href);
@@ -5277,7 +5335,9 @@
       'Let the CPU coach one of your saved teams.',
       'Fill the open spots in your bracket with CPU teams.',
       'Choose Instant to skip the wait between CPU matches.',
-      'Choose Real to let CPU matches play out while you play yours.'
+      'Choose Real to let CPU matches play out while you play yours.',
+      'Follow a CPU team to watch its run through the bracket.',
+      'Open Trophies to resume a tournament saved on this device.'
     ] },
     online: { icon: 'world', hints: [
       'Send a room link to play with friends.',

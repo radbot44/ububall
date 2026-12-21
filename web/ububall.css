@@ -3061,7 +3061,6 @@ body[data-tournament][data-shot="home"] .play-home > :not(.tournament-panel) { d
 .t-node > :not(:first-child, .t-node-name) { margin-top: calc(var(--s) * (var(--peek, .4) - 1)); }
 .t-node[data-control="human"] { border-color: var(--primary); }
 .t-node[data-out] { filter: grayscale(1); opacity: .4; }
-.t-node[data-next] { box-shadow: 0 0 0 .1875rem rgb(255 158 87 / .35), 0 0 1rem rgb(255 158 87 / .5); }
 .t-node[data-busy] { animation: t-pulse .8s ease-in-out infinite alternate; }
 /* Its name, on hover: under a top-half team, above a bottom-half one, kept inside the bracket at the edges. */
 .t-node-name { position: absolute; top: calc(100% + .25rem); left: 50%; z-index: 3; padding: .25rem .625rem; border-radius: 1rem; border: .125rem solid #5aa7ff; background: var(--card); box-shadow: var(--panel-shadow); color: var(--text); font-family: var(--font-display); font-weight: 700; font-size: .8125rem; line-height: 1.2; white-space: nowrap; pointer-events: none; opacity: 0; translate: -50% 0; transform: translateY(-.25rem); transition: opacity .12s, transform .12s; }
@@ -3104,52 +3103,268 @@ body[data-tournament][data-shot="home"] .play-home > :not(.tournament-panel) { d
 .t-pop-watch { min-height: 1.75rem; padding: 0 .625rem; border-radius: .5rem; background: #5aa7ff; color: #0b1a2c; font-weight: 700; font-size: .75rem; }
 .t-pop-watch-alt { border: .0625rem solid rgb(255 255 255 / .16); background: rgb(255 255 255 / .07); color: var(--text); }
 .t-pop-watch-alt:hover { background: rgb(255 255 255 / .14); }
-body[data-tournament][data-shot="home"] .tournament-panel { display: flex; flex-direction: column; gap: .75rem; padding: 1rem; border-radius: 1.25rem; background: var(--card); box-shadow: var(--panel-shadow); }
-body[data-tournament] .arena-layout { pointer-events: auto; }
-/* The scoreboard belongs to the last match on the ice, not to the bracket over it. */
-body[data-tournament][data-shot="home"] .scoreboard { visibility: hidden; }
-.t-panel-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.5rem; }
-.t-panel-head small { color: var(--muted); }
-.t-card { display: flex; flex-direction: column; gap: .625rem; padding: .75rem; border-radius: 1rem; background: var(--elevated); }
-.t-card > small { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; }
-.t-card p { margin: 0; }
+/* Center ice. Keep the game on its real rink and let the round list carry the names and scores. */
+.t-draw-head, .t-draw-note, .t-views, .t-rail, .t-setup-tabs, .t-flash { display: none; }
+body[data-tournament][data-shot="home"] {
+  --cup: #55dabc;
+  & .tournament-panel { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
+  & .arena-layout { pointer-events: auto; }
+  & .scoreboard, & .demo-play, & .lobby-info { display: none; }
+  & .t-draw-head, & .t-draw-note { display: flex; align-items: center; gap: .5rem; }
+  & .t-draw-note { justify-content: center; min-height: 2rem; color: var(--muted); text-align: center; font: 600 1rem var(--font-display); overflow-wrap: anywhere; }
+  & .t-draw-head { padding-inline: 3%; }
+  & .stadium { display: flex; flex-direction: column; justify-content: center; }
+  & .tournament-bracket { overflow: auto; touch-action: none; user-select: none; }
+}
+.tournament-bracket[data-preview] { touch-action: none; overflow: auto; }
+.t-lines path[data-route] { stroke: var(--primary); stroke-dasharray: 6 5; stroke-width: 2.5; }
+.t-lines path[data-gold] { stroke: var(--team-home); stroke-width: 3; }
+.t-open[data-route] { background: var(--primary); }
+.t-open[data-gold] { background: var(--team-home); box-shadow: 0 0 .75rem var(--team-home); }
+.t-node[data-route] { box-shadow: 0 0 0 2px var(--primary), 0 0 1rem #ff9e5770; opacity: 1; filter: none; }
+.t-trophy-slot { color: var(--team-home); border: 2px solid #fdda4b55; box-shadow: 0 0 1.25rem #ffc83b22; }
+.t-centre { max-width: 84%; }
+.t-champ { max-width: 100%; }
+.t-champ strong { overflow: hidden; text-overflow: ellipsis; }
+.t-ubus { max-width: 100%; justify-content: center; }
+.t-ubus:has(> :nth-child(4)) .t-art { margin-right: -12%; }
+.tournament-panel .t-ubus > .t-art:first-child { margin-left: 0; }
+.tournament-panel .t-card-team .t-ubus { width: 100%; }
+.t-recap .t-row strong { margin-right: auto; }
+.t-edit .t-ubus .t-art, .t-card-team .t-ubus .t-art { max-width: 100%; }
+.t-trophy .t-ubus { min-width: 2.5rem; }
+
+.t-ubus:has(> :nth-child(6)) .t-art { width: 21%; height: auto; aspect-ratio: 1; margin-right: -10%; }
+.t-ubus:has(> :nth-child(4)) .t-art:last-child { margin-right: 0; }
+.t-pop-head .t-ubus { max-width: 45%; }
+.t-champ .t-ubus { max-width: 50%; }
+.t-champ .t-ubus:has(> :nth-child(4)) { width: min(6rem, 35vw); }
+.t-champ .t-ubus:has(> :nth-child(4)) .t-art { width: 20%; height: auto; aspect-ratio: 1; }
+.tournament-panel[data-mode="victory"] .t-round { display: none; }
+.tournament-panel .t-browse { min-height: 2.25rem; }
+.t-card[data-kind="cpu"] .primary { background: #59dcbe; color: #132320; box-shadow: 0 .1875rem #28755f; }
+.t-team-pop { max-height: calc(100dvh - 1rem); overflow: auto; }
+.t-tool .icon { display: block; }
+.t-entries .t-entry .t-control { background: #11161faa; border-radius: .5rem; }
+.t-entries .t-entry .t-source { background: #171b24; }
+.tournament-panel .t-recap small { max-width: 100%; }
+.t-entries .board-add { justify-content: center; }
+.t-entries .t-entry .t-name { padding-left: .25rem; }
+.tournament-panel .t-rail .t-subtle { gap: .5rem; }
+.t-panel-head .t-tool { align-self: center; }
+.t-title, .t-panel-head, .t-row:not(.t-rail), .t-actions, .t-club, .t-status, .t-find, .t-tool { display: flex; align-items: center; gap: .5rem; }
+.t-panel-head, .t-row { justify-content: space-between; }
+.t-panel-head > div, .t-title { flex: 1; }
+.t-title { color: var(--cup); font: 800 1.25rem var(--font-display); }
+.t-title .icon { width: 1.375rem; height: 1.375rem; }
+.t-panel-head h2 { margin: 0 0 .125rem; font: 900 clamp(1.25rem, 2vw, 2rem)/1.1 var(--font-display); }
+:is(.tournament-panel,.trophies-dialog) small, .t-pass, .t-status { color: var(--muted); font: 500 .8125rem/1.35 var(--font-display); }
+.tournament-panel, .trophies-dialog { font-family: var(--font-display); overflow-wrap: anywhere; }
+.t-card, .t-round, .t-run, .t-recap { display: grid; grid-template-columns: minmax(0,1fr); gap: .625rem; padding: .875rem; border-radius: 1rem; background: var(--card); box-shadow: var(--panel-shadow); }
+.t-card { --band: var(--primary); padding: 1rem; border-top: .1875rem solid var(--band); background: linear-gradient(128deg, color-mix(in srgb, var(--band) 13%, transparent), transparent 65%),var(--card); }
+.t-card[data-kind="result"] { --band: #a1b0c7; }
+.t-card[data-kind="cpu"] { --band: var(--cup); }
+.t-kicker { color: var(--band, #55dabc); font: 800 .75rem/1.25 var(--font-display); text-transform: uppercase; letter-spacing: .1em; }
 .t-versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem; }
-.t-vs { color: var(--muted); font-family: var(--font-display); font-weight: 700; }
-.t-card-team { display: grid; justify-items: center; gap: .25rem; min-width: 0; text-align: center; }
-.t-card-team strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); }
-.t-card-team small { color: var(--muted); font-size: .75rem; }
-.t-pass { color: var(--muted); font-size: .875rem; }
-.t-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.t-actions button { flex: 1; }
-.t-champion { align-items: center; text-align: center; animation: t-land .6s cubic-bezier(.2, 1.4, .4, 1) both; }
-.t-champion strong { font-size: 1.25rem; color: var(--team-home); }
-.t-places { margin: 0; padding-left: 1.125rem; color: var(--muted); font-size: .875rem; }
-.t-places strong { color: var(--text); }
-.trophies-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.t-vs { font: 900 italic 1.125rem var(--font-display); white-space: nowrap; color: var(--muted); }
+.t-card-team { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: .25rem; text-align: center; }
+.t-card-team strong { font: 800 1rem/1.15 var(--font-display); }
+.t-card-team .t-ubus-medium { width: 100%; }
+.t-card-team .t-ubus-medium .t-art { width: min(2.75rem, 34%); height: auto; aspect-ratio: 1; }
+.t-card-team .t-ubus-medium:has(> :nth-child(4)) .t-art { width: 22%; }
+.t-card-team .t-ubus-medium:has(> :nth-child(6)) .t-art { width: 19%; }
+.t-pass { margin: 0; text-align: center; }
+.t-actions { gap: .5rem; }
+.t-actions button { flex: 1; padding-inline: .5rem; }
+.t-actions button.primary { flex: 2; }
+.tournament-panel button, .t-team-pop .t-follow { column-gap: .5rem; }
+.tournament-panel .t-pair { column-gap: .875rem; }
+.t-actions .icon, .t-follow .icon, .t-find .icon, .t-rail .icon, .t-win .icon, .t-tool .icon { width: 1rem; height: 1rem; flex: none; }
+.t-tool { flex: none; padding: 0; justify-content: center; width: 2.5rem; min-height: 2.5rem; border-radius: .625rem; }
+.t-tool:disabled { opacity: .4; }
+.t-busy { padding: 0 .5rem; background: var(--card); border-radius: .75rem; }
+.t-busy small, .t-pair[data-kind="cpu"] .t-status { color: var(--cup); }
+.t-subtle, .t-follow { gap: .5rem; color: var(--muted); background: none; box-shadow: none; padding: .25rem .5rem; font-size: .875rem; }
+.t-follow { color: #61ddc2; min-height: 2rem; }
+.t-team-pop .t-follow { width: 100%; min-height: 2.625rem; }
+.t-round { gap: .375rem; padding: .625rem; }
+.t-round-head { text-align: center; }
+.t-round-head small { display: block; font-size: .75rem; }
+.t-games, .t-run { --rows: clamp(9rem, calc(100dvh - 29rem), 27rem); max-height: var(--rows); overflow-y: auto; scrollbar-width: thin; position: relative; }
+.t-pair, .t-win { width: 100%; display: grid; text-align: left; font: 700 .9375rem/1.2 var(--font-display); padding: .5rem .75rem; gap: .1875rem .875rem; background: var(--elevated); box-shadow: none; border: 1px solid transparent; border-radius: .6875rem; }
+.t-pair { grid-template-columns: minmax(0,1fr) 4.375rem; }
+.t-pair + .t-pair { margin-top: .3125rem; }
+.t-pair[aria-pressed="true"] { background: color-mix(in srgb, var(--primary) 13%, var(--card)); border-color: var(--primary); box-shadow: inset 3px 0 var(--primary); }
+.t-club .t-art { width: 1.375rem; height: 1.375rem; }
+.t-lost { color: var(--muted); }
+.t-score { margin-left: auto; font-size: 1rem; }
+.t-status { grid-row: 1 / span 2; grid-column: 2; justify-content: flex-end; gap: .25rem; font-weight: 700; }
+.t-status .icon { width: .8125rem; height: .8125rem; }
+.t-pair[data-kind="human"] .t-status { color: var(--primary); }
+.t-champion { --band: var(--team-home); text-align: center; }
+.t-champion .t-card-team strong { font-size: 1.5rem; color: var(--band); }
+.t-champion .t-ubus-large .t-art { width: min(4.75rem,31%); height: auto; aspect-ratio: 1; }
+.t-champion .t-ubus-large:has(> :nth-child(4)) .t-art { width: 19%; }
+.t-run { --band: var(--team-home); max-height: 19rem; gap: .375rem; }
+.t-win { grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: .625rem; }
+.t-win .t-art { width: 2rem; height: 2rem; }
+.t-win b, .t-win .icon { color: var(--team-home); }
+.t-win strong { display: block; }
+.t-recap { gap: .25rem; font-size: .875rem; background: var(--elevated); padding: .625rem; }
+.t-recap strong { font-size: 1rem; }
+.t-recap small { flex: none; }
+.t-draw-head .t-tool { touch-action: manipulation; }
+.t-views button, .t-setup-tabs button { flex: 1; color: var(--muted); min-height: 2.625rem; padding-inline: .25rem; }
+.t-views .is-on, .t-setup-tabs [aria-pressed="true"] { color: var(--text); background: #373d4b; box-shadow: inset 0 -.1875rem var(--primary); }
+dialog.trophies-dialog { width: min(46rem, calc(100vw - 1.25rem)); max-height: calc(100dvh - 1rem); padding: 1rem; }
 .trophies-head { display: flex; align-items: center; justify-content: space-between; }
-.trophies-head h2 { margin: 0; }
-.trophies-list { display: flex; flex-direction: column; gap: .5rem; max-height: min(70dvh, 36rem); overflow-y: auto; }
-.t-trophy { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; padding: .625rem; border-radius: .875rem; background: var(--elevated); }
-.t-trophy-text { display: grid; gap: .125rem; min-width: 0; }
-.t-trophy-text small { color: var(--muted); }
+.trophies-head h2 { margin: 0; font: 900 1.75rem var(--font-display); }
+.trophies-list { display: flex; flex-direction: column; gap: .5rem; max-height: min(100dvh - 8rem, 38rem); overflow-y: auto; scrollbar-width: thin; }
+.trophies-list .t-kicker { margin-block: .875rem .125rem; }
+.t-trophy { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; padding: .75rem; border-radius: .875rem; background: var(--elevated); }
+.t-trophy-text { display: grid; gap: .125rem; }
 .t-trophy[data-finished="true"] strong { color: var(--team-home); }
-.t-trophy .t-actions { flex-wrap: nowrap; }
-.t-entry { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "art name remove" "source source control"; row-gap: .25rem; }
-.t-entry > .t-ubus { grid-area: art; }
+.t-trophy .t-actions button { flex: none; white-space: nowrap; }
+.t-trophy .t-tool { color: var(--muted); }
+@media (max-width: 43rem) {
+  .t-trophy { grid-template-columns: auto minmax(0,1fr); }
+  .t-trophy .t-actions { grid-column: 1 / -1; }
+  .t-trophy .t-actions button:not(.t-tool) { flex: 1; }
+  .t-trophy .t-ubus-medium .t-art { width: 2.25rem; height: 2.25rem; }
+}
+@media (orientation: portrait) {
+  html:not(.discord-activity) body[data-tournament][data-shot="home"] {
+    & .ball-page { display: flex; flex-direction: column; width: min(100% - 1.25rem, 34rem); gap: .5rem; margin: .5rem auto 1rem; }
+    & .play-home, & .tournament-panel { display: contents; }
+    & .t-actions button { min-height: 2.5rem; }
+    & .t-panel-head h2 { font-size: 1.5rem; }
+    & .t-card-team strong { font-size: .9375rem; }
+    & .t-card { gap: .5rem; }
+    & .t-panel-head { min-height: 3rem; }
+    & .arena-layout { order: 2; width: 100%; }
+    & .t-views { display: flex; gap: .375rem; }
+    & .tournament-panel:not([data-view="draw"]) .t-flash:not(:empty) { display: block; font: 700 .8125rem var(--font-display); color: var(--cup); text-align: center; }
+    & .t-draw-head { padding: 0; }
+    & .t-title, & .t-draw-note { font-size: .875rem; }
+    & .t-card { padding: .875rem; }
+    & .t-games { max-height: none; }
+    & .t-round, & .t-run { order: 2; }
+    & .t-find { font-size: .8125rem; padding-inline: .5rem; }
+    & .t-champ strong { font-size: .8125rem; }
+    & .arena-layout .rink-stage { width: 100%; }
+    & .arena-layout .stadium-stage-area { aspect-ratio: 5/3; }
+    & .tournament-panel[data-view="draw"] :is(.t-round,.t-run) { display: none; }
+    & .tournament-panel[data-mode="victory"] .t-actions { order: 3; }
+    & .tournament-panel[data-mode="victory"] .t-browse { order: 4; }
+    & .t-round { padding: .5rem; }
+    & .t-pair { padding-block: .375rem; }
+    & .t-title { font-size: .875rem; }
+    & .t-title .icon, & .t-run .t-kicker { display: none; }
+    & .t-champion .t-card-team strong { font-size: 1.25rem; }
+    &:has(.tournament-panel:not([data-view="draw"])) .arena-layout { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
+  }
+}
+@media (orientation: landscape) and ((width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
+  html:not(.discord-activity) body[data-tournament][data-shot="home"] {
+    & .ball-page { display: grid; grid-template-columns: minmax(0, 1fr) clamp(15.5rem,35vw,21rem); gap: .75rem; align-items: center; width: calc(100% - 1.5rem); margin: .25rem auto; }
+    & .arena-layout { grid-area: 1/1; width: 100%; }
+    & .play-home { grid-area: 1/2; align-self: start; margin: 0; max-height: calc(100dvh - 3.75rem); overflow-y: auto; padding-bottom: .375rem; scrollbar-width: thin; }
+    & .tournament-panel { gap: .375rem; }
+    & .t-panel-head h2 { font-size: 1.25rem; }
+    & .t-tool { width: 2.25rem; min-height: 2.25rem; }
+    & .t-draw-head { padding: 0; }
+    & .t-title, & .t-draw-note { font-size: .8125rem; }
+    & .t-draw-note { min-height: 1.375rem; }
+    & .rink-stage { width: min(100%, (100dvh - 8.5rem) * 5 / 3); margin: auto; }
+    & .stadium-stage-area { min-height: 0; }
+    & .t-rail { display: flex; align-items: center; }
+    & .t-card { gap: .375rem; padding: .625rem; }
+    & .t-card-team { gap: .125rem; }
+    & .t-card-team strong, & button { font-size: .8125rem; }
+    & :is(.t-card-team,.t-card) small, & .t-pass { font-size: .6875rem; }
+    & .t-card-team .t-art { max-width: 2.25rem; }
+    & .t-actions button { padding-inline: .3125rem; }
+    & .t-feature .t-actions button:not(.primary) { flex: 1.5; }
+    & .t-rail .t-subtle { white-space: nowrap; }
+    & .t-pair { padding: .375rem; gap: .125rem .375rem; font-size: .8125rem; }
+    & .t-round { padding: .5rem; }
+    & .t-round { display: none; }
+    & .tournament-panel[data-view="list"]:not([data-mode="victory"]) .t-round { display: grid; }
+    & .tournament-panel[data-mode="victory"] .t-champion { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+    & .t-champion .t-kicker { display: none; }
+    & .t-champion .t-card-team { grid-column: 1/-1; grid-template-columns: 40% minmax(0,1fr); align-items: center; }
+    & .t-champion .t-card-team .t-ubus { grid-row: span 2; }
+    & .t-champion .t-card-team strong { font-size: 1rem; }
+    & .t-champion > strong { font-size: .8125rem; }
+    & .t-champion > button { padding-inline: .5rem; gap: .25rem; }
+    & .t-champion > button .icon { width: .875rem; height: .875rem; }
+    & .t-run .t-art { width: 1.375rem; height: 1.375rem; }
+    & .t-run .t-win strong { font-size: .8125rem; }
+    & .t-run .t-win small { font-size: .6875rem; }
+    & .t-games { max-height: none; }
+    & .t-run { padding: .5rem; gap: .25rem; max-height: none; }
+    & .t-win { padding: .25rem .5rem; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-node, .t-fresh, .t-champion { animation: none; transition: none; }
+}
+/* Tournament setup reuses the match board's rink and rules strip. */
+.t-entry { grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: "name seed remove" "art art art" "source source control"; padding: .625rem; row-gap: .375rem; }
 .t-entry-text { display: contents; }
-.t-entry .t-name { grid-area: name; }
+.t-seed { grid-area: seed; color: var(--muted); font-size: .75rem; }
+.t-entry .t-remove { justify-self: end; }
+.t-entry .t-name { grid-area: name; white-space: normal; overflow-wrap: anywhere; display: block; font-size: 1.0625rem; line-height: 1.2; padding: .125rem 0; }
+.t-name:hover { background: none; color: var(--primary); }
+.t-edit { grid-area: art; width: 100%; gap: .75rem; background: var(--card); padding: .375rem; box-shadow: none; }
+.t-edit .icon { flex: none; width: 1rem; height: 1rem; color: var(--muted); }
+.t-edit .t-ubus { width: calc(100% - 2rem); }
+.t-edit .t-ubus .t-art { width: min(3.5rem,35%); height: auto; aspect-ratio: 1; }
+.t-edit .t-ubus:has(> :nth-child(4)) .t-art { width: 26%; }
+.t-edit .t-ubus:has(> :nth-child(6)) .t-art { width: 20%; }
 .t-entry .t-source { grid-area: source; }
 .t-entry .t-control { grid-area: control; }
 .t-entry .t-remove { grid-area: remove; }
-.t-entries .board-title { flex: none; }
+.t-entries .board-title { flex: none; justify-content: space-between; }
 .t-settings > *, .t-entries > * { flex-shrink: 0; }
-@media (orientation: portrait), (width < 56rem) {
-  .t-settings { gap: .25rem; }
-  .t-settings .board-level { gap: .125rem; margin: 0; }
-  .t-settings .t-choice-row button { font-size: .75rem; }
+.t-settings, .t-entries { padding: .75rem; background: var(--card); border-radius: 1rem; gap: .625rem; align-self: start; max-height: 100%; }
+.t-settings .board-level-name, .t-entries .board-title strong { color: #55dabc; font-weight: 800; }
+.t-entries .board-title strong { font: 800 1.125rem var(--font-display); }
+body:has(.team-sheet[data-game="tournament"][data-step="mode"].open) #roster-slots { display: none; }
+body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-game="tournament"][data-step="mode"]) { --wing: clamp(15rem, 21vw, 22rem); }
+@media (orientation: portrait), (width < 56rem), (pointer: coarse) and (max-height: 600px) {
+  body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-step="mode"][data-game="tournament"]) {
+    grid-template-areas: "bar" "tabs" "stage" "rules" "start";
+    grid-template-rows: auto auto minmax(12rem,1fr) auto auto;
+    grid-template-columns: minmax(0,1fr);
+    & .t-setup-tabs { display: flex; gap: .375rem; grid-area: tabs; }
+    & :is(.t-settings,.t-entries,.arena-layout) { grid-area: stage; }
+    & .tournament-setup:not([data-tab="Teams"]) .t-entries, & .tournament-setup:not([data-tab="Format"]) .t-settings { display: none; }
+    &:not(:has([data-tab="Draw"])) .arena-layout { visibility: hidden; pointer-events: none; }
+    & .t-settings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    & .t-settings > :first-child, & .t-settings .t-hint { grid-column: 1/-1; }
+    & .board-level { gap: .125rem; }
+    & .t-choice-row button { min-height: 2.625rem; }
+    & .t-entry { grid-template-areas: "name name remove" "art source control"; grid-template-columns: minmax(5.5rem,34%) minmax(0,1fr) auto; padding: .5rem; }
+    & .t-source { min-height: 2.5rem; }
+    & .t-seed { grid-area: name; justify-self: end; }
+    & .t-entry .t-name { max-width: calc(100% - 3.5rem); }
+    & .t-edit { gap: .25rem; padding: .125rem; min-height: 2.5rem; }
+    & .t-edit .t-ubus { width: calc(100% - 1.375rem); }
+    & .t-hint { font-size: .8125rem; }
+    & .t-control { min-height: 2.5rem; }
+  }
 }
-body:has(.team-sheet[data-game="tournament"].open) #roster-slots { display: none; }
-.t-name:hover { background: none; color: var(--primary); }
-/* The display face's capitals reach past their box; room inside the clip keeps the first letter whole. */
-/* A block, not the flex box buttons default to: a long name ends in an ellipsis instead of losing both ends. */
-.t-name { display: block; padding: .125rem .25rem; margin: -.125rem -.25rem; line-height: 1.25; }
+@media (orientation: landscape) and ((width < 56rem) or ((pointer: coarse) and (max-height: 600px))) {
+  body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-step="mode"][data-game="tournament"]) {
+    grid-template-areas: "bar bar" "tabs rules" "stage rules" "stage start";
+    grid-template-columns: minmax(0,1fr) minmax(17rem,38%);
+    grid-template-rows: auto auto minmax(0,1fr) auto;
+    & .t-entries, & .t-settings { gap: .375rem; padding: .5rem; }
+    & .t-settings { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    & .t-settings .t-choice:last-of-type { grid-column: 1/2; }
+    & .t-settings .t-hint { grid-column: 2/4; align-self: center; }
+    & .t-settings .board-level { grid-template-columns: 1.875rem minmax(0,1fr) 1.875rem; font-size: .75rem; }
+    & .t-settings .board-level button { width: 1.875rem; }
+  }
+}

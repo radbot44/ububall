@@ -2087,7 +2087,7 @@
           id: 'stage-tournament-bracket',
           title: 'Tournament Bracket on the Ice (`drawBracket`)',
           when: 'Opening or setting up a tournament (`showBracket`, setup `preview`), its results arriving (`advance`, Real mode `finished`) and the final.',
-          visual: 'The cast scatters off (`castTo(true)`) and the bracket lies on the ice inside its round corners, each team a stack of its ubus. New results land with a springy pop (`t-land`, 450 ms): a winner moves one slot inward, leaving a lit dot and line (orange for your teams), and a loser greys out where it fell. Real-mode matches still simming pulse (`t-pulse`, 0.8 s). The champion pops into the middle row beside the trophy with a gold glow.',
+          visual: 'The cast scatters off (`castTo(true)`) and stacks of ubus take their places on the ice. Winners slide inward over 480 ms in staggered steps. New results pop (`t-land`, 450 ms) and losing teams dim. Orange traces the selected route. Live teams pulse (`t-pulse`, 0.8 s). Victory lap traces the winning run in gold and crowns the champion at center ice.',
           variants: [
             { id: 'results', label: 'Results Land' },
             { id: 'simming', label: 'Real Matches Simming' },
