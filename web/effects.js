@@ -129,11 +129,15 @@
         {
           id: 'arcade-feedback',
           title: 'Arcade Interface',
-          when: 'Soft thock on buttons, tabs and replay controls. Deep keys have a lower pitch. Hover stays silent.',
+          when: 'Soft thock on buttons. Low knock on the dials, firmer at full power and zero spin. Switches snap and players click into the lineup. Hover stays silent.',
           visual: 'Action keys sink into the panel and spring back on release. Start, Ready and Rematch have deeper sockets. Tab highlights slide, players settle into formation and a short confetti burst marks a win. Online, the search pulses and room notices slide in. Reduced motion skips these effects.',
-          variants: ['press', 'deep', 'advance', 'upset', 'out', 'win', 'join', 'ready', 'challenge', 'matched'].map((id, i) => ({
-            id, label: ['Soft thock · Flush mount', 'Soft thock · Deep socket', 'Advance', 'Upset', 'Eliminated', 'Match win', 'Room arrival', 'Ready', 'Challenge', 'Match found'][i]
-          })),
+          variants: Object.entries({
+            press: 'Soft thock · Flush mount', deep: 'Soft thock · Deep socket',
+            knob: 'Low knock · Turn', stop: 'Low knock · Firm stop',
+            on: 'Switch on', off: 'Switch off', seat: 'Lineup · Place', lift: 'Lineup · Remove',
+            advance: 'Advance', upset: 'Upset', out: 'Eliminated', win: 'Match win',
+            join: 'Room arrival', ready: 'Ready', challenge: 'Challenge', matched: 'Match found'
+          }).map(([id, label]) => ({ id, label })),
           duration: 1.5,
           soundLabel: 'Play cue',
           playSound: (ctx, variant = 'press') => ctx.audio()?.playInterface(variant),
@@ -308,7 +312,7 @@
         {
           id: 'plan-spin-crown',
           title: 'Spin Crown Winding & Wound Inner-Face Tilt',
-          when: 'Winding Spin via the Spin knob, slider, `Q`/`E`, or mouse wheel (`playSpinTick`, `aimCoilPose` `twist` & wound rim arc). Try scrolling your mouse wheel over the rink!',
+          when: 'Adjust spin with the rink slider or a second finger while aiming. The spin knob, Q/E and wheel use Low knock in Arcade Interface.',
           visual: 'Inner character face tilts up to 16 deg in the wound CW/CCW direction with a glowing directional inner-rim crescent. The crown makes a short tick at each step, with a firmer, lower tick at zero.',
           soundLabel: 'Play crown / detent',
           variants: [

@@ -3599,13 +3599,11 @@
       if (!knobEditable(i)) return;
       fn('rememberMove')(i, gesture);
       const plan = state.plans[i], [min, max] = KNOB_RANGE[kind];
-      const prevSpin = kind === 'spin' ? (plan.spin || 0) : 0;
+      const previous = knobValue(kind, i);
       if (kind === 'angle') plan.angle = (((value - 90 + (state.fieldView?.portrait ? 90 : 0)) % 360 + 360) % 360) * Math.PI / 180;
       else plan[kind] = Math.max(min, Math.min(max, value)) / 100;
       plan.guard = false;
-      if (kind === 'spin') {
-        emitSpinDetent(state, fn, i, prevSpin, plan.spin || 0, getPerf()?.now?.() ?? Date.now());
-      }
+      fn('knobFeedback')(kind, previous, knobValue(kind, i), Boolean(gesture));
       if (deferDraw) { state.dragDirty = true; return; }
       fn('sync')(); fn('draw')();
     }

@@ -31,12 +31,33 @@ const ububallArcade = (() => {
     animation.oncancel = animation.onfinish = () => animations.delete(animation);
     return animation;
   }
-  function cue(name) {
+  function cue(name, delay = 0) {
     if (document.hidden || window.__ubuBench?.flags.noAudio) return;
     const now = performance.now();
-    if (now - last < 45 && !['win', 'out', 'advance', 'upset', 'join', 'ready', 'challenge', 'matched'].includes(name)) return;
-    last = now;
-    window.ubuAudio?.playInterface(name);
+    if (name === 'press' || name === 'deep') {
+      if (now - last < 45) return;
+      last = now;
+    }
+    window.ubuAudio?.playInterface(name, delay);
+  }
+  // Detents follow the readout. Never round the actual plan or play a
+  // backlog of missed ticks when a quick drag crosses several marks.
+  let lastTick = -Infinity;
+  function knobFeedback(kind, from, to, dragging) {
+    const before = Math.round(from), after = Math.round(to);
+    if (before === after || document.hidden) return;
+    const stop = (kind === 'power' && after === 100) ||
+      (kind === 'spin' && before !== 0 && before * after <= 0);
+    const step = kind === 'angle' ? 15 : 5;
+    const now = performance.now();
+    if (!stop && (now - lastTick < 50 || (dragging && Math.round(before / step) === Math.round(after / step)))) return;
+    lastTick = now;
+    cue(stop ? 'stop' : 'knob');
+    if (stop) window.ubuPlatform?.haptic('light');
+  }
+  function switchFeedback(on) {
+    cue(on ? 'on' : 'off', motion.matches ? 0 : .032);
+    window.ubuPlatform?.haptic('light');
   }
   // Touch browsers can defer :active until the tap is complete. Track the
   // primary finger without capturing it or interfering with scroll and click.
@@ -64,9 +85,13 @@ const ububallArcade = (() => {
     if (!btn || btn.matches(':disabled, [aria-disabled=true]')) return;
     // A file label forwards its click to the enclosed input. Count it once.
     if (btn.tagName === 'LABEL' && event.target !== btn.control) return;
+    if (btn.matches('.knob-popover button, .setting[role=switch]')) return;
     const impact = keyImpact(btn);
-    cue(impact === 'medium' ? 'deep' : 'press');
-    if (btn.id !== 'setting-haptics') window.ubuPlatform?.haptic(impact || 'light');
+    if (btn.closest('#roster-dialog, #team-versus')) {
+      // Wait for the editor to decide whether the pick moves a player
+      // or just opens a comparison, changes selection, etc.
+      rosterPress = { event, impact };
+    } else press(impact);
     if (motion.matches || btn.matches('#pause-mute, #setting-motion, .t-cup-actions .t-tool')) return;
     const group = btn.closest(tabs);
     if (group) {
@@ -99,10 +124,25 @@ const ububallArcade = (() => {
     const replay = btn.closest('.replay-bar, #film-room, #viewer-finish');
     animate(btn, [{ scale: 1 }, { scale: .95, offset: .3 }, { scale: 1.025, offset: .72 }, { scale: 1 }], replay ? 115 : 165);
   }, true);
+  function press(impact) {
+    cue(impact === 'medium' ? 'deep' : 'press');
+    window.ubuPlatform?.haptic(impact || 'light');
+  }
+  let rosterPress;
+  document.addEventListener('click', event => {
+    if (rosterPress?.event !== event) return;
+    press(rosterPress.impact);
+    rosterPress = null;
+  });
+  function lineup(name, delay = 0) {
+    rosterPress = null;
+    cue(name, motion.matches ? 0 : delay);
+    window.ubuPlatform?.haptic('light');
+  }
   function settle(slot) {
     const el = document.querySelectorAll('.formation-pick .formation-art')[slot];
     animate(el, [{ translate: '0 -10px', scale: .8 }, { translate: '0 2px', scale: 1.08 }, { scale: 1, translate: '0 0' }], 235);
-    cue('press');
+    lineup('seat', .066);
   }
   function burst(host, count) {
     if (!host || motion.matches || document.hidden) return;
@@ -161,5 +201,5 @@ const ububallArcade = (() => {
     if (!document.hidden && !window.__ubuBench?.flags.noAudio) song = window.ubuAudio?.playTeamFanfare(models.map(m => m.voice));
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCup(); });
-  return { motion, cue, win, cup, stopCup, settle, round };
+  return { motion, cue, win, cup, stopCup, settle, lineup, knobFeedback, switchFeedback, round };
 })();

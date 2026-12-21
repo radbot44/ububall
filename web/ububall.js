@@ -197,7 +197,7 @@
     } catch {}
     return 'offset';
   }
-  // Pause menu settings: each button shows its options in a segmented pill; clicking a segment picks it and clicking the row cycles it.
+  // Named choices stay segmented. Binary settings use a sliding switch.
   function setSettingPill(el, value) {
     if (!el) return;
     const segs = el.querySelectorAll('.setting-seg');
@@ -214,10 +214,7 @@
   // Tabletop: the controls face the planner, turned by this many degrees, so screen directions turn with them.
   const uiTurn = () => document.body.classList.contains('tabletop') ? Number(document.body.dataset.tabletopTurn) || 0 : 0;
   function showSetting(id, on) {
-    const el = $(id);
-    if (!el) return;
-    el.setAttribute('aria-pressed', String(Boolean(on)));
-    setSettingPill(el, on ? 'on' : 'off');
+    $(id).setAttribute('aria-checked', String(Boolean(on)));
   }
   const stadium = document.querySelector('.stadium');
   const stageArea = document.querySelector('.stadium-stage-area');
@@ -1983,9 +1980,8 @@
     }
   }
   for (const key of ['moves', 'trails']) {
-    $(`replay-${key}`).onclick = $(`guide-${key}`).onclick = e => {
-      const picked = clickedSettingValue(e);
-      guides[key] = picked ? picked === 'on' : !guides[key];
+    $(`replay-${key}`).onclick = $(`guide-${key}`).onclick = () => {
+      guides[key] = !guides[key];
       showGuides();
       try { localStorage.setItem('ububall-guides', JSON.stringify(guides)); } catch {}
       draw();
@@ -2343,11 +2339,16 @@
   }
   const superBonus = s => s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)} s, +${s.bonusRefund}% meter refund)` : '';
   const nextEmpty = from => { const n = Math.max(1, state.draft.length); for (let i = 1; i <= n; i++) if (!state.draft[(from + i) % n]) return (from + i) % n; return from; };
-  function changed(slot) { changedSlot = slot; rosterSlots(); ububallArcade.settle(slot); }
+  function changed(slot) {
+    changedSlot = slot;
+    rosterSlots();
+    if (state.draft[slot]) ububallArcade.settle(slot);
+  }
   function swapSlots(a, b) {
     if (a === b || teamLocked() || fixedTeam()) return;
     checkpoint();
-    [state.draft[a], state.draft[b]] = [state.draft[b], state.draft[a]]; rosterSlot = b; changed(b);
+    [state.draft[a], state.draft[b]] = [state.draft[b], state.draft[a]];
+    rosterSlot = b; changed(state.draft[b] ? b : a);
   }
   // A pick for a position: a teammate already elsewhere trades places with what is there.
   function place(entry, slot = rosterSlot) {
@@ -2361,7 +2362,9 @@
     const other = state.draft.findIndex(d => d?.key === entry.key);
     if (intent === 'add') {
       if (other >= 0 || onBench >= 0 || state.draft.length + bench.length >= 8) return;
-      checkpoint(); bench.push(entry); changeTab('bench'); return;
+      checkpoint(); bench.push(entry); changeTab('bench');
+      ububallArcade.lineup('seat');
+      return;
     }
     if (other === slot) return;
     checkpoint();
@@ -2493,7 +2496,8 @@
         if (choice.id === current.id || teamLocked()) return;
         checkpoint();
         state.draft[rosterSlot] = { ...entry, equippedSuper: choice };
-        changed(rosterSlot);
+        changedSlot = rosterSlot;
+        rosterSlots();
       };
       return button;
     }));
@@ -2661,11 +2665,15 @@
     checkpoint();
     if (by < 0) {
       const last = state.draft.pop();
-      if (last) benchOf().unshift(last);
+      if (last) {
+        benchOf().unshift(last);
+        ububallArcade.lineup('lift');
+      }
     } else state.draft.push(benchOf().shift() || null);
     rosterSlot = state.draft.length - 1;
     if (!state.draft[rosterSlot] || !benchOf().length) teamTab = 'collection';
     rosterSlots(); syncSetupLineup();
+    if (by > 0 && state.draft[rosterSlot]) ububallArcade.settle(rosterSlot);
   }
   $('team-less').onclick = () => resizeStarters(-1);
   $('team-plus').onclick = () => resizeStarters(1);
@@ -2722,6 +2730,7 @@
       checkpoint();
       [bench[a], bench[b]] = [bench[b], bench[a]];
       rosterSlots();
+      ububallArcade.lineup('seat');
     };
     host.replaceChildren(...bench.map((entry, n) => {
       const name = entry.model.parts.fullName, power = resolveEquippedSuper(entry, n);
@@ -2734,7 +2743,10 @@
         type: 'button', ariaLabel: label + ' ' + name, title: label, disabled, onclick
       }, gameUi.icon(icon)));
       if (bench.length > 1) action('Move up', 'chevron-down', () => reorder(n, n - 1), !n);
-      action('Remove', 'x', () => { checkpoint(); bench.splice(n, 1); rosterSlots(); });
+      action('Remove', 'x', () => {
+        checkpoint(); bench.splice(n, 1); rosterSlots();
+        ububallArcade.lineup('lift');
+      });
       if (canDrag) {
         button.draggable = true;
         button.ondragstart = e => {
@@ -3217,9 +3229,8 @@
     const haptics = $('setting-haptics');
     haptics.hidden = false;
     showSetting(haptics.id, platform.hapticsEnabled());
-    haptics.onclick = event => {
-      const choice = clickedSettingValue(event);
-      platform.setHapticsEnabled(choice ? choice === 'on' : !platform.hapticsEnabled());
+    haptics.onclick = () => {
+      platform.setHapticsEnabled(!platform.hapticsEnabled());
       showSetting(haptics.id, platform.hapticsEnabled());
     };
   }
@@ -3376,17 +3387,15 @@
   let revealMoves = true;
   try { revealMoves = localStorage.getItem('ububall-reveal-moves') !== 'off'; } catch {}
   showSetting('setting-reveal', revealMoves);
-  $('setting-reveal').onclick = e => {
-    const picked = clickedSettingValue(e);
-    revealMoves = picked ? picked === 'on' : !revealMoves;
+  $('setting-reveal').onclick = () => {
+    revealMoves = !revealMoves;
     showSetting('setting-reveal', revealMoves);
     try { localStorage.setItem('ububall-reveal-moves', revealMoves ? 'on' : 'off'); } catch {}
   };
   // The floating spin slider and touch aim aid are preferences kept per device.
   showSetting('setting-spin', state.spinSlider);
-  $('setting-spin').onclick = e => {
-    const picked = clickedSettingValue(e);
-    state.spinSlider = picked ? picked === 'on' : !state.spinSlider;
+  $('setting-spin').onclick = () => {
+    state.spinSlider = !state.spinSlider;
     showSetting('setting-spin', state.spinSlider);
     try { localStorage.setItem('ububall-spin-slider', state.spinSlider ? 'on' : 'off'); } catch {}
     draw();
@@ -4803,7 +4812,7 @@
     placeFinger, hideFinger, toggleGuard, rememberMove, undoMove, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
     signedIn, teamSlotsOf, sameSlots, allowDiscard, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup, renderBoard: () => board.render(),
     accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,
-    isMatchShot, playableShot, openPause, showPause: pauseUI.open, ownsFullscreen, knobValue, setKnob, stagePoint, updateFoulInfo,
+    isMatchShot, playableShot, openPause, showPause: pauseUI.open, ownsFullscreen, knobValue, setKnob, knobFeedback: ububallArcade.knobFeedback, stagePoint, updateFoulInfo,
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
     toggleRotate, point, fieldTarget, aimPower, measureField, teamHint, setupStep, fitSetupShot, skateLineup,
     resetSetupSlots, stepCollectionLength, compactPhoneStage, updateHome, leaveForHome, leavePlayOverlays,

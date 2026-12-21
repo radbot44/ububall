@@ -459,7 +459,11 @@ Three stars shows the MVP and up to two other unique leaders (saves, goals, assi
 
 **Share** on the results screen offers a Team photo, Faceoff or Match ticket as a PNG. The preview uses the match lineups and final score. You can download it, copy it or use the device share sheet where supported.
 
-Under **Audio**, Interface sets the level for button presses, selection, replay controls and result cues. Buttons make a soft thock. Deep keys such as Start and Resume sound lower. Hover is silent. On supported native devices, **Haptics** controls vibration independently of audio. Ordinary keys give a light tap and deep keys give a medium tap. The tournament champion's team fanfare uses Music. **Display** lets you turn on Reduced motion for the game. The device's reduced motion preference always takes precedence.
+Under **Audio**, Interface sets the level for buttons, knobs, switches, lineup changes, replay controls and result cues. Buttons make a soft thock. Deep keys such as Start and Resume sound lower. Hover is silent. The tournament champion's team fanfare uses Music. **Display** lets you turn on Reduced motion for the game. The device's reduced motion preference always takes precedence.
+
+Knobs make a quiet low knock, firmer at full power and when spin reaches or crosses zero. The clicks do not change aiming precision. Tap a switch row or swipe the grip to turn a setting on or off. Each direction has its own snap. Placing or swapping an ubu makes a clack and removing one makes a lighter sound.
+
+On supported native devices, **Haptics** controls vibration independently of audio. Ordinary keys, switches, lineup changes and firm knob stops give a light tap. Deep keys give a medium tap. Ordinary knob clicks have no vibration.
 
 ## Other DNA fields
 

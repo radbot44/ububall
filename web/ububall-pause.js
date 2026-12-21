@@ -153,7 +153,7 @@ window.ububallPause = (() => {
       aim.classList.toggle('pull', state.pullBehind);
       const moves = state.guides.moves, trails = state.guides.trails;
       const example = menu.querySelector('.motion-example');
-      example.classList.toggle('reveal', !$('setting-reveal').hidden && $('setting-reveal').getAttribute('aria-pressed') === 'true');
+      example.classList.toggle('reveal', !$('setting-reveal').hidden && $('setting-reveal').getAttribute('aria-checked') === 'true');
       example.classList.toggle('moves', moves);
       example.classList.toggle('trails', trails);
       text('pause-preview-label', (example.classList.contains('reveal') ? 'Arrows before launch. ' : '') +
@@ -182,8 +182,34 @@ window.ububallPause = (() => {
     $('pause-help').onclick = () => show('help');
     $('pause-back').onclick = back;
     menu.addEventListener('cancel', event => { if (back()) event.preventDefault(); });
+    // A tap anywhere on the row toggles. A swipe on the cap chooses a
+    // direction, relative to the planner even in rotated tabletop play.
+    let swipe;
+    menu.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || !event.target.closest('.switch-rail')) return;
+      const button = event.target.closest('button');
+      if (button.disabled) return;
+      button.setPointerCapture(event.pointerId);
+      swipe = { button, x: event.clientX, y: event.clientY };
+    });
+    menu.addEventListener('pointercancel', () => { swipe = null; });
     menu.addEventListener('click', event => {
-      if (event.target.closest('.setting')) {
+      const start = swipe;
+      swipe = null;
+      if (!start || !event.detail || !start.button.contains(event.target)) return;
+      const turn = uiTurn() * Math.PI / 180;
+      const dx = (event.clientX - start.x) * Math.cos(turn) + (event.clientY - start.y) * Math.sin(turn);
+      if (Math.abs(dx) > 15 && (dx > 0) === (start.button.getAttribute('aria-checked') === 'true')) {
+        event.stopPropagation();
+      }
+    }, true);
+    menu.addEventListener('click', event => {
+      const setting = event.target.closest('.setting');
+      if (setting) {
+        // Spectator access is confirmed asynchronously by the room.
+        if (event.isTrusted && setting.matches('[role=switch]:not(#pause-allow-watch)')) {
+          ububallArcade.switchFeedback(setting.getAttribute('aria-checked') === 'true');
+        }
         preview();
         menu.dataset.side = stadium.dataset.controlsSide;
       }

@@ -489,15 +489,15 @@
           <button id="setting-aim" class="setting" type="button" title="Switch how dragging on the rink aims a launch"><span>Aim by</span><span class="setting-pill"><span class="setting-seg" data-value="drag">Drag arrow</span><span class="setting-seg" data-value="pull">Pull back</span></span></button>
           <div class="timeout-preview aim-example" aria-hidden="true"><i class="sample-ubu"></i><i class="sample-arrow"></i><i data-icon="hand-finger-down"></i></div>
           <button id="setting-touch-aim" class="setting" type="button" title="Choose how touch aiming stays clear of your finger on phone screens"><span>Touch aim</span><span class="setting-pill"><span class="setting-seg" data-value="offset">Above</span><span class="setting-seg" data-value="magnifier">Magnifier</span><span class="setting-seg" data-value="off">Off</span></span></button>
-          <button id="setting-spin" class="setting" type="button" aria-pressed="false" title="Turn the spin slider beside the selected ubu on or off"><span>Spin slider</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <button id="setting-spin" class="setting" type="button" role="switch" aria-checked="false" title="Turn the spin slider beside the selected ubu on or off"><span>Spin slider</span><span class="switch-rail" aria-hidden="true"></span></button>
           <button id="setting-sidebar" class="setting" type="button"><span>Dock side</span><span class="setting-pill"><span class="setting-seg" data-value="left">Left</span><span class="setting-seg" data-value="right">Right</span></span></button>
           <button class="cabinet" type="button" id="pause-help"><i data-icon="help"></i>How to play</button>
         </section>
         <section data-section="display" hidden>
           <button type="button" id="setting-hud" class="setting"><span>Layout</span><span class="setting-pill"><span class="setting-seg" data-value="open">Open ice</span><span class="setting-seg" data-value="bench">Bench</span></span></button>
-          <button id="setting-reveal" class="setting" type="button" aria-pressed="true" title="Show both teams' arrows before each turn plays"><span>Reveal moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-          <button id="guide-moves" class="setting" type="button" aria-pressed="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
-          <button id="guide-trails" class="setting" type="button" aria-pressed="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <button id="setting-reveal" class="setting" type="button" role="switch" aria-checked="true" title="Show both teams' arrows before each turn plays"><span>Reveal moves</span><span class="switch-rail" aria-hidden="true"></span></button>
+          <button id="guide-moves" class="setting" type="button" role="switch" aria-checked="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="switch-rail" aria-hidden="true"></span></button>
+          <button id="guide-trails" class="setting" type="button" role="switch" aria-checked="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="switch-rail" aria-hidden="true"></span></button>
           <button id="setting-motion" class="setting" type="button"><span>Motion</span><span class="setting-pill"><span class="setting-seg" data-value="full">Full</span><span class="setting-seg" data-value="reduced">Reduced</span></span></button>
           <div class="timeout-preview motion-example" aria-hidden="true"><i class="sample-arrow"></i><i class="sample-trail"></i><i class="sample-ubu"></i><i class="sample-ubu rival"></i><i class="sample-arrow rival"></i></div>
           <small id="pause-preview-label"></small>
@@ -519,12 +519,12 @@
             <span id="setting-music-val" class="setting-value">80%</span>
           </div>
           <button id="setting-audio-mode" class="setting" type="button" aria-pressed="true" title="Switch between stereo and mono sound"><span>Audio</span><span class="setting-pill"><span class="setting-seg" data-value="stereo">Stereo</span><span class="setting-seg" data-value="mono">Mono</span></span></button>
-          <button id="setting-haptics" class="setting" type="button" aria-pressed="false" hidden><span>Haptics</span><span class="setting-pill"><span class="setting-seg" data-value="off">Off</span><span class="setting-seg" data-value="on">On</span></span></button>
+          <button id="setting-haptics" class="setting" type="button" role="switch" aria-checked="false" hidden><span>Haptics</span><span class="switch-rail" aria-hidden="true"></span></button>
           <small id="pause-audio-note"></small>
         </section>
         <section data-section="options" hidden>
           <div id="pause-watch-controls" hidden>
-            <button id="pause-allow-watch" class="setting" type="button" aria-pressed="false"><span>Allow spectators</span><span class="setting-value">Off</span></button>
+            <button id="pause-allow-watch" class="setting" type="button" role="switch" aria-checked="false"><span>Allow spectators</span><span class="switch-rail" aria-hidden="true"></span></button>
             <button class="cabinet" id="pause-copy-watch" type="button" hidden>Copy watch link</button>
           </div>
           <button class="cabinet" type="button" id="pause-leave"></button>

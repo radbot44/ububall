@@ -121,8 +121,7 @@ function ububallOnline(hooks) {
   function updateWatchControls(next) {
     $('pause-watch-controls').hidden = !next || Boolean(next.spectator);
     const toggle = $('pause-allow-watch');
-    toggle.setAttribute('aria-pressed', String(Boolean(next?.watchAllowed)));
-    toggle.querySelector('.setting-value').textContent = next?.watchAllowed ? 'On' : 'Off';
+    toggle.setAttribute('aria-checked', String(Boolean(next?.watchAllowed)));
     $('pause-copy-watch').hidden = !next?.watchAllowed;
   }
   function isOutdatedState(next) {
@@ -921,7 +920,11 @@ function ububallOnline(hooks) {
   async function toggleWatch(button) {
     if (!state || watchKey) return;
     button.disabled = true;
-    try { receive(await api('/api/ububall/' + encodeURIComponent(id) + '/allow-watch', { allowed: !state.watchAllowed })); }
+    const allowed = !state.watchAllowed;
+    try {
+      receive(await api('/api/ububall/' + encodeURIComponent(id) + '/allow-watch', { allowed }));
+      if (state?.watchAllowed === allowed) ububallArcade.switchFeedback(allowed);
+    }
     catch (error) { status(error.message, true); hooks.onError(error.message); }
     finally { button.disabled = false; }
   }

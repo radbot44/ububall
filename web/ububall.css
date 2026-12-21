@@ -781,9 +781,7 @@ body[data-shot="lobby"] .play-home { align-self: center; gap: .6875rem; }
   color: var(--muted); font-size: .75rem; line-height: 1.25; white-space: nowrap;
   transition: background .12s ease, color .12s ease;
 }
-.setting-seg:is([data-value="on"],[data-value="off"]) { min-width: 2.625rem; }
 .setting-seg.active { background: var(--primary); color: #2B1608; }
-.setting-seg.active[data-value="off"] { background: color-mix(in srgb, var(--text) 16%, var(--elevated)); color: var(--text); }
 .setting[aria-pressed="true"] { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
 .setting[aria-pressed="true"] .setting-value { background: var(--primary); color: #2B1608; }
 .setting-slider {

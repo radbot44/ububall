@@ -21,13 +21,23 @@
   font-style: normal;
   font-display: swap;
 }
+/* Centre the .69em capitals in the original 1.07em ascent + descent.
+   Keep the original metrics for canvas artwork and trading cards. */
+@font-face {
+  font-family: 'Uburoom UI';
+  src: url('assets/UburoomSans-Variable.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+  ascent-override: 88%;
+  descent-override: 19%;
+}
 
 :root {
   --background: #101217; --card: #1B1E26; --elevated: #292E38; --border: #393F4D;
   --text: #F8F7F4; --muted: #AAB0BC; --primary: #FF9954; --secondary: #FF7197;
   --team-home: #E8CA48; --team-away: #AA54D3;
   --hover: color-mix(in srgb, var(--elevated), var(--text) 8%);
-  --font-display: 'Uburoom Sans', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Uburoom UI', 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* Raised depth: a lit top edge over a chunky lip, drawn inside the face so the lip is always a
      darker shade of it. Pressing sinks the face onto the lip; panels keep a heavier, still base. */
@@ -156,9 +166,6 @@ a { color: inherit; text-decoration: none; }
 @keyframes avatar-pop { from { scale: .78; } 55% { scale: 1.12; } }
 /* Centre icons on the capitals. The clipped account name still needs room for descenders. */
 .site-nav span, #identity .identity-name { text-box: trim-both cap alphabetic; }
-@supports not (text-box: trim-both cap alphabetic) {
-  .site-nav span, #identity .identity-name { margin-top: .3em; }
-}
 .site-nav a[href="/collection"] svg { translate: 0 -4%; }
 #identity .identity-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; padding-block: .25em; }
 #identity::after {
