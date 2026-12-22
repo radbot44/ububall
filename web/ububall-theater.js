@@ -397,7 +397,14 @@
         th.fouls = { ...ububallMatch.newFouls(), ...structuredClone(t.fouls) };
         th.scores = th.seat ? [...t.scores].reverse() : [...t.scores];
         th.turn = t.turn;
+        const led = th.guide;
         th.guide = makeGuide(th.sim, t.plans, th.seat, th.turn, th.scores);
+        if (th.trails) {
+          // A moment's trails run on from the turns that led up to it.
+          if (led && k > th.trails.first) th.guide.paths = led.paths;
+          th.guide.ballTrail = th.trails.ball;
+          th.guide.ubuTrails = th.trails.ubus;
+        }
         // The home cards show the moves this turn was played with.
         th.plans = th.guide.moves.slice(0, viewLeft);
         if (!th.exporting) {
@@ -1189,11 +1196,12 @@
       status.textContent = `${status.textContent.startsWith('This browser') ? status.textContent + ' ' : ''}Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB).`;
     }
 
-    // The results boards' rink: the recorded match itself, resimulated and drawn by the game's presenter on its
-    // own canvas, silently. One player serves every moment of a replay. `onChange(playing)` reports each start
-    // and stop, and `onEnd` a moment that has played out.
+    // The rink of the results boards and the game log: the recorded match itself, resimulated and drawn by the
+    // game's presenter on its own canvas, silently. One player serves every moment of a replay.
+    // `onChange(playing)` reports each start and stop, and `onEnd` a moment that has played out. `options` can
+    // change at any time through set(): `speed`, and `trails` ({ ball, ubus }) in place of the viewer's guides.
     const MOMENT_TAIL = 0.6;
-    function createMomentPlayer(replay, { onChange = null, onEnd = null } = {}) {
+    function createMomentPlayer(replay, { onChange = null, onEnd = null, ...options } = {}) {
       const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
       canvas.className = 'moment-rink';
       const session = createReplaySession(replay, { exporting: true, paused: true, clock: 0, audio: silentAudio });
@@ -1206,6 +1214,20 @@
         const k = canvas.width / crop.w;
         g.clearRect(0, 0, canvas.width, canvas.height);
         paintField(g, (frame.x - crop.x) * k, (frame.y - crop.y) * k, frame.w * k, frame.h * k, session);
+        // `involved`: the ubus a play is about.
+        for (const i of moment?.involved || []) {
+          const b = session.bodies[i];
+          if (!b || b.carded) continue;
+          g.beginPath();
+          g.arc((b.x - crop.x) * k, (b.y - crop.y) * k, (b.radius + 7) * k, 0, Math.PI * 2);
+          g.strokeStyle = '#fff';
+          g.lineWidth = 3 * k;
+          g.stroke();
+        }
+      }
+      function redraw() {
+        withPlaybackContext(session, () => draw());
+        paint();
       }
       function resize() {
         const density = Math.min(2, window.devicePixelRatio || 1);
@@ -1213,9 +1235,7 @@
         if (session.field && width === canvas.width) return;
         canvas.width = width; canvas.height = Math.round(crop.h * k);
         session.field = { width: Math.round(frame.w * k), height: Math.round(frame.h * k) };
-        if (!ready || !moment) return;
-        withPlaybackContext(session, () => draw());
-        paint();
+        if (ready && moment) redraw();
       }
       function halt() {
         window.cancelAnimationFrame(raf);
@@ -1227,7 +1247,7 @@
       }
       function step(now) {
         if (!canvas.isConnected || isExporting()) { halt(); return; }
-        const dt = last ? Math.min(1 / 15, Math.max(0, (now - last) / 1000)) : 0;
+        const dt = last ? Math.min(1 / 15, Math.max(0, (now - last) / 1000)) * (options.speed || 1) : 0;
         last = now;
         advanceIsolated(session, dt, session.clock + dt * 1000);
         paint();
@@ -1244,6 +1264,11 @@
       function seek(at, turnIndex) {
         session.stopAt = null;
         session.holdUntil = 0;
+        session.trails = options.trails && { ...options.trails, first: moment.first };
+        for (let k = moment.first; session.trails && k < turnIndex; k++) {
+          loadReplayTurn(k, false, session);
+          while (session.tick < replay.turns[k].ticks) stepReplay(false, session);
+        }
         seekReplay(at, session, turnIndex);
         paint();
       }
@@ -1282,7 +1307,16 @@
         canvas,
         aspect: crop.w / crop.h,
         state: () => ({ playing, finished }),
+        crop,
         show, play,
+        set(changes) {
+          Object.assign(options, changes);
+          if (!changes.trails || !session.trails || !session.guide) return;
+          Object.assign(session.trails, changes.trails);
+          session.guide.ballTrail = session.trails.ball;
+          session.guide.ubuTrails = session.trails.ubus;
+          if (!playing) redraw();
+        },
         pause: halt,
         toggle: () => playing ? halt() : play(),
         dispose() {

@@ -59,7 +59,7 @@ const ububallViewer = (() => {
     }
     function sequence(p) {
       const { e } = p;
-      const { start, first } = ububallResults.leadIn(replay, th.stats.trails, e);
+      const { start, first } = ububallAnalysis.leadIn(replay, th.stats.trails, e);
       const last = e.turnIndex;
       return { start, first, last, end: Math.min(starts[last] + turns[last].ticks, e.tick + Math.round(.65 / P.DT)), play: p };
     }

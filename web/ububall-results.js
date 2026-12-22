@@ -60,14 +60,6 @@ const ububallResults = (() => {
     return plays.reverse();
   }
 
-  function leadIn(replay, trails, e) {
-    const round = ububallReplay.roundRange(replay, e.turnIndex)[0];
-    let first = e.turnIndex;
-    const start = Math.max(trails[round].startTick, e.tick - Math.round(3 / ububallPhysics.DT));
-    while (first > round && trails[first].startTick > start) first--;
-    return { first, start };
-  }
-
   function create({ $, node, gameUi, state, viewTally, sideName, sideWins, updateRematch,
     statsController, replayStore, theaterController, tournaments, watchFinishedMatch, archive = false }) {
     const dialog = $(archive ? 'replays-dialog' : 'match-summary'), content = $(archive ? 'library-content' : 'summary-content'), pin = $('summary-pin');
@@ -554,7 +546,7 @@ const ububallResults = (() => {
     function renderMoments() {
       const { replay, plays, index, stats } = board;
       const { e, title } = plays[index];
-      const { first, start } = leadIn(replay, stats.trails, e);
+      const { first, start } = ububallAnalysis.leadIn(replay, stats.trails, e);
       const player = momentPlayer();
       const play = button('', () => {
         board.sequence = false;
@@ -631,5 +623,5 @@ const ububallResults = (() => {
     }
     return { open, close, preview, position, take, hasLast, last };
   }
-  return { create, keyPlays, leadIn };
+  return { create, keyPlays };
 })();

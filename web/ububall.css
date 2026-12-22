@@ -2991,8 +2991,13 @@ body.tour-stop .tour-card:not([hidden]) { display: grid; }
 .minirink-label[data-align="center"] { translate: -50% -50%; }
 .tour-figure-note { grid-column: 1 / -1; color: var(--muted); font-size: .875rem; text-align: center; }
 body.touring .stadium-actions #pause { visibility: visible; }
-.tour-menu { width: min(34rem, calc(100% - 1.5rem)); }
-.tour-chapters { display: grid; gap: .375rem; margin: .75rem 0; padding: 0; list-style: none; max-height: 60vh; overflow: auto; }
+.tour-menu { width: min(48rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: hidden; }
+.tour-menu[open] { display: flex; flex-direction: column; }
+.tour-menu > :not(.tour-chapters) { flex: none; }
+.tour-menu .online-heading { margin: 0; text-align: left; }
+/* Every chapter shows at once, reading down each column. The list scrolls only if large text leaves no room. */
+.tour-chapters { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); grid-auto-columns: minmax(0, 1fr); gap: .375rem; margin: .75rem 0; padding: 0; list-style: none; min-height: 0; overflow: auto; }
+.tour-chapters > li { display: grid; }
 .tour-chapter { display: grid; grid-template-columns: 2rem 1fr auto; align-items: center; gap: .75rem; width: 100%; padding: .625rem .875rem; border-radius: .875rem; text-align: left; }
 .tour-chapter-number { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--elevated); font-weight: 800; }
 .tour-chapter.done .tour-chapter-number { background: var(--team-home); color: #101217; }
@@ -3000,6 +3005,23 @@ body.touring .stadium-actions #pause { visibility: visible; }
 .tour-chapter-body small { color: var(--muted); font-weight: 600; }
 .tour-chapter-state { color: var(--muted); font-size: .8125rem; font-weight: 800; }
 .tour-chapter:disabled { opacity: .55; }
+@media (max-height: 480px) {
+  .tour-menu { padding: .75rem 1rem; }
+  .tour-menu .online-heading p { display: none; }
+  .tour-menu .game-dialog-actions button { min-height: 2.5rem; padding-block: .25rem; }
+  .tour-chapters { margin: .375rem 0; gap: .25rem .375rem; }
+  .tour-chapter { padding: .1875rem .625rem; gap: .5rem; min-height: 2.5rem; }
+  .tour-chapter-body small { font-size: .6875rem; line-height: 1.15; }
+}
+@media (max-width: 40rem) and (orientation: portrait) {
+  .tour-menu { padding: 1rem; }
+  .tour-chapters { grid-auto-flow: row; grid-template-rows: none; gap: .25rem; }
+  .tour-chapter { padding: .25rem .625rem; gap: .625rem; min-height: 2.5rem; }
+}
+@media (max-width: 40rem) and (max-height: 760px), (max-width: 50rem) and (max-height: 480px) {
+  .tour-menu .online-heading p, .tour-chapter-body small { display: none; }
+  .tour-chapter-number { width: 1.625rem; height: 1.625rem; }
+}
 @media (max-width: 40rem) {
   .tour-card { bottom: .5rem; padding: .625rem .875rem .75rem; max-height: 70vh; }
   .tour-card.top { top: 5.75rem; }

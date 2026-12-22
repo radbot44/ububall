@@ -4542,7 +4542,7 @@
 
     function drawGuides(home, away, text, guide) {
       const view = getView(), ctx = view.ctx, badgeCtx = view.badgeCtx;
-      const trails = guideShown('trails', guide);
+      const trails = guide?.ubuTrails ?? guideShown('trails', guide);
       const ballTrail = guide && (guide.ballTrail ?? trails);
       if (trails || ballTrail) {
         ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
@@ -6428,7 +6428,7 @@
       // 6. Turn guides (scene layer) & queue guide badges for post-refraction overlay
       const activeGuide = playback ? playback.guide : getGuide();
       const overlayGuideMoves = Boolean(guideShown('moves', activeGuide) && activeGuide);
-      const ubuPaths = guideShown('trails', activeGuide);
+      const ubuPaths = activeGuide?.ubuTrails ?? guideShown('trails', activeGuide);
       const ballPath = activeGuide?.ballTrail ?? ubuPaths;
       if (activeGuide && (ubuPaths || ballPath)) {
         activeGuide.paths.forEach((path, i) => {

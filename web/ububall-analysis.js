@@ -1,7 +1,7 @@
 'use strict';
 
 // Shared by the pause menu, the HUD, completed matches and archived replays.
-// Analysis reads recorded samples only. No playback command touches the active match.
+// Analysis reads the recording only. No playback command touches the active match.
 const ububallAnalysis = (() => {
   function el(tag, cls, ...children) {
     const node = document.createElement(tag);
@@ -91,34 +91,40 @@ const ububallAnalysis = (() => {
     return box;
   }
 
-  // All body tracks are sampled every eight simulation ticks and stored in server order.
-  // Event coordinates and roster entries are already in the viewer's frame.
-  function rinkView({ $, ctx, getThemeColors, drawRinkSurface, viewIndex, onPick }) {
-    const canvas = $('stats-map'), stage = $('stats-stage'), g = canvas.getContext('2d');
-    const { stats, fieldView } = ctx;
-    const { seat, trails, rink, simLayout: layout } = stats;
+  // Where to start watching a play: up to three seconds before it, but never before its kickoff.
+  function leadIn(replay, trails, e) {
+    const round = ububallReplay.roundRange(replay, e.turnIndex)[0];
+    let first = e.turnIndex;
+    const start = Math.max(trails[round].startTick, e.tick - Math.round(3 / ububallPhysics.DT));
+    while (first > round && trails[first].startTick > start) first--;
+    return { first, start };
+  }
+
+  // One play on the real rink (theater.createMomentPlayer), or an overview of every listed play on a map.
+  // Map trails come from tracks sampled every eight simulation ticks, stored in server order. Event
+  // coordinates and roster entries are already in the viewer's frame.
+  function rinkView({ $, ctx, getThemeColors, drawRinkSurface, viewIndex, createMomentPlayer, onPick }) {
+    const canvas = $('stats-map'), stage = $('stats-stage'), g = canvas.getContext('2d'), toggle = $('stats-play');
+    const { seat, trails, rink, simLayout: layout } = ctx.stats;
     const colors = getThemeColors(), { home, away, text } = colors;
     const stride = layout.total * 2;
-    const side = i => viewIndex(i, seat, layout) < stats.counts[0] ? 0 : 1;
-    const left = rink.frame.x, top = Math.max(rink.frame.y, rink.top - 12);
-    canvas.width = Math.ceil(rink.frame.w);
-    canvas.height = Math.ceil(Math.min(rink.frame.y + rink.frame.h, rink.bottom + 12) - top);
-    stage.style.aspectRatio = canvas.width + ' / ' + canvas.height;
-    stage.style.setProperty('--map-ratio', canvas.width / canvas.height);
-    const pieces = [];
-    for (let i = 0; i < layout.total; i++) {
-      const index = viewIndex(i, seat, layout);
-      const piece = i < layout.skaters ? ubuRender.spriteImg(fieldView.entries[index].model, 'track-ubu', 96) :
-        el('i', i === layout.ball ? 'track-ball' : 'track-post');
-      if (i < layout.skaters) piece.dataset.team = side(i);
-      pieces.push(piece);
-    }
-    stage.replaceChildren(canvas, ...pieces);
+    const side = i => viewIndex(i, seat, layout) < ctx.stats.counts[0] ? 0 : 1;
+    const shownTrails = () => ({ ball: ctx.ballTrail, ubus: ctx.ubuTrails });
+    const player = createMomentPlayer(ctx.replay, { onChange: label, speed: speed() });
+    const { crop } = player;
+    canvas.width = Math.ceil(crop.w);
+    canvas.height = Math.ceil(crop.h);
+    stage.style.setProperty('--map-ratio', player.aspect);
+    stage.replaceChildren(player.canvas, canvas);
     const x = v => seat ? 2 * rink.cx - v : v;
     const y = v => seat ? 2 * rink.cy - v : v;
-    let start, end, first, last, tick, frame = 0, visible, event;
-    const toggle = $('stats-play');
-    // Keep overview trails independent from the short playback trails.
+    let visible, event;
+    function speed() { return ctx.slow ? .35 : 1; }
+    function label(playing) {
+      toggle.querySelector('use').setAttribute('href', playing ? '#icon-player-pause' : '#icon-player-play');
+      toggle.querySelector('span').textContent = playing ? 'Pause' : player.state().finished ? 'Watch play' : 'Play';
+    }
+    // Keep overview trails independent from the playback trails.
     function switchMap() {
       for (const [id, key] of [['ball-trail', 'ballTrail'], ['ubu-trails', 'ubuTrails']]) {
         const previous = ctx[key];
@@ -127,18 +133,11 @@ const ububallAnalysis = (() => {
         $('stats-' + id).setAttribute('aria-pressed', String(ctx[key]));
       }
     }
-    function stop() {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      toggle.querySelector('use').setAttribute('href', '#icon-player-play');
-      toggle.querySelector('span').textContent = tick < end ? 'Play' : 'Watch play';
-    }
-    function draw() {
+    function drawMap() {
       g.resetTransform();
       g.clearRect(0, 0, canvas.width, canvas.height);
-      g.translate(-left, -top);
+      g.translate(-crop.x, -crop.y);
       drawRinkSurface(g, colors, rink);
-      const overview = ctx.overview;
       const dot = (a, b, r, fill, outline) => {
         g.beginPath();
         g.arc(a, b, r, 0, Math.PI * 2);
@@ -146,96 +145,54 @@ const ububallAnalysis = (() => {
         g.fill();
         if (outline) { g.strokeStyle = text; g.lineWidth = 3; g.stroke(); }
       };
-      const lo = overview ? 0 : first, hi = overview ? trails.length - 1 : last;
       g.lineCap = g.lineJoin = 'round';
+      g.globalAlpha = .38;
       for (let i = 0; i <= layout.ball; i++) {
         const ball = i === layout.ball;
         if (ball ? !ctx.ballTrail : !ctx.ubuTrails) continue;
         g.strokeStyle = ball ? text : side(i) ? away : home;
-        g.globalAlpha = overview ? .38 : ball ? .92 : .58;
         g.lineWidth = ball ? 4 : 3;
         g.beginPath();
-        for (let k = lo; k <= hi; k++) {
-          const t = trails[k];
-          if (overview && ctx.round >= 0 && ctx.round !== t.round) continue;
-          const from = overview ? 0 : Math.max(0, Math.floor((start - t.startTick) / 8));
-          const to = overview ? t.samples.length / stride - 1 : Math.min(t.samples.length / stride - 1, Math.ceil((tick - t.startTick) / 8));
-          for (let n = from; n <= to; n++) {
-            const j = n * stride + 2 * i;
-            const a = x(t.samples[j]), b = y(t.samples[j + 1]);
-            if (n === from) g.moveTo(a, b);
+        for (const { round, samples } of trails) {
+          if (ctx.round >= 0 && ctx.round !== round) continue;
+          for (let j = 2 * i; j < samples.length; j += stride) {
+            const a = x(samples[j]), b = y(samples[j + 1]);
+            if (j < stride) g.moveTo(a, b);
             else g.lineTo(a, b);
           }
         }
         g.stroke();
       }
       g.globalAlpha = 1;
-      if (overview) {
-        for (const e of visible) {
-          const major = ububallStats.STATS_MAJOR.has(e.type);
-          dot(e.x, e.y, e.type === 'Goal' ? 12 : major ? 9 : 5, e.team ? away : home, major);
-        }
-        dot(event.x, event.y, 18, event.team ? away : home, true);
-        dot(event.x, event.y, 7, text);
-        return;
+      for (const e of visible) {
+        const major = ububallStats.STATS_MAJOR.has(e.type);
+        dot(e.x, e.y, e.type === 'Goal' ? 12 : major ? 9 : 5, e.team ? away : home, major);
       }
-      let k = first;
-      while (k < last && trails[k].endTick < tick) k++;
-      const { samples, startTick, endTick } = trails[k];
-      const max = samples.length / stride - 1;
-      const n = Math.min(max, Math.max(0, Math.floor((tick - startTick) / 8)));
-      const ratio = n === max ? 0 : (tick - startTick - n * 8) / Math.min(8, endTick - startTick - n * 8);
-      const coord = j => {
-        const p = n * stride + j;
-        return ratio ? samples[p] + (samples[p + stride] - samples[p]) * ratio : samples[p];
-      };
-      pieces.forEach((piece, i) => {
-        piece.style.left = (x(coord(2 * i)) - left) * 100 / canvas.width + '%';
-        piece.style.top = (y(coord(2 * i + 1)) - top) * 100 / canvas.height + '%';
-      });
+      dot(event.x, event.y, 18, event.team ? away : home, true);
+      dot(event.x, event.y, 7, text);
     }
     function select(e, list, partner) {
-      stop();
       event = e;
       visible = list;
-      const destination = e.type === 'Shot' && e.path ? e.path.to : e;
-      first = last = destination.turnIndex;
-      end = destination.tick;
-      const earliest = end - Math.round(2.5 / ububallPhysics.DT);
-      while (first && trails[first - 1].round === e.round && trails[first].startTick > earliest) first--;
-      start = Math.max(earliest, trails[first].startTick);
-      tick = end;
-      if (start === end) end = Math.min(trails[last].endTick, end + Math.round(.6 / ububallPhysics.DT));
-      toggle.disabled = end <= start;
-      pieces.forEach((piece, i) => {
-        const id = viewIndex(i, seat, layout);
-        piece.classList.toggle('involved', id === event.actor || id === partner);
-      });
       stage.classList.toggle('overview', ctx.overview);
-      stop();
-      draw();
+      player.pause();
+      if (ctx.overview) drawMap();
+      else {
+        const { turnIndex, tick } = e.type === 'Shot' && e.path ? e.path.to : e;
+        player.set({ trails: shownTrails() });
+        player.show({ ...leadIn(ctx.replay, trails, { turnIndex, tick }), turnIndex, tick, goal: e.type === 'Goal',
+          involved: [e.actor, partner].filter(i => i != null) });
+      }
+      label(false);
     }
     toggle.onclick = () => {
-      if (frame) { stop(); return; }
       if (ctx.overview) $('stats-overview').click();
-      if (tick >= end) tick = start;
-      toggle.querySelector('use').setAttribute('href', '#icon-player-pause');
-      toggle.querySelector('span').textContent = 'Pause';
-      let prev = performance.now();
-      function step(now) {
-        tick = Math.min(end, tick + Math.max(0, now - prev) * (ctx.slow ? .35 : 1) / 1000 / ububallPhysics.DT);
-        prev = now;
-        draw();
-        if (tick < end) frame = requestAnimationFrame(step);
-        else stop();
-      }
-      frame = requestAnimationFrame(step);
+      player.toggle();
     };
     canvas.onclick = ev => {
-      if (!ctx.overview) return;
       // Offsets are in the canvas's own frame even in rotated tabletop mode.
-      const a = ev.offsetX * canvas.width / canvas.clientWidth + left;
-      const b = ev.offsetY * canvas.height / canvas.clientHeight + top;
+      const a = ev.offsetX * canvas.width / canvas.clientWidth + crop.x;
+      const b = ev.offsetY * canvas.height / canvas.clientHeight + crop.y;
       const radius = 15 * canvas.width / canvas.clientWidth;
       let near = null, best = radius;
       for (const e of visible) {
@@ -246,7 +203,14 @@ const ububallAnalysis = (() => {
       const cluster = visible.filter(e => Math.hypot(e.x - near.x, e.y - near.y) < 6);
       onPick(cluster[(cluster.indexOf(event) + 1) % cluster.length]);
     };
-    return { stop, draw, select, switchMap };
+    return {
+      select, switchMap,
+      playing: () => player.state().playing,
+      stop: () => player.pause(),
+      setSpeed: () => player.set({ speed: speed() }),
+      setTrails: () => ctx.overview ? drawMap() : player.set({ trails: shownTrails() }),
+      dispose: () => player.dispose()
+    };
   }
   const eventKey = e => [e.turnIndex, e.tick, e.type, e.actor, e.target].join('/');
   function gameLog(options) {
@@ -275,7 +239,7 @@ const ububallAnalysis = (() => {
     };
     const format = e => ububallStats.statsEventTime(e, ububallPhysics.DT);
     const key = eventKey;
-    const view = stats.rink && rinkView({ ...options, onPick: e => select(e, true) });
+    const view = events.length && ctx.replay && rinkView({ ...options, onPick: e => select(e, true) });
     let chosen, visible = [], rows;
     function select(e, scroll) {
       if (chosen) rows.get(chosen)?.setAttribute('aria-pressed', 'false');
@@ -363,13 +327,15 @@ const ububallAnalysis = (() => {
         if (prop === 'overview') {
           view.switchMap();
           select(chosen, false);
-        } else if (prop !== 'slow') view.draw();
+        } else if (prop === 'slow') view.setSpeed();
+        else view.setTrails();
       };
     }
     if (!ctx.filter || (!ctx.manualFilter && !ctx.selected)) ctx.filter = events.some(filters.key) ? 'key' : 'all';
     fill(false);
     return {
       stop: () => view?.stop(),
+      playing: () => Boolean(view?.playing()),
       player(i) {
         ctx.actor = i;
         ctx.round = -1;
@@ -379,7 +345,7 @@ const ububallAnalysis = (() => {
         timeline.scrollLeft = timeline.scrollWidth;
       },
       dispose() {
-        view?.stop();
+        view?.dispose();
         for (const b of $('stats-log').querySelectorAll('button, canvas')) b.onclick = null;
         $('stats-stage').replaceChildren($('stats-map'));
         feed.replaceChildren();
@@ -388,5 +354,5 @@ const ububallAnalysis = (() => {
     };
   }
 
-  return { boxScore, gameLog, eventKey };
+  return { boxScore, gameLog, eventKey, leadIn };
 })();

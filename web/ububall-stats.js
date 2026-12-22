@@ -237,7 +237,8 @@
       $('stats-log-tab').setAttribute('aria-pressed', String(log));
       if (!log) ctx.log?.stop();
       else if (!ctx.log) {
-        ctx.log = ububallAnalysis.gameLog({ $, ctx, gameUi, getThemeColors, drawRinkSurface, viewIndex });
+        ctx.log = ububallAnalysis.gameLog({ $, ctx, gameUi, getThemeColors, drawRinkSurface, viewIndex,
+          createMomentPlayer: thCtrl?.createMomentPlayer });
         $('stats-events').scrollTop = ctx.scroll || 0;
         $('stats-rounds').scrollLeft = ctx.timeline ?? $('stats-rounds').scrollWidth;
       }
@@ -280,13 +281,14 @@
     function refreshMatch(ctx) {
       if (!dialog().open || activeStatsContext !== ctx) return;
       header(ctx);
+      if (ctx.log?.playing()) return; // the new turn joins once this play has been watched
       const { recording, count } = completedTurns();
       if (!recording || count <= ctx.count || ctx.computing) return;
       ctx.computing = true;
       const replay = { ...recording, turns: recording.turns.slice(0, count), final: null };
       liveClient ||= createStatsClient();
       liveClient.compute(replay).then(raw => {
-        if (activeStatsContext !== ctx || !dialog().open) return;
+        if (activeStatsContext !== ctx || !dialog().open || ctx.log?.playing()) return;
         ctx.count = count;
         ctx.replay = replay;
         ctx.stats = transformReplayStats(raw, replay.seat, replay.rules);

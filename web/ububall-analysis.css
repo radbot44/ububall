@@ -85,16 +85,10 @@ body.tabletop:is([data-tabletop-turn="90"], [data-tabletop-turn="-90"]) #stats-d
 #stats-dialog #stats-time:disabled { opacity: 1; color: inherit; text-decoration: none; cursor: default; }
 .film-frame { flex: 1; min-height: 0; width: 100%; container-type: size; display: grid; place-items: center; }
 #stats-stage { position: relative; width: min(100cqw, calc(100cqh * var(--map-ratio))); container-type: inline-size; }
-#stats-map { width: 100%; height: 100%; display: block; position: absolute; inset: 0; }
+#stats-stage { aspect-ratio: var(--map-ratio); }
+#stats-stage > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+#stats-stage.overview .moment-rink, #stats-stage:not(.overview) #stats-map { visibility: hidden; }
 #stats-stage.overview #stats-map { cursor: crosshair; }
-#stats-stage.overview > :not(canvas) { display: none; }
-#stats-stage :is(.track-ball,.track-post,.track-ubu) {
-  pointer-events: none; position: absolute; translate: -50% -50%; border-radius: 50%; width: 6.4%; aspect-ratio: 1; background: var(--card);
-}
-#stats-stage .track-ubu { outline: max(1px,.48cqw) solid var(--side); outline-offset: .35cqw; z-index: 1; }
-#stats-stage .track-ubu.involved { outline-width: max(2px,.8cqw); box-shadow: 0 0 0 .35cqw white, 0 0 3cqw var(--side); z-index: 2; }
-#stats-stage .track-ball { width: 3.5%; z-index: 3; background: #11131b; border: max(1px,.4cqw) solid white; }
-#stats-stage .track-post { width: 3.2%; background: var(--muted); }
 .film-names { justify-content: space-between; }
 .film-names > * { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 #stats-actor { font-size: 1.125rem; font-weight: 900; }
