@@ -277,6 +277,8 @@
       return { key: `replay-${i}`, label: 'Replay ubu', model, dna: u.dna, equippedSuper };
     }
 
+    // `exporting` makes an isolated session: its own bodies, effects, clock, audio and canvases, never the live
+    // rink's. Video exports and the results boards' moment player each run on one.
     function createReplaySession(replay, { file = null, speed = 1, paused = false, anonymous = false, exporting = false, clock = null, audio = null, field = null } = {}) {
       const fieldView = getFieldView();
       const physics = ububallMatch.physics(P, replay.rules);
@@ -355,6 +357,27 @@
         setActivePlayback(previousPlayback);
         setFieldView(previousView);
         setFieldEffects(previousEffects);
+      }
+    }
+
+    // One frame of an isolated session, on its own clock.
+    function advanceIsolated(session, dt, clock) {
+      session.clock = clock;
+      withPlaybackContext(session, () => {
+        updatePopups(dt, session.fx.popups);
+        updateEffects(dt, session.fx);
+        advanceReplay(dt, session);
+      });
+    }
+
+    function disposeIsolated(session) {
+      if (!session) return;
+      withPlaybackContext(session, stopFanfare);
+      session.fx?.sizzle?.stop?.();
+      if (session.fx) session.fx.sizzle = null;
+      releaseViewGpu?.(session);
+      for (const layer of [session.canvas, session.badgeCanvas, session.scorebug?.layer]) {
+        if (layer) layer.width = layer.height = 0;
       }
     }
 
@@ -637,6 +660,12 @@
         }
         if (!th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
           runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
+            // A stop inside a turn, or at its end once any goal there has been called and celebrated.
+            if (th.stopAt != null && th.starts[th.index] + th.tick >= th.stopAt &&
+              (th.called || !th.replay.turns[th.index].goal || th.tick < th.replay.turns[th.index].ticks)) {
+              th.paused = true;
+              return 'reset';
+            }
             if (th.loop && th.index === th.loop.last && th.tick < th.replay.turns[th.index].ticks &&
               th.starts[th.index] + th.tick >= th.loop.end) {
               seekReplay(th.loop.start, th, th.loop.first);
@@ -745,7 +774,8 @@
       view.slice(0, skaterCount).forEach((b, i) => {
         const entry = th?.entries?.[i], liveEntry = fieldView.entries?.[i];
         const sprite = pres?.impactArt?.(th || fieldView, th?.fx || getFieldEffects(), i)
-          || ((!th || !entry || (liveEntry?.dna === entry.dna && root.ubuEditions.spriteKey(liveEntry?.model) === root.ubuEditions.spriteKey(entry.model))) ? skaters?.[i]?.firstChild : null);
+          || ((!th || !entry || (liveEntry?.dna === entry.dna && root.ubuEditions.spriteKey(liveEntry?.model) === root.ubuEditions.spriteKey(entry.model))) ? skaters?.[i]?.firstChild : null)
+          || (entry ? pres?.entrySprite?.(entry) : null);
         const size = 2 * b.radius * scale;
         v.save();
         v.globalAlpha = b.carded ? .3 : b.superActive === 'ghost' ? .45 : 1;
@@ -880,14 +910,6 @@
       videoCancelled = false; exportingVideo = true; progress.value = 0; progress.hidden = false; status.textContent = 'Preparing…';
       let session = null, out = null, encoder = null, blob = null, stopAudio = null;
       let wipe = null, wipeOut = null, wipeCtx = null, prev2d = null, next2d = null;
-      const disposeExportSession = s => {
-        if (!s) return;
-        if (s.fx?.sizzle) { s.fx.sizzle.stop?.(); s.fx.sizzle = null; }
-        releaseViewGpu?.(s);
-        if (s.canvas) { s.canvas.width = 0; s.canvas.height = 0; }
-        if (s.badgeCanvas) { s.badgeCanvas.width = 0; s.badgeCanvas.height = 0; }
-        if (s.scorebug?.layer) { s.scorebug.layer.width = 0; s.scorebug.layer.height = 0; }
-      };
       // Cancel ends every wait below, including the sound render and encode, which cannot be aborted.
       let abort = null;
       const aborted = new Promise(resolve => { abort = resolve; });
@@ -1058,12 +1080,7 @@
             let frameSource;
             if (!wipe) {
               if (f) {
-                session.clock = exportClockMs;
-                updatePopups(dt, session.fx.popups);
-                withPlaybackContext(session, () => {
-                  updateEffects(dt, session.fx);
-                  advanceReplay(dt, session);
-                });
+                advanceIsolated(session, dt, exportClockMs);
               }
               if (session.pendingCut) {
                 const { cut, nextIndex } = session.pendingCut;
@@ -1094,23 +1111,13 @@
                 wipe.next.audio = exportAudio;
               }
               // Advance BOTH games live for this frame: outgoing on the right, incoming on the left.
-              wipe.prev.clock = exportClockMs;
-              updatePopups(dt, wipe.prev.fx.popups);
-              withPlaybackContext(wipe.prev, () => {
-                updateEffects(dt, wipe.prev.fx);
-                advanceReplay(dt, wipe.prev);
-              });
-              wipe.next.clock = exportClockMs;
-              updatePopups(dt, wipe.next.fx.popups);
-              withPlaybackContext(wipe.next, () => {
-                updateEffects(dt, wipe.next.fx);
-                advanceReplay(dt, wipe.next);
-              });
+              advanceIsolated(wipe.prev, dt, exportClockMs);
+              advanceIsolated(wipe.next, dt, exportClockMs);
               composeWipeFrame(wipeCtx, wipe.prev, wipe.next, p, directGpuVideo, prev2d, next2d);
               frameSource = wipeOut;
               if (wipe.t >= wipe.duration) {
                 wipe.next.audio = exportAudio;
-                disposeExportSession(wipe.prev);
+                disposeIsolated(wipe.prev);
                 session = wipe.next;
                 wipe = null;
               }
@@ -1163,9 +1170,9 @@
         if (wipeOut) { wipeOut.width = 0; wipeOut.height = 0; }
         if (prev2d?.canvas) { prev2d.canvas.width = 0; prev2d.canvas.height = 0; }
         if (next2d?.canvas) { next2d.canvas.width = 0; next2d.canvas.height = 0; }
-        if (wipe?.prev && wipe.prev !== session) disposeExportSession(wipe.prev);
-        if (wipe?.next && wipe.next !== session) disposeExportSession(wipe.next);
-        disposeExportSession(session);
+        if (wipe?.prev && wipe.prev !== session) disposeIsolated(wipe.prev);
+        if (wipe?.next && wipe.next !== session) disposeIsolated(wipe.next);
+        disposeIsolated(session);
         exportingVideo = false;
       }
       close.textContent = 'Close';
@@ -1180,6 +1187,111 @@
         link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 60000);
       }
       status.textContent = `${status.textContent.startsWith('This browser') ? status.textContent + ' ' : ''}Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB).`;
+    }
+
+    // The results boards' rink: the recorded match itself, resimulated and drawn by the game's presenter on its
+    // own canvas, silently. One player serves every moment of a replay. `onChange(playing)` reports each start
+    // and stop, and `onEnd` a moment that has played out.
+    const MOMENT_TAIL = 0.6;
+    function createMomentPlayer(replay, { onChange = null, onEnd = null } = {}) {
+      const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
+      canvas.className = 'moment-rink';
+      const session = createReplaySession(replay, { exporting: true, paused: true, clock: 0, audio: silentAudio });
+      const { frame, left, right, top, bottom, goals } = session.rink;
+      const side = Math.max(...goals.map(goal => goal.depth)) + 8, edge = 8;
+      const crop = { x: left - side, y: top - edge, w: right - left + 2 * side, h: bottom - top + 2 * edge };
+      let moment = null, playing = false, finished = false, raf = 0, last = 0, ready = false, disposed = false;
+
+      function paint() {
+        const k = canvas.width / crop.w;
+        g.clearRect(0, 0, canvas.width, canvas.height);
+        paintField(g, (frame.x - crop.x) * k, (frame.y - crop.y) * k, frame.w * k, frame.h * k, session);
+      }
+      function resize() {
+        const density = Math.min(2, window.devicePixelRatio || 1);
+        const width = Math.round((canvas.clientWidth || 640) * density), k = width / crop.w;
+        if (session.field && width === canvas.width) return;
+        canvas.width = width; canvas.height = Math.round(crop.h * k);
+        session.field = { width: Math.round(frame.w * k), height: Math.round(frame.h * k) };
+        if (!ready || !moment) return;
+        withPlaybackContext(session, () => draw());
+        paint();
+      }
+      function halt() {
+        window.cancelAnimationFrame(raf);
+        raf = last = 0;
+        if (!playing) return;
+        playing = false;
+        session.paused = true;
+        onChange?.(false);
+      }
+      function step(now) {
+        if (!canvas.isConnected || isExporting()) { halt(); return; }
+        const dt = last ? Math.min(1 / 15, Math.max(0, (now - last) / 1000)) : 0;
+        last = now;
+        advanceIsolated(session, dt, session.clock + dt * 1000);
+        paint();
+        // Play has stopped, but fireworks already up still burst and fall.
+        const { fireworks, particles } = session.fx;
+        if (!session.paused || fireworks.length || particles.some(p => p.celebration)) {
+          raf = window.requestAnimationFrame(step);
+          return;
+        }
+        finished = true;
+        halt();
+        onEnd?.();
+      }
+      function seek(at, turnIndex) {
+        session.stopAt = null;
+        session.holdUntil = 0;
+        seekReplay(at, session, turnIndex);
+        paint();
+      }
+      function play() {
+        if (!moment || playing || disposed) return;
+        playing = true;
+        onChange?.(true);
+        if (ready) start();
+      }
+      function start() {
+        if (finished) seek(moment.start, moment.first);
+        finished = false;
+        const end = session.starts[moment.turnIndex] + replay.turns[moment.turnIndex].ticks;
+        session.stopAt = moment.goal ? end : Math.min(end, moment.tick + Math.round(MOMENT_TAIL / P.DT));
+        session.paused = false;
+        raf = window.requestAnimationFrame(step);
+      }
+      // Waits at the moment itself; play() runs up to it from `start` in turn `first`.
+      function show(next) {
+        halt();
+        moment = next;
+        finished = true;
+        if (ready) seek(moment.tick, moment.turnIndex);
+      }
+      resize();
+      const observer = new window.ResizeObserver(resize);
+      observer.observe(canvas);
+      void Promise.resolve(ensureEntrySprites?.(session.entries)).catch(() => {}).then(() => {
+        if (disposed) return;
+        ready = true;
+        if (!moment) return;
+        if (playing) start();
+        else seek(moment.tick, moment.turnIndex);
+      });
+      return {
+        canvas,
+        aspect: crop.w / crop.h,
+        state: () => ({ playing, finished }),
+        show, play,
+        pause: halt,
+        toggle: () => playing ? halt() : play(),
+        dispose() {
+          halt();
+          disposed = true;
+          observer.disconnect();
+          disposeIsolated(session);
+        }
+      };
     }
 
     // A moment can be exported from the results board without leaving the match.
@@ -1550,6 +1662,7 @@
       cancelExport,
       replayEntry,
       createReplaySession,
+      createMomentPlayer,
       withPlaybackContext,
       updateReplayFouls,
       loadReplayTurn,

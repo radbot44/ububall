@@ -258,14 +258,14 @@
       return onl?.state?.game?.bodies ?? onlRep?.simBodies;
     });
     defineSessionMethod(state, 'shownSim', () => {
-      const rep = state.goalReplay || state.currentReplay();
+      const rep = state.activePlayback || state.goalReplay || state.theater;
       if (rep) return rep.sim;
       const onl = state.online || null;
       if (onl?.active) return state.activeOnlineSim();
       return state.postGoal?.sim ?? state.simBodies;
     });
     defineSessionMethod(state, 'shownSeat', () => {
-      const rep = state.goalReplay || state.currentReplay();
+      const rep = state.activePlayback || state.goalReplay || state.theater;
       if (rep) return rep.seat;
       const onl = state.online || null;
       if (onl?.active) return state.postGoal?.seat ?? 0;

@@ -1306,6 +1306,9 @@
     const bench = typeof window !== 'undefined' && (window.__ubuBench || /[?&]bench(?:=|&|$)/i.test(window.location?.search || ''))
       ? (window.__ubuBench ||= { flags: {}, rec: null }) : null;
     const s = deps.state || deps.session || null;
+    // The session, unless an isolated recording (a video export or a moment player) is being drawn: that shows
+    // nothing of the match on the rink.
+    const live = () => s?.activePlayback?.exporting ? null : s;
     const {
       P: baseP,
       ububallMatch,
@@ -1322,11 +1325,11 @@
       getTurn = () => s?.turn ?? 1,
       getElapsed = () => s?.elapsed ?? 0,
       getFouls = () => s?.fouls ?? ububallMatch.newFouls(),
-      getFoulInfo = () => s?.foulInfo ?? null,
-      getScoringPlayer = () => s?.scoringPlayer ?? null,
-      getGoalReplay = () => s?.goalReplay ?? null,
-      getOnline = () => s?.online ?? null,
-      getOnlineReplay = () => s?.onlineReplay ?? null,
+      getFoulInfo = () => live()?.foulInfo ?? null,
+      getScoringPlayer = () => live()?.scoringPlayer ?? null,
+      getGoalReplay = () => live()?.goalReplay ?? null,
+      getOnline = () => live()?.online ?? null,
+      getOnlineReplay = () => live()?.onlineReplay ?? null,
       isCardShot = () => Boolean(s?.cardShot),
       isDragging = () => s ? (s.drag !== null || Boolean(s.dragDirty) || Boolean(s.drawingDragFrame)) : false,
       isMoving = () => s ? (s.phase === 'play' || Boolean(s.postGoal) || Boolean(s.goalReplay) || Boolean((s.activePlayback || s.theater) && !(s.activePlayback || s.theater).paused)) : true,
@@ -2365,14 +2368,18 @@
       }
     }
 
-    let fanfareLoop = null;
+    // One loop per rink, so an isolated recording cannot cut off the match's fanfare.
+    const fanfareLoops = new Map();
+    const fanfareRink = () => live() ? null : getActivePlayback();
     function loopFanfare(voice) {
       stopFanfare();
-      if (voice && gameAudio()) fanfareLoop = gameAudio().playFanfare(voice, null, null, { loop: true });
+      const loop = voice && gameAudio()?.playFanfare(voice, null, null, { loop: true });
+      if (loop) fanfareLoops.set(fanfareRink(), loop);
     }
     function stopFanfare() {
-      fanfareLoop?.stop();
-      fanfareLoop = null;
+      const rink = fanfareRink();
+      fanfareLoops.get(rink)?.stop();
+      fanfareLoops.delete(rink);
     }
 
     function celebrate(team, ball, label = 'GOAL', scorer = null, assist = null) {
@@ -8621,6 +8628,7 @@
       drawPortraitRinkSurface: (g, length = 1000, viewTop = 0, viewSpan = null, colors = getThemeColors()) => drawPortraitRinkSurface(g, baseP, ububallMatch, colors, rinkLogo, length, viewTop, viewSpan),
       drawScene,
       ensureEntrySprites,
+      entrySprite: getOrBakeEntrySprite,
       impactArt,
       playFace, goalFaces, saveFaces,
       releaseViewGpu,

@@ -553,7 +553,7 @@
 
     const library = () => $('replays-dialog');
     const detail = () => $('library-detail');
-    const narrow = () => root.matchMedia('(max-width: 740px), (pointer: coarse) and (max-height: 540px)').matches;
+    const narrow = () => root.matchMedia('(max-width: 740px), (max-height: 540px)').matches;
     const element = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text ?? '' });
     let catalog = [], selected = null, request = 0, listing = 0, kind = 'all', mode = '', outcome = '';
     const ordered = (e, list) => e.seat ? [...list].reverse() : list;

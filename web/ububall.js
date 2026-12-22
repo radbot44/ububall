@@ -437,8 +437,8 @@
     ububallReplay,
     state,
     // In the tour your scripted teammates' plans show too (a pass you have to meet), though only yours take input.
-    getPhase: () => state.cast || previewBodies || state.demoHeld ? 'cast' : state.phase,
-    getView: () => previewBodies ? { ...state.fieldView, bodies: previewBodies } : state.fieldView,
+    getPhase: () => state.activePlayback?.exporting ? 'replay' : state.cast || previewBodies || state.demoHeld ? 'cast' : state.phase,
+    getView: () => previewBodies && !state.activePlayback?.exporting ? { ...state.fieldView, bodies: previewBodies } : state.fieldView,
     getPlans: () => state.phase === 'reveal' && state.reveal ? state.reveal.plans
       : state.touring ? (state.plans || []).map((p, i) => ['you', 'tour-team'].includes(state.control?.[i]) ? p : undefined)
       : visiblePlansOf(state),
