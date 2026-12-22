@@ -539,9 +539,12 @@ body[data-shot="home"][data-lobby="pulse"] .stadium-stage-area::before { opacity
 /* The lobby's look at Tournament: the bracket lies on the ice to see, not to use. */
 body[data-shot="home"][data-preview="tournament"]:not([data-tournament]) .tournament-bracket[data-preview] { display: block; pointer-events: none; }
 body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidden; }
-/* Phones keep the rink flat over the bars, which sit a line each, and the dock under them. */
+/* Phones and narrow windows: Quick play fills the menu's width and the other bars pair up under it, so the
+   whole menu fits beside or below the rink. Bars fill their cells; they light up on hover without growing. */
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  body[data-shot="home"] .lobby-menu { gap: .375rem; }
+  body[data-shot="home"] .lobby-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem .5rem; padding-inline: .5rem; }
+  body[data-shot="home"] .lobby-menu > :is(.lobby-row, .quick-play-status) { grid-column: 1 / -1; }
+  body[data-shot="home"] .lobby-menu > :is(.lobby-row, .lobby-bar) { width: 100%; }
   body[data-shot="home"] .lobby-bar { flex-direction: row; justify-content: flex-start; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .25rem 3.25rem .375rem 1.375rem; }
   body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar { padding-inline: .75rem 2.25rem; }
   body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar .lobby-emblem { right: .5rem; width: 1.5rem; height: 1.5rem; }
@@ -549,15 +552,31 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
   body[data-shot="home"] .lobby-bar .lobby-emblem { width: 2.25rem; height: 2.25rem; }
   body[data-shot="home"] .lobby-end small { display: none; }
   body[data-shot="home"] #replays-open small::first-letter { text-transform: uppercase; }
-  @container menu (width < 23.5rem) {
+  body[data-shot="home"] .lobby-menu > .lobby-bar { flex-direction: column; align-items: flex-start; justify-content: center; gap: .0625rem; padding-inline: 1rem 3rem; }
+  body[data-shot="home"] .lobby-menu > .lobby-bar :is(strong, small) { max-width: 100%; }
+  @container menu (width < 34rem) {
     .lobby-bar .menu-extra { display: none; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar { padding-inline: .75rem 2.375rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar strong { font-size: 1.125rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar small { font-size: .6875rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar .lobby-emblem { right: .5rem; width: 1.625rem; height: 1.625rem; }
+  }
+  @container menu (width < 21rem) {
+    body[data-shot="home"] .lobby-menu > .lobby-bar { padding-inline: .625rem 1.875rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar strong { font-size: 1rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar .lobby-emblem { right: .375rem; width: 1.375rem; height: 1.375rem; }
+  }
+  @container menu (width < 19rem) {
+    body[data-shot="home"] .lobby-menu > .lobby-bar { padding-inline: .5rem 1.5rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar strong { font-size: .9375rem; }
+    body[data-shot="home"] .lobby-menu > .lobby-bar .lobby-emblem { right: .25rem; width: 1.125rem; height: 1.125rem; }
   }
   @container menu (width < 20rem) {
-    body[data-shot="home"] .lobby-bar:not(.lobby-end) { gap: .4rem; padding-inline: .875rem 2.75rem; }
-    body[data-shot="home"] .lobby-bar:not(.lobby-end) small { font-size: .6875rem; }
-    body[data-shot="home"] .lobby-bar:not(.lobby-end) .lobby-emblem { width: 1.75rem; right: .625rem; }
+    body[data-shot="home"] .lobby-row > .lobby-bar:not(.lobby-end) { gap: .4rem; padding-inline: .875rem 2.75rem; }
+    body[data-shot="home"] .lobby-row > .lobby-bar:not(.lobby-end) small { font-size: .6875rem; }
+    body[data-shot="home"] .lobby-row > .lobby-bar:not(.lobby-end) .lobby-emblem { width: 1.75rem; right: .625rem; }
   }
-  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) { --end-size: 5.25rem; --grow: .5rem; }
+  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) { --end-size: 5.25rem; --grow: 0rem; }
   body[data-shot="home"] .lobby-bar :is(strong, small) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body[data-shot="home"] .lobby-bar strong { flex: none; font-size: 1.375rem; }
   /* Let the whole setup drop below the title if it cannot fit beside it. */
@@ -569,16 +588,16 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
     display: block; font-size: .75rem; white-space: normal; text-wrap: balance;
   }
 }
-@media (orientation: portrait), (orientation: landscape) and (width < 42rem) {
+@media (orientation: portrait), (orientation: landscape) and (width < 40rem) {
   body[data-shot="home"] .ball-page { display: flex; flex-direction: column; width: min(95rem, calc(100% - 1.5rem)); }
   body[data-shot="home"] .arena-layout { order: -1; width: min(55rem, 100%); margin: .25rem auto 0; }
   body[data-shot="home"] .play-home { width: min(55rem, 100%); margin: .75rem auto 1.5rem; }
 }
-@media (orientation: landscape) and (min-width: 42rem) and ((max-height: 600px) or (width < 56rem)) {
+@media (orientation: landscape) and (min-width: 40rem) and ((max-height: 600px) or (width < 56rem)) {
   body[data-shot="home"] .site-header { margin: .25rem auto .375rem; }
   body[data-shot="home"] .ball-page {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(17rem, min(22.5rem, 42%));
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, min(22.5rem, 46%));
     gap: .625rem .875rem;
     align-items: start;
     width: min(114rem, calc(100% - 1.5rem));
@@ -587,7 +606,6 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
   body[data-shot="home"] .arena-layout { order: 0; width: 100%; margin: 0; }
   body[data-shot="home"] .rink-stage { width: min(100%, calc((100dvh - 5.25rem) * 5 / 3)); margin: 0 auto; }
   body[data-shot="home"] .play-home { width: 100%; margin: 0; gap: .4375rem; }
-  body[data-shot="home"] .lobby-menu { gap: .375rem; }
   body[data-shot="home"] .lobby-bar { min-height: 3rem; }
   body[data-shot="home"] .lobby-bar strong { font-size: 1.25rem; }
   body[data-shot="home"] .home-team { padding: .625rem; border-radius: 1rem; }
@@ -605,13 +623,17 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
   body[data-shot="lobby"] .arena-layout { order: -1; width: min(55rem, 100%); margin: .25rem auto 0; }
   body[data-shot="lobby"] .play-home { width: min(55rem, 100%); margin: .75rem auto 1.5rem; }
 }
-@media (orientation: landscape) and (max-height: 600px) and (width < 42rem) {
+@media (orientation: landscape) and (max-height: 600px) and (width < 40rem) {
   body[data-shot="home"] .site-header { margin: .25rem auto; }
   body[data-shot="home"] .rink-stage { width: min(100%, calc(48dvh * 5 / 3)); margin: 0 auto; }
 }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
   body[data-shot="lobby"] .site-header { margin: .25rem auto; }
   body[data-shot="lobby"] .rink-stage { width: min(100%, calc(48dvh * 5 / 3)); margin: 0 auto; }
+}
+@media (orientation: portrait) and (max-height: 600px) {
+  body[data-shot="home"] .lobby-menu { row-gap: .25rem; }
+  body[data-shot="home"] .lobby-bar { min-height: 2.75rem; padding-block: .125rem .25rem; }
 }
 /* The Discord Activity opens on the lobby shot with the friends queue beside the rink (below on phones). */
 .discord-activity :is(.nav-more, .site-header-actions),
