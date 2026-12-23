@@ -314,10 +314,24 @@ export class MintRegistry extends DurableObject {
   }
 }
 
+// A room's link opens the game itself, with a preview that says what it is. The page then becomes /?match=<id>.
+async function invitePage(request, env, url) {
+  const page = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+  const set = (key, content) => [`meta[property="og:${key}"]`, { element: e => { e.setAttribute('content', content); } }];
+  return [
+    set('title', "You're invited to a match | Ububall"),
+    set('description', 'Join the room and bring your ubus. Free turn-based 3v3 hockey.'),
+    set('url', url.origin + '/invite?match=' + encodeURIComponent(url.searchParams.get('match') || '')),
+    set('image', url.origin + '/assets/ububall-invite.png'),
+    set('image:alt', "You're invited to a match: ubus chase the puck in front of the gold goal.")
+  ].reduce((rewriter, [selector, handler]) => rewriter.on(selector, handler), new HTMLRewriter()).transform(page);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
     if (path === '/redeem' || path.startsWith('/redeem/')) return redemptionPage(request, env, url);
+    if (path === '/invite') return invitePage(request, env, url);
     // Ubu Mint and Collection are screens of the single-page app at /.
     if (path === '/mint.html') return Response.redirect(new URL('/mint' + url.search, url), 301);
     if (path === '/mint' || path === '/collection') return env.ASSETS.fetch(new Request(new URL('/', url), request));

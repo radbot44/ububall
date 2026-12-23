@@ -130,7 +130,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     pane('layers'); pane('inspector');
     change(() => { design.layers.push(l); index = design.layers.length-1; });
   }
-  const names = { title:'Pack name', text:'Text', logo:'UbuBall logo', image:'Image' };
+  const names = { title:'Pack name', text:'Text', logo:'Ububall logo', image:'Image' };
   function field(host,obj,key,name,kind,lo,hi) {
     const row = document.createElement('div'), label = document.createElement('span');
     label.textContent = name; row.className = 'line';

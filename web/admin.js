@@ -439,12 +439,12 @@
     const img=()=>Object.assign(new Image(),{src:image || '/assets/ububall-social.png',alt:name});
     const link=node('div',''), embed=node('div',''), print=node('div',''), grid=node('div','');
     grid.className='mockups';
-    link.append(node('small','Before sign-in'),Object.assign(new Image(),{src:'/assets/ububall-logo.svg',alt:'UbuBall',className:'preview-brand'}),node('h3',preview?name:'Redeem a pack'));
+    link.append(node('small','Before sign-in'),Object.assign(new Image(),{src:'/assets/ububall-logo.svg',alt:'Ububall',className:'preview-brand'}),node('h3',preview?name:'Redeem a pack'));
     if (preview && image) link.append(img());
     if (preview) link.append(node('p',amount));
     link.append(node('p','Sign in to claim it.'),Object.assign(node('strong','Sign in with Discord'),{className:'button primary'}));
-    embed.append(node('small','Link preview'),node('h3',(social==='pack'?name:social==='mystery'?'Mystery pack':'Redeem a pack')+' · UbuBall'),
-      node('p',social==='pack'?'Open this Special Edition pack with '+amount+'.':social==='mystery'?'A surprise is waiting on UbuBall.':'Sign in to check your UbuBall pack.'),
+    embed.append(node('small','Link preview'),node('h3',(social==='pack'?name:social==='mystery'?'Mystery pack':'Redeem a pack')+' · Ububall'),
+      node('p',social==='pack'?'Open this Special Edition pack with '+amount+'.':social==='mystery'?'A surprise is waiting on ububall.':'Sign in to check your ububall pack.'),
       social==='pack'?img():Object.assign(new Image(),{src:'/assets/ububall-social.png'}));
     print.append(node('small','Printed card'),await sharing.preview(name,image));
     grid.append(link,embed,print);

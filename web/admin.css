@@ -205,7 +205,7 @@
 #studio #packs .stage:has(#samples:not([hidden])) #viewport { width:min(100%,max(14rem,calc(100dvh - 29rem))); }
 #studio #samples button { display:block; font-size:.72rem; width:19%; padding:.3rem; overflow-wrap:anywhere; }
 #samples button svg { max-width:4rem; }
-.mockups>div:first-child { background:radial-gradient(ellipse at 50% 0,#322d56,#101116 74%); text-align:center; }
+.mockups>div:first-child { background:var(--slab); box-shadow:var(--panel-shadow); border-radius:1.5rem; text-align:center; }
 .mockups>div:first-child .preview-brand { width:7rem; margin:1.2rem auto; }
 .mockups .button { font-size:.8rem; pointer-events:none; }
 #studio .side button[data-pane] { white-space:nowrap; }

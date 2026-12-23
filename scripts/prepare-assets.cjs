@@ -23,7 +23,7 @@ const sharedFiles = [
 const optionalAssets = ['ububall-net-standard.bin', 'ububall-net-pulse.bin', 'ububall-net.bin', 'ububall-net-custom.bin']
   .filter(name => existsSync(join(root, 'web', 'assets', name)));
 const assetFiles = [
-  'ububall-social.png', 'UburoomSans-OFL.txt',
+  'ububall-social.png', 'ububall-invite.png', 'UburoomSans-OFL.txt',
   'uburoom-wordmark-brand.svg', 'uburoom-oomark-brand.svg', 'oomark-pattern.svg', 'ububall-logo.svg', 'ububall-logo-com.svg', 'halftone.svg', 'halftone-slate.svg', 'halftone-slate-14.svg', 'halftone-slate-6.svg', 'halftone-slate-3.svg', 'halftone-page.svg', 'UburoomSans-Variable.woff2', 'DMSans-Variable.woff2', 'DMSans-Variable-Italic.woff2', 'DMSans-OFL.txt',
   '00_stalwart.png', '01_knockout.png', '02_sticky.png', '03_cannonball.png',
   '04_magnet.png', '05_colossus.png', '06_shockwave.png', '07_ghost.png',

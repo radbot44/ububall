@@ -21,11 +21,11 @@ export async function redemptionPage(request, env, url) {
   const count = pack ? pack.count + (pack.count === 1 ? ' collectible' : ' collectibles') : '';
   const title = social ? escape(pack.name) : mystery ? 'Mystery pack' : 'Redeem a pack';
   const description = social ? 'Open this Special Edition pack with ' + count + '.' :
-    mystery ? 'A surprise is waiting on UbuBall.' : 'Sign in to check your UbuBall pack.';
+    mystery ? 'A surprise is waiting on ububall.' : 'Sign in to check your ububall pack.';
   const image = social && poster || '/assets/ububall-social.png';
   return new Response(request.method === 'HEAD' ? null : `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · UbuBall</title><meta property="og:title" content="${title} · UbuBall">
+<title>${title} · Ububall</title><meta property="og:title" content="${title} · Ububall">
 <meta property="og:type" content="website"><meta property="og:description" content="${description}">
 <meta property="og:image" content="${escape(url.origin + image)}"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/site.css"><script defer src="/redeem.js"></script>
@@ -36,7 +36,7 @@ main{width:min(92vw,28rem);margin:1rem 0;padding:2rem 1.5rem 2.25rem;border-radi
 .cover{max-width:100%;max-height:42dvh;filter:drop-shadow(.3rem .45rem 0 #0b0c10)}
 p{color:#c5c4d4;margin:.85rem auto 1.35rem}form input{display:block;width:100%;margin-bottom:1rem}
 </style></head><body><main>
-<img class="brand" src="/assets/ububall-logo.svg" alt="UbuBall">
+<img class="brand" src="/assets/ububall-logo.svg" alt="Ububall">
 <h1>${pack?.preview ? escape(pack.name) : 'Redeem a pack'}</h1>
 ${pack?.preview && poster ? '<img class="cover" src="' + poster + '" alt="Sealed pack">' : ''}
 ${pack?.preview ? '<strong>' + count + '</strong>' : ''}

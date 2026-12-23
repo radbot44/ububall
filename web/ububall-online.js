@@ -193,7 +193,7 @@ function ububallOnline(hooks) {
       return;
     }
     $('lobby-invite').hidden = next.paired;
-    $('online-invite').value = publicOrigin() + '/?match=' + id;
+    $('online-invite').value = publicOrigin() + '/invite?match=' + id;
     if (!next.room && before?.phase === 'lobby' && next.phase === 'lobby' &&
         next.ready.some((ready, i) => ready && !before.ready[i])) ububallArcade.cue('ready');
     const other = 1 - next.seat, them = next.names[other] || (next.occupied[other] ? 'Your opponent' : 'Opponent'), ready = next.ready[next.seat];
@@ -1021,7 +1021,7 @@ function ububallOnline(hooks) {
     async rules(mode, gameNumber) { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/rules', { mode, gameNumber })); },
     // A room's own requests: team, rules, side, remove and start.
     async roomCall(action, data) { if (outdated) throw new Error('Game updated.'); receive(await api('/api/ububall/' + encodeURIComponent(id) + '/' + action, { ...data })); },
-    inviteLink: () => publicOrigin() + '/?match=' + id,
+    inviteLink: () => publicOrigin() + '/invite?match=' + id,
     invite: () => activity.invite(),
     now: () => Date.now() + offset,
     async skipReplay() {

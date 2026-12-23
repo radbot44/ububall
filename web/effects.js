@@ -1945,13 +1945,13 @@
     {
       id: 'goals',
       title: '8. Goals & Celebrations',
-      summary: 'Goal light sweeps, peony & ring fireworks with crackle, all Goal Call banners, burning nets, 2-bar DNA goal anthems (band, drums, stage, and 1/32 signature drops), and slow-mo replay.',
+      summary: 'Halftone goal sweeps, peony & ring fireworks with crackle, all Goal Call banners, burning nets, 2-bar DNA goal anthems (band, drums, stage, and 1/32 signature drops), and slow-mo replay.',
       items: [
         {
           id: 'goal-celebration',
-          title: 'Goal Light Sweep, Scorer Spotlight, Fireworks & Fanfare',
+          title: 'Goal Halftone Sweep, Scorer Spotlight, Fireworks & Fanfare',
           when: 'Ball crosses a goal line (`celebrate`, `drawGoalSweep`, `drawGoalCall`, `playFanfare`, `playFirework`).',
-          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, sweeping light band with subtle arena dim & radial scorer spotlight, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & portrait call. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
+          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim & radial scorer spotlight, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s portrait over its edge. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
           soundLabel: 'Play goal fanfare',
           variants: GOAL_CALL_VARIANTS,
           duration: 4.5,

@@ -5,7 +5,7 @@
 
   const SEEK_EFFECTS = 1.2; // A saved shot can follow half a second of recoil.
   const VIDEO = Object.freeze({
-    width: 1920, height: 1080, fps: 60, bitrate: 4.5e6, keySeconds: 2, hold: 1, bug: 78,
+    width: 1920, height: 1080, fps: 60, bitrate: 4.5e6, keySeconds: 2, hold: 1, end: 2.6, endWipe: .55, bug: 78,
     field: { x: 0, y: 78 - 42 * 1.92, width: 1920, height: 1152 }
   });
   const VIDEO_PROFILES = Object.freeze([
@@ -852,6 +852,50 @@
       v.drawImage(scorebug.layer, 0, 0);
     }
 
+    // The way back to the game, on a panel of its own: `x`, `y`, `w` and `h` in the replay card's units.
+    function drawInvitation(g, x, y, w, h) {
+      const mould = root.ububallMould, k = h / 278;
+      mould.slab(g, [[x, y + 10 * k], [x + w, y], [x + w, y + h], [x, y + h]], { color: '#ff9954', u: 1.7 * k, r: 28 * k, depth: 20 * k });
+      const plate = w * .54, inner = x + 26 * k;
+      mould.slab(g, [[inner, y + 36 * k], [inner + plate, y + 31 * k], [inner + plate - 16 * k, y + 250 * k], [inner, y + 250 * k]], { color: '#222630', u: 1.2 * k, r: 22 * k, depth: 14 * k });
+      const logo = videoLogoImage, wide = plate * .83, tall = logo?.naturalWidth ? wide * logo.naturalHeight / logo.naturalWidth : 0;
+      if (tall) g.drawImage(logo, inner + plate / 2 - 8 * k - wide / 2, y + 143 * k - tall / 2, wide, tall);
+      const cx = (inner + plate + x + w) / 2, room = x + w - inner - plate - 24 * k;
+      mould.lettering(g, CARD.cta[0], cx - 4 * k, y + 72 * k, 68 * k, { width: room, tilt: -3 });
+      mould.lettering(g, CARD.cta[1], cx + 4 * k, y + 136 * k, 68 * k, { width: room, tilt: -3 });
+      g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#2b1608'; g.font = `800 ${25 * k}px 'Uburoom Sans', sans-serif`;
+      g.fillText(CARD.tagline, cx - 2 * k, y + 196 * k, room);
+    }
+
+    // The video's last seconds: the score, then where to play.
+    function paintEndCard(session, width, height) {
+      const card = Object.assign(document.createElement('canvas'), { width, height }), g = card.getContext('2d'), mould = root.ububallMould;
+      const { home, away, background } = getThemeColors(), { final, turns } = session.replay;
+      g.scale(width / 1920, width / 1920);
+      mould.backdrop(g, 1920, 1080, 2, background);
+      const over = final?.winner != null && session.index === turns.length - 1;
+      mould.lettering(g, over ? 'Final score' : `Turn ${session.turn}`, 960, 128, 92, { tilt: -3 });
+      mould.slab(g, mould.box(230, 222, 1460, 236), { color: '#222630', u: 2.2, r: 46, depth: 32 });
+      mould.scoreboard(g, { x: 254, y: 244, w: 1412, h: 176, u: 2.2, names: session.names.map(name => name.slice(0, 16)), scores: session.scores, colors: [home, away] });
+      drawInvitation(g, 230, 540, 1460, 430);
+      return card;
+    }
+    // The card arrives behind a slanted front of dots that swell until they close up.
+    function composeEndFrame(g, last, card, p) {
+      const { width, height } = card, k = width / 1920;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      if (p >= 1) { g.drawImage(card, 0, 0); return; }
+      g.drawImage(last, 0, 0);
+      const step = 34 * k, reach = 620 * k, front = p * (width + reach + height * .3), hole = new Path2D();
+      for (let row = 0, y = 0; y <= height + step; row++, y += step) {
+        for (let x = row % 2 ? step : 0; x <= width + step; x += 2 * step) {
+          const r = step * 1.05 * Math.min(1, (front - x - y * .3) / reach);
+          if (r > 0) { hole.moveTo(x + r, y); hole.arc(x, y, r, 0, Math.PI * 2); }
+        }
+      }
+      g.save(); g.clip(hole); g.drawImage(card, 0, 0); g.restore();
+    }
+
     // `until` wraps each wait so a cancelled export stops waiting; `onProgress` gets 0..1.
     async function encodeAudio(buffer, length, { until = p => p, onProgress = null } = {}) {
       if (!buffer || !AudioEncoder) return null;
@@ -908,6 +952,7 @@
       const dialog = $('export-dialog'), status = $('export-status'), progress = $('export-progress'), close = $('export-close');
       videoCancelled = false; exportingVideo = true; progress.value = 0; progress.hidden = false; status.textContent = 'Preparing…';
       let session = null, out = null, encoder = null, blob = null, stopAudio = null;
+      let endCard = null, lastFrame = null, endOut = null;
       let wipe = null, wipeOut = null, wipeCtx = null, prev2d = null, next2d = null;
       // Cancel ends every wait below, including the sound render and encode, which cannot be aborted.
       let abort = null;
@@ -953,9 +998,9 @@
           if (ensureEntrySprites) await until(ensureEntrySprites(session.entries));
           const cutList = session.replay.highlights?.cuts || [];
           if (cutList.length) session.highlightCuts = new Map(cutList.map(c => [c.at, c]));
-          const holdFrames = Math.ceil(VIDEO.hold * vid.fps), rate = 48000;
+          const holdFrames = Math.ceil(VIDEO.hold * vid.fps), endFrames = Math.ceil(VIDEO.end * vid.fps), rate = 48000;
           const wipeFrames = cutList.length * (Math.ceil(0.72 * vid.fps) + 1);
-          const frameBudget = 1 + holdFrames + wipeFrames + session.replay.turns.reduce((frames, t) => frames +
+          const frameBudget = 1 + holdFrames + endFrames + wipeFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
             (t.goal ? Math.ceil(2.5 * vid.fps) + 1 : 0) +
@@ -1071,13 +1116,23 @@
           };
           const perfNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : 0);
           let lastYield = perfNow(), lastYieldFrame = 0;
-          let frames = 0, endFrame = Infinity;
+          let frames = 0, endFrame = Infinity, cardFrom = Infinity;
           const dt = 1 / vid.fps;
           for (; frames < endFrame && !videoCancelled && !failure; frames++) {
             const f = frames;
             exportClockMs = f * 1000 / vid.fps;
             let frameSource;
-            if (!wipe) {
+            if (f >= cardFrom) {
+              if (!endCard) {
+                endCard = paintEndCard(session, vid.width, vid.height);
+                lastFrame = Object.assign(document.createElement('canvas'), { width: vid.width, height: vid.height });
+                withPlaybackContext(session, () => draw()); // the GPU canvas only holds what was just drawn
+                lastFrame.getContext('2d').drawImage(directGpuVideo ? session.canvas : out, 0, 0);
+                endOut = Object.assign(document.createElement('canvas'), { width: vid.width, height: vid.height });
+              }
+              composeEndFrame(endOut.getContext('2d'), lastFrame, endCard, (f - cardFrom + 1) / (VIDEO.endWipe * vid.fps));
+              frameSource = endOut;
+            } else if (!wipe) {
               if (f) {
                 advanceIsolated(session, dt, exportClockMs);
               }
@@ -1120,11 +1175,11 @@
                 session = wipe.next;
                 wipe = null;
               }
-            } else {
+            } else if (!frameSource) {
               if (!directGpuVideo) composeFrame(v, session);
               frameSource = directGpuVideo ? session.canvas : out;
             }
-            if (!wipe && session.paused && endFrame === Infinity) endFrame = f + holdFrames;
+            if (!wipe && session.paused && endFrame === Infinity) { cardFrom = f + holdFrames; endFrame = cardFrom + endFrames; }
             const frame = new VideoFrame(frameSource, { timestamp: Math.round(f * 1e6 / vid.fps), duration: Math.round(1e6 / vid.fps) });
             encoder.encode(frame, { keyFrame: f % (VIDEO.keySeconds * vid.fps) === 0 }); frame.close();
             pump();
@@ -1167,6 +1222,7 @@
         if (encoder && encoder.state !== 'closed') encoder.close();
         if (out) { out.width = 0; out.height = 0; }
         if (wipeOut) { wipeOut.width = 0; wipeOut.height = 0; }
+        for (const canvas of [endCard, lastFrame, endOut]) if (canvas) canvas.width = canvas.height = 0;
         if (prev2d?.canvas) { prev2d.canvas.width = 0; prev2d.canvas.height = 0; }
         if (next2d?.canvas) { next2d.canvas.width = 0; next2d.canvas.height = 0; }
         if (wipe?.prev && wipe.prev !== session) disposeIsolated(wipe.prev);
@@ -1408,16 +1464,7 @@
         g.font = turnFont(lines.length === 1 ? 34 : i || progress.length > 1 ? 20 : 28);
         g.fillText(line, cx, lines.length === 1 ? 74 : 59 + i * 29, middle - 24);
       });
-      // The way back to the game, on a panel of its own.
-      const top = fieldBottom + 22;
-      mould.slab(g, [[40, top + 10], [CARD.width - 40, top], [CARD.width - 40, 938], [40, 938]], { color: '#ff9954', u: 1.7, r: 28, depth: 20 });
-      mould.slab(g, [[66, top + 36], [608, top + 31], [592, 910], [66, 910]], { color: '#222630', u: 1.2, r: 22, depth: 14 });
-      const logo = videoLogoImage, logoWidth = 450, logoHeight = logo?.naturalWidth ? logoWidth * logo.naturalHeight / logo.naturalWidth : 0;
-      if (logoHeight) g.drawImage(logo, 332 - logoWidth / 2, (top + 36 + 910) / 2 - logoHeight / 2, logoWidth, logoHeight);
-      mould.lettering(g, CARD.cta[0], 814, top + 72, 68, { width: 360, tilt: -3 });
-      mould.lettering(g, CARD.cta[1], 822, top + 136, 68, { width: 360, tilt: -3 });
-      g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#2b1608'; g.font = turnFont(25);
-      g.fillText(CARD.tagline, 816, top + 196, 380);
+      drawInvitation(g, 40, fieldBottom + 22, CARD.width - 80, 916 - fieldBottom);
       const name = `${replayFileName(th.replay.recorded, hidden ? null : th.replay.title)}-turn-${cardTurn}.png`;
       cardImage = new Promise((resolve, reject) => out.toBlob(blob => {
         if (blob) resolve(new File([blob], name, { type: 'image/png' }));

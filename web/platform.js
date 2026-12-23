@@ -1,6 +1,8 @@
 'use strict';
 // Native platform adapter (Capacitor Android/iOS). No-ops cleanly on standard Web and Discord Activities.
 (() => {
+  // A room link has its own address for its preview (server/worker.mjs). From here on it is the Play screen's.
+  if (window.location?.pathname === '/invite') history.replaceState(null, '', '/' + window.location.search + window.location.hash);
   const DEFAULT_API_ORIGIN = 'https://ububall.tch.one';
   const TOKEN_KEY = 'ububall:mobile-token';
   const SITE_KEY = 'ububall:site-origin';
@@ -163,6 +165,7 @@
     if (typeof targetPath !== 'string' || !targetPath.startsWith('/')) return;
     try {
       const parsed = new URL(targetPath, window.location.origin);
+      if (parsed.pathname === '/invite') parsed.pathname = '/';
       if (parsed.pathname === '/mint' || parsed.pathname === '/collection') {
         void window.navigateUbuScreen?.(parsed.pathname + parsed.search + parsed.hash);
         return;

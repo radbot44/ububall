@@ -235,7 +235,7 @@ globalThis.ububallMould = (() => {
         c.fillText(text, tx, y + h / 2 + Math.min(size, size * width / wide) * .35);
       };
       write(String(scores[team]), h * .62, at + cell / 2, 'center', cell * .8, '#fff');
-      write(names[team].toUpperCase(), h * .34, team ? left + cell + (side - cell) / 2 : left + (side - cell) / 2, 'center', side - cell - h * .4, bright);
+      write(names[team].toUpperCase(), h * .34, team ? left + cell + (side - cell) / 2 : left + (side - cell) / 2, 'center', side - cell - h * .64, bright);
     }
   }
 

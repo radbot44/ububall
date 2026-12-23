@@ -3149,10 +3149,27 @@
       });
     }
 
+    // The flash after a goal: a slanted wave of newsprint dots. They sit still on a grid across the ice and swell as the
+    // front passes, white at its crest and the scorers' colour behind it. Neighbours never touch.
+    const SWEEP = { pitch: 24, dot: 7.8, rise: 80, tail: 330, slant: .3 };
+    function goalSweepDots(k, sweep, dot) {
+      const { pitch, rise, tail, slant } = SWEEP, half = pitch / 2, lean = (k.bottom - k.top) * slant / 2;
+      const front = sweep.p * (k.right - k.left + tail + 2 * lean) - lean;
+      for (let row = 0, y = k.top + half / 2; y < k.bottom; row++, y += half) {
+        const shift = (y - k.cy) * slant, odd = row % 2 ? half : 0;
+        const first = Math.max(0, Math.floor((front - rise - tail - shift - odd) / pitch));
+        for (let along = first * pitch + odd; along < k.right - k.left; along += pitch) {
+          const behind = front - along - shift;
+          if (behind <= 0) break;
+          const swell = behind < rise ? behind / rise : 1 - (behind - rise) / tail;
+          if (swell > .06) dot(sweep.team ? k.left + along : k.right - along, y, SWEEP.dot * swell ** .8, behind > rise * .45 && behind < rise * 1.5);
+        }
+      }
+    }
     function drawGoalSweep(sweep, color) {
       const view = getView(), ctx = view.ctx;
       const k = shownRink(), rw = k.right - k.left, rh = k.bottom - k.top;
-      const p = sweep.p, x = sweep.team ? k.left + p * rw : k.right - p * rw;
+      const p = sweep.p;
       const dim = 0.14 * Math.sin(Math.PI * p);
       const scorer = getScoringPlayer();
       inRink(() => {
@@ -3160,12 +3177,11 @@
           ctx.fillStyle = `rgba(8, 10, 14, ${dim.toFixed(3)})`;
           ctx.fillRect(k.left, k.top, rw, rh);
         }
-        const wash = 0.12 * Math.sin(Math.PI * p);
-        if (wash > 0.001) { ctx.fillStyle = hexToRgba(color, wash); ctx.fillRect(k.left, k.top, rw, rh); }
-        const band = ctx.createLinearGradient(x - 220, 0, x + 220, 0);
-        band.addColorStop(0, hexToRgba(color, 0)); band.addColorStop(.4, hexToRgba(color, .32));
-        band.addColorStop(.5, 'rgba(255,255,255,.5)'); band.addColorStop(.6, hexToRgba(color, .32)); band.addColorStop(1, hexToRgba(color, 0));
-        ctx.globalAlpha = 1 - p * .6; ctx.fillStyle = band; ctx.fillRect(k.left, k.top, rw, rh);
+        const paths = [new Path2D(), new Path2D()];
+        goalSweepDots(k, sweep, (x, y, r, crest) => { paths[+crest].moveTo(x + r, y); paths[+crest].arc(x, y, r, 0, Math.PI * 2); });
+        ctx.globalAlpha = .9; ctx.fillStyle = color; ctx.fill(paths[0]);
+        ctx.fillStyle = '#ffffff'; ctx.fill(paths[1]);
+        ctx.globalAlpha = 1;
         if (scorer && scorer.x != null && scorer.y != null) {
           const spotR = (scorer.radius || 25) * 3.8;
           const spot = ctx.createRadialGradient(scorer.x, scorer.y, (scorer.radius || 25) * 0.4, scorer.x, scorer.y, spotR);
@@ -3232,22 +3248,26 @@
       const assistName = call.assist >= 0 ? named(call.assist, call.assistName) : '';
       return { label, name: named(call.scorer, call.name), assist: assistName ? `Assist · ${assistName}` : '' };
     }
-    function paintGoalCall(target, { label, name, assist }, color, face, blur) {
-      const top = face ? 40 : 0;
-      const write = (str, y, size) => {
-        target.font = `900 ${size}px system-ui, sans-serif`; target.lineWidth = size / 14; target.strokeStyle = color;
-        target.strokeText(str, 0, y); target.fillStyle = '#ffffff'; target.fillText(str, 0, y);
-      };
-      target.shadowColor = color; target.shadowBlur = blur;
+    // The call sits on a moulded plate in the scorers' colour (ububall-mould.js), with the scorer's face over its edge.
+    const CALL = { size: 90, limit: 680, tilt: -4 };
+    function goalCallWidth(target, label) {
+      target.font = `italic 800 ${CALL.size}px "Uburoom Sans", sans-serif`; target.letterSpacing = '0px';
+      return Math.min(CALL.limit, Math.max(220, target.measureText(label).width * 1.02 + CALL.size * .19)) + 74;
+    }
+    function paintGoalCall(target, { label, name, assist }, color, face) {
+      const mould = root.ububallMould, y = face ? 48 : 0, w = goalCallWidth(target, label), h = 124;
+      target.save(); target.translate(0, y); target.rotate(CALL.tilt * Math.PI / 180);
+      mould.slab(target, mould.box(-w / 2, -h / 2, w, h, 12), { color, u: 1.7, r: 30, depth: 22 });
+      target.restore();
       if (face) {
-        target.beginPath(); target.arc(0, -82, 74, 0, Math.PI * 2); target.fillStyle = color; target.fill();
-        target.shadowBlur = 0; target.drawImage(face, -66, -148, 132, 132);
-        target.shadowBlur = blur;
+        // A thick token like the ubus in the share images, pushed the same way as the lettering.
+        const disc = (x, cy, r, fill) => { target.beginPath(); target.arc(x, cy, r, 0, Math.PI * 2); target.fillStyle = fill; target.fill(); };
+        for (let i = 12; i >= 0; i--) disc(6 * i / 12, -88 + 11 * i / 12, 78, mould.INK);
+        disc(0, -88, 72, color); target.drawImage(face, -65, -153, 130, 130);
       }
-      target.textAlign = 'center'; target.textBaseline = 'middle';
-      write(label, top, 88);
-      if (name) write(name, top + 66, 34);
-      if (assist) write(assist, top + (name ? 110 : 66), 28);
+      mould.lettering(target, label, 0, y + 4, CALL.size, { width: CALL.limit, tilt: CALL.tilt, deep: 1.2 });
+      if (name) mould.lettering(target, name, 6, y + 112, 44, { width: 560, tilt: -2 });
+      if (assist) mould.lettering(target, assist, 6, y + (name ? 158 : 112), 30, { width: 560, tilt: -2 });
     }
     function goalCallBadge(call, color, face, pxScale) {
       const fx = getEffects(), text = goalCallText(call);
@@ -3256,19 +3276,12 @@
       if (cached || !doc?.createElement) return { cache: cached, text };
       const sc = doc.createElement('canvas'), sctx = sc?.getContext?.('2d');
       if (!sctx || typeof sctx.fillText !== 'function') return { cache: null, text };
-      const width = (str, size, fallback) => {
-        if (!str) return 0;
-        sctx.font = `900 ${size}px system-ui, sans-serif`;
-        return typeof sctx.measureText === 'function' ? (sctx.measureText(str)?.width || fallback) : fallback;
-      };
-      const top = face ? 40 : 0;
-      const halfW = Math.ceil(Math.max(150, width(text.label, 88, 560) / 2, width(text.name, 34, 360) / 2, width(text.assist, 28, 300) / 2) + 76);
-      const lastLine = text.assist ? top + (text.name ? 110 : 66) + 22 : text.name ? top + 92 : top + 58;
-      const topExt = face ? 232 : 124, logicalW = halfW * 2, logicalH = topExt + lastLine + 76;
+      const top = face ? 48 : 0, halfW = Math.ceil(goalCallWidth(sctx, text.label) / 2 + 40);
+      const topExt = face ? 180 : 130, logicalW = halfW * 2, logicalH = topExt + top + (text.name && text.assist ? 210 : text.name || text.assist ? 165 : 130);
       sc.width = Math.max(1, Math.ceil(logicalW * pxScale));
       sc.height = Math.max(1, Math.ceil(logicalH * pxScale));
       sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, topExt * pxScale);
-      paintGoalCall(sctx, text, color, face, 30 * pxScale);
+      paintGoalCall(sctx, text, color, face);
       const cache = fx.goalCallCache = { key, face, canvas: sc, halfW, topExt, logicalW, logicalH, rev: ++rinkCacheGen };
       return { cache, text };
     }
@@ -3284,7 +3297,7 @@
       badgeCtx.save(); badgeCtx.translate(f.x + f.w / 2, f.y + f.h / 2); if (view.portrait) badgeCtx.rotate(Math.PI / 2); badgeCtx.scale(scale * f.w / 1000, scale * f.w / 1000);
       badgeCtx.globalAlpha = Math.max(0, Math.min(1, (GOAL_CALL_SECONDS - call.t) / .5));
       if (cache) badgeCtx.drawImage(cache.canvas, -cache.halfW, -cache.topExt, cache.logicalW, cache.logicalH);
-      else paintGoalCall(badgeCtx, text, color, face, 30 * pxW / 1000);
+      else paintGoalCall(badgeCtx, text, color, face);
       badgeCtx.restore();
     }
 
@@ -7178,13 +7191,6 @@
         if (predictedGoalBloom) {
           gpu.fillRoundRect(predictedGoalBloom.cx, predictedGoalBloom.cy, predictedGoalBloom.depth, predictedGoalBloom.h, 0, predictedGoalBloom.col, predictedGoalBloom.alpha, predictedGoalBloom.netW);
         }
-        if (fx.goalSweep) {
-          const sweep = fx.goalSweep, sColor = sweep.team ? away : home;
-          const k = shownRink(), p = sweep.p, sx = sweep.team ? k.left + p * (k.right - k.left) : k.right - p * (k.right - k.left);
-          gpu.setClip(1);
-          gpu.fillRect(sx - 28, k.top, 56, k.bottom - k.top, sColor, (1 - p * 0.5) * 0.38);
-          gpu.setClip(0);
-        }
         gpu.endEmissive(0.5);
       }
 
@@ -7268,19 +7274,11 @@
       if (fx.goalSweep) {
         const sweep = fx.goalSweep, sColor = sweep.team ? away : home;
         const k = shownRink(), rw = k.right - k.left, rh = k.bottom - k.top;
-        const p = sweep.p, sx = sweep.team ? k.left + p * rw : k.right - p * rw;
+        const p = sweep.p;
         const dim = 0.14 * Math.sin(Math.PI * p);
         gpu.setClip(1);
         if (dim > 0.005) gpu.fillRect(k.left, k.top, rw, rh, `rgba(8, 10, 14, ${dim.toFixed(3)})`, 1);
-        const wash = 0.12 * Math.sin(Math.PI * p);
-        if (wash > 0.001) gpu.fillRect(k.left, k.top, rw, rh, sColor, wash);
-        gpu.fillBandLinearX(k.left, k.top, rw, rh, sx - 220, sx + 220, [
-          [0.0, hexToRgba(sColor, 0)],
-          [0.4, hexToRgba(sColor, 0.32)],
-          [0.5, 'rgba(255,255,255,0.5)'],
-          [0.6, hexToRgba(sColor, 0.32)],
-          [1.0, hexToRgba(sColor, 0)]
-        ], 1 - p * 0.6);
+        goalSweepDots(k, sweep, (x, y, r, crest) => gpu.fillCircle(x, y, r, crest ? '#ffffff' : sColor, .9));
         const scorer = getScoringPlayer();
         if (scorer && scorer.x != null && scorer.y != null) {
           const spotR = (scorer.radius || 25) * 3.8;
