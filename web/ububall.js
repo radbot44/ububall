@@ -3953,6 +3953,8 @@
   const customSheet = $('custom-sheet');
   // The rules last chosen on the board. It reopens on them, as it does on its sizes, whether or not a match started.
   let setupRulesChoice = null;
+  // What Match opens on. Its preview on Home shows the same.
+  const matchSetup = () => setupRulesChoice ?? { mode: state.lastCpuSetup?.mode ?? state.cpuMode, rules: state.cpuRules ?? state.lastCpuSetup?.rules ?? null };
   function rememberRules() {
     if (state.setupFor !== 'cpu' || board.inRoom() || tournamentSetup() || state.tourStop) return;
     const rules = customOn() ? chosenRules() : null;
@@ -4733,8 +4735,8 @@
       const tempTeam = onGuestTeam() || state.roster.some(entry => !entry?.key || entry.key.startsWith('replay-'));
       if (state.online?.active || (signedIn() && tempTeam)) team = signedIn() ? await accountTeam() : guestTeam;
       if (location.pathname === '/' && !sheetOpen()) {
-        const kept = game === 'match' ? setupRulesChoice : null;
-        openSetup('mode', 'cpu', kept?.mode ?? state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null], kept?.rules ?? undefined, game);
+        const kept = game === 'match' ? matchSetup() : null;
+        openSetup('mode', 'cpu', kept?.mode ?? state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null], kept?.rules, game);
       }
     } catch (error) {
       await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
@@ -5068,10 +5070,18 @@
       if (!demoPaused()) left -= 100;
     }
   }
+  function demoRules(kind) {
+    if (kind === 'quick') return setupRules(state.lastCpuSetup);
+    if (kind !== 'match') return ububallRules.builtIn(kind === 'pulse' ? 'pulse' : 'standard');
+    if (!sheetOpen()) board.fixCount(null); // Only an open tournament setup holds the board to its team size.
+    const { mode, rules } = matchSetup();
+    return rules ?? board.rules(mode);
+  }
   function demoSetup(kind) {
-    const saved = state.lastCpuSetup;
-    const rules = kind === 'quick' ? setupRules(saved) : ububallRules.builtIn(kind === 'pulse' ? 'pulse' : 'standard');
+    const saved = state.lastCpuSetup, rules = demoRules(kind);
     const { counts } = ububallMatch.rosterLayout(rules);
+    // Setup can ask for bigger teams than this demo began with.
+    demoTeams = demoTeams.map((pool, side) => pool.length < counts[side] ? fitRoster(pool, counts[side]) : pool);
     const teams = demoTeams.map((pool, side) => pool.slice(0, counts[side]));
     const levels = ['medium', 'hard'];
     if (kind === 'quick') levels[saved?.side ? 0 : 1] = saved?.level ?? 'easy';
