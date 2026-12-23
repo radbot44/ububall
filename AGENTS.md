@@ -14,6 +14,7 @@ Read the **relevant** specification before changing its system, rather than load
 | CPU match experiments, benchmarks and model training | [docs/cpu-experiments.md](docs/cpu-experiments.md) |
 | File formats and signatures | [docs/ubu-file.md](docs/ubu-file.md), [docs/ububall-file.md](docs/ububall-file.md), [docs/rules-file.md](docs/rules-file.md) |
 | Mint batches, starter packs, ownership, online access | [docs/mint.md](docs/mint.md), [docs/worker.md](docs/worker.md), [docs/ububall-online.md](docs/ububall-online.md) |
+| Look and feel: anything people see, including share images and video | [docs/design.md](docs/design.md) |
 | Persistent rink, navigation and established UI decisions | [docs/rink-stage.md](docs/rink-stage.md) |
 | Tests, deployment and sandbox-specific workarounds | [docs/development.md](docs/development.md), [docs/worker.md](docs/worker.md) |
 | Tutorial and tour: lessons, drills, figures | [docs/tutorial.md](docs/tutorial.md) |

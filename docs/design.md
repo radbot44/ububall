@@ -1,0 +1,71 @@
+# Design philosophy
+
+Ububall is a game and should look like one on every screen. Read this before changing anything people see: a menu, a dialog, a share image, a video, a link preview. It covers the taste. [rink-stage.md](rink-stage.md) covers where things go and how they move.
+
+## The idea
+
+**An arcade cabinet printed like a comic.** Controls are chunky moulded plastic you want to press. Colour is printed on them in newsprint dots. Names shout in block letters. The rink sits in the middle, and everything else fits around it.
+
+When unsure, ask: *would this look at home on an arcade machine, or in a web app?* If it's the web app, try again.
+
+## Principles
+
+1. **The rink is the star.** Menus are cut to fit around it and never crowd it. The thing you want to do is often the rink itself: clicking it plays.
+2. **Things are solid.** A button is an object with a face, a rounded shoulder and a wall. Pressing it pushes it in. If it only reads as 3D because of an outline or a shadow, it isn't 3D yet.
+3. **One light.** It comes from the upper left, everywhere, on every surface and in every picture.
+4. **Different things look different.** Big choices get their own size, shape and colour, and interlock like pieces of one board. A grid of identical cards is a last resort.
+5. **Fewer words.** A big name usually says enough. Drop a subtitle that repeats it, a tip nobody needs and any line that states the obvious. "Sign in to claim it." beats "Sign in to check this pack. You choose when to open it."
+6. **Everything lines up.** Gaps are even, edges follow each other and nothing looks accidentally off balance. Leave space empty before stretching something to fill it.
+7. **Show the real game.** Promotional pictures use real screenshots with real ubus and effects. Never draw a stand-in rink.
+8. **Motion belongs to the world.** Panels fly with the rink's camera, dots ripple out from the pointer and goals send a wave across the ice. Things don't just fade or light up, and they never overlap on the way.
+
+## The look
+
+**Surfaces.** The face rolls over a soft shoulder into a wall that drops straight down. The wall is a darker shade of the face, so the curve reads as one piece, never a smooth top glued to a sharp side. The rounding shows on every edge, including the left.
+
+**Halftone.** Dots grow and shrink across a surface; they don't fade. Dark ones grow toward the upper right, bright ones toward the lower left.
+- At rest they stay subtle, with dots visible even at the strongest corner. They never touch or merge into solid colour. The one exception is a wipe that is meant to close.
+- The grid stays upright even when the panel slants.
+- Pages have the same print behind them, larger and very faint.
+- No dots inside lettering.
+
+**Lettering.** Big names are white, italic and slightly tilted, with a black outline. The whole outlined shape is pushed down and to the right as one solid black block. The block is always hard-edged. Ordinary text stays plain and level.
+
+**Colour.** Saffron and Amethyst mean the two teams, so a purple win is purple. Gold can also mean a cup. Orange is for the main action. Other bright colours give each big choice its own identity, against a near-black background.
+
+## Avoid
+
+- Uniform bright borders or outlines used to make something look raised
+- Soft drop shadows behind interface panels or lettering
+- Underlined tabs, stripes and gradient sunbursts
+- Dimming everything else when one thing is hovered
+- Glowing text for big moments
+
+Real shadows are fine where a real object casts one, such as a pack in the Ubu Mint.
+
+## Leave these alone
+
+- **QR codes** are plain black on white, with clear space around them.
+- **App icons and logos** are flat and simple, so they work small.
+- **Trading cards, pack wrappers and ubus** have their own foils and materials. They are the collectibles, not the interface.
+- **Icon buttons and long lists** stay plain so they are easy to scan.
+
+## Before calling it done
+
+- Look at it in a real browser at desktop, squarish, sideways phone and upright phone sizes. Check hover, press and page changes too.
+- Check that text clears its edges, including while hovered and with the longest name.
+- Check reduced motion: the same look without the movement.
+- For a picture that gets shared, look at it thumbnail size.
+
+## Where it lives
+
+Reuse these; don't imitate them. If a surface needs something new, add it here so everything gets it.
+
+| What | Where |
+| --- | --- |
+| Colours, walls, wells and dots for CSS | the `:root` tokens in `web/site.css` |
+| Which surfaces are slabs, blocks or wells | `web/ububall-moulded.css` |
+| Buttons that travel when pressed | `web/ububall-arcade.css` |
+| The same material, dots and lettering on a canvas | `web/ububall-mould.js` |
+| The dot patterns | `scripts/halftone.cjs` |
+| Home's panels | `web/ububall-home.js`, `web/ububall-home.css` |
