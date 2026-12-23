@@ -151,6 +151,10 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
     - Changing pages (owner, 2026-12-22): the panels ride the rink's camera move. They slide straight out from the rink's centre as the whole board spins, and come back the same way, so they never cross each other. `camera()` hands its move to `ububallHome.turn()`; `data-panels` on the body marks a trip under way. Reduced motion skips it. Where the rink cuts, as in Collection on a phone, the panels fly on their own.
     - A match in progress puts its score and **Match paused** on the ice, with **Click or tap to rejoin** and a red **End** key at its foot.
     - `web/ububall-home.js` works the outlines out from the window size and paints them; `web/ububall-home.css` places everything. The outline is always a standard rink's, and other rink sizes are scaled to fill it. The Discord Activity keeps its lobby.
+24. **Moulded surfaces** (owner, 2026-12-22). Home's 3D look covers the rest of the game. Light comes from the upper left, the face rolls over a soft shoulder into a solid wall below, and newsprint dots grow toward opposite corners. No outlines, no soft shadows around a surface, and no underlined tabs.
+    - The material is in `web/site.css`: `--bevel` and `--panel-shadow` draw a small or thick wall inside a box, `--well` sinks one, and `--print` and `--print-slate` are the dots for bright and dark faces. `scripts/halftone.cjs` draws the dots. A plate that CSS slants uses the print drawn for its angle (`halftone-slate-14.svg`), so its dots stay upright. `halftone-page.svg` is the faint print behind every page.
+    - `web/ububall-moulded.css` sorts surfaces into slabs (dialogs, sheets, boards), blocks (rows, selects, cards), wells (tracks, fields) and the lit cap that marks the current tab or choice. New surfaces join a list there. Keys that travel when pressed are in `web/ububall-arcade.css`.
+    - Icon keys and long lists stay plain. Ubu tiles keep their rarity's tint and glow.
 
 ## Current implementation
 

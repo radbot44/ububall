@@ -5684,9 +5684,10 @@
   menu.addEventListener('focusout', event => { if (!onlineDialog.open && !menu.contains(event.relatedTarget)) showLobby('quick', 450); });
   // New match, opened on the board's Match or Tournament side; Pulse turns its rule on.
   async function openLobbySetup(event, game, pulse) {
+    const button = event.currentTarget; // Gone from the event once the saved tournament has been looked up.
     leaveLobbyPreview();
     if (game === 'tournament' && await tournaments.resume()) return;
-    await openNewMatch(event, game);
+    await openNewMatch({ currentTarget: button }, game);
     if (!sheetOpen()) return;
     const box = $('rule-pulse'), kept = setupRulesChoice;
     if (pulse !== null && box.checked !== pulse) {

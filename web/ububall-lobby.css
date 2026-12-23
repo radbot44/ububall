@@ -55,7 +55,7 @@ html:not([data-reduced]) .search-versus span:last-child { animation: seek 1.6s e
   position: fixed; inset: max(4.75rem,var(--safe-top)) auto auto 50%; translate: -50% 0;
   z-index: 60; padding: .625rem 1rem; pointer-events: none; max-width: 92vw; width: max-content;
   font: 700 .9375rem var(--font-display); color: white; background: #171c29f5;
-  box-shadow: var(--panel-shadow); border: 1px solid #6fa4ff7a; border-radius: .875rem;
+  box-shadow: var(--panel-shadow); border: 0; border-radius: .875rem;
 }
 html:not([data-reduced]) :is(#room-news, .activity-challenge, #duel-wait, #online-search):not([hidden]) { animation: room-in .22s ease-out; }
 @keyframes room-in { from { transform: translateY(-.5rem); opacity: 0; } }

@@ -7,7 +7,7 @@
 #studio small { text-transform:uppercase; letter-spacing:.1em; }
 #studio nav button[aria-pressed=true] { background:var(--primary); color:var(--background); }
 #studio section { display:grid; grid-template-columns:minmax(0, 1.18fr) minmax(0, 1fr); gap:1.25rem; align-items:start; }
-#studio article { padding:clamp(1rem,3vw,1.75rem); background:var(--card); border:1px solid var(--border); border-radius:1.25rem; box-shadow:var(--panel-shadow); margin-bottom:1rem; }
+#studio article { padding:clamp(1rem,3vw,1.75rem); background: var(--slab); border: 0; border-radius:1.25rem; box-shadow:var(--panel-shadow); margin-bottom:1rem; }
 #studio aside { position:sticky; top:1rem; }
 #studio .pair, #roll-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
 #studio label, #studio legend { display:block; font-weight:650; margin-bottom:.8rem; }

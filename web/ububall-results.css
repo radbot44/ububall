@@ -13,8 +13,7 @@
 #match-summary [data-team="1"] { --side: var(--purple); }
 .result-board {
   display: flex; flex-direction: column; gap: .75rem; height: 100%; max-height: inherit; padding: 1.25rem 4cqw 1.5rem;
-  background: repeating-linear-gradient(118deg, transparent 0 7px, #ffffff04 7px 8px),
-    radial-gradient(ellipse at 0 -15%, #ffc55123, transparent 56%), radial-gradient(ellipse at 100% -15%, #ba53df27, transparent 56%);
+  background: radial-gradient(ellipse at 0 -15%, #ffc55123, transparent 56%), radial-gradient(ellipse at 100% -15%, #ba53df27, transparent 56%);
   text-align: center; overflow: hidden;
 }
 .result-board > :not(.result-content) { flex: none; }

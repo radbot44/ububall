@@ -78,7 +78,6 @@ const ububallArcade = (() => {
   document.addEventListener('pointerup', releaseKey, true);
   document.addEventListener('pointercancel', releaseKey, true);
   window.addEventListener('blur', releaseKey);
-  const tabs = '.result-board nav, .t-views, .t-setup-tabs, .print-board nav, .setting-pill, #pause-menu nav, [role=tablist]';
   document.addEventListener('click', event => {
     if (!event.isTrusted || document.hidden) return;
     const btn = event.target.closest('button, .button, .site-nav a');
@@ -93,32 +92,6 @@ const ububallArcade = (() => {
       rosterPress = { event, impact };
     } else press(impact);
     if (motion.matches || btn.matches('#pause-mute, #setting-motion, .t-cup-actions .t-tool')) return;
-    const group = btn.closest(tabs);
-    if (group) {
-      const from = group.querySelector('[aria-pressed=true], [aria-selected=true], [aria-current=page], .is-on');
-      if (from && from !== btn) {
-        const start = from.getBoundingClientRect();
-        requestAnimationFrame(() => {
-          const to = group.querySelector('[aria-pressed=true], [aria-selected=true], [aria-current=page], .is-on');
-          if (!to || to === from || motion.matches || !group.isConnected) return;
-          const end = to.getBoundingClientRect(), bounds = group.getBoundingClientRect();
-          if (!start.width || !end.width) return;
-          const bar = document.createElement('span');
-          bar.className = 'arcade-tab-line';
-          bar.setAttribute('aria-hidden', 'true');
-          bar.style.width = end.width + 'px';
-          bar.style.left = end.left - bounds.left + group.scrollLeft + 'px';
-          bar.style.top = end.bottom - bounds.top + group.scrollTop - 3 + 'px';
-          group.append(bar);
-          const slide = animate(bar, [
-            { translate: (start.left - end.left) + 'px ' + (start.bottom - end.bottom) + 'px', scale: (start.width / end.width) + ' 1' },
-            { translate: '0 0', scale: 1, opacity: 1, offset: .76 }, { opacity: 0 }
-          ], 210);
-          if (slide) slide.finished.then(() => bar.remove(), () => bar.remove());
-          else bar.remove();
-        });
-      }
-    }
     // Cabinet keys already travel inside a stationary socket.
     if (impact) return;
     const replay = btn.closest('.replay-bar, #film-room, #viewer-finish');
