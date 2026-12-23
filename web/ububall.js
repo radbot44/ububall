@@ -4913,7 +4913,7 @@
     announceFouls, foulText, trailPositions, clearDiscontinuousTrails, dirtyPrediction, openSummary, closeSummary,
     resetPlans, buildTeam, say, showMode, openSetup, closeLobby, showLobby: showOnlineLobby, showRoom, closeRoomBoard, adoptRoomState, teamMovesArrived, updateRoomStatus, sheetOpen, closeSheet, isSetupShot,
     enterMatch, exitMatchMode, finishCpuMatch, matchInProgress, ownTeamReady, adoptAccountTeam, startCpuMatch,
-    startDemo, stopDemo, closeFirstTurnGuide, openFoulInfo, closeFoulInfo, beginHandoff, stepPostGoalFrame, runPlaybackTicks,
+    startDemo, stopDemo, showHomeRink, closeFirstTurnGuide, openFoulInfo, closeFoulInfo, beginHandoff, stepPostGoalFrame, runPlaybackTicks,
     stepOnlineTurn, handleCollision, handleWall, handleShockwave, handleSuper, handleLaunch, clearReplayViewer, endReplay,
     prepareCPU, preplanNextTurn, preplanKickoff, scheduleTeammatePreplan, cancelPreplan, startPlanClock, cancelScheduledSave, saveRecording, clearActiveMatch, recordSegment, saveEvent,
     beginGuide, noteTurn, endGoalReplay, toViewBody, replayEvents, newMatch, cancelExport, viewBodies, kickoff,
@@ -5491,13 +5491,10 @@
   const lobby = { shown: 'quick', tournament: null, timer: 0, previewFrame: 0 };
   const preview = $('lobby-preview');
   const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
-  // The panels are cut around one outline, so tell them which rink has to fill it.
-  function fitHomeRink() {
-    const { frame, top, bottom, left, right } = ububallMatch.physics(P, state.fieldView.rules).rink;
-    window.ububallHome?.fitRink({ width: (right - left) / frame.w, height: (bottom - top) / frame.h, top: (top - frame.y) / frame.h, ratio: frame.h / frame.w });
-  }
+  // Home's panels are cut around the rink on show.
+  function showHomeRink() { window.ububallHome?.showRink(ububallMatch.physics(P, state.fieldView.rules).rink); }
   function refreshRinkAction() {
-    fitHomeRink();
+    showHomeRink();
     const action = $('demo-play'), active = lobbyActive();
     const watching = state.online?.spectating || isCpuSpectate();
     const title = state.online?.active ? (watching ? 'Spectating live' : 'Online match in progress')

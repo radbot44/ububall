@@ -18,11 +18,11 @@ html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#
   & .rink-stage { width: 100%; margin: 0; }
 
   /* The rink is Quick play too. Its own button covers the ice, not the frame around it. */
-  & .demo-play { clip-path: inset(8% 4.5% round 11.4% / 19%); }
+  & .demo-play { clip-path: inset(var(--ice-inset, 8% 4.5% round 11.4% / 19%)); }
   & .demo-play:is(:hover, :focus-visible) { outline: none; }
   & .home-glow {
     display: block; position: absolute; z-index: -1; pointer-events: none; left: var(--rink-x); top: var(--rink-y); width: var(--rink-w); height: var(--rink-h);
-    border-radius: calc(var(--rink-w) * 100 / 880); box-shadow: 0 0 0 calc(5 * var(--u)) var(--primary), 0 0 calc(34 * var(--u)) calc(6 * var(--u)) var(--primary); opacity: 0; transition: opacity .15s ease;
+    border-radius: var(--rink-corner); box-shadow: 0 0 0 calc(5 * var(--u)) var(--primary), 0 0 calc(34 * var(--u)) calc(6 * var(--u)) var(--primary); opacity: 0; transition: opacity .15s ease;
   }
   @media (hover: hover) { &:has(:is(.demo-play, #home-play):is(:hover, :focus-visible)) .home-glow { opacity: 1; } }
   & .demo-hook { display: none; }

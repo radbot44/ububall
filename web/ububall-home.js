@@ -9,8 +9,16 @@
   const root = document.documentElement;
   if (root.classList.contains('discord-activity')) return;
   const $ = id => document.getElementById(id);
-  // The ice of a standard rink inside its frame. Every preset keeps these proportions.
-  const RINK = { w: 880, h: 480, corner: 100, frameW: 1000, frameH: 600, goalDepth: 40, goalMouth: 144 };
+  // The board is laid out for a Medium rink, then cut to the one on show: its proportions, corners and goals.
+  const RINK = { w: 880, h: 480, frameW: 1000 };
+  let ice = { w: 880, h: 480, x: .06, y: .1, frameW: 1000, frameH: 600, corner: 100, goals: [-1, 1].map(() => ({ top: -70, bottom: 70, depth: 38 })) };
+  // The ice's box where a Medium rink would be `wide` across, and `s`, pixels per rink unit. Rinks of very odd
+  // proportions sit inside the nearest box the panels still have room around.
+  function iceBox(wide) {
+    const ratio = clamp(.49, ice.h / ice.w, .75), most = wide * RINK.h / RINK.w;
+    const w = Math.min(wide, most / ratio), h = w * ratio;
+    return { w, h, s: Math.min(w / ice.w, h / ice.h) };
+  }
 
   const { line, around, inset, lift, outline, trace, pushed, smooth, paint, halftone, DOTS } = ububallMould;
 
@@ -23,20 +31,37 @@
     const tall = vh - (bar ? bar + 6 + foot : 106), u = Math.min(clamp(W / 1824, tall / 927, W / 1730), tall / 852);
     const nav = { y: 7 * u, h: clamp(38, 47 * u, 52), w: Math.max(888 * u, 480), wall: clamp(4, 6.5 * u, 8) };
     const head = bar ? bar + 6 : nav.y + nav.h + nav.wall + clamp(12, 15 * u, 18);
-    const bw = 1150 * u, bh = bw * RINK.h / RINK.w, s = bw / RINK.w;
+    const { w: bw, h: bh, s } = iceBox(1150 * u);
     // The bottom row keeps its widescreen height. Squarer windows centre the board under the header instead.
     const room = vh - foot - head - bh, full = 258 * u, row = Math.min(room, full);
     const top = head + (room - row) / 2, bottom = top + bh + row;
     const gap = 14 * u, lip = 11 * u, half = gap / 2;
     const L = margin, R = vw - margin, x0 = vw / 2 - bw / 2, x1 = x0 + bw, y0 = top, y1 = top + bh, cy = (y0 + y1) / 2;
-    const co = RINK.corner * s, gd = RINK.goalDepth * s, gm = RINK.goalMouth * s / 2, rr = co + 3 + gap;
+    // A square corner still clears the panels at this radius.
+    const co = Math.max(ice.corner * s, 40 * u), rr = co + 3 + gap;
     const wallL = x0 - 3 - gap, wallR = x1 + 3 + gap, under = y1 + 3 + gap;
-    const backL = x0 - gd - gap, backR = x1 + gd + gap;
+    // The bay cut out for each goal, exactly its size unless the goal is too small for the bay's round corners.
+    const [bayL, bayR] = ice.goals.map(goal => {
+      const middle = cy + (goal.top + goal.bottom) / 2 * s, reach = Math.max((goal.bottom - goal.top + 4) * s / 2, 17 * u);
+      return { depth: Math.max((goal.depth + 2) * s, 3 + gap + 5 * u), top: middle - reach, bottom: middle + reach };
+    });
+    const goalL = x0 - bayL.depth, goalR = x1 + bayR.depth, backL = goalL - gap, backR = goalR + gap;
+    const brow = bay => bay.top - gap - lip, sill = bay => bay.bottom + gap;
+    // The seam between the two panels beside a goal moves to end inside its bay. A goal too far off centre for that
+    // is cut out of one panel alone, and the seam leaves enough of that panel between them.
+    const split = (bay, usual, highest, lowest) => {
+      const from = Math.max(bay.top + 16 * u, cy - highest), to = Math.min(bay.bottom - 16 * u, cy + lowest);
+      bay.side = from <= to ? 0 : bay.top + bay.bottom < 2 * cy ? -1 : 1;
+      return bay.side < 0 ? Math.max(usual, sill(bay) + 54 * u) : bay.side > 0 ? Math.min(usual, brow(bay) - 43 * u) : clamp(from, usual, to);
+    };
     const seam = (x, y, slope) => line(x, y, 1, slope), back = e => ({ ...e, dx: -e.dx, dy: -e.dy });
     const upper = e => lift(inset(back(e), half), lip), lower = e => inset(e, half);
     // The seams between neighbours.
-    const matchPulse = seam(backL + gap, y0 + .534 * bh, -.1276), tourneyReplays = seam(backR - gap, y0 + .5135 * bh, -.128);
-    const pulseTeam = seam(x0 + 38 * u, y1 - 40 * u, -.0995), replaysOnline = seam(x1 - 38 * u, y1 - 40 * u, -.136);
+    const matchPulse = seam(backL, split(bayL, y0 + .534 * bh + 1.8 * u, 44 * u, 50 * u), -.1276);
+    const tourneyReplays = seam(backR, split(bayR, y0 + .5135 * bh + 1.8 * u, 90 * u, 60 * u), -.128);
+    // These two end on the bottom corners. Small corners and goals down beside them pull them lower.
+    const [dipL, dipR] = [bayL, bayR].map(bay => Math.min(40 * u, co * .62, y1 - sill(bay) + half));
+    const pulseTeam = seam(x0 + 38 * u, y1 - dipL, -.0995), replaysOnline = seam(x1 - 38 * u, y1 - dipR, -.136);
     const lean = (x) => line(x, y1, -.238, 1);
     const teamTour = lean(vw / 2 - 112 * u), tourOnline = lean(vw / 2 + 268 * u);
     const T = line(0, y0 - 3, 1, 0), left = line(L, 0, 0, -1), right = line(R, 0, 0, 1), floor = line(0, bottom - lip, -1, 0);
@@ -44,51 +69,79 @@
     const big = 15 * u, mid = 8 * u, small = 4.5 * u, at = (x, y) => ({ x, y });
     const c1 = around(x0 + co, y0 + co - lip, rr), c2 = around(x1 - co, y0 + co - lip, rr);
     const c3 = around(x0 + co, y1 - co, rr), c4 = around(x1 - co, y1 - co, rr);
-    const notchTop = cy - gm - gap - lip, notchFoot = cy + gm + gap;
+    // Above and below a goal the edge follows the end boards. Where a wide goal leaves no straight board, the bay opens
+    // off the corner itself.
+    const short = 9 * u;
+    const down = (c, wall, y) => y - c.cy < short ? [[c, small, at(wall, y)]] : [[c, 0, at(wall, c.cy)], [line(wall, 0, 0, 1), small, at(wall, y)]];
+    const up = (c, wall, y, end) => c.cy - y < short ? [[line(0, y, 1, 0), small, at(wall, y)], [c, ...end]]
+      : [[line(0, y, 1, 0), small, at(wall, y)], [line(wall, 0, 0, 1), 0, at(wall, c.cy)], [c, ...end]];
+    // Small corners end below the seam to the bottom row, so there the wall runs straight into it.
+    const tight = co < 72 * u;
     const tip = Math.sqrt(rr ** 2 - (c1.cy - T.y) ** 2);
+    // The pieces of each bay: over the goal, behind it and under it.
+    const overL = [[line(0, brow(bayL), -1, 0), 0, at(goalL, brow(bayL))], [around(goalL, bayL.top - lip, gap), 0, at(backL, bayL.top - lip)]];
+    const behindL = [line(backL, 0, 0, 1), 0, at(backL, bayL.bottom)], underL = [around(goalL, bayL.bottom, gap), 0, at(goalL, sill(bayL))];
+    const underR = [[line(0, sill(bayR), 1, 0), 0, at(goalR, sill(bayR))], [around(goalR, bayR.bottom, gap), 0, at(backR, bayR.bottom)]];
+    const behindR = [line(backR, 0, 0, -1), 0, at(backR, bayR.top - lip)], overR = [[around(goalR, bayR.top - lip, gap), 0, at(goalR, brow(bayR))], [line(0, brow(bayR), -1, 0), small, at(wallR, brow(bayR))]];
+    // A strip too thin to read as part of its panel, between a goal and the end of the panel, is left out.
+    const noTop = bay => brow(bay) - T.y < 28 * u, noFoot = (bay, seam, x) => seam.y + (x - seam.x) * seam.dy / seam.dx - 18 * u - sill(bay) < 28 * u;
+    const downL = (r, near) => [line(wallL, 0, 0, 1), r, near], upR = (r, near) => [line(wallR, 0, 0, -1), r, near];
     const faces = {
-      match: [[T, big, at(c1.cx - tip, T.y)], [c1, 0, at(wallL, c1.cy)], [line(wallL, 0, 0, 1), small, at(wallL, notchTop)],
-        [line(0, notchTop, -1, 0), 0, at(x0 - gd, notchTop)], [around(x0 - gd, cy - gm - lip, gap), 0, at(backL, cy - gm - lip)],
-        [line(backL, 0, 0, 1), mid], [upper(matchPulse), big], [left, big]],
-      pulse: [[lower(matchPulse), mid], [line(backL, 0, 0, 1), 0, at(backL, cy + gm)], [around(x0 - gd, cy + gm, gap), 0, at(x0 - gd, notchFoot)],
-        [line(0, notchFoot, 1, 0), small], [line(wallL, 0, 0, 1), 0, at(wallL, c3.cy)], [c3, small, at(x0 + 24 * u, y1 - 50 * u)],
+      match: [[T, big, at(c1.cx - tip, T.y)],
+        ...(bayL.side > 0 ? [[c1, 0, at(wallL, c1.cy)], downL(mid)] : [...(noTop(bayL) ? [] : [...down(c1, wallL, brow(bayL)), ...overL]),
+          ...(bayL.side ? [behindL, underL, [line(0, sill(bayL), 1, 0), small], downL(mid)] : [[line(backL, 0, 0, 1), mid]])]),
+        [upper(matchPulse), big], [left, big]],
+      pulse: [[lower(matchPulse), mid],
+        ...(bayL.side < 0 ? (tight ? [downL(small)] : [downL(0, at(wallL, c3.cy)), [c3, small, at(x0, y1 - dipL)]]) : [...(bayL.side ? [downL(small), ...overL] : []), ...(noFoot(bayL, pulseTeam, wallL) ? [[line(backL, 0, 0, 1), mid]] : [behindL, underL,
+          ...(tight ? [[line(0, sill(bayL), 1, 0), small], downL(small)] : up(c3, wallL, sill(bayL), [small, at(x0, y1 - dipL)]))])]),
         [upper(pulseTeam), big], [left, big]],
-      team: [[lower(pulseTeam), mid, at(x0 + 40 * u, y1 - 32 * u)], [c3, 0, at(c3.cx, under)], [underRink, mid], [inset(teamTour, half), big], [floor, big], [left, big]],
+      team: [[lower(pulseTeam), mid, at(x0, y1 - dipL)], ...(dipL < 15 * u ? [] : [[c3, 0, at(c3.cx, under)]]), [underRink, mid], [inset(teamTour, half), big], [floor, big], [left, big]],
       tour: [[underRink, mid], [inset(tourOnline, half), big], [floor, big], [inset(back(teamTour), half), mid]],
-      online: [[underRink, 0, at(c4.cx, under)], [c4, mid, at(x1 - 40 * u, y1 - 32 * u)], [lower(replaysOnline), big], [right, big], [floor, big], [inset(back(tourOnline), half), mid]],
-      replays: [[lower(tourneyReplays), big], [right, big], [upper(replaysOnline), small, at(x1 - 24 * u, y1 - 50 * u)], [c4, 0, at(wallR, c4.cy)],
-        [line(wallR, 0, 0, -1), small], [line(0, notchFoot, 1, 0), 0, at(x1 + gd, notchFoot)], [around(x1 + gd, cy + gm, gap), 0, at(backR, cy + gm)], [line(backR, 0, 0, -1), mid]],
-      tournament: [[T, big], [right, big], [upper(tourneyReplays), mid], [line(backR, 0, 0, -1), 0, at(backR, cy - gm - lip)],
-        [around(x1 + gd, cy - gm - lip, gap), 0, at(x1 + gd, notchTop)], [line(0, notchTop, -1, 0), small], [line(wallR, 0, 0, -1), 0, at(wallR, c2.cy)],
-        [c2, big, at(c2.cx + tip, T.y)]],
+      online: [...(dipR < 15 * u ? [[underRink, mid]] : [[underRink, 0, at(c4.cx, under)], [c4, mid, at(x1, y1 - dipR)]]), [lower(replaysOnline), big], [right, big], [floor, big], [inset(back(tourOnline), half), mid]],
+      replays: [[lower(tourneyReplays), big], [right, big], [upper(replaysOnline), small, at(x1, y1 - dipR)],
+        ...(bayR.side < 0 ? (tight ? [upR(mid)] : [[c4, 0, at(wallR, c4.cy)], upR(mid)])
+          : [...(noFoot(bayR, replaysOnline, wallR) ? [] : [...(tight ? [upR(small)] : c4.cy - sill(bayR) < short ? [[c4, small, at(wallR, sill(bayR))]] : [[c4, 0, at(wallR, c4.cy)], upR(small)]), ...underR]),
+            ...(bayR.side ? [behindR, ...overR, upR(mid)] : [[line(backR, 0, 0, -1), mid]])])],
+      tournament: [[T, big], [right, big], [upper(tourneyReplays), mid],
+        ...(bayR.side > 0 ? [upR(0, at(wallR, c2.cy))] : [...(bayR.side ? [upR(small), ...underR] : []), ...(noTop(bayR) ? [[line(backR, 0, 0, -1), big]] : [behindR, ...overR, ...(brow(bayR) - c2.cy < short ? [] : [upR(0, at(wallR, c2.cy))])])]),
+        ...(bayR.side <= 0 && noTop(bayR) ? [] : [[c2, big, at(c2.cx + tip, T.y)]])],
       quick: (() => {
         const base = lift(inset(upper(matchPulse), 15 * u), 7 * u);
-        return [[lift(back(base), 66 * u), 9 * u], [line(backL - 15 * u, 0, 0, 1), 9 * u], [base, 9 * u], [line(L + 15 * u, 0, 0, -1), 9 * u]];
+        return [[lift(back(base), 66 * u), 9 * u], [line((bayL.side > 0 ? wallL : backL) - 15 * u, 0, 0, 1), 9 * u], [base, 9 * u], [line(L + 15 * u, 0, 0, -1), 9 * u]];
       })()
     };
-    return { u, margin, nav, head, panels: cut(faces, u), rink: { x: x0, y: y0, w: bw, h: bh }, grow: Math.max(.85, row / full), lineup: 356 };
+    const panels = cut(faces, u);
+    // Names keep out of a bay that reaches up or down beside them.
+    const beside = (panel, bay, side, from, to) => bay.side !== -side && brow(bay) < panel.y + to * u && sill(bay) > panel.y + from * u;
+    if (beside(panels.match, bayL, -1, 40, 175)) panels.match.clear = backL - L;
+    if (beside(panels.tournament, bayR, -1, 60, 175)) panels.tournament.clear = R - backR;
+    if (beside(panels.pulse, bayL, 1, 85, 215)) panels.pulse.clear = backL - L;
+    if (beside(panels.replays, bayR, 1, 105, 190)) panels.replays.clear = R - backR;
+    return { u, margin, nav, head, panels, rink: { x: x0, y: y0, w: bw, h: bh, corner: ice.corner * s }, grow: Math.max(.85, row / full), lineup: 356 };
   }
   // Upright screens: the rink across the top, and the panels in two columns between it and the tabs. `k` is one
   // pixel of the 390 wide design. Short windows narrow the board, then scroll.
   function measureUpright(vw, bar, floorY) {
     const k = Math.min(vw / 390, Math.max(.8, (floorY - bar) / 540)), P = n => n * k, mid = vw / 2, X = n => mid + P(n - 195);
-    const bw = P(342), bh = bw * RINK.h / RINK.w, s = bw / RINK.w, room = clamp(P(340), floorY - bar - 8 - bh, P(620));
+    const { w: bw, h: bh, s } = iceBox(Math.min(P(342), P(191.5) / (.5 + Math.max(...ice.goals.map(goal => goal.depth)) / ice.w))), room = clamp(P(340), floorY - bar - 8 - bh, P(620));
     const u = .56 * k * clamp(.72, room / P(505), 1);
     const x0 = mid - bw / 2, x1 = x0 + bw, y0 = bar + Math.max(4, (floorY - bar - 4 - bh - room) / 2), y1 = y0 + bh, D = y1 + room, Y = f => y1 + room * f;
-    const gap = 14 * u, lip = 11 * u, half = gap / 2, co = RINK.corner * s, rr = co + 3 + gap;
+    const gap = 14 * u, lip = 11 * u, half = gap / 2, co = ice.corner * s, rr = co + 3 + gap;
     const at = (x, y) => ({ x, y }), back = e => ({ ...e, dx: -e.dx, dy: -e.dy });
     const upper = e => lift(inset(back(e), half), lip), lower = e => inset(e, half);
     const seam = (f, slope) => line(mid, Y(f), 1, slope), lean = (x, f) => line(X(x), Y(f), -.13, 1);
     const left = line(X(8), 0, 0, -1), right = line(X(382), 0, 0, 1), floor = line(0, D - lip, -1, 0);
-    const under = line(0, y1 + 3 + gap, 1, 0), brim = line(0, y1 - 34 * u, 1, 0);
+    const under = line(0, y1 + 3 + gap, 1, 0), brim = line(0, y1 - Math.min(34 * u, co * .9), 1, 0);
     const c3 = around(x0 + co, y1 - co, rr), c4 = around(x1 - co, y1 - co, rr);
     const middle = lean(222, .3), low = lean(262, .8), middleL = inset(middle, half), middleR = inset(back(middle), half);
     const matchOnline = seam(.36, -.1), onlineTeam = seam(.655, .07), pulseTourney = seam(.235, .09);
     const tourneyReplays = seam(.455, -.07), replaysTour = seam(.655, .07);
     const big = 14 * u, small = 9 * u, tip = 5 * u, base = lift(inset(upper(matchOnline), 13 * u), 7 * u);
+    // Square corners leave no room for the panels to climb beside the ice.
+    const flat = co < 30 * u;
     const faces = {
-      match: [[brim, tip, at(x0, brim.y)], [c3, 0, at(c3.cx, under.y)], [under, small], [middleL, big], [upper(matchOnline), big], [left, small]],
-      pulse: [[under, 0, at(c4.cx, under.y)], [c4, tip, at(x1, brim.y)], [brim, small], [right, big], [upper(pulseTourney), big], [middleR, small]],
+      match: [...(flat ? [] : [[brim, tip, at(x0, brim.y)], [c3, 0, at(c3.cx, under.y)]]), [under, small], [middleL, big], [upper(matchOnline), big], [left, small]],
+      pulse: [...(flat ? [[under, small]] : [[under, 0, at(c4.cx, under.y)], [c4, tip, at(x1, brim.y)], [brim, small]]), [right, big], [upper(pulseTourney), big], [middleR, small]],
       tournament: [[lower(pulseTourney), big], [right, big], [upper(tourneyReplays), big], [middleR, big]],
       replays: [[lower(tourneyReplays), big], [right, big], [upper(replaysTour), big], [middleR, big]],
       online: [[lower(matchOnline), big], [middleL, big], [upper(onlineTeam), big], [left, big]],
@@ -96,7 +149,7 @@
       tour: [[lower(replaysTour), big], [right, big], [floor, big], [inset(back(low), half), big]],
       quick: [[lift(back(base), 74 * u), 9 * u], [inset(middleL, 13 * u), 9 * u], [base, 9 * u], [line(X(8) + 13 * u, 0, 0, -1), 9 * u]]
     };
-    return { u, panels: cut(faces, u), rink: { x: x0, y: y0, w: bw, h: bh }, foot: D > floorY + 1 ? D : 0, grow: 1, lineup: 62 };
+    return { u, panels: cut(faces, u), rink: { x: x0, y: y0, w: bw, h: bh, corner: co }, foot: D > floorY + 1 ? D : 0, grow: 1, lineup: 62 };
   }
   // Turn the edges into faces and walls, each measured from its own corner.
   function cut(faces, u) {
@@ -146,11 +199,11 @@
     quick: {}
   };
   const specOf = name => upright.matches ? { ...PANELS[name], ...UPRIGHT[name] } : PANELS[name];
-  let now = null, stale = true;
+  let now = null, stale = true, recut = false;
   const visible = () => $('online-open').getClientRects().length > 0;
   function layout() {
     // Away from Home the header and labels have no size to go by, so measure again on the way back.
-    stale = !visible(); land();
+    stale = !visible(); recut = false; land();
     if (stale && !wide.matches) return;
     const header = document.querySelector('.site-header'), bar = wide.matches ? 0 : header.offsetTop + header.offsetHeight;
     const safe = getComputedStyle(root), inset = side => parseFloat(safe.getPropertyValue('--safe-' + side)) || 0;
@@ -161,7 +214,7 @@
     const { u, rink } = m, px = v => v.toFixed(2) + 'px';
     const set = (el, vars) => { for (const [key, v] of Object.entries(vars)) el.style.setProperty('--' + key, typeof v === 'number' ? px(v) : v); };
     if (wide.matches) set(root, { 'home-margin': m.margin, 'home-head': m.head, 'nav-y': m.nav.y, 'nav-h': m.nav.h, 'nav-w': m.nav.w, 'nav-wall': m.nav.wall });
-    set(root, { u, 'rink-u': rink.w / 1150, 'board-h': m.foot ? m.foot - document.querySelector('.ball-page').offsetTop : 0, 'rink-x': rink.x, 'rink-y': rink.y, 'rink-w': rink.w, 'rink-h': rink.h });
+    set(root, { u, 'rink-u': rink.w / 1150, 'board-h': m.foot ? m.foot - document.querySelector('.ball-page').offsetTop : 0, 'rink-x': rink.x, 'rink-y': rink.y, 'rink-w': rink.w, 'rink-h': rink.h, 'rink-corner': rink.corner });
     for (const name of Object.keys(PANELS)) {
       const spec = specOf(name), button = $(spec.id), panel = m.panels[name], host = name === 'team' ? $('home-team') : button;
       let canvas = button.querySelector('.home-key');
@@ -179,8 +232,9 @@
       if (spec.label) {
         // Narrow lineups show each super's icon without its name.
         if (name === 'team') host.toggleAttribute('data-narrow', (panel.w - m.lineup * u) / 3 < 104);
-        const [x, y, size, most, drawn] = spec.label, lost = name === 'team' ? 0 : Math.max(0, drawn - panel.w / u);
-        set(host, { 'label-w': (most - lost) * u, 'label-x': x < 0 ? panel.w + (x + lost) * u : x * u, 'label-y': spec.low ? panel.h - y * u * grow : y * u, 'label-size': size * u * grow, grow: String(grow) });
+        const [from, y, size, wide, drawn] = spec.label, lost = name === 'team' ? 0 : Math.max(0, drawn - panel.w / u);
+        const clear = (panel.clear ?? Infinity) / u - 12, x = from < 0 ? Math.max(from + lost, -clear) : from, most = Math.min(wide - lost, clear - (from < 0 ? 22 : from));
+        set(host, { 'label-w': most * u, 'label-x': x < 0 ? panel.w + x * u : x * u, 'label-y': spec.low ? panel.h - y * u * grow : y * u, 'label-size': size * u * grow, grow: String(grow) });
       }
       const ink = style.getPropertyValue('--pick-ink').trim();
       let emblem = null;
@@ -200,7 +254,8 @@
   const RING_MS = 680, REST_MS = 260, lives = new Map();
   function stir(name, host, draw) {
     const old = lives.get(name);
-    if (old) { cancelAnimationFrame(old.frame); old.frame = 0; old.on = false; old.draw = draw; return; }
+    // Previewing a panel can change the rink and recut every panel, so the one under the pointer stays alive.
+    if (old) { old.draw = draw; if (old.on && !old.frame) draw({ ...old, held: 1, front: 1e6, time: 0 }); return; }
     const life = { draw, frame: 0, on: false, lift: 0, held: 0 };
     lives.set(name, life);
     const step = at => {
@@ -273,15 +328,22 @@
       if (sub.offsetWidth > most) host.style.setProperty('--fit-sub', (most / sub.offsetWidth).toFixed(3));
     }
   }
-  // Keep the ice on the panels' outline whichever rink the demo is showing.
-  let ice = null;
-  function fitRink(next = ice) {
-    ice = next;
-    if (!now || !ice) return;
-    const frame = now.rink.w * RINK.frameW / RINK.w, width = ice.width * frame, height = ice.height * frame * ice.ratio;
-    const scale = Math.min(now.rink.w / width, now.rink.h / height);
-    root.style.setProperty('--rink-scale', scale.toFixed(4));
-    root.style.setProperty('--ice-foot', ((ice.top + ice.height) * 100).toFixed(2) + '%');
+  // Take the rink on show and recut the panels when its shape changes. Panels on the move keep their shape until
+  // they are back.
+  function showRink({ frame, left, right, top, bottom, cy, corner, goals }) {
+    const next = { w: right - left, h: bottom - top, x: (left - frame.x) / frame.w, y: (top - frame.y) / frame.h, frameW: frame.w, frameH: frame.h, corner,
+      goals: goals.map(goal => ({ top: goal.top - cy, bottom: goal.bottom - cy, depth: goal.depth })) };
+    if (JSON.stringify(next) === JSON.stringify(ice)) return;
+    ice = next; recut = true;
+    if (shown() && !trip) layout();
+  }
+  // Keep the ice on the panels' outline.
+  function fitRink() {
+    if (!now) return;
+    const { rink } = now, frame = rink.w * RINK.frameW / RINK.w, s = Math.min(rink.w / ice.w, rink.h / ice.h), pc = v => (v * 100).toFixed(2) + '%', slack = 15;
+    const vars = { 'rink-scale': (s * ice.frameW / frame).toFixed(4), 'ice-foot': pc(1 - ice.y),
+      'ice-inset': `${pc(ice.y - slack / ice.frameH)} ${pc(ice.x - slack / ice.frameW)} round ${pc((ice.corner + slack) / ice.frameW)} / ${pc((ice.corner + slack) / ice.frameH)}` };
+    for (const [key, v] of Object.entries(vars)) root.style.setProperty('--' + key, v);
   }
 
   // ---- Page changes. The panels ride the rink's own camera move (camera() in ububall-playback.js). Within it they
@@ -357,14 +419,14 @@
     const began = performance.now();
     trip = { way, moves, rideEnd, away: () => awayAt(Math.min(1, (performance.now() - began) / ms)) };
     const mine = trip;
-    moves[0].onfinish = () => { if (trip === mine) land(); };
+    moves[0].onfinish = () => { if (trip === mine) { land(); settle(); } };
     rideEnd();
   }
 
   let frame = 0;
   const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(layout); };
   addEventListener('resize', later);
-  const settle = () => { if (stale && visible()) layout(); };
+  const settle = () => { if ((stale || (recut && shown() && !trip)) && visible()) layout(); };
   new ResizeObserver(settle).observe($('online-open'));
   const watch = new MutationObserver(fitLabels);
   for (const el of [$('home-title'), $('home-play-label'), $('online-open-label'), $('lobby-tournament-sub')]) watch.observe(el, { childList: true, characterData: true, subtree: true });
@@ -372,5 +434,5 @@
   document.fonts?.ready.then(fitLabels);
   document.fonts?.addEventListener('loadingdone', fitLabels);
   layout();
-  window.ububallHome = { fitRink, fitLabels, settle, shown, turn, travel };
+  window.ububallHome = { showRink, fitLabels, settle, shown, turn, travel };
 })();

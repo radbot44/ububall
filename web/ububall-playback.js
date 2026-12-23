@@ -3862,7 +3862,7 @@
     function camera(change, prevShot = state.shot, nextShot = state.shot) {
       const home = getWin()?.ububallHome, was = home?.shown();
       state.cameraPose = null;
-      moveCamera(() => { change(); home?.settle(); }, prevShot, nextShot);
+      moveCamera(() => { change(); fn('showHomeRink')(); home?.settle(); }, prevShot, nextShot);
       home?.turn(was, state.cameraPose, Boolean(state.collectionShrinkingBox));
     }
     // Where the stage starts, relative to `to`, the box it ends in.
