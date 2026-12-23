@@ -635,7 +635,7 @@
     const hologram = document.createElement('div'); hologram.className = 'card-hologram'; hologram.setAttribute('aria-hidden', 'true');
     card.append(hologram);
     const top = document.createElement('div'); top.className = 'card-top';
-    const brand = document.createElement('img'); brand.src = 'assets/uburoom-wordmark-brand.svg'; brand.alt = 'uburoom';
+    const brand = document.createElement('img'); brand.src = 'assets/ububall-logo.svg'; brand.alt = 'ububall';
     const serialNum = item.result.certificate?.serial || '';
     top.append(brand);
     if (item.model.edition) {
@@ -1234,6 +1234,9 @@
     $('collection-retry').hidden = !retry;
     const recImport = $('recovery-import-wrap');
     if (recImport) recImport.hidden = !importFile;
+  }
+  function collectionPacksLabel() {
+    $('collection-packs').textContent = ubuStarter.bonus() ? 'Open your Bonus Pack' : 'Open packs';
   }
   $('mint-retry').onclick = () => { void bootMint(); };
   $('collection-retry').onclick = () => { void collection({ refresh: true }); };
@@ -1885,9 +1888,14 @@
           collectionRecovery();
         }
       }
+      // With no ubus there is nothing to search or play with; the recovery button opens packs instead.
+      const bare = reason === 'empty' && !collectionFailed;
+      $('collection-toolbar').hidden = $('play-with-ubus').hidden = bare;
+      $('collection-ice').toggleAttribute('data-bare', bare);
+      if (bare) collectionPacksLabel();
       if (!reason || (reason === 'empty' && collectionFailed)) return;
       const note = document.createElement('p');
-      note.textContent = reason === 'filtered' ? 'No ubus match. ' : reason === 'loading' ? 'Loading your ubus…' : 'No revealed ubus.';
+      note.textContent = reason === 'filtered' ? 'No ubus match. ' : reason === 'loading' ? 'Loading your ubus…' : 'No ubus yet.';
       if (reason === 'filtered') {
         const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Clear filters' });
         clear.onclick = () => collectionList.clearFilters();
@@ -2225,7 +2233,7 @@
     pendingSignupOpen = false;
     await openStarter('signup', signupStageView);
   });
-  window.addEventListener('ubu:starter', () => { if (sessionChecked) syncDaily(); });
+  window.addEventListener('ubu:starter', () => { collectionPacksLabel(); if (sessionChecked) syncDaily(); });
 
   const redeemDialog = $('redeem-dialog'), codeInput = $('redeem-input'), submitCode = $('redeem-submit');
   let linkedReady = false;

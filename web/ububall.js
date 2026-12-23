@@ -14,8 +14,23 @@
     while (dnas.length < count) dnas.push(...rarity.starterTeam(ubu));
     return dnas.slice(0, count).map((dna, i) => ({ model: ubu.decode(ubu.fromCode(dna)), dna, label, key: prefix + '-' + i }));
   };
-  const guestPool = starterEntries('guest', 'Guest ubu', 8);
-  const guestTeam = guestPool.slice(0, 3);
+  // This device keeps its guest ubus until the player asks for new ones.
+  const guestKey = 'ububall-guest-ubus';
+  const newGuestPool = () => starterEntries('guest', 'Guest ubu', 8);
+  function saveGuestPool(pool) {
+    try { localStorage.setItem(guestKey, JSON.stringify(pool.map(entry => entry.dna))); } catch {}
+    return pool;
+  }
+  function loadGuestPool() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(guestKey));
+      if (saved?.length === 8) return saved.map((dna, i) => ({ model: ubu.decode(ubu.fromCode(dna)), dna, label: 'Guest ubu', key: 'guest-' + i }));
+    } catch {}
+    return saveGuestPool(newGuestPool());
+  }
+  let guestPool = loadGuestPool(), guestTeam = guestPool.slice(0, 3);
+  // New guest ubus shown on the team screen, kept once that team is used.
+  let nextGuestPool = null;
   // A guest's hot-seat friend fields their own three.
   const amethystPool = starterEntries('guest2', 'Guest ubu', 8);
   function fitRoster(team, count) {
@@ -2325,7 +2340,7 @@
   const roomGuestPool = () => state.roomView?.guestTeam ? lobbyEntries(state.roomView.guestTeam) : null;
   // The team of the side not being chosen right now, whose ubus this side cannot take.
   const otherDraft = () => boardSetup() && board.humans(state.setupSide ? 0 : 1).length ? [...(state.setupDrafts[state.setupSide ? 0 : 1] || []), ...state.setupBench[state.setupSide ? 0 : 1]] : null;
-  const sidePool = () => roomGuestPool() ?? (boardSetup() && state.setupSide ? amethystPool : guestPool);
+  const sidePool = () => roomGuestPool() ?? (boardSetup() && state.setupSide ? amethystPool : nextGuestPool ?? guestPool);
   function syncDraftSize(count = desiredTeamSize()) {
     if (boardSetup() && count === 0) { state.draft = []; rosterSlot = 0; return; }
     const target = Math.max(1, Math.min(8, Number(count) || 3));
@@ -2822,6 +2837,7 @@
     $('team-compare').hidden = fixed || supers || !current || moving || adding || (teamTab === 'bench' && !benchOf().length);
     $('team-compare').setAttribute('aria-pressed', String(comparing));
     $('team-compare').textContent = comparing ? 'Cancel' : 'Compare';
+    $('guest-reroll').hidden = !fixed || !managing();
     $('team-tabs').hidden = fixed || locked;
     $('tab-bench').textContent = 'Bench ' + benchOf().length;
     $('tab-supers').hidden = classic;
@@ -3102,6 +3118,10 @@
     if (!teamSlotsOf(state.draft) || applying) return;
     if (!once && !await saveTeam('save', true)) return;
     const team = [...state.draft], setup = quickSetup(team, state.lastCpuSetup);
+    if (nextGuestPool && !signedIn()) {
+      guestPool = saveGuestPool(nextGuestPool);
+      state.guestTeam = guestTeam = guestPool.slice(0, 3);
+    }
     // Returning home can synchronously resume the demo. Keep its old rules and pool together until then.
     undoStack = [];
     closeSheet();
@@ -3117,6 +3137,11 @@
     updateHome();
   }
   $('team-once').onclick = () => activateTeam(true);
+  $('guest-reroll').onclick = () => {
+    nextGuestPool = newGuestPool();
+    state.draft = nextGuestPool.slice(0, state.draft.length);
+    rosterSlots();
+  };
   function updateTeamTitle(entries = state.roster) {
     if (!$('home-pack').hidden) return;
     const team = state.savedTeams?.teams[activeIndex(entries)];
@@ -4102,7 +4127,7 @@
   // Without a match this session, the last CPU setup (kept across reloads) supplies the mode and custom rules.
   function openSetup(step, purpose = 'cpu', mode = state.cpuRules || !state.lastCpuSetup?.rules ? state.cpuMode : state.lastCpuSetup.mode, level = state.cpuLevel,
     team = state.roster, rules = purpose === 'cpu' ? state.cpuRules ?? state.lastCpuSetup?.rules ?? null : null, game = 'match') {
-    tournamentDraft = null;
+    tournamentDraft = null; nextGuestPool = null;
     setupGame = game;
     setQuickPlayStatus('');
     state.setupFor = purpose; resetSetupSlots();

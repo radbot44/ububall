@@ -34,7 +34,7 @@ body[data-shot="match"][data-hud] {
     font-family: var(--font-display);
   }
   & .knob small, & .knob-reading { pointer-events: none; z-index: 1; line-height: 1; }
-  & .knob small { color: #c2c9d6; font-size: .6875rem; padding-top: .375rem; }
+  & .knob small { color: #c2c9d6; font-size: .75rem; padding-top: .375rem; }
   & .knob-reading { display: block; font-size: .9375rem; padding-bottom: .3125rem; font-variant-numeric: tabular-nums; }
   & .stadium .stadium-actions .knob svg {
     position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--label-h) 0 var(--reading-h);
@@ -51,7 +51,7 @@ body[data-shot="match"][data-hud] {
   }
   & .shot-buttons button {
     display: flex; flex-direction: column; justify-content: center; gap: .25rem; padding: 0; min-width: 0;
-    height: calc(var(--key-h) - .1875rem); border-radius: .625rem; font-size: .6875rem; color: #dce1ed;
+    height: calc(var(--key-h) - .1875rem); border-radius: .625rem; font-size: .75rem; color: #dce1ed;
   }
   & .shot-buttons .icon { width: 1.25rem; height: 1.25rem; }
   & #shot-guard[aria-pressed="true"] { --key-color: #244f83; --key-ink: #fff; }
@@ -66,12 +66,12 @@ body[data-shot="match"][data-hud] {
   & #stadium-super-btn:disabled { color: var(--hud-pink); opacity: 1; background: #332530; border: 0; box-shadow: inset 0 1px #ffffff0e; }
   & #stadium-super-btn .super-icon { width: 1.625rem; height: 1.625rem; object-fit: contain; }
   & #stadium-super-text { display: grid; gap: .125rem; min-width: 0; }
-  & #super-action { font-size: .6875rem; font-weight: 700; }
+  & #super-action { font-size: .75rem; font-weight: 700; }
   & #super-title { font-size: .84375rem; font-weight: 800; text-overflow: ellipsis; overflow: hidden; }
   & #super-charge { position: absolute; left: 0; bottom: 0; height: .1875rem; border-radius: .25rem; background: var(--hud-pink); }
   & #super-info { min-width: 1.75rem; width: 1.75rem; height: 2.5rem; box-shadow: none; background: none; border: 0; color: #bbc3d0; }
   & .stadium-actions #launch { grid-area: launch; font-size: 1.1875rem; font-weight: 840; min-width: 0; }
-  & #launch-plan:not([hidden]) { font-size: .6875rem; font-weight: 650; }
+  & #launch-plan:not([hidden]) { font-size: .75rem; font-weight: 650; }
 
   & #portrait-roster { display: none; }
   & #hud-team { display: grid; grid-area: team; min-width: 0; position: relative; }
@@ -100,7 +100,7 @@ body[data-shot="match"][data-hud] {
   & #hud-own .portrait-pill-super { display: none; }
   & #hud-own .portrait-pill:is(.ready,.armed) .portrait-pill-super { display: block; left: .0625rem; bottom: 33%; }
   & #hud-own .portrait-pill-state { bottom: 33%; right: .125rem; }
-  & #hud-own .move-name { display: block; color: #c3cad6; font-size: .6875rem; line-height: 1; height: 1em; }
+  & #hud-own .move-name { display: block; color: #c3cad6; font-size: .75rem; line-height: 1; height: 1em; }
   & #hud-own [data-move="Guard"] .move-name, & .plan-card[data-move="guard"] small { color: var(--hud-blue); }
   & #hud-own [data-move="Aim"] .move-name, & .plan-card[data-move="aim"] small { color: var(--hud-green); }
   & .bug-right { align-items: center; }
@@ -165,7 +165,7 @@ body[data-shot="match"][data-hud] {
       & .super-name-badge { font-size: .75rem; }
       & .super-icon { width: 1.25rem; height: 1.25rem; }
       & .card-titles strong { font-size: .875rem; }
-      & .card-titles small { font-size: .6875rem; margin: 0; }
+      & .card-titles small { font-size: .75rem; margin: 0; }
     }
   }
 }
@@ -180,7 +180,7 @@ body[data-shot="match"][data-hud] {
     --face-cell: 2.875rem; --face-size: 1.875rem; --key-h: 3.375rem; --dock-gap: .375rem;
     & #hud-others { max-width: 6.75rem; --face-size: 1.5rem; }
     & .stadium-actions #launch { font-size: 1rem; }
-    & #launch-plan:not([hidden]) { font-size: .625rem; }
+    & #launch-plan:not([hidden]) { font-size: .75rem; }
     & #stadium-super-btn .super-icon { width: 1rem; height: 1rem; }
     & #super-title { font-size: .75rem; }
     & .knob-reading { font-size: .875rem; }
@@ -188,7 +188,7 @@ body[data-shot="match"][data-hud] {
 }
 body[data-shot="match"][data-hud] .compact-hud {
   & .knob { --label-h: .875rem; --reading-h: 1.0625rem; height: 4rem; }
-  & .knob small { font-size: .625rem; padding-top: .25rem; }
+  & .knob small { font-size: .75rem; padding-top: .25rem; }
   & .knob-reading { font-size: .8125rem; padding-bottom: .25rem; }
 }
 /* Compact uses a stable two-row dock, also on the short edge of a tabletop. */
@@ -204,13 +204,13 @@ body[data-shot="match"][data-hud] .stadium.compact-hud {
     & .stadium-actions #launch:not([hidden]) { font-size: .875rem; padding-inline: 0; }
   }
   & .shot-buttons { gap: .375rem; }
-  & .shot-buttons button { font-size: .625rem; gap: .125rem; }
+  & .shot-buttons button { font-size: .75rem; gap: .125rem; }
   & .shot-buttons svg { width: 1.0625rem; height: 1.0625rem; }
 
-  & #hud-own .move-name { font-size: .625rem; }
+  & #hud-own .move-name { font-size: .75rem; }
   & #hud-own .portrait-pill { gap: .125rem; }
   & .stadium-actions .stadium-super-controls { display: block; position: relative; }
-  & #super-title { font-size: .6875rem; }
+  & #super-title { font-size: .75rem; }
   & #stadium-super-btn { gap: 0; }
   & #stadium-super-btn .super-icon { width: 1rem; height: 1rem; position: absolute; top: .1875rem; left: .25rem; padding: 0; }
   & #super-info {
@@ -221,12 +221,13 @@ body[data-shot="match"][data-hud] .stadium.compact-hud {
   & .stadium-super-controls:has(#stadium-super-btn:enabled:not(.armed)) #super-info { color: #360b18; }
   & .stadium-actions #launch { font-size: .9375rem; gap: .1875rem; }
   & #launch-plan:not([hidden]) { font-size: 0; }
-  & #launch-plan::before { content: attr(data-short); font-size: .5625rem; }
+  & #launch-plan::before { content: attr(data-short); font-size: .75rem; }
+  & .stadium-actions #launch { line-height: 1; }
   & .scoreboard[data-layout="stacked"] {
     grid-template-columns: auto minmax(0,1fr) auto; grid-template-areas: "menu score tools" "brand status status";
     gap: .125rem .375rem; padding: .375rem .5rem 0;
     & .bug-team { font-size: .75rem; height: 2.25rem; }
-    &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .625rem; letter-spacing: 0; }
+    &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .75rem; letter-spacing: 0; }
     &:has(#btn-tabletop:not([hidden])) .bug-score { min-width: 1.5rem; padding: 0 .125rem; }
     & .bug-team > span:not(.bug-score) { padding: 0 .25rem; text-align: center; flex: 1; }
     & .bug-score { min-width: 1.875rem; padding: 0 .25rem; }
@@ -234,10 +235,10 @@ body[data-shot="match"][data-hud] .stadium.compact-hud {
     & .bug-right { justify-self: stretch; min-width: 0; justify-content: space-between; }
     & .bug-status { font-size: .75rem; padding: 0 .25rem; min-width: 0; gap: .25rem; height: 2rem; }
     & .bug-brand img { height: 1.125rem; }
-    & .bug-mode { font-size: .625rem; }
+    & .bug-mode { font-size: .75rem; }
     & .bug-left { min-width: 3.875rem; }
     & #hud-others { max-width: 50%; --face-size: 1.625rem; padding: 0; margin: 0; }
-    & .stadium-tool-btn { width: 2rem; height: 2rem; }
+    & .stadium-tool-btn { width: 2.5rem; height: 2.5rem; }
   }
 }
 body[data-shot="match"][data-hud] .stadium.tiny-hud {
@@ -247,8 +248,8 @@ body[data-shot="match"][data-hud] .stadium.tiny-hud {
     --key-h: 2.75rem; --face-cell: 2.75rem; --face-size: 1.5rem;
   }
   & .stadium-actions #launch:not([hidden]) { height: 2.375rem; flex-direction: row; gap: .5rem; }
-  & #launch-plan::before { font-size: .625rem; }
-  & .scoreboard .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; }
+  & #launch-plan::before { font-size: .75rem; }
+  & .scoreboard .stadium-tool-btn { width: 2.5rem; height: 2.5rem; min-height: 0; }
 }
 /* Side dock keeps clear of the goal, whichever hand the player chose. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
@@ -263,53 +264,50 @@ body[data-shot="match"][data-hud] .stadium.tiny-hud {
     }
     & .stadium-actions .knob-row { width: 100%; }
     & .knob { --label-h: .875rem; --reading-h: 1.0625rem; height: clamp(3.375rem,16dvh,4.125rem); }
-    & .knob small { font-size: .625rem; padding-top: .25rem; }
+    & .knob small { font-size: .75rem; padding-top: .25rem; }
     & .knob-reading { font-size: .8125rem; padding-bottom: .25rem; }
-    & .shot-buttons button { font-size: .625rem; gap: .125rem; }
+    & .shot-buttons button { font-size: .75rem; gap: .125rem; }
     & .shot-buttons svg { width: 1.0625rem; height: 1.0625rem; }
-    & #hud-own .move-name { font-size: .625rem; }
+    & #hud-own .move-name { font-size: .75rem; }
     & #hud-own .portrait-pill { gap: .125rem; }
     & #launch-plan:not([hidden]) { font-size: 0; }
-    & #launch-plan::before { content: attr(data-short); font-size: .625rem; }
+    & #launch-plan::before { content: attr(data-short); font-size: .75rem; }
+    & .stadium-actions #launch { line-height: 1; }
     &:is(.classic-match *) .stadium-super-controls { height: 0; }
     & > .scoreboard[data-layout="row"] {
       grid-template-areas: "pause left tools" "home home away" "status status status";
       grid-template-columns: 1fr 0 1fr; grid-template-rows: auto 2rem auto;
       gap: .1875rem 0; padding: .375rem .5rem 0;
-      & .bug-team { font-size: .6875rem; }
-      &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .625rem; letter-spacing: 0; }
-      &:has(#btn-tabletop:not([hidden])) .bug-brand { display: none; }
+      & .bug-team { font-size: .75rem; }
+      &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .75rem; letter-spacing: 0; }
+      & .bug-brand { display: none; }
       & .bug-team > span:not(.bug-score) { padding: 0 .1875rem; }
       & .bug-score { min-width: 1.375rem; padding: 0 .125rem; }
       & .bug-left { flex-direction: column; gap: .125rem; min-width: max-content; }
-      & .bug-brand img { height: .9375rem; }
-      & .bug-mode { font-size: .5625rem; }
+      & .bug-mode { font-size: .75rem; }
       & .bug-status { font-size: .75rem; height: 1.5rem; min-width: 0; gap: .25rem; }
       & #blitz-clock { flex-basis: auto; }
-      & .stadium-tool-btn { width: 1.75rem; height: 1.75rem; min-height: 0; }
+      & .stadium-tool-btn { width: 2.5rem; height: 2.5rem; min-height: 0; }
       & .turn-long { display: inline; }
       & .turn-short { display: none; }
       & #hud-others { display: none; }
     }
   }
 }
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 400px) {
+  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) > .stadium-actions { padding: .25rem; gap: .1875rem; }
+}
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 365px) {
   body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
     --key-h: 2.5rem;
-    & > .stadium-actions { padding: .25rem; gap: .1875rem; }
     @media (max-height: 335px) {
       & > .scoreboard[data-layout="row"] {
         row-gap: 0; padding-top: .1875rem;
         & .bug-status { height: 1.25rem; }
+        & .stadium-tool-btn { height: 2.25rem; }
       }
       & > .stadium-actions { margin-bottom: .25rem; }
     }
-  }
-}
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) and (max-width: 780px),
-       (orientation: landscape) and (pointer: coarse) and (max-height: 365px) {
-  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
-    & .scoreboard .bug-brand { display: none; }
   }
 }
 body[data-shot="match"][data-hud]:is(.classic-match, :has(.stadium-super-controls.no-super)) {

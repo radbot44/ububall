@@ -952,6 +952,8 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   margin: 0 auto 1rem;
   justify-content: center;
 }
+.collection-ice[data-bare] > .availability-actions { order: 1; }
+.collection-ice[data-bare] .ubu-grid > p { margin: 0 auto 1rem; font-size: 1rem; }
 .collection-ice > #signed-out-panel {
   margin: 0 auto;
   width: min(100%, 30rem);

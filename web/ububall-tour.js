@@ -158,6 +158,7 @@
       go.hidden = !resume;
       go.textContent = progress.done.length ? 'Continue' : 'Start the tour';
       go.onclick = () => { menu.close(); void begin(resume.id); };
+      $('tour-reset').hidden = !progress.done.length && !progress.at;
     }
     function openMenu() {
       renderMenu();

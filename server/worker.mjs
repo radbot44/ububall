@@ -342,7 +342,12 @@ export default {
       }], { headers: { 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
     }
     const adminPage = ['/admin', '/admin.html', '/admin/'].includes(path);
-    if (!adminPage && !path.startsWith('/api/') && !path.startsWith('/auth/')) return env.ASSETS.fetch(request);
+    if (!adminPage && !path.startsWith('/api/') && !path.startsWith('/auth/')) {
+      const asset = await env.ASSETS.fetch(request);
+      // A page address that doesn't exist opens Play; a missing file stays a 404.
+      const page = request.method === 'GET' && (request.headers.get('Accept') || '').includes('text/html');
+      return asset.status === 404 && page ? Response.redirect(new URL('/', url), 302) : asset;
+    }
     const cors = auth.corsHeaders(request);
     const reply = (data, status = 200, headers = {}) => json(data, status, { ...cors, ...headers });
     if (request.method === 'OPTIONS' && path.startsWith('/api/') && auth.isMobileOrigin(request)) {

@@ -80,10 +80,9 @@
     let color, candyColors, previousColor = -1, currentType = null;
     const reduced = typeof ububallArcade !== 'undefined' ? ububallArcade.motion : matchMedia('(prefers-reduced-motion: reduce)');
     const tokenCache = new Map();
-    const logo = new Image(), mark = new Image();
-    logo.onload = requestPaint;
+    const mark = new Image();
     mark.onload = () => { tokenCache.clear(); requestPaint(); };
-    logo.src = 'assets/uburoom-wordmark-brand.svg'; mark.src = 'assets/uburoom-oomark-brand.svg';
+    mark.src = 'assets/uburoom-oomark-brand.svg';
     const ububallLogo = new Image();
     ububallLogo.onload = requestPaint;
     ububallLogo.src = 'assets/ububall-logo.svg';
@@ -372,7 +371,7 @@
         for (const y of [-29, 29]) {
           target.beginPath(); target.moveTo(-110, y); target.lineTo(110, y); target.stroke();
         }
-        if (logo.complete && logo.naturalWidth) target.drawImage(logo, -82, -25.6, 164, 51.2);
+        if (ububallLogo.complete && ububallLogo.naturalWidth) target.drawImage(ububallLogo, -78, -25.56, 156, 51.12);
       }
       // Continuous reflections sit over the ink as well as the film.
       target.fillStyle = gradient(target, shineX - 40, -135, shineX + 80, 135, [[0, '#ffffff00'], [.42, '#ffffff00'], [.46, '#ffffff38'], [.49, '#ffffff08'], [1, '#ffffff00']]);
