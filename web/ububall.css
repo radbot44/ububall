@@ -59,23 +59,20 @@
 #quick-play-status:empty { display: none; }
 #quick-play-retry { min-height: 2rem; padding: .25rem .75rem; border-radius: .625rem; font-size: .8125rem; }
 
-/* The lobby (docs/rink-stage.md, decision 16): a stack of slanted bars, each in its own colour, each starting
+/* Menu bars (docs/rink-stage.md, decision 16). Home cuts its own out around the rink (ububall-home.css); Online
+   keeps them as slanted bars, each in its own colour, each starting
    what it names. The slant is drawn by the bar's backing (::before), so the bar itself never skews: its text
    stays upright and pressing it only nudges it down. Hover or keyboard focus fills it with its colour and runs
    a glint across it. */
-.lobby-menu { container: menu / inline-size; display: flex; flex-direction: column; gap: .5rem; padding-left: .5rem; }
-.lobby-row { display: flex; gap: .625rem; width: 90%; transition: width .18s ease; }
-.lobby-row:has(> .lobby-bar:is(:hover, :focus-visible):not(:disabled)) { width: 100%; }
-.lobby-row > .lobby-bar, .lobby-row > .lobby-bar:is(:hover, :focus-visible):not(:disabled) { width: auto; }
-.lobby-row > .lobby-bar:first-child { flex: 1; min-width: 0; }
-:is(.lobby-bar[data-lobby="quick"], .lobby-info[data-kind="quick"]) { --pick: var(--primary); --pick-ink: #1d1000; }
-:is(.lobby-bar[data-lobby="pulse"], .lobby-info[data-kind="pulse"]) { --pick: #DA4DB5; --pick-ink: #fff; }
-:is(.lobby-bar[data-lobby="match"], .lobby-info[data-kind="match"]) { --pick: var(--team-home); --pick-ink: #1d1600; }
-:is(.lobby-bar[data-lobby="tournament"], .lobby-info[data-kind="tournament"]) { --pick: #2FBF9B; --pick-ink: #052b21; }
-:is(.lobby-bar[data-lobby="online"], .lobby-info[data-kind="online"]) { --pick: #6FA4FF; --pick-ink: #06142e; }
-:is(.lobby-bar[data-lobby="replays"], .lobby-info[data-kind="replays"]) { --pick: var(--secondary); --pick-ink: #2a0612; }
-:is(.lobby-bar[data-lobby="tour"], .lobby-info[data-kind="tour"]) { --pick: #C9CED8; --pick-ink: var(--background); }
-:is(.lobby-bar[data-lobby="end"], .lobby-info[data-kind="end"]) { --pick: #E5484D; --pick-ink: #fff; }
+.lobby-menu { display: flex; flex-direction: column; gap: .5rem; padding-left: .5rem; }
+.lobby-bar[data-lobby="quick"] { --pick: var(--primary); --pick-ink: #1d1000; }
+.lobby-bar[data-lobby="pulse"] { --pick: #DA4DB5; --pick-ink: #fff; }
+.lobby-bar[data-lobby="match"] { --pick: var(--team-home); --pick-ink: #1d1600; }
+.lobby-bar[data-lobby="tournament"] { --pick: #2FBF9B; --pick-ink: #052b21; }
+.lobby-bar[data-lobby="online"] { --pick: #6FA4FF; --pick-ink: #06142e; }
+.lobby-bar[data-lobby="replays"] { --pick: var(--secondary); --pick-ink: #2a0612; }
+.lobby-bar[data-lobby="tour"] { --pick: #C9CED8; --pick-ink: var(--background); }
+.lobby-bar[data-lobby="end"] { --pick: #E5484D; --pick-ink: #fff; }
 .lobby-bar, .lobby-bar:hover {
   position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
   width: 90%; min-height: 4rem; padding: .25rem 1.25rem .5rem 1.75rem; border: 0; border-radius: 0; background: none; box-shadow: none;
@@ -95,66 +92,14 @@
 .lobby-bar:focus-visible::before { outline: .1875rem solid var(--text); outline-offset: .1875rem; }
 .lobby-bar:active:not(:disabled) { translate: 0 .125rem; }
 .lobby-bar:disabled { opacity: .6; cursor: progress; }
-.lobby-bar > .lobby-emblem {
-  position: absolute; top: 50%; right: .85rem; width: 3.6rem; height: 3.6rem; translate: 0 -54%;
-  color: var(--pick); pointer-events: none; transition: color .15s, opacity .15s;
-}
-.lobby-bar:not(.lobby-end) { padding-right: 4.8rem; }
-.lobby-bar:is(:hover, :focus-visible):not(:disabled) > .lobby-emblem { color: #101217; opacity: .85; }
-.lobby-end > .lobby-emblem { width: 1.6rem; height: 1.6rem; }
 .lobby-bar strong { display: block; font-family: var(--font-display); font-weight: 800; font-size: 1.625rem; line-height: 1.05; }
 .lobby-bar small { display: block; font-size: .8125rem; font-weight: 700; opacity: .72; }
 .lobby-bar small[hidden] { display: none; }
-#quick-play-compact { display: none; }
-/* Both buttons share the row's extra width. End takes it only when End itself is active. */
-.lobby-row:has(.lobby-end:not([hidden])) { --grow: 1rem; --end-size: 7rem; width: calc(100% - var(--grow)); }
-.lobby-row > .lobby-end {
-  flex: 0 0 var(--end-size); align-items: center; padding-inline: 1rem 2.75rem;
-  transition: flex-basis .18s ease, color .15s ease, translate .08s ease;
-}
-.lobby-row > .lobby-end:is(:hover, :focus-visible):not(:disabled) { flex-basis: calc(var(--end-size) + var(--grow)); }
 .lobby-end[hidden] { display: none; }
-.lobby-row:has(.lobby-end:not([hidden])) .lobby-bar:first-child { padding-inline: 1.25rem 3.875rem; }
-.lobby-row:has(.lobby-end:not([hidden])) .lobby-bar:first-child .lobby-emblem { width: 2.75rem; height: 2.75rem; }
-.lobby-row:has(.lobby-end:not([hidden])) .lobby-bar:first-child strong { font-size: min(1.5rem, 6cqw); }
-@container menu (width < 24rem) {
-  .lobby-row:has(.lobby-end:not([hidden])) { --end-size: 6.5rem; --grow: .625rem; }
-  .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar:first-child { padding-inline: 1rem 2.625rem; }
-  .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar:first-child .lobby-emblem { right: .625rem; width: 1.65rem; height: 1.65rem; }
-  .lobby-row:has(.lobby-end:not([hidden])) strong { font-size: 1.375rem; }
-}
-@container menu (width < 20rem) {
-  .lobby-menu .lobby-bar:not(.lobby-end) { padding-inline: 1.25rem 3.5rem; }
-  .lobby-menu .lobby-bar:not(.lobby-end) > .lobby-emblem { right: .625rem; width: 2.625rem; height: 2.625rem; }
-  .lobby-menu .lobby-bar:not(.lobby-end) strong { font-size: 1.25rem; }
-  .lobby-menu .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar strong { font-size: 1.0625rem; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .lobby-row, .lobby-row > .lobby-bar, .lobby-bar, .lobby-bar::before { transition: none; }
+  .lobby-bar, .lobby-bar::before { transition: none; }
 }
-.lobby-menu .quick-play-status { padding-left: 1.25rem; }
 .lobby-menu .quick-play-status:not(.has-status) { display: none; }
-
-/* A tip under the rink follows the menu colour. Reserve two lines so longer tips never move the rink. */
-.lobby-info {
-  display: none; position: relative; align-items: center; justify-content: center; min-height: 3rem; padding-inline: 2.5rem;
-  color: color-mix(in srgb, var(--text) 86%, transparent); font: 700 clamp(.9375rem, 1.25vw, 1.125rem)/1.3 var(--font-display);
-  text-align: center; text-wrap: balance;
-}
-.lobby-hint-text { display: flex; align-items: center; gap: .625rem; }
-.lobby-hint-text::before {
-  content: ''; flex: none; width: .375rem; height: 1.05em; border-radius: .125rem;
-  transform: skewX(-14deg); background: var(--pick, var(--primary));
-}
-@media (prefers-reduced-motion: no-preference) {
-  .lobby-hint-text { animation: lobby-hint-in .28s ease-out; }
-}
-@keyframes lobby-hint-in { from { opacity: 0; translate: 0 .375rem; } }
-#lobby-hint-toggle { position: absolute; right: 0; background: none; box-shadow: none; color: var(--muted); }
-.lobby-info:not(:hover, :focus-within, [data-paused]) #lobby-hint-toggle { opacity: 0; }
-@media (min-width: 56rem) and (orientation: landscape) and (hover: hover) and (not ((pointer: coarse) and (max-height: 600px))) {
-  html:not(.discord-activity) body[data-shot="home"]:not([data-tournament]) .lobby-info { display: flex; }
-}
 
 /* Your team, as a plate in the lobby's slanted style: your ubus stand over name tags in your side's colour. */
 html:not(.discord-activity) .play-home .home-team { position: relative; isolation: isolate; padding: .875rem 1.25rem 1rem 1.5rem; border: 0; border-radius: 0; background: none; box-shadow: none; }
@@ -506,23 +451,14 @@ body:is([data-shot="home"], [data-shot="lobby"], [data-shot="team"], [data-shot=
 body:is([data-shot="home"], [data-shot="lobby"], [data-shot="team"], [data-shot="rules"]) .arena-layout { grid-area: 1 / 1; display: block; width: 100%; margin: 0; pointer-events: none; }
 body:is([data-shot="home"], [data-shot="lobby"], [data-shot="team"], [data-shot="rules"]) :is(.team-column, .match-tools, .stadium-toolbar, #game-status, .stadium-actions, #field-spin, #skip-goal-replay) { display: none; }
 body:is([data-shot="home"], [data-shot="lobby"]) .play-home { grid-area: 1 / 2; width: 100%; margin: 0; }
-/* The lobby on a wide screen: the bars on the left with your team under them, the rink level on the right with
-   a single hint below it. */
+/* Online on a wide screen: its panel on the left with your team under it, the rink level on the right. */
 @media (min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
   html:not(.discord-activity) body[data-shot="home"] .ball-page { grid-template-columns: clamp(17rem, 28%, 26rem) minmax(0, 1fr); grid-template-rows: max-content 1fr; gap: 1rem 2.5rem; align-items: start; }
   html:not(.discord-activity) body[data-shot="home"] .play-home { grid-area: 1 / 1 / 3 / 2; gap: 1rem; }
   html:not(.discord-activity) body[data-shot="home"] .arena-layout { grid-area: 1 / 2; justify-self: center; width: min(100%, calc((100dvh - 13.75rem) * 1000 / 570)); }
-  html:not(.discord-activity) body[data-shot="home"] .lobby-info { grid-area: 2 / 2; }
-  html:not(.discord-activity) body[data-shot="home"] .lobby-bar small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* A shorter wide window: slimmer bars, so the bars and your team stay beside the rink. */
+/* A shorter wide window: a smaller lineup, so your team stays beside the rink. */
 @media (min-width: 56rem) and (orientation: landscape) and (max-height: 58rem) and (not ((pointer: coarse) and (max-height: 600px))) {
-  html:not(.discord-activity) body[data-shot="home"] .lobby-menu { gap: .375rem; }
-  html:not(.discord-activity) body[data-shot="home"] .lobby-bar { min-height: clamp(3rem, 5dvh + .75rem, 3.25rem); padding-block: .125rem .375rem; }
-  html:not(.discord-activity) body[data-shot="home"] .lobby-bar strong { font-size: 1.375rem; }
-  html:not(.discord-activity) body[data-shot="home"] .lobby-bar small { font-size: .75rem; }
-  .lobby-bar:not(.lobby-end) > .lobby-emblem { width: 2.8rem; height: 2.8rem; }
-  .lobby-bar:not(.lobby-end) { padding-right: 4rem; }
   html:not(.discord-activity) body[data-shot="home"] .home-ubu-art { width: min(3.5rem, 100%); }
   html:not(.discord-activity) .play-home .home-team:has(.home-ubu:nth-child(4)) {
     padding-block: .5rem .75rem;
@@ -539,55 +475,7 @@ body[data-shot="home"][data-lobby="pulse"] .stadium-stage-area::before { opacity
 /* The lobby's look at Tournament: the bracket lies on the ice to see, not to use. */
 body[data-shot="home"][data-preview="tournament"]:not([data-tournament]) .tournament-bracket[data-preview] { display: block; pointer-events: none; }
 body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidden; }
-/* Phones and narrow windows: Quick play fills the menu's width and the other bars pair up under it, so the
-   whole menu fits beside or below the rink. Bars fill their cells; they light up on hover without growing. */
-@media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  body[data-shot="home"] .lobby-menu:where(#lobby-menu) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem .5rem; padding-inline: .5rem; }
-  body[data-shot="home"] .lobby-menu > :is(.lobby-row, .quick-play-status) { grid-column: 1 / -1; }
-  body[data-shot="home"] .lobby-menu > :is(.lobby-row, .lobby-bar) { width: 100%; }
-  body[data-shot="home"] .lobby-bar { flex-direction: row; justify-content: flex-start; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .25rem 3.25rem .375rem 1.375rem; }
-  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar { padding-inline: .75rem 2.25rem; }
-  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar .lobby-emblem { right: .5rem; width: 1.5rem; height: 1.5rem; }
-  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) .lobby-bar strong { font-size: clamp(.875rem, 5.45cqw, 1.1875rem); }
-  body[data-shot="home"] .lobby-bar .lobby-emblem { width: 2.25rem; height: 2.25rem; }
-  body[data-shot="home"] .lobby-end small { display: none; }
-  body[data-shot="home"] #replays-open small::first-letter { text-transform: uppercase; }
-  body[data-shot="home"] .lobby-menu > .lobby-bar { flex-direction: column; align-items: flex-start; justify-content: center; gap: .0625rem; padding-inline: 1rem 3rem; }
-  body[data-shot="home"] .lobby-menu > .lobby-bar :is(strong, small) { max-width: 100%; }
-  @container menu (width < 34rem) {
-    .lobby-bar .menu-extra { display: none; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar { padding-inline: .75rem 2.375rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar strong { font-size: 1.125rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar small { font-size: .6875rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar .lobby-emblem { right: .5rem; width: 1.625rem; height: 1.625rem; }
-  }
-  @container menu (width < 21rem) {
-    body[data-shot="home"] .lobby-menu > .lobby-bar { padding-inline: .625rem 1.875rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar strong { font-size: 1rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar .lobby-emblem { right: .375rem; width: 1.375rem; height: 1.375rem; }
-  }
-  @container menu (width < 19rem) {
-    body[data-shot="home"] .lobby-menu > .lobby-bar { padding-inline: .5rem 1.5rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar strong { font-size: .9375rem; }
-    body[data-shot="home"] .lobby-menu > .lobby-bar .lobby-emblem { right: .25rem; width: 1.125rem; height: 1.125rem; }
-  }
-  @container menu (width < 20rem) {
-    body[data-shot="home"] .lobby-row > .lobby-bar:not(.lobby-end) { gap: .4rem; padding-inline: .875rem 2.75rem; }
-    body[data-shot="home"] .lobby-row > .lobby-bar:not(.lobby-end) small { font-size: .6875rem; }
-    body[data-shot="home"] .lobby-row > .lobby-bar:not(.lobby-end) .lobby-emblem { width: 1.75rem; right: .625rem; }
-  }
-  body[data-shot="home"] .lobby-row:has(.lobby-end:not([hidden])) { --end-size: 5.25rem; --grow: 0rem; }
-  body[data-shot="home"] .lobby-bar :is(strong, small) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body[data-shot="home"] .lobby-bar strong { flex: none; font-size: 1.375rem; }
-  /* Let the whole setup drop below the title if it cannot fit beside it. */
-  #quick-play-setup { display: none; }
-  body[data-shot="home"] #home-play:has(#quick-play-setup:not([hidden])) {
-    flex-wrap: wrap; align-content: center; row-gap: 0;
-  }
-  body[data-shot="home"] #quick-play-setup:not([hidden]) + #quick-play-compact {
-    display: block; font-size: .75rem; white-space: normal; text-wrap: balance;
-  }
-}
+/* Online on phones and narrow windows: the rink above the panel, or beside it when there is room. */
 @media (orientation: portrait), (orientation: landscape) and (width < 40rem) {
   body[data-shot="home"] .ball-page { display: flex; flex-direction: column; width: min(95rem, calc(100% - 1.5rem)); }
   body[data-shot="home"] .arena-layout { order: -1; width: min(55rem, 100%); margin: .25rem auto 0; }
@@ -606,8 +494,6 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
   body[data-shot="home"] .arena-layout { order: 0; width: 100%; margin: 0; }
   body[data-shot="home"] .rink-stage { width: min(100%, calc((100dvh - 5.25rem) * 5 / 3)); margin: 0 auto; }
   body[data-shot="home"] .play-home { width: 100%; margin: 0; gap: .4375rem; }
-  body[data-shot="home"] .lobby-bar { min-height: 3rem; }
-  body[data-shot="home"] .lobby-bar strong { font-size: 1.25rem; }
   body[data-shot="home"] .home-team { padding: .625rem; border-radius: 1rem; }
   body[data-shot="home"] .home-team-head { margin-bottom: .5rem; }
   body[data-shot="home"] .home-team-head h1 { font-size: 1.125rem; }
@@ -630,10 +516,6 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
   body[data-shot="lobby"] .site-header { margin: .25rem auto; }
   body[data-shot="lobby"] .rink-stage { width: min(100%, calc(48dvh * 5 / 3)); margin: 0 auto; }
-}
-@media (orientation: portrait) and (max-height: 600px) {
-  body[data-shot="home"] .lobby-menu { row-gap: .25rem; }
-  body[data-shot="home"] .lobby-bar { min-height: 2.75rem; padding-block: .125rem .25rem; }
 }
 /* The Discord Activity opens on the lobby shot with the friends queue beside the rink (below on phones). */
 .discord-activity :is(.nav-more, .site-header-actions),
@@ -1661,6 +1543,8 @@ body:is([data-shot="team"], [data-shot="rules"]) { overflow: hidden; }
 body:is([data-shot="team"], [data-shot="rules"]) .arena-layout { grid-column: 1 / -1; }
 body:is([data-shot="team"], [data-shot="rules"]) :is(.play-home, .scoreboard),
 body:is([data-shot="team"], [data-shot="rules"]) .rink-stage > :is(.demo-play, .demo-finger, .field-banner, .room-banner, .mate-tags, #skip-goal-replay) { display: none; }
+/* The stage already leaves room for the page's foot. */
+body:is([data-shot="team"], [data-shot="rules"]) .ball-page { margin-bottom: 0; }
 body:is([data-shot="team"], [data-shot="rules"]) .stadium-stage-area { min-height: calc(100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px))); }
 body:is([data-shot="team"], [data-shot="rules"]) .rink-stage { width: min(100%, calc((100dvh - var(--setup-top, 4.5rem) - max(1rem, var(--safe-bottom, 0px))) * 5 / 3)); }
 /* Phones and narrow screens stack the rink above the docked team sheet and keep the three kickoff
@@ -1912,7 +1796,6 @@ body[data-shot="home"] .rink-stage:has(.demo-play[data-rejoin]) > :is(#skip-goal
 @media (prefers-reduced-motion: reduce) {
   .preview-link, .tour-arrow, .tour-hand { animation: none; }
   .tour-hand { translate: var(--aim-x) var(--aim-y); }
-  .lobby-bar > .lobby-emblem { transition: none; }
 }
 .demo-play:hover { background: none; }
 .demo-play:focus-visible { outline: .1875rem solid var(--primary); outline-offset: -.1875rem; }
@@ -3167,7 +3050,7 @@ body[data-tournament][data-shot="home"] {
   --cup: #55dabc;
   & .tournament-panel { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
   & .arena-layout { pointer-events: auto; }
-  & .scoreboard, & .demo-play, & .lobby-info { display: none; }
+  & .scoreboard, & .demo-play { display: none; }
   & .t-draw-head, & .t-draw-note { display: flex; align-items: center; gap: .5rem; }
   & .t-draw-note { justify-content: center; min-height: 2rem; color: var(--muted); text-align: center; font: 600 1rem var(--font-display); overflow-wrap: anywhere; }
   & .t-draw-head { padding-inline: 3%; }

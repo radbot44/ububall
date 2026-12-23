@@ -3215,7 +3215,8 @@
   function showSignupPack() {
     const signup = Boolean(window.ubuStarter.status?.signup);
     $('home-pack').hidden = !signup;
-    $('home-lineup').hidden = $('new-match').hidden = signup;
+    $('home-lineup').hidden = signup;
+    updateHome();
     if (signup) $('home-title').textContent = 'Your Bonus Pack'; else updateTeamTitle();
     if (signup) void window.loadMintScripts();
     const adopted = !signup && signedIn() ? ubuList.load({ refresh: true }).then(adoptAccountTeam).catch(() => {}) : null;
@@ -3730,7 +3731,8 @@
       } else {
         delete document.body.dataset.tournament;
         castTo(false);
-        if (lobby.shown === 'tournament') { lobby.shown = 'quick'; refreshLobby('quick'); }
+        if (lobby.shown === 'tournament') lobby.shown = 'quick';
+        void findTournament();
         startDemo();
       }
     },
@@ -4462,7 +4464,8 @@
     if (entering || open) openSheet();
   }
   // In Discord, Ready to play fields the chosen team, so choosing one starts nothing.
-  $('new-match').onclick = manageTeams;
+  // The team button stands in for the Bonus Pack until it is opened.
+  $('new-match').onclick = () => $('home-pack').hidden ? manageTeams() : $('home-pack').querySelector('button').click();
   // Reload, Back and Forward return to the setup screen the history entry names.
   function restoreSetup() {
     if (history.state.setup === 'pick') void manageTeams();
@@ -5483,144 +5486,18 @@
     }
   });
   $('tour-open').onclick = () => tourUi.openMenu();
-  // ---- Lobby (docs/rink-stage.md, decision 16). Hints follow the menu immediately.
-  // The rink waits for the pointer to settle before changing its preview. ----
-  const LOBBY = {
-    quick: { icon: 'player-play', hints: [
-      'Drag farther for more power. A short arrow gives you a softer touch.',
-      'Grab the arrowhead to fine-tune a launch.',
-      'Both teams launch at once. Aim where the ball is going.',
-      'Tap your selected ubu to guard.',
-      'Leave someone back to cover a rebound.',
-      'If the middle is crowded, bank a shot off the boards.',
-      'Try a little spin to bend your run around a defender.',
-      'Meet a moving pass for a one-timer.',
-      'Guard squarely in front of a fireball for a chance at an Iron Save.',
-      'A short launch can keep a loose ball close for the next turn.',
-      'A fireball keeps its speed when it bounces off the boards.',
-      'Send one ubu after the ball and another to the far post.',
-      'A glancing check can spin an opponent off course.',
-      'Quick play remembers your last CPU setup.',
-      'Prefer to pull back to aim? Switch to Pull back in More, then Settings.',
-      'Click the demo rink to start a match.'
-    ] },
-    pulse: { icon: 'activity', hints: [
-      'Each turn lasts one second. Momentum carries into the next.',
-      'Leave a moving ubu without an arrow to let it coast.',
-      'Guard to brake sharply before the next hit.',
-      'Already moving? A new arrow steers your ubu.',
-      'A pass can start this turn and reach a teammate next turn.',
-      'Aim ahead of a moving ball to meet it on the way.',
-      'A burning ball can stay lit between turns.',
-      'Pair Pulse with Blitz for five seconds to plan each turn.'
-    ] },
-    match: { icon: 'arrows-left-right', hints: [
-      'Try an uneven matchup. Each side can have one to eight ubus.',
-      'Classic gives every ubu equal stats and turns off supers.',
-      'Blitz gives you five seconds to plan each turn.',
-      'Mix Classic, Pulse and Blitz in the same match.',
-      'Auto picks a rink that fits the larger team.',
-      'Choose Friend to take turns planning on one device.',
-      'Tabletop turns the controls to face whoever is planning.',
-      'Brain sets how the CPU plays. Brawn sets how strong its ubus are.'
-    ] },
-    tournament: { icon: 'trophy', hints: [
-      'Start with eight teams for a three-win run to the trophy.',
-      'A 64-team bracket takes six straight wins to conquer.',
-      'Lose once and you’re out. Every round is a knockout.',
-      'Pass the device around to play a tournament with friends.',
-      'Let the CPU coach one of your saved teams.',
-      'Fill the open spots in your bracket with CPU teams.',
-      'Choose Instant to skip the wait between CPU matches.',
-      'Once only CPUs remain in Instant, choose Watch the final to skip straight to the title game.',
-      'Choose Real to let CPU matches play out while you play yours.',
-      'Follow a CPU team to watch its run through the bracket.',
-      'Open Trophies to resume a tournament saved on this device.'
-    ] },
-    online: { icon: 'world', hints: [
-      'Send a room link to play with friends.',
-      'Try 1v1 matchmaking to find a new opponent.',
-      'Invite rooms can fit up to 16 players.',
-      'Your opponents can’t see your arrows while you plan.',
-      'The other team’s lineup stays hidden until kickoff.',
-      'Watch the clock. When it runs out, your latest moves launch.',
-      'Plan your most important shot first in case time runs out.',
-      'Leave a defender back while a teammate goes for the ball.'
-    ] },
-    replays: { icon: 'movie', hints: [
-      'Your latest 25 matches are saved automatically.',
-      'Pin a favorite replay to keep it.',
-      'Turn on Moves to see the launch arrows for both teams.',
-      'Turn on Trails to trace each ubu’s path.',
-      'Try quarter speed to see who got the last touch.',
-      'Use Play from here to try a different shot on the same turn.',
-      'Use the left and right arrow keys to step between turns.',
-      'Export an MP4 to share a goal with friends.'
-    ] },
-    tour: { icon: 'help', hints: [
-      'Watch a move in a drill, then try it yourself.',
-      'Use Continue to pick up where you left off.',
-      'Already passed a drill? You can skip it on your next visit.',
-      'Practice curving around a defender in the Spin chapter.',
-      'Try the one-timer drill to get the timing of a pass just right.',
-      'Learn to bend a fireball with a light touch.',
-      'Try steering an ubu that’s already moving in the Pulse drills.',
-      'Finish every chapter to earn a Bonus Pack in Ubu Mint.'
-    ] },
-    resume: { hints: [
-      'Click the rink to rejoin your match.',
-      'Check the score and turn above the rink before you jump back in.',
-      'Look for an open lane along the boards before you launch.'
-    ] },
-    end: { icon: 'x', hints: ['End closes the current match. Choose Resume to keep playing.'] }
-  };
+  // ---- Lobby (docs/rink-stage.md, decisions 16 and 23). The rink waits for the pointer to settle before
+  // changing its preview. ----
   const lobby = { shown: 'quick', tournament: null, timer: 0, previewFrame: 0 };
   const preview = $('lobby-preview');
   const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
-  const hintBox = $('lobby-info'), hintToggle = $('lobby-hint-toggle');
-  let hintKey, hintTimer, hintVisible = false;
-
-  // Draw without replacement per menu item, including when the pointer leaves and comes back.
-  function nextLobbyHint() {
-    const group = LOBBY[hintKey];
-    if (!group.remaining?.length) group.remaining = [...group.hints];
-    const pool = group.remaining;
-    let i = Math.floor(Math.random() * pool.length);
-    if (pool[i] === group.last) i = (i + 1) % pool.length;
-    group.last = pool.splice(i, 1)[0];
-    $('lobby-hint').replaceChildren(node('span', { className: 'lobby-hint-text', textContent: group.last }));
-    scheduleLobbyHint();
+  // The panels are cut around one outline, so tell them which rink has to fill it.
+  function fitHomeRink() {
+    const { frame, top, bottom, left, right } = ububallMatch.physics(P, state.fieldView.rules).rink;
+    window.ububallHome?.fitRink({ width: (right - left) / frame.w, height: (bottom - top) / frame.h, top: (top - frame.y) / frame.h, ratio: frame.h / frame.w });
   }
-
-  function scheduleLobbyHint() {
-    clearTimeout(hintTimer);
-    if (hintVisible && !document.hidden && !hintBox.hasAttribute('data-paused') && LOBBY[hintKey].hints.length > 1) {
-      hintTimer = setTimeout(nextLobbyHint, 5000);
-    }
-  }
-
-  function fillLobbyInfo(kind) {
-    const key = kind === 'quick' && lobbyActive() ? 'resume' : kind;
-    if (hintKey === key) return;
-    hintKey = key;
-    hintBox.dataset.kind = kind;
-    hintToggle.hidden = LOBBY[key].hints.length === 1;
-    nextLobbyHint();
-  }
-
-  // The same rink moves between screens. Only rotate hints when the strip is on screen.
-  new IntersectionObserver(entries => {
-    hintVisible = entries.at(-1).isIntersecting;
-    scheduleLobbyHint();
-  }).observe(hintBox);
-  document.addEventListener('visibilitychange', scheduleLobbyHint);
-  hintToggle.onclick = () => {
-    const paused = hintBox.toggleAttribute('data-paused');
-    hintToggle.setAttribute('aria-label', paused ? 'Resume hints' : 'Pause hints');
-    hintToggle.querySelector('use').setAttribute('href', paused ? '#icon-player-play' : '#icon-player-pause');
-    scheduleLobbyHint();
-  };
   function refreshRinkAction() {
+    fitHomeRink();
     const action = $('demo-play'), active = lobbyActive();
     const watching = state.online?.spectating || isCpuSpectate();
     const title = state.online?.active ? (watching ? 'Spectating live' : 'Online match in progress')
@@ -5629,17 +5506,23 @@
     const cta = active ? 'Click or tap to rejoin' : 'Click or tap to play';
     action.toggleAttribute('data-rejoin', active);
     action.querySelector('.demo-hook').textContent = title;
-    action.querySelector('.demo-cta').textContent = cta;
+    action.querySelector('.demo-cta > span').textContent = cta;
     action.setAttribute('aria-label', active ? title + '. Rejoin' : 'Quick play');
   }
-  function refreshLobby(kind = hintBox.dataset.kind || 'quick') {
+  function refreshLobby() {
     refreshRinkAction();
     document.body.dataset.lobby = lobby.shown;
     for (const bar of $('lobby-menu').querySelectorAll('[data-lobby]')) bar.toggleAttribute('data-shown', bar.dataset.lobby === lobby.shown);
-    $('lobby-tournament-sub').textContent = lobby.tournament ? `In progress · ${lobby.tournament.round}` : '8 to 64 teams';
-    fillLobbyInfo(kind);
+    const progress = $('lobby-tournament-sub'), round = lobby.tournament?.round;
+    progress.toggleAttribute('data-live', Boolean(round));
+    if (round) progress.replaceChildren(Object.assign(document.createElement('span'), { className: 'menu-extra', textContent: 'In progress · ' }), round);
+    else progress.textContent = '8 to 64 teams';
   }
   state.refreshLobby = refreshLobby;
+  async function findTournament() {
+    lobby.tournament = await tournaments.going();
+    refreshLobby();
+  }
   // A short pose history is enough to rewind the live demo without seeking the
   // simulation. Before the first launch, show a sample shot with the same lineup.
   function previewReplay() {
@@ -5735,7 +5618,7 @@
     clearLobbyPreview();
     if (wasBracket) castTo(false);
     lobby.shown = 'quick';
-    refreshLobby('quick');
+    refreshLobby();
   }
   state.leaveLobbyPreview = leaveLobbyPreview;
   async function showLobbyRink(prev, next) {
@@ -5759,7 +5642,6 @@
   }
   function showLobby(kind, delay) {
     clearTimeout(lobby.timer);
-    if (state.shot === 'home') fillLobbyInfo(kind);
     if (kind === 'end') kind = 'quick';
     lobby.timer = setTimeout(() => {
       if (state.shot !== 'home' || 'tournament' in document.body.dataset || kind === lobby.shown) return;
@@ -5787,9 +5669,6 @@
     button.addEventListener('focus', previewMode);
   }
   for (const bar of menu.querySelectorAll('[data-lobby]')) {
-    const icon = gameUi.icon(LOBBY[bar.dataset.lobby].icon);
-    icon.classList.add('lobby-emblem');
-    bar.append(icon);
     bar.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showLobby(bar.dataset.lobby, 220); });
     bar.addEventListener('focus', () => { if (bar.matches(':focus-visible')) showLobby(bar.dataset.lobby, 220); });
   }
@@ -5798,7 +5677,7 @@
   // New match, opened on the board's Match or Tournament side; Pulse turns its rule on.
   async function openLobbySetup(event, game, pulse) {
     leaveLobbyPreview();
-    if (game === 'tournament' && lobby.tournament) { await tournaments.resume(); return; }
+    if (game === 'tournament' && await tournaments.resume()) return;
     await openNewMatch(event, game);
     if (!sheetOpen()) return;
     const box = $('rule-pulse'), kept = setupRulesChoice;
@@ -5811,6 +5690,7 @@
   $('home-new-match').onclick = event => openLobbySetup(event, 'match', null);
   $('lobby-tournament').onclick = event => openLobbySetup(event, 'tournament', null);
   refreshLobby();
+  void findTournament();
   $('first-turn-tour').onclick = () => { closeFirstTurnGuide(true); void tourUi.begin(); };
   $('match-help-tour').onclick = () => { $('pause-menu').close(); tourUi.openMenu(); };
   async function demoLoop(run) {

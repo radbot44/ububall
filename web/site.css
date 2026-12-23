@@ -96,7 +96,21 @@ a { color: inherit; text-decoration: none; }
   border: 0;
 }
 
-/* Arcade tabs. Only the backplates lean, so the artwork, text and hit areas stay level. */
+/* A slanted moulded key: a rounded face over a wall that runs straight down the screen. --key is its colour and
+   --wall its height. The plate leans, so each step of the wall is nudged sideways to undo the slant. */
+.site-header :is(.site-nav a, button)::before, .demo-cta::after, .lobby-end::after {
+  --side: color-mix(in srgb, var(--key), #080a18 var(--shade, 44%));
+  --step: calc((var(--wall) - var(--drop, 0rem)) / 6);
+  content: ''; position: absolute; inset: var(--drop, 0rem) 0 calc(var(--wall) - var(--drop, 0rem)); z-index: -1; border-radius: .5rem;
+  transform: skewX(-14deg); background: var(--key);
+  box-shadow: inset .0625rem .125rem .1875rem -.0625rem rgb(255 255 255 / .42), inset -.125rem -.1875rem .25rem -.0625rem rgb(8 10 24 / .42),
+    calc(var(--step) * .2493) var(--step) var(--side), calc(var(--step) * .4986) calc(var(--step) * 2) var(--side),
+    calc(var(--step) * .7479) calc(var(--step) * 3) var(--side), calc(var(--step) * .9972) calc(var(--step) * 4) var(--side),
+    calc(var(--step) * 1.2465) calc(var(--step) * 5) var(--side), calc(var(--step) * 1.4958) calc(var(--step) * 6) var(--side);
+}
+
+/* Header keys. Only the plates lean, so the artwork and hit areas stay level. The current page's key is held
+   down and lit from inside. */
 .site-header {
   position: relative;
   z-index: 35;
@@ -131,17 +145,19 @@ a { color: inherit; text-decoration: none; }
   align-items: center;
   justify-content: center;
   gap: .375rem;
-  padding: .375rem clamp(.875rem, 1.8vw, 1.25rem) .625rem;
-  min-height: 2.625rem;
+  --key: #3a4256; --wall: .375rem;
+  padding: .3125rem clamp(.875rem, 1.8vw, 1.25rem) calc(.3125rem + var(--wall));
+  min-height: 2.75rem;
   border: 0;
   border-radius: .4375rem;
   background: none;
   box-shadow: none;
-  color: var(--muted);
-  font-size: .875rem;
-  line-height: 1.2;
+  color: #d5d9e3;
+  font: italic 800 .9375rem/1.2 var(--font-display);
+  font-synthesis: style;
+  letter-spacing: 0;
   white-space: nowrap;
-  transition: color .15s ease, translate .08s ease;
+  transition: color .15s ease;
 }
 .site-nav svg, #identity svg {
   width: 1.0625rem; height: 1.0625rem; flex: none;
@@ -173,20 +189,20 @@ a { color: inherit; text-decoration: none; }
   border: solid var(--muted); border-width: 0 .125rem .125rem 0; transform: rotate(45deg);
 }
 .site-nav :is(a, button):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--text); }
-.site-header :is(.site-nav a, button)::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
-  transform: skewX(-11deg); background: color-mix(in srgb, var(--card), var(--elevated) 40%);
-  box-shadow: var(--bevel);
-  transition: background .15s ease, box-shadow .08s ease;
+.site-header :is(.site-nav a, button):is(:hover, :focus-visible, [aria-expanded="true"]) { --key: #47506a; }
+.site-header :is(.site-nav a, button):focus-visible { outline: none; }
+.site-header :is(.site-nav a, button):focus-visible::before { outline: .1875rem solid var(--text); outline-offset: .125rem; }
+.site-header :is(.site-nav a, button):active { --drop: .25rem; transform: none; box-shadow: none; }
+@media (orientation: landscape) {
+  .site-header :is(.site-nav a, button):active, .site-nav :is(a[aria-current="page"], .active) { padding-block: calc(.3125rem + .25rem) calc(.0625rem + var(--wall)); }
+  .site-nav :is(a[aria-current="page"], .active) { --key: #fffaf0; --drop: .25rem; color: #1d2029; }
+  .site-header .site-nav :is(a[aria-current="page"], .active)::before {
+    background: linear-gradient(#d9d3c8, #fffaf0 45%);
+    box-shadow: inset 0 .1875rem .3125rem rgb(0 0 0 / .45), 0 0 0 .125rem #0b0e15, 0 0 1.125rem rgb(255 243 220 / .33);
+  }
 }
-.site-header :is(.site-nav a, button):is(:hover, :focus-visible, [aria-expanded="true"])::before { background: var(--hover); }
-.site-nav :is(a[aria-current="page"], .active) { color: #2B1608; }
-.site-header .site-nav :is(a[aria-current="page"], .active)::before { background: var(--primary); }
-.site-header :is(.site-nav a, button):active { translate: 0 .125rem; }
-.site-header-actions :is(#login, #identity):active { transform: none; box-shadow: none; }
-.site-header :is(.site-nav a, button):active::before { box-shadow: var(--bevel-pressed); }
 /* Bonus Pack availability follows the same state as the accessible description. */
-.site-nav a[href="/mint"].has-notice:not([aria-current="page"]) { color: var(--text); }
+.site-nav a[href="/mint"].has-notice:not([aria-current="page"]) { color: #fff; }
 .more-menu {
   position: fixed; inset: auto; margin: 0;
   min-width: 11.25rem; padding: .375rem; border: .0625rem solid var(--border); border-radius: .875rem;
@@ -199,11 +215,11 @@ a { color: inherit; text-decoration: none; }
 .more-menu :is(a, button, .file-btn):hover, .more-menu .file-btn:focus-within, .more-menu a[aria-current="page"] { background: var(--elevated); color: var(--text); }
 
 @media (orientation: landscape) and (max-width: 56rem) {
-  .site-header { width: calc(100% - 1.5rem); gap: .625rem; padding-block: .125rem; }
+  .site-header { width: calc(100% - 2 * max(.75rem, var(--safe-left, env(safe-area-inset-left)), var(--safe-right, env(safe-area-inset-right)))); gap: .625rem; padding-block: .125rem; }
   .site-brand { min-height: 2.25rem; }
   .site-brand img { height: 1.75rem; }
   .site-nav :is(a, button), .site-header-actions :is(#login, #identity) {
-    gap: .25rem; padding: .25rem .625rem .4375rem; min-height: 2.25rem; font-size: .75rem;
+    --wall: .25rem; gap: .25rem; padding-inline: .625rem; min-height: 2.25rem; font-size: .75rem;
   }
   #identity .identity-name { max-width: 10ch; }
 }
@@ -222,7 +238,25 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* The text-only sign-in button has no flex item to trim. */
-.site-header-actions #login { padding-block: .375rem; }
+.site-header-actions #login { padding-block: .3125rem calc(.3125rem + var(--wall)); }
+
+/* Wide windows: the keys span the straight top of the home rink, on every screen, so they never move.
+   ububall-home.js sets the sizes; pages without it use the same proportions. */
+@media (min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
+  html:not(.discord-activity) .site-header {
+    --u: calc(100vw / 1910);
+    width: calc(100% - 2 * var(--home-margin, 2.25vw)); margin: 0 auto; padding: var(--nav-y, .4375rem) 0 0; gap: 0;
+    height: var(--home-head, 4.75rem); align-items: start; grid-template-columns: minmax(0, 1fr) var(--nav-w, 46.5vw) minmax(0, 1fr);
+    & .site-brand { min-height: 0; }
+    & .site-brand img { height: calc(var(--nav-h, 2.9375rem) * 1.17); translate: 0 -.125rem; }
+    & .site-nav { width: 100%; gap: clamp(.4375rem, .58vw, .75rem); }
+    & .site-nav :is(a, button) { flex: 1 1 0; padding-inline: .25rem; }
+    & :is(.site-nav a, #login, #identity, button) { --wall: var(--nav-wall, .375rem); min-height: calc(var(--nav-h, 2.9375rem) + var(--wall)); }
+    & .site-nav :is(a, button) { gap: .4em; font-size: clamp(.9375rem, 1.15vw, 1.5rem); }
+    & .site-nav svg { width: 1.15em; height: 1.15em; }
+    & :is(#login, #identity) { min-width: clamp(11.5rem, 13.7vw, 16.5rem); margin-right: .375rem; padding-inline: 1rem; font-size: clamp(.8125rem, 1vw, 1.25rem); }
+  }
+}
 
 /* Portrait screens keep the compact brand and account above the rink and navigation below. */
 @media (orientation: portrait) {
@@ -246,7 +280,7 @@ a { color: inherit; text-decoration: none; }
     box-shadow: inset 0 .0625rem 0 rgb(255 255 255 / .1), 0 -.5rem 1.5rem rgb(0 0 0 / .45);
     backdrop-filter: blur(.75rem);
   }
-  .site-nav :is(a, button) { flex-direction: column; gap: .1875rem; min-height: 3.375rem; padding: .375rem .125rem; font-size: .6875rem; }
+  .site-nav :is(a, button) { flex-direction: column; font-style: normal; color: var(--muted); gap: .1875rem; min-height: 3.375rem; padding: .375rem .125rem; font-size: .6875rem; }
   .site-header .site-nav :is(a, button)::before { content: none; }
   .site-nav a[href="/mint"].has-notice::after { right: calc(50% - 1.25rem); }
   .site-nav svg { width: 1.5rem; height: 1.5rem; }

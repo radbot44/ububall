@@ -78,7 +78,7 @@ const ububallArcade = (() => {
   document.addEventListener('pointerup', releaseKey, true);
   document.addEventListener('pointercancel', releaseKey, true);
   window.addEventListener('blur', releaseKey);
-  const tabs = '.site-nav, .result-board nav, .t-views, .t-setup-tabs, .print-board nav, .setting-pill, #pause-menu nav, [role=tablist]';
+  const tabs = '.result-board nav, .t-views, .t-setup-tabs, .print-board nav, .setting-pill, #pause-menu nav, [role=tablist]';
   document.addEventListener('click', event => {
     if (!event.isTrusted || document.hidden) return;
     const btn = event.target.closest('button, .button, .site-nav a');

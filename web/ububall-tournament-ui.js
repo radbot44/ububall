@@ -1219,16 +1219,20 @@
       return true;
     }
 
+    // The round the saved tournament has reached, or null when none is still going.
+    const roundOf = t => t && t.champion === null ? { round: roundName(t, T.currentRound(t)) } : null;
+    const saved = async () => { const id = Number(localStorage.getItem(ACTIVE_KEY)); return id ? store.get(id).catch(() => null) : null; };
+    const going = async () => roundOf(await saved());
+
     // The lobby's look at Tournament, drawn on the ice without opening it: the tournament still going, or the
     // one the setup would start. Returns the one going, with its round, or null.
     let peeked = false;
     async function peek() {
       if (current) return null;
       peeked = true;
-      const id = Number(localStorage.getItem(ACTIVE_KEY));
-      const t = id ? await store.get(id).catch(() => null) : null;
+      const t = await saved();
       if (!peeked || current) return null;
-      if (t && t.champion === null) { renderBracket(t, { miniature: true }); return { round: roundName(t, T.currentRound(t)) }; }
+      if (roundOf(t)) { renderBracket(t, { miniature: true }); return roundOf(t); }
       // Hover uses the teams already on this device. Only opening setup loads saved teams
       // from the account, creates entries and renders the editable controls.
       const local = await hooks.sources({ cached: true }).catch(() => []);
@@ -1274,7 +1278,7 @@
       openSetup, renderSetup, preview, start, simIt,
       teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
-      drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded, peek, unpeek,
+      drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded, going, peek, unpeek,
       roundName, active: () => current, redraw: render,
       refresh: () => (current ? advance() : null)
     };

@@ -2073,18 +2073,6 @@
           }
         },
         {
-          id: 'stage-lobby-hint',
-          title: 'Lobby menu hints',
-          when: 'Hover or focus a lobby menu option on a wide screen.',
-          visual: 'A coloured slash and a short tip fade and rise together. The next tip appears after five seconds. Reduced motion skips the transition.',
-          duration: 6,
-          run: ctx => {
-            ctx.resetStage({ phase: 'plan', mode: 'pulse' });
-            ctx.showLobbyHint('Each turn lasts one second. Momentum carries into the next.');
-            ctx.after(5, () => ctx.showLobbyHint('Leave a moving ubu without an arrow to let it coast.'));
-          }
-        },
-        {
           id: 'stage-cast-scatter',
           title: 'Cast Scatter & Return (`castTo`)',
           when: 'Entering or leaving `rules`, `team`, `mint`, or `collection` (`castTo(true)` / `castTo(false)`).',
@@ -2611,7 +2599,6 @@
     function clearStageLayers() {
       castState = null;
       $('fx-demo-intro').hidden = true;
-      $('fx-lobby-hint').hidden = true;
       $('fx-avatar').hidden = true;
       const bracket = $('tournament-bracket');
       if (bracket) { bracket.hidden = true; bracket.replaceChildren(); }
@@ -3434,11 +3421,6 @@
       showAvatar() {
         const box = $('fx-avatar');
         box.replaceChildren(ubuRender.spriteImg(view.entries[0].model, 'ubu-avatar avatar-pop', 160));
-        box.hidden = false;
-      },
-      showLobbyHint(text) {
-        const box = $('fx-lobby-hint');
-        box.replaceChildren(Object.assign(document.createElement('span'), { className: 'lobby-hint-text', textContent: text }));
         box.hidden = false;
       },
       showDemoIntro() {

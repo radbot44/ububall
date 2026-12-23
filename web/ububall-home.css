@@ -1,0 +1,161 @@
+/* The home screen (docs/rink-stage.md, decision 23). ububall-home.js measures and paints the
+   panels and leaves their positions here as custom properties. Online's own view keeps the side-by-side layout. */
+.home-key, .home-ring { display: none; }
+html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#online-dialog.home-ice[open])) {
+  & .ball-page { position: static; display: block; width: auto; height: var(--board-h, 0); min-height: 0; margin: 0; padding: 0; }
+  & .play-home { position: static; width: auto; margin: 0; }
+  & #lobby-menu, & .lobby-row { display: contents; }
+
+  /* The rink: the frame is centred on the ice the panels were cut around. */
+  & .arena-layout {
+    --frame-w: calc(var(--rink-w) * 1000 / 880);
+    position: absolute; z-index: 0; margin: 0; width: var(--frame-w);
+    left: calc(var(--rink-x) + (var(--rink-w) - var(--frame-w)) / 2);
+    top: calc(var(--rink-y) + var(--rink-h) / 2 - var(--frame-w) * .3);
+    scale: var(--rink-scale, 1); transition: scale .35s ease;
+  }
+  & .stadium:not(.portrait-mode) .stadium-stage-area { aspect-ratio: 1000 / 600; }
+  & .stadium { position: relative; }
+  & .rink-stage { width: 100%; margin: 0; }
+
+  /* Panels. The clip is the whole key, so a pressed face sinks into its own wall and only the key takes clicks. */
+  & :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team) {
+    position: absolute; z-index: 1; display: block; left: var(--x); top: var(--y); width: var(--w); height: var(--h);
+    min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; clip-path: var(--outline);
+    font-synthesis: style; color: var(--pick-ink); opacity: 1; translate: none; transition: filter .15s ease;
+  }
+  & :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team)::before { display: none; }
+  & #lobby-menu #home-play { --pick: #ff9954; --pick-ink: #361b08; z-index: 2; }
+  & .home-key { display: block; position: absolute; left: 0; top: 0; width: 100%; height: 100%; visibility: visible; }
+  & .home-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: #fff; stroke-width: .5rem; pointer-events: none; }
+  & .lobby-bar:focus-visible > .home-ring, & #new-match:focus-visible > .home-ring { display: block; }
+  & .lobby-bar :is(strong, small) { position: absolute; left: var(--label-x); max-width: none; overflow: visible; white-space: nowrap; color: inherit; }
+  & .lobby-bar strong { top: var(--label-y); font: italic 800 calc(var(--label-size) * var(--fit, 1))/.95 var(--font-display); letter-spacing: -.02em; }
+  & .lobby-bar small {
+    left: calc(var(--label-x) + 3 * var(--u)); top: calc(var(--label-y) + var(--label-size) * var(--fit, 1) * 1.12);
+    font: italic 800 calc(max(.8125rem, 20.5 * var(--u)) * var(--fit-sub, 1))/1.2 var(--font-display); font-synthesis: style;
+  }
+  /* Only Match, Pulse and a tournament under way say more than their name. The rest is for screen readers. */
+  & .lobby-bar:not(#home-new-match, #lobby-pulse) small:not([data-live]) { left: 0; clip-path: inset(50%); }
+  & .tight .menu-extra { display: none; }
+
+  /* Lettering: white, outlined in black, and the whole outlined shape pushed down and to the right as one solid.
+     The shadows double up, so four hard copies fill the depth without a gap. Names lean with their panel's edge. */
+  & :is(.lobby-bar strong, .lobby-bar:not(#home-play) small, h1, .demo-cta > span), & .demo-cta::before {
+    --ink: #0b0c10; --x: .065em; --y: .085em;
+    color: #fff; opacity: 1; -webkit-text-stroke: .13em var(--ink); paint-order: stroke fill; stroke-linejoin: round;
+    filter: drop-shadow(calc(var(--x) / 15) calc(var(--y) / 15) 0 var(--ink)) drop-shadow(calc(var(--x) / 7.5) calc(var(--y) / 7.5) 0 var(--ink))
+      drop-shadow(calc(var(--x) / 3.75) calc(var(--y) / 3.75) 0 var(--ink)) drop-shadow(calc(var(--x) / 1.875) calc(var(--y) / 1.875) 0 var(--ink));
+  }
+  & .lobby-bar:not(#home-play) small { --x: .09em; --y: .12em; -webkit-text-stroke-width: .2em; }
+  & .lobby-bar:not(.lobby-end, #home-play) strong, & h1 { rotate: var(--lean); transform-origin: 0 60%; letter-spacing: -.01em; }
+  & .lobby-bar:not(.lobby-end) small { rotate: var(--lean); transform-origin: 0 calc(var(--label-size) * var(--fit, 1) * -.55); }
+  & #home-new-match, & #lobby-tournament { --lean: -7.3deg; }
+  & #lobby-pulse { --lean: -6deg; }
+  & #replays-open { --lean: -7.7deg; }
+  & #tour-open, & #online-open { --lean: -5deg; }
+  & .home-team { --lean: -4deg; }
+  & #home-play strong {
+    inset: 0 0 var(--depth); display: flex; align-items: center; justify-content: center; gap: .33em; rotate: -7.27deg;
+    font: italic 800 calc(max(.9375rem, 33 * var(--u)) * var(--fit, 1))/1 var(--font-display); letter-spacing: 0;
+  }
+  & #home-play strong { width: max-content; height: max-content; margin: auto; }
+  & :is(#home-play strong, .demo-cta)::before {
+    content: ''; flex: none; width: .95em; height: 1.1em; margin-right: -.1em;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 19 22'%3E%3Cpath d='M3 3v16l14-8z' fill='%23fff' stroke='%230b0c10' stroke-width='3' stroke-linejoin='round' paint-order='stroke'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  /* Press: the face goes down, its foot stays put. */
+  & .lobby-bar:not(.lobby-end) > *, & .home-team :is(.home-key, .home-ring, h1, .home-lineup, .home-pack) { transform: translateY(var(--sink, 0)); transition: transform .06s ease-out; }
+  & .lobby-bar:active:not(:disabled), & .home-team:has(#new-match:active) { --sink: calc(var(--depth) * .75); }
+
+  /* Whatever is picked stays lit; the rest step back. */
+  @media (hover: hover) {
+    &:has(:is(#lobby-menu .lobby-bar, #new-match, .demo-play):is(:hover, :focus-visible)) :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team):not(:hover, :focus-visible, :has(:focus-visible)) { filter: brightness(.62) saturate(.85); }
+    &:has(.demo-play:is(:hover, :focus-visible)) #home-play { filter: none; }
+    & :is(#lobby-menu .lobby-bar, .home-team):is(:hover, :focus-visible, :has(:focus-visible)) { filter: brightness(1.05); }
+  }
+
+  /* Your team: the panel is the button, and your ubus are its picture. */
+  & .home-team { --pick-ink: #fff; isolation: isolate; }
+  & .home-team-head { display: contents; }
+  & #new-match {
+    position: absolute; inset: 0; min-height: 0; padding: 0 !important; border-radius: 0; font-size: 0; background: none; box-shadow: none; outline: none;
+    &::before, & > .icon { display: none; }
+  }
+  & .home-team :is(h1, .home-lineup) { position: absolute; z-index: 1; pointer-events: none; }
+  & .home-team h1 {
+    left: var(--label-x); top: var(--label-y); margin: 0; overflow: visible; color: #fff; white-space: nowrap; text-transform: none;
+    font: italic 800 calc(var(--label-size) * var(--fit, 1))/.95 var(--font-display); font-synthesis: style;
+  }
+  & .home-lineup {
+    --art: calc(116 * var(--u) * var(--grow));
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; gap: calc(8 * var(--u)) calc(6 * var(--u));
+    left: calc(296 * var(--u)); width: calc(var(--w) - 356 * var(--u)); top: calc(var(--h) - 222 * var(--u) * var(--grow)); height: calc(190 * var(--u) * var(--grow));
+  }
+  & .home-lineup:has(> :nth-child(4)) { --art: calc(88 * var(--u) * var(--grow)); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  & .home-lineup:has(> :nth-child(5)) { --art: calc(62 * var(--u) * var(--grow)); }
+  & .home-lineup:has(> :nth-child(5)) small { display: none; }
+  & .home-ubu { gap: calc(3 * var(--u)); min-width: 0; padding: 0; background: none; box-shadow: none; }
+  & .home-ubu-art { width: min(100%, var(--art)); filter: drop-shadow(0 calc(5 * var(--u)) calc(5 * var(--u)) #0006); }
+  & .home-ubu strong { max-width: 100%; padding: 0; overflow: hidden; background: none; box-shadow: none; clip-path: none; font-size: max(.75rem, 17 * var(--u)); }
+  & .home-ubu small { max-width: 100%; flex-wrap: nowrap; white-space: nowrap; color: #d5d9e3; font: 700 max(.75rem, 14.5 * var(--u))/1.2 var(--font-display); }
+  & .home-team[data-narrow] .home-ubu small { font-size: 0; & img { width: 1.125rem; height: 1.125rem; } }
+  & .home-pack { position: absolute; display: grid; place-items: center; left: calc(300 * var(--u)); width: calc(400 * var(--u)); top: calc(var(--h) - 218 * var(--u) * var(--grow)); height: calc(188 * var(--u) * var(--grow)); }
+  & .home-pack .candy-pack { width: auto; height: 100%; }
+  & .home-pack .candy-pack canvas { width: auto; height: 100%; }
+
+  /* The rink is Quick play too. Its own button covers the ice, not the frame around it. */
+  & .demo-play { clip-path: inset(8% 4.5% round 11.4% / 19%); }
+  & .demo-play:is(:hover, :focus-visible) { outline: none; }
+  & .home-glow {
+    display: block; position: absolute; z-index: -1; pointer-events: none; left: var(--rink-x); top: var(--rink-y); width: var(--rink-w); height: var(--rink-h);
+    border-radius: calc(var(--rink-w) * 100 / 880); box-shadow: 0 0 0 calc(5 * var(--u)) var(--primary), 0 0 calc(34 * var(--u)) calc(6 * var(--u)) var(--primary); opacity: 0; transition: opacity .15s ease;
+  }
+  @media (hover: hover) { &:has(:is(.demo-play, #home-play):is(:hover, :focus-visible)) .home-glow { opacity: 1; } }
+  & .demo-hook { display: none; }
+  & .demo-cta, & .lobby-end {
+    --key: #ff9954; --key-ink: #361b08;
+    position: absolute; left: 50%; top: calc(var(--ice-foot, 90%) - max(1.125rem, 50 * var(--rink-u))); translate: -50% -50%; isolation: isolate; margin: 0;
+    display: flex; flex-direction: row; align-items: center; justify-content: center; gap: .4em; width: max-content; min-height: 0; height: max(1.875rem, 56 * var(--rink-u)); --wall: calc(6.5 * var(--u));
+    padding: 0 max(.875rem, 30 * var(--rink-u)) calc(6 * var(--u)); color: var(--key-ink); white-space: nowrap; -webkit-text-stroke: 0; text-shadow: none;
+    font: italic 800 max(.9375rem, 30 * var(--rink-u))/1 var(--font-display); font-synthesis: style;
+    filter: drop-shadow(0 calc(5 * var(--u)) calc(6 * var(--u)) #0007);
+  }
+  & :is(.demo-cta, .lobby-end)::after { background: var(--dots, none) center / 100% 100%, var(--key); }
+  & .demo-play:active .demo-cta, & .lobby-end:active:not(:disabled) { --drop: calc(5 * var(--u)); padding-top: calc(5 * var(--u)); padding-bottom: calc(1.5 * var(--u)); }
+
+  /* A match waiting: its score on the ice, Resume in place of Quick play, and End beside the way back in. */
+  & .scoreboard { display: none; }
+  &:has(.demo-play[data-rejoin]) {
+    & .demo-hook { display: block; position: absolute; top: max(27%, 14% + 2.5rem); left: 50%; translate: -50% 0; margin: 0; white-space: nowrap; opacity: 1; font-size: max(1.25rem, 46 * var(--rink-u)); }
+    & .scoreboard { display: block; position: absolute; z-index: 7; inset: 14% 0 auto; padding: 0; pointer-events: none; }
+    & .scoreboard > :not(.bug-center) { display: none; }
+    & .bug-center { width: max-content; margin: auto; }
+  }
+  & .lobby-end:not([hidden]) {
+    --key: #e5484d; --key-ink: #fff; z-index: 3;
+    left: calc(50% + max(6.25rem, 235 * var(--rink-u))); top: calc(var(--rink-y) + var(--rink-h) - max(1.125rem, 50 * var(--rink-u))); translate: 0 -50%;
+    & small { display: none; }
+    & strong { position: static; font: inherit; letter-spacing: 0; }
+  }
+  & .quick-play-status.has-status {
+    position: absolute; z-index: 3; left: 50%; top: calc(var(--rink-y) + var(--rink-h) - max(3.5rem, 130 * var(--rink-u))); translate: -50% -50%; max-width: calc(var(--rink-w) * .7);
+    padding: .5rem 1rem; border-radius: .75rem; background: #101217ed;
+  }
+
+  /* Upright screens: names share one tilt, and your team stands under its name. */
+  @media (orientation: portrait) {
+    & :is(.lobby-bar, .home-team) { --lean: -4deg !important; }
+    & #home-play strong { rotate: -5.7deg; }
+    & .home-lineup {
+      left: calc(18 * var(--u)); width: calc(var(--w) - 68 * var(--u)); top: calc(var(--h) - 214 * var(--u)); height: calc(190 * var(--u));
+    }
+    & .home-pack { left: calc(30 * var(--u)); width: calc(var(--w) - 90 * var(--u)); }
+  }
+  @media (orientation: landscape) and (max-height: 600px) {
+    & .home-ubu small, & .home-lineup:has(> :nth-child(5)) strong { display: none; }
+    & .home-lineup:has(> :nth-child(5)) { --art: calc(84 * var(--u)); }
+  }
+}
+.home-glow { display: none; }

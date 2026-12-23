@@ -4918,31 +4918,15 @@
 
     function updateHome() {
       const active = state.online?.active || matchInProgress();
-      const ububallMatch = getMatch();
       const teamBtn = $('new-match');
-      if (teamBtn?.lastChild) teamBtn.lastChild.textContent = fn('signedIn')() ? 'Change team' : 'Change supers';
+      if (teamBtn?.lastChild) teamBtn.lastChild.textContent = $('home-pack')?.hidden === false ? 'Open pack' : fn('signedIn')() ? 'Change team' : 'Change supers';
       const playLbl = $('home-play-label');
       if (playLbl) playLbl.textContent = state.online?.active ? 'Online match' : active ? 'Resume match' : 'Quick play';
       const endMatchBtn = $('home-end-match');
       if (endMatchBtn) endMatchBtn.hidden = !active || Boolean(state.online?.spectating);
-      const qSetup = $('quick-play-setup');
-      if (qSetup) qSetup.hidden = Boolean(active);
-      const { mode, level, team, rules } = state.lastCpuSetup || { mode: 'standard', level: 'easy' };
       // The home team panel wears the colour of the side last played against the CPU.
       const homeTeam = $('home-team');
       if (homeTeam) homeTeam.dataset.side = String(state.lastCpuSetup?.side ? 1 : 0);
-      if (qSetup) {
-        const levelLabel = level === 'ballistic' && !state.ballisticAvailable ? 'Choose CPU' : level[0].toUpperCase() + level.slice(1);
-        const name = rules ? ububallMatch.rulesName(rules) : ububallMatch.modeName(mode);
-        qSetup.textContent = [name, levelLabel,
-          team ? 'Last team' : fn('signedIn')() ? 'Your team' : 'Guest team'].join(' · ');
-        const compact = $('quick-play-compact');
-        if (compact) {
-          const size = ububallMatch.rosterLayout(rules).counts.join('v');
-          const shortName = name.split(' · ')[0].replace('Standard ububall', 'Standard').replace('Custom rules', 'Custom');
-          compact.textContent = [size, levelLabel, shortName].join(' · ');
-        }
-      }
       state.refreshLobby?.();
     }
 
