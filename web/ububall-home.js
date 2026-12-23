@@ -296,8 +296,8 @@
   // ---- The panels themselves. Emblems hang from the right edge; the bottom row's labels hang from the bottom.
   // label: x (negative from the right), y, size, the most width it may take, and the panel width that was drawn for.
   const PANELS = {
-    match: { id: 'home-new-match', icon: 'arrows-left-right', art: [250, -70, 225, -8], label: [28, 70, 90, 272, 360] },
-    pulse: { id: 'lobby-pulse', icon: 'activity', art: [143, 95, 150, 0], label: [34, 92, 86, 266, 338], flip: true },
+    match: { id: 'home-new-match', icon: 'arrows-left-right', art: [250, -70, 225, -8], label: [17, 70, 90, 272, 360] },
+    pulse: { id: 'lobby-pulse', icon: 'activity', art: [143, 95, 150, 0], label: [22, 92, 86, 266, 338], flip: true },
     tournament: { id: 'lobby-tournament', icon: 'trophy', art: [194, 75, 205, 8], label: [-308, 95, 52, 286, 359] },
     replays: { id: 'replays-open', icon: 'movie', art: [183, -50, 200, -8], label: [-268, 112, 66, 248, 333] },
     tour: { id: 'tour-open', icon: 'help', art: [195, 5, 230, 8], label: [66, 160, 100, 300, 414], low: true },
