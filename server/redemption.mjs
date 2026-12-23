@@ -30,10 +30,10 @@ export async function redemptionPage(request, env, url) {
 <meta property="og:image" content="${escape(url.origin + image)}"><meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/site.css"><script defer src="/redeem.js"></script>
 <style>
-body{display:grid;place-items:center;min-height:100dvh;overflow:auto;background:radial-gradient(ellipse at 50% 10%,#322d56,#101116 74%);color:#fff}
-main{width:min(92vw,28rem);padding:1.5rem;text-align:center;overflow-wrap:anywhere}
+body{display:grid;place-items:center;min-height:100dvh;overflow:auto;color:#fff}
+main{width:min(92vw,28rem);margin:1rem 0;padding:2rem 1.5rem 2.25rem;border-radius:1.5rem;background:var(--slab);box-shadow:var(--panel-shadow);text-align:center;overflow-wrap:anywhere}
 .brand{width:11rem}h1{font:800 clamp(1.75rem,6vw,2.7rem)/1.05 var(--font-display),sans-serif;margin:1rem 0}
-.cover{max-width:100%;max-height:42dvh;filter:drop-shadow(0 12px 22px #0007)}
+.cover{max-width:100%;max-height:42dvh;filter:drop-shadow(.3rem .45rem 0 #0b0c10)}
 p{color:#c5c4d4;margin:.85rem auto 1.35rem}form input{display:block;width:100%;margin-bottom:1rem}
 </style></head><body><main>
 <img class="brand" src="/assets/ububall-logo.svg" alt="UbuBall">

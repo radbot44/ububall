@@ -19,7 +19,7 @@
     function check() {
       if (user.owner) { proceed(); return; }
       form.hidden = true;
-      info.textContent = 'Sign in to check this pack. You choose when to open it.';
+      info.textContent = 'Sign in to claim it.';
       login.hidden = false;
       login.onclick = event => {
         try {
@@ -33,7 +33,7 @@
     if (code) check();
     else {
       form.hidden = false;
-      info.textContent = 'Enter your code to see the sealed pack.';
+      info.textContent = 'Enter your pack code.';
       form.onsubmit = event => {
         event.preventDefault();
         code = input.value.trim();

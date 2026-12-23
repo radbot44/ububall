@@ -16,7 +16,7 @@
   ]);
   const CARD = Object.freeze({
     width: 1080, height: 980, field: 146, crop: [42, 550],
-    cta: 'Collect & Collide at', tagline: '3v3 turn-based hockey'
+    cta: ['Collect', '& Collide'], tagline: '3v3 turn-based hockey'
   });
 
   const silentAudio = new Proxy({}, { get: () => () => null });
@@ -825,21 +825,13 @@
         const font = scorebug?.font || `'Uburoom Sans', ${bodyFont}`;
         const layer = scorebug?.layer || Object.assign(document.createElement('canvas'), { width, height: Math.ceil(VIDEO.bug * k) }), b = layer.getContext('2d');
         b.setTransform(k, 0, 0, k, 0, 0); b.clearRect(0, 0, 1920, VIDEO.bug);
-        b.beginPath(); b.roundRect(cx - 560, 9, 1120, 60, 14); b.fillStyle = surface; b.fill();
+        const mould = root.ububallMould;
+        mould.slab(b, mould.box(cx - 566, 5, 1132, 62), { color: '#222630', u: .7, r: 14, depth: 8 });
         const logo = videoLogoImage?.naturalWidth ? videoLogoImage : rinkLogo, logoHeight = logo?.naturalWidth ? 170 * logo.naturalHeight / logo.naturalWidth : 0;
-        if (logoHeight) b.drawImage(logo, cx - 548, 39 - logoHeight / 2, 170, logoHeight);
-        b.textBaseline = 'middle';
-        for (const team of [0, 1]) {
-          const left = team ? cx : cx - 360;
-          b.fillStyle = team ? away : home; b.fillRect(left, 9, 360, 60);
-          b.fillStyle = team ? '#ffffff' : '#1b1e26';
-          b.font = `700 25px ${font}`; b.textAlign = team ? 'right' : 'left';
-          b.fillText(names[team].toUpperCase().slice(0, 16), team ? left + 344 : left + 16, 40, 256);
-          b.font = `700 38px ${font}`; b.textAlign = 'center';
-          b.fillText(String(frameScores[team]), team ? left + 40 : left + 320, 40);
-        }
-        b.fillStyle = text; b.textAlign = 'center'; b.font = `700 23px ${font}`;
-        b.fillText(progress || `T${frameTurn}  REPLAY`, cx + 460, 40, 330);
+        if (logoHeight) b.drawImage(logo, cx - 548, 38 - logoHeight / 2, 170, logoHeight);
+        mould.scoreboard(b, { x: cx - 360, y: 9, w: 720, h: 52, u: .8, names: names.map(name => name.slice(0, 16)), scores: frameScores, colors: [home, away] });
+        b.textBaseline = 'middle'; b.fillStyle = text; b.textAlign = 'center'; b.font = `700 23px ${font}`;
+        b.fillText(progress || `T${frameTurn}  REPLAY`, cx + 462, 37, 190);
         session.scorebug = { key, font, layer, rev: (scorebug?.rev || 0) + 1 };
       }
       if (session.videoFrame) {
@@ -1396,7 +1388,8 @@
       const frame = th.rink.frame, standard = standardFrame(frame);
       const fieldHeight = standard ? 600 * k : fieldBottom - CARD.field;
       const fieldWidth = standard ? CARD.width : fieldHeight * frame.w / frame.h;
-      g.fillStyle = background; g.fillRect(0, 0, CARD.width, CARD.height);
+      const mould = root.ububallMould;
+      mould.backdrop(g, CARD.width, CARD.height, 1.2, background);
       try {
         fieldView.portrait = false; setCardShot(true); fieldView.anonymous = anon; fieldView.field = { width: Math.round(fieldWidth), height: Math.round(fieldHeight) }; draw();
         g.save(); g.beginPath(); g.rect(0, CARD.field, CARD.width, fieldBottom - CARD.field); g.clip();
@@ -1406,40 +1399,25 @@
         fieldView.field = null; setCardShot(false); fieldView.anonymous = prevAnon; fieldView.portrait = portrait; markLayoutDirty(); draw();
       }
       const progress = progressLabels(th);
-      const bugLeft = 160 * k, bugWidth = 680 * k, middle = progress.length ? 210 : 110, side = (bugWidth - middle) / 2;
-      g.textBaseline = 'middle';
-      g.save(); g.beginPath(); g.roundRect(bugLeft, 36, bugWidth, 90, 18); g.clip();
-      for (const team of [0, 1]) {
-        const left = team ? bugLeft + side + middle : bugLeft;
-        g.fillStyle = team ? away : home; g.fillRect(left, 36, side, 90);
-        g.fillStyle = team ? '#ffffff' : '#1b1e26';
-        g.font = `800 52px ${font}`; g.textAlign = 'center';
-        g.fillText(String(cardScores[team]), team ? left + 42 : left + side - 42, 83);
-        const name = names[team].toUpperCase().slice(0, 16), room = side - 100;
-        let size = 28;
-        do g.font = `800 ${size}px ${font}`; while (g.measureText(name).width > room && --size > 14);
-        g.textAlign = team ? 'right' : 'left';
-        g.fillText(name, team ? left + side - 18 : left + 18, 82, room);
-      }
-      g.fillStyle = surface; g.fillRect(bugLeft + side, 36, middle, 90);
-      g.fillStyle = text; g.textAlign = 'center'; g.font = `800 28px ${font}`;
-      if (!progress.length) g.fillText(`T${cardTurn}`, CARD.width / 2, 82);
-      else if (progress.length === 1) {
-        g.fillText(`T${cardTurn}`, CARD.width / 2, 65);
-        g.font = `700 20px ${font}`;
-        g.fillText(progress[0], CARD.width / 2, 97, middle - 16);
-      } else {
-        g.font = `700 19px ${font}`;
-        g.fillText(`T${cardTurn} · ${progress[0]}`, CARD.width / 2, 64, middle - 16);
-        g.fillText(progress.slice(1).join(' · '), CARD.width / 2, 97, middle - 16);
-      }
-      g.restore();
-      g.textBaseline = 'alphabetic'; g.textAlign = 'center'; g.fillStyle = text; g.font = `700 34px 'Uburoom Sans', ${font}`;
-      g.fillText(CARD.cta, CARD.width / 2, fieldBottom + 60);
-      const logo = videoLogoImage, logoWidth = 500, logoHeight = logo?.naturalWidth ? logoWidth * logo.naturalHeight / logo.naturalWidth : 0;
-      if (logoHeight) g.drawImage(logo, (CARD.width - logoWidth) / 2, fieldBottom + 80, logoWidth, logoHeight);
-      g.font = `700 40px 'Uburoom Sans', ${font}`; g.fillStyle = text;
-      g.fillText(CARD.tagline, CARD.width / 2, fieldBottom + 100 + logoHeight + 30);
+      const middle = progress.length ? 236 : 116, cx = CARD.width / 2, turnFont = size => `800 ${size}px 'Uburoom Sans', ${font}`;
+      mould.slab(g, mould.box(40, 26, CARD.width - 80, 96), { color: '#222630', u: 1.1, r: 24, depth: 14 });
+      mould.scoreboard(g, { x: 52, y: 36, w: CARD.width - 104, h: 70, u: 1.1, middle, names: names.map(name => name.slice(0, 16)), scores: cardScores, colors: [home, away] });
+      g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = text;
+      const lines = !progress.length ? [`T${cardTurn}`] : progress.length === 1 ? [`T${cardTurn}`, progress[0]] : [`T${cardTurn} · ${progress[0]}`, progress.slice(1).join(' · ')];
+      lines.forEach((line, i) => {
+        g.font = turnFont(lines.length === 1 ? 34 : i || progress.length > 1 ? 20 : 28);
+        g.fillText(line, cx, lines.length === 1 ? 74 : 59 + i * 29, middle - 24);
+      });
+      // The way back to the game, on a panel of its own.
+      const top = fieldBottom + 22;
+      mould.slab(g, [[40, top + 10], [CARD.width - 40, top], [CARD.width - 40, 938], [40, 938]], { color: '#ff9954', u: 1.7, r: 28, depth: 20 });
+      mould.slab(g, [[66, top + 36], [608, top + 31], [592, 910], [66, 910]], { color: '#222630', u: 1.2, r: 22, depth: 14 });
+      const logo = videoLogoImage, logoWidth = 450, logoHeight = logo?.naturalWidth ? logoWidth * logo.naturalHeight / logo.naturalWidth : 0;
+      if (logoHeight) g.drawImage(logo, 332 - logoWidth / 2, (top + 36 + 910) / 2 - logoHeight / 2, logoWidth, logoHeight);
+      mould.lettering(g, CARD.cta[0], 814, top + 72, 68, { width: 360, tilt: -3 });
+      mould.lettering(g, CARD.cta[1], 822, top + 136, 68, { width: 360, tilt: -3 });
+      g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#2b1608'; g.font = turnFont(25);
+      g.fillText(CARD.tagline, 816, top + 196, 380);
       const name = `${replayFileName(th.replay.recorded, hidden ? null : th.replay.title)}-turn-${cardTurn}.png`;
       cardImage = new Promise((resolve, reject) => out.toBlob(blob => {
         if (blob) resolve(new File([blob], name, { type: 'image/png' }));

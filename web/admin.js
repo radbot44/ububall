@@ -442,7 +442,7 @@
     link.append(node('small','Before sign-in'),Object.assign(new Image(),{src:'/assets/ububall-logo.svg',alt:'UbuBall',className:'preview-brand'}),node('h3',preview?name:'Redeem a pack'));
     if (preview && image) link.append(img());
     if (preview) link.append(node('p',amount));
-    link.append(node('p','Sign in to check this pack. You choose when to open it.'),Object.assign(node('strong','Sign in with Discord'),{className:'button primary'}));
+    link.append(node('p','Sign in to claim it.'),Object.assign(node('strong','Sign in with Discord'),{className:'button primary'}));
     embed.append(node('small','Link preview'),node('h3',(social==='pack'?name:social==='mystery'?'Mystery pack':'Redeem a pack')+' · UbuBall'),
       node('p',social==='pack'?'Open this Special Edition pack with '+amount+'.':social==='mystery'?'A surprise is waiting on UbuBall.':'Sign in to check your UbuBall pack.'),
       social==='pack'?img():Object.assign(new Image(),{src:'/assets/ububall-social.png'}));

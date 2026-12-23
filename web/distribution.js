@@ -38,7 +38,7 @@ window.createDistribution = ({ run, notify, cardArtwork }) => {
   // Fit the title once per batch. Allow up to four lines for long pack names.
   function fitTitle(name,width) {
     for (let size=92;size>=36;size-=4) {
-      measure.font = '800 '+size+'px "'+font+'"';
+      measure.font = 'italic 800 '+size+'px "'+font+'"';
       const lines = [];
       let line = '';
       for (const word of name.split(/\s+/)) {
@@ -55,60 +55,58 @@ window.createDistribution = ({ run, notify, cardArtwork }) => {
     for (let i=0;i<chars.length;i+=16) lines.push(chars.slice(i,i+16).join(''));
     return {size:46,lines};
   }
-  // Keep the QR and type vector sharp on paper. The exported SVG also has to
-  // work by itself, with no access to the admin page's fonts or images.
-  function decorate(svg,code,{art,logo,title},id) {
-    const ink = '#191931', orange = '#ffb974';
-    const add = (tag,attrs,text) => svg.append(el(tag,attrs,text));
-    const sky = el('linearGradient',{id,x2:'100%',y2:'40%'});
-    for (const [offset,color] of [[0,'#171734'],[.5,'#302565'],[1,'#993e91']])
-      sky.append(el('stop',{offset,'stop-color':color}));
-    const defs = el('defs',{}); defs.append(sky); svg.append(defs);
-    add('path',{d:'M0 0H1080V464L0 506Z',fill:'url(#'+id+')'});
-    add('path',{d:'M540 484L1080 52V465Z',fill:'#ff718e',opacity:.34});
-    add('path',{d:'M660 479L1080 254V465Z',fill:'#ff9674',opacity:.6});
-    add('path',{d:'M0 494L1080 452V469L0 511Z',fill:'#ff9656'});
-    add('path',{d:'M0 494L650 469L595 488L0 511Z',fill:'#ff678f'});
-    for (const [x,y,r] of [[526,86,16],[645,158,27],[1014,332,23],[606,408,13],[970,63,10],[544,162,8]]) {
-      if (!art && x<970 && y>220) continue;
-      add('path',{d:'M0 -1Q.1 -.1 1 0Q.1 .1 0 1Q-.1 .1 -1 0Q-.1 -.1 0 -1',
-        fill:r>20 ? orange : 'white', transform:'translate('+x+' '+y+') scale('+r+')'});
+  // The panels and the pack are one picture for the whole batch, drawn like the rest of the game (ububall-mould.js)
+  // at twice the card's size. Everything that must scan or be typed in stays vector.
+  const SCALE = 2;
+  function panels(name,art,logo) {
+    const M = ububallMould, canvas = document.createElement('canvas'), c = canvas.getContext('2d');
+    canvas.width = 1080*SCALE; canvas.height = 1440*SCALE; c.scale(SCALE,SCALE);
+    M.slab(c,[[36,40],[1044,32],[1044,462],[36,494]],{color:'#ff9954',u:2,r:34,depth:26});
+    M.slab(c,[[64,68],[434,65],[420,176],[64,179]],{color:'#222630',u:1.2,r:20,depth:14});
+    c.drawImage(logo,92,79,300,98);
+    const {size,lines} = fitTitle(name,art?500:900), start = 352-(lines.length-1)*size*.5;
+    M.lettering(c,'Special Edition',72,220,40,{align:'left',width:500,tilt:-1.8,fill:'#ffe06b'});
+    lines.forEach((line,i)=>M.lettering(c,line,72,start+i*size,size,{align:'left',width:art?510:920,tilt:-1.8}));
+    if (art) {
+      // The pack stands proud of its panel, on a hard black edge like the lettering.
+      c.save(); c.translate(808,284); c.rotate(.16);
+      const edge = document.createElement('canvas'), e = edge.getContext('2d'); edge.width = edge.height = 560*SCALE;
+      e.scale(SCALE,SCALE); e.drawImage(art,0,0,560,560); e.globalCompositeOperation = 'source-in'; e.fillStyle = M.INK; e.fillRect(0,0,560,560);
+      for (let n=0;n<24;n++) c.drawImage(edge,-280+Math.cos(n*Math.PI/12)*6,-280+Math.sin(n*Math.PI/12)*6,560,560);
+      for (let n=1;n<=16;n++) c.drawImage(edge,-280+n*.75+4,-280+n+5,560,560);
+      c.drawImage(art,-280,-280,560,560); c.restore();
     }
-    add('image',{x:52,y:32,width:330,height:108,href:logo});
-    if (art) add('image',{x:566,y:0,width:500,height:500,href:art,transform:'rotate(9 816 250)'});
-    const label = (text,x,y,size,fill,limit=960,weight=800,start=false) => {
+    M.slab(c,[[36,1214],[1044,1206],[1044,1390],[36,1390]],{color:'#222630',u:1.6,r:30,depth:22});
+    return canvas.toDataURL();
+  }
+  function decorate(svg,code,{picture}) {
+    svg.append(el('image',{width:1080,height:1440,href:picture}));
+    const label = (text,x,y,size,fill,limit=960,weight=800) => {
       measure.font = weight+' '+size+'px "'+font+'"';
       const width = measure.measureText(text).width;
-      const attrs = {x,y,'font-family':font+', sans-serif','font-weight':weight,'font-size':size,
-        'text-anchor':start?'start':'middle',fill,'xml:space':'preserve'};
+      const attrs = {x,y,'font-family':font+', sans-serif','font-weight':weight,'font-size':size,'text-anchor':'middle',fill,'xml:space':'preserve'};
       if (width>limit) Object.assign(attrs,{textLength:limit,lengthAdjust:'spacingAndGlyphs'});
-      add('text',attrs,text);
+      svg.append(el('text',attrs,text));
     };
-    label('SPECIAL EDITION',60,211,34,orange,520,700,true);
-    const {size,lines} = title;
-    const start = 321 - (lines.length-1)*size*.51 + size*.34;
-    lines.forEach((line,i)=>label(line,56,start+i*size*1.02,size,'white',art?514:900,800,true));
-    label('Scan to redeem',540,589,66,ink);
-    add('path',{d:'M42 1220H1038',stroke:'#c9c8d7','stroke-width':4,'stroke-dasharray':'14 12'});
+    label('Scan to redeem',540,598,60,'#191931');
     const letters = [...code.text], rows = Math.ceil(letters.length/32);
-    const perLine = Math.ceil(letters.length/rows), lineSize = [0,66,52,37,29][rows];
+    const perLine = Math.ceil(letters.length/rows), lineSize = [0,66,48,34,27][rows];
     for (let i=0;i<rows;i++) label(letters.slice(perLine*i,perLine*(i+1)).join(''),540,
-      1294+(i-(rows-1)/2)*lineSize*1.07+lineSize*.34,lineSize,ink,972,700);
-    label('ububall.com/redeem',540,1400,39,'#59449a',960,700);
+      1275+(i-(rows-1)/2)*lineSize*1.07+lineSize*.34,lineSize,'#fff',920,700);
+    label('ububall.com/redeem',540,1367,34,'#ffb27d',920,700);
   }
-  let serial = 0;
   function qr(code,card) {
     const matrix = new QRCodeMinimal(0,'M');
     matrix.addData(url(code)); matrix.make();
     const n = matrix.getModuleCount(), size = n+8;
     let path = '';
     for (let i=0;i<n;i++) for (let j=0;j<n;j++) if (matrix.isDark(i,j)) path += 'M'+(j+4)+' '+(i+4)+'h1v1h-1z';
-    const step = Math.floor((card ? 610 : 1300)/size), side = size*step;
+    const step = Math.floor((card ? 590 : 1300)/size), side = size*step;
     const width = card ? 1080 : side, height = card ? 1440 : side;
     const svg = el('svg',{width,height,viewBox:'0 0 '+width+' '+height});
     svg.append(el('rect',{width,height,fill:'white'}));
-    const y = card ? Math.round(904-side/2) : 0, x = Math.floor((width-side)/2);
-    if (card) decorate(svg,code,card,'sky-'+(++serial));
+    const y = card ? Math.round(910-side/2) : 0, x = Math.floor((width-side)/2);
+    if (card) decorate(svg,code,card);
     svg.append(el('path',{d:path,transform:'translate('+x+' '+y+') scale('+step+')',
       fill:'black','shape-rendering':'crispEdges'}));
     return svg;
@@ -134,8 +132,8 @@ window.createDistribution = ({ run, notify, cardArtwork }) => {
   async function branding(name,art) {
     const [logo] = await Promise.all([asset('ububall-logo.svg'),
       document.fonts.load('800 92px "'+font+'"'),document.fonts.load('700 66px "'+font+'"')]);
-    await Promise.all([art,logo].filter(Boolean).map(ubuPrint.image));
-    return {art,logo,title:fitTitle(name,art?514:900)};
+    const [pack,mark] = await Promise.all([art && ubuPrint.image(art),ubuPrint.image(logo)]);
+    return {picture:panels(name,pack,mark)};
   }
   async function preview(name,art) {
     return qr({text:'SAMPLE · NOT A CODE',preview:true},await branding(name,art));
