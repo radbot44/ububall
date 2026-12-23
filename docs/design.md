@@ -25,7 +25,10 @@ When unsure, ask: *would this look at home on an arcade machine, or in a web app
 
 **Halftone.** Dots grow and shrink across a surface; they don't fade. Dark ones grow toward the upper right, bright ones toward the lower left.
 - At rest they stay subtle, with dots visible even at the strongest corner. They never touch or merge into solid colour. The one exception is a wipe that is meant to close.
-- The grid stays upright even when the panel slants.
+- Dots sit on a square grid that stays upright even when the panel slants. The grid never moves; a wave is dots swelling in turn.
+- A shape such as the centre circle or a crease cuts the dots with one clean edge.
+- On the ice, an effect is sized to the action, not the rink. A shot at a huge goal gets the same patch as a shot at a small one.
+- Effects that can share the ice share a grid or keep to their own areas. Two patterns never cross.
 - Pages have the same print behind them, larger and very faint.
 - No dots inside lettering.
 

@@ -1328,12 +1328,21 @@
       getFouls = () => s?.fouls ?? ububallMatch.newFouls(),
       getFoulInfo = () => live()?.foulInfo ?? null,
       getScoringPlayer = () => live()?.scoringPlayer ?? null,
-      // Per side, whether its next goal wins the match on screen, live or replayed.
-      getMatchPoint = () => {
+      // The goals and target of the match on screen, live or replayed, or null without a goal target.
+      shownGoals = () => {
         const shown = s?.activePlayback ?? s?.theater, rules = (shown ?? s?.fieldView)?.rules, scores = (shown ?? s)?.scores;
-        if (!rules || !scores || s.demo || s.goalReplay || (!shown && (s.shot !== 'match' || s.phase === 'over')) || ububallMatch.victoryActive(rules)) return [false, false];
-        const goals = ububallMatch.goalsToWin(rules);
-        return scores.map(n => n && n === goals - 1 && Math.max(...scores) < goals);
+        if (!rules || !scores || s.demo || (!shown && s.shot !== 'match') || ububallMatch.victoryActive(rules)) return null;
+        return { scores, goals: ububallMatch.goalsToWin(rules), over: !shown && s.phase === 'over' };
+      },
+      // Per side, whether its next goal wins the match on screen.
+      getMatchPoint = () => {
+        const { scores, goals, over } = shownGoals() ?? {};
+        return scores && !over ? scores.map(n => Boolean(n) && n === goals - 1 && Math.max(...scores) < goals) : [false, false];
+      },
+      // The side whose goal won the match on screen, or -1.
+      getWinner = () => {
+        const { scores, goals } = shownGoals() ?? {};
+        return scores ? scores.findIndex(n => n >= goals) : -1;
       },
       getGoalReplay = () => live()?.goalReplay ?? null,
       getOnline = () => live()?.online ?? null,
@@ -3106,6 +3115,24 @@
       drawFrameLayer(view.ctx, cache.layer);
     }
 
+    function printDots(dots, color, alpha) {
+      const ctx = getView().ctx;
+      ctx.beginPath();
+      for (const [x, y, r] of dots) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
+      ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    // Inside the goals and their creases, as the GPU's clip mode 5.
+    function inGoals(paint) {
+      const ctx = getView().ctx, k = shownRink();
+      ctx.save(); ctx.beginPath();
+      k.goals.forEach((g, side) => {
+        const x = side ? k.right : k.left, from = side ? Math.PI / 2 : -Math.PI / 2;
+        ctx.rect(side ? x - 1 : x - g.depth, g.top, g.depth + 1, g.bottom - g.top);
+        ctx.moveTo(x, side ? g.mid + g.crease - 1 : g.mid - g.crease + 1); ctx.arc(x, g.mid, g.crease - 1, from, from + Math.PI); ctx.closePath();
+      });
+      ctx.clip(); paint(); ctx.restore();
+    }
+
     function drawFieldUnder(colors) {
       const { primary, home, away } = colors, fx = getEffects(), view = getView(), ctx = view.ctx;
       if (fx.skids.length || fx.burns.length) {
@@ -3153,85 +3180,99 @@
           ctx.restore();
         });
       }
-      const printDots = (dots, color, alpha) => {
-        ctx.beginPath();
-        for (const [x, y, r] of dots) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
-        ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
-      };
       const iceDots = (...print) => inRink(() => printDots(...print));
-      // The same cuts as the GPU's clip modes 4 and 5.
-      const ice = shownRink(), mouths = ice.goals.map((g, side) => ({ g, side, x: side ? ice.right : ice.left }));
+      // The same cut as the GPU's clip mode 4.
+      const ice = shownRink();
       ctx.save();
       ctx.beginPath(); ctx.rect(ice.left, ice.top, ice.right - ice.left, ice.bottom - ice.top); ctx.arc(ice.cx, ice.cy, CENTRE.circle + 1, 0, Math.PI * 2); ctx.clip('evenodd');
       centreDots(iceDots, primary);
       ctx.restore();
-      ctx.save(); ctx.beginPath();
-      for (const { g, side, x } of mouths) {
-        const from = side ? Math.PI / 2 : -Math.PI / 2;
-        ctx.rect(side ? x - 1 : x - g.depth, g.top, g.depth + 1, g.bottom - g.top);
-        ctx.moveTo(x, side ? g.mid + g.crease - 1 : g.mid - g.crease + 1); ctx.arc(x, g.mid, g.crease - 1, from, from + Math.PI); ctx.closePath();
-      }
-      ctx.clip(); dangerDots(printDots, home, away); ctx.restore();
+      inGoals(() => dangerDots(printDots, home, away));
     }
 
     // Match point: the print behind the rink takes the colour of the side one goal from winning, spreading in from that
-    // side's end of the page. It runs on its own frames, so it arrives and leaves even while the rink is still.
-    const ARENA = { pitch: 18, dot: 5.2, alpha: .2, reach: .55, seconds: .9 };
-    const arena = { key: '', on: [false, false], level: [0, 0], frame: 0, last: 0 };
+    // side's end of the page. The winning goal sweeps the winner's colour across the whole page, putting the other side's
+    // lights out as it passes. It runs on its own frames, so it arrives and leaves even while the rink is still.
+    const ARENA = { pitch: 18, dot: 5.2, crest: 6.1, alpha: .2, reach: .55, seconds: .9, winSeconds: 1.6 };
+    const arena = { key: '', on: [0, 0], win: [0, 0], level: [0, 0], wave: [0, 0], frame: 0, last: 0 };
     function lightArena() {
       const page = getArena();
       if (!page) return;
-      const on = getMatchPoint(), { home, away } = getThemeColors(), key = [on, innerWidth, innerHeight, devicePixelRatio, getView().portrait, home, away].join();
+      const on = getMatchPoint().map(Number), winner = getWinner(), { home, away } = getThemeColors();
+      const key = [on, winner, innerWidth, innerHeight, devicePixelRatio, getView().portrait, home, away].join();
       if (key === arena.key) return;
-      arena.key = key; arena.on = on;
+      arena.key = key; arena.win = [Number(winner === 0), Number(winner === 1)];
+      // The lights that were up stay up until the winner's front reaches them.
+      if (winner < 0) arena.on = on;
       if (!arena.frame) { arena.last = 0; arena.frame = requestAnimationFrame(stepArena); }
     }
     function stepArena(now) {
-      const step = isReducedMotion() ? 1 : arena.last ? Math.min(.05, (now - arena.last) / 1000) / ARENA.seconds : 0;
+      const dt = isReducedMotion() ? Infinity : arena.last ? Math.min(.05, (now - arena.last) / 1000) : 0;
+      const toward = (value, goal, seconds) => goal > value ? Math.min(goal, value + dt / seconds) : Math.max(goal, value - dt / seconds);
       arena.last = now;
-      arena.level = arena.level.map((level, side) => arena.on[side] ? Math.min(1, level + step) : Math.max(0, level - step));
+      arena.level = arena.level.map((level, side) => toward(level, arena.on[side], ARENA.seconds));
+      arena.wave = arena.wave.map((wave, side) => toward(wave, arena.win[side], ARENA.winSeconds));
       paintArena(getArena());
-      arena.frame = arena.level.some((level, side) => level !== Number(arena.on[side])) ? requestAnimationFrame(stepArena) : 0;
+      const moving = [0, 1].some(side => arena.level[side] !== arena.on[side] || arena.wave[side] !== arena.win[side]);
+      arena.frame = moving ? requestAnimationFrame(stepArena) : 0;
     }
     function paintArena(page) {
-      const { pitch, dot, alpha, reach } = ARENA, width = page.clientWidth, height = page.clientHeight, scale = Math.min(2, devicePixelRatio || 1);
+      const { pitch, dot, crest, alpha, reach } = ARENA, width = page.clientWidth, height = page.clientHeight, scale = Math.min(2, devicePixelRatio || 1);
       const w = Math.round(width * scale), h = Math.round(height * scale), g = page.getContext('2d'), { home, away } = getThemeColors();
+      const unit = v => Math.max(0, Math.min(1, v)), { level, wave } = arena, portrait = getView().portrait;
       if (page.width !== w || page.height !== h) { page.width = w; page.height = h; }
       g.setTransform(scale, 0, 0, scale, 0, 0); g.clearRect(0, 0, width, height); g.globalAlpha = alpha;
-      arena.level.forEach((level, side) => {
-        if (!level) return;
+      // How far a side's winning front has covered the ice at this point: 1 behind it, 0 ahead of it.
+      const covered = (side, along) => unit((wave[side] * 1.5 - along) / .12);
+      [home, away].forEach((color, side) => {
+        if (!level[side] && !wave[side]) return;
         g.beginPath();
         for (let row = 0, y = 0; y < height + dot; row++, y += pitch / 2) {
           for (let x = row % 2 ? pitch / 2 : 0; x < width + dot; x += pitch) {
             // Home's end is the left of a landscape rink and the bottom of an upright one.
-            const along = getView().portrait ? 1 - y / height : x / width, far = (side ? 1 - along : along) / reach;
-            const r = far < 1 ? dot * (1 - far) ** .85 * Math.max(0, Math.min(1, (level * 1.4 - far) / .4)) : 0;
+            const along = portrait ? 1 - y / height : x / width, own = side ? 1 - along : along, far = own / reach;
+            const lit = far < 1 ? dot * (1 - far) ** .85 * unit((level[side] * 1.4 - far) / .4) : 0;
+            const won = covered(side, own), behind = wave[side] * 1.5 - own;
+            const held = dot * (1 - .45 * own) + (crest - dot * (1 - .45 * own)) * unit(1 - Math.abs(behind - .16) / .16);
+            const r = Math.max(lit, held * won) * (1 - covered(1 - side, 1 - own));
             if (r > .5) { g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2); }
           }
         }
-        g.fillStyle = side ? away : home; g.fill();
+        g.fillStyle = color; g.fill();
       });
     }
 
-    // A shot on its way in: dots in the defenders' colour gather where the ball will cross the line and swell as it closes
-    // in, over the goal and its crease. The patch is sized to the shot, so a huge goal gets no more of it than a small one.
-    const DANGER = { pitch: 14, dot: 4.2, alpha: .4, near: 40, far: 125 };
-    function dangerDots(paint, home, away) {
-      const k = shownRink(), fx = getEffects(), { pitch, dot, alpha, near, far } = DANGER, half = pitch / 2;
-      fx.danger.forEach((level, side) => {
-        if (level < .02) return;
-        const { depth, crease } = k.goals[side], mouth = side ? k.right : k.left, into = side ? -1 : 1, y0 = fx.dangerY[side], dots = [];
-        const reach = near + (far - near) * level, strength = Math.min(1, level * 2.2);
-        for (let row = Math.floor((y0 - reach - k.top) / half) - 1; row * half < y0 + reach - k.top; row++) {
-          for (let col = -Math.ceil(depth / half); col * half < Math.min(crease, reach); col++) {
-            if ((row + col) % 2) continue;
-            const y = k.top + half + row * half, d = Math.hypot(col * half, y - y0);
-            const r = dot * strength * Math.max(0, 1 - d / reach) ** .6;
-            if (r > .45) dots.push([mouth + into * col * half, y, r]);
-          }
+    // Goal dots gather where the ball will cross the line, over the goal and its crease. The patch is sized to the shot, so
+    // a huge goal gets no more of it than a small one. Painted inside the goals and creases (GPU clip mode 5).
+    const GOAL_DOTS = { pitch: 14, dot: 4.2, near: 40, far: 125 };
+    function goalDots(side, y0, reach, strength) {
+      const k = shownRink(), { pitch, dot } = GOAL_DOTS, half = pitch / 2, dots = [];
+      const { depth, crease } = k.goals[side], mouth = side ? k.right : k.left, into = side ? -1 : 1;
+      for (let row = Math.floor((y0 - reach - k.top) / half) - 1; row * half < y0 + reach - k.top; row++) {
+        for (let col = -Math.ceil(depth / half); col * half < Math.min(crease, reach); col++) {
+          if ((row + col) % 2) continue;
+          const y = k.top + half + row * half, d = Math.hypot(col * half, y - y0);
+          const r = dot * strength * Math.max(0, 1 - d / reach) ** .6;
+          if (r > .45) dots.push([mouth + into * col * half, y, r]);
         }
-        paint(dots, side ? away : home, alpha);
+      }
+      return dots;
+    }
+    // A shot on its way in: faint dots in the defenders' colour, swelling as it closes in.
+    function dangerDots(paint, home, away) {
+      const fx = getEffects(), { near, far } = GOAL_DOTS;
+      fx.danger.forEach((level, side) => {
+        if (level >= .02) paint(goalDots(side, fx.dangerY[side], near + (far - near) * level, Math.min(1, level * 2.2)), side ? away : home, .4);
       });
+    }
+    // A planned goal: brighter dots in the scorers' colour that beat, faster the sooner it goes in.
+    function plannedGoalDots(paint, home, away) {
+      const data = bench?.flags.noPredictAll ? null : predictionCache?.data;
+      if (!data || data.goal === null || data.goalTick == null) return;
+      const side = data.goal === 1 ? 0 : 1, soon = Math.max(0, Math.min(1, 1 - data.goalTick / (data.horizon || 480)));
+      const beat = isReducedMotion() ? .7 : .5 + .5 * Math.sin(clockNow() / 1000 * Math.PI * 2 * (1.2 + 2.3 * soon));
+      const ball = data.goalTargets?.find(target => getView().bodies[target.index]?.team < 0);
+      paint(goalDots(side, ball?.y ?? shownRink().goals[side].mid, GOAL_DOTS.far * (.75 + .25 * beat), .72 + .28 * beat), data.goal === 1 ? away : home, .8);
     }
 
     // How far through its timed turn the play on screen is: 0 while planning, 1 as it freezes or once its goal is in.
@@ -3319,17 +3360,19 @@
     // The flash after a goal: a slanted wave of newsprint dots. They sit still on a grid across the ice and swell as the
     // front passes, white at its crest and the scorers' colour behind it. Neighbours never touch.
     const SWEEP = { pitch: 24, dot: 7.8, rise: 80, tail: 330, slant: .3 };
-    function goalSweepDots(k, sweep, dot) {
-      const { pitch, rise, tail, slant } = SWEEP, half = pitch / 2, lean = (k.bottom - k.top) * slant / 2;
-      const front = sweep.p * (k.right - k.left + tail + 2 * lean) - lean;
+    function goalSweepDots(k, sweep, scorer, dot) {
+      const { pitch, rise, tail, slant } = SWEEP, half = pitch / 2, lean = (k.bottom - k.top) * slant / 2, p = sweep.p;
+      const front = p * (k.right - k.left + tail + 2 * lean) - lean;
+      // The same dots stand up in a ring round the scorer and settle as the wave runs out.
+      const inner = (scorer?.radius || 25) + SWEEP.dot, outer = inner + 85, burst = Math.min(1, p / .12) * Math.min(1, (1 - p) / .5);
       for (let row = 0, y = k.top + half / 2; y < k.bottom; row++, y += half) {
-        const shift = (y - k.cy) * slant, odd = row % 2 ? half : 0;
-        const first = Math.max(0, Math.floor((front - rise - tail - shift - odd) / pitch));
-        for (let along = first * pitch + odd; along < k.right - k.left; along += pitch) {
-          const behind = front - along - shift;
-          if (behind <= 0) break;
-          const swell = behind < rise ? behind / rise : 1 - (behind - rise) / tail;
-          if (swell > .06) dot(sweep.team ? k.left + along : k.right - along, y, SWEEP.dot * swell ** .8, behind > rise * .45 && behind < rise * 1.5);
+        const shift = (y - k.cy) * slant;
+        for (let along = row % 2 ? half : 0; along < k.right - k.left; along += pitch) {
+          const x = sweep.team ? k.left + along : k.right - along, behind = front - along - shift;
+          const wave = behind <= 0 ? 0 : behind < rise ? behind / rise : Math.max(0, 1 - (behind - rise) / tail);
+          const d = scorer?.x == null ? Infinity : Math.hypot(x - scorer.x, y - scorer.y);
+          const ring = d > inner && d < outer ? burst * (1 - (d - inner) / (outer - inner)) : 0, swell = Math.max(wave, ring);
+          if (swell > .06) dot(x, y, SWEEP.dot * swell ** .8, behind > rise * .45 && behind < rise * 1.5);
         }
       }
     }
@@ -3345,22 +3388,10 @@
           ctx.fillRect(k.left, k.top, rw, rh);
         }
         const paths = [new Path2D(), new Path2D()];
-        goalSweepDots(k, sweep, (x, y, r, crest) => { paths[+crest].moveTo(x + r, y); paths[+crest].arc(x, y, r, 0, Math.PI * 2); });
+        goalSweepDots(k, sweep, scorer, (x, y, r, crest) => { paths[+crest].moveTo(x + r, y); paths[+crest].arc(x, y, r, 0, Math.PI * 2); });
         ctx.globalAlpha = .9; ctx.fillStyle = color; ctx.fill(paths[0]);
         ctx.fillStyle = '#ffffff'; ctx.fill(paths[1]);
         ctx.globalAlpha = 1;
-        if (scorer && scorer.x != null && scorer.y != null) {
-          const spotR = (scorer.radius || 25) * 3.8;
-          const spot = ctx.createRadialGradient(scorer.x, scorer.y, (scorer.radius || 25) * 0.4, scorer.x, scorer.y, spotR);
-          spot.addColorStop(0, hexToRgba(color, 0.28 * (1 - p * 0.7)));
-          spot.addColorStop(0.55, hexToRgba(color, 0.11 * (1 - p * 0.7)));
-          spot.addColorStop(1, hexToRgba(color, 0));
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = spot;
-          ctx.beginPath();
-          ctx.arc(scorer.x, scorer.y, spotR, 0, Math.PI * 2);
-          ctx.fill();
-        }
       });
       // The goal scored into: the left one when team 1 scores.
       const g = k.goals[sweep.team ? 0 : 1], gt = g.top, gb = g.bottom;
@@ -4008,54 +4039,6 @@
         bench.rec.predictSimMs += (t1 - t0);
         bench.rec.predictPaintMs += (clockNow() - t1);
       }
-    }
-
-    function drawPredictedGoalGlow(home, away) {
-      if (bench?.flags.noPredictAll) return;
-      const data = predictionCache?.data;
-      if (!data || data.goal === null || data.goalTick == null) return;
-      const view = getView(), ctx = view.ctx;
-      const defendingSide = data.goal === 1 ? 0 : 1;
-      const color = defendingSide === 0 ? home : away;
-
-      const arrival = data.goalTick * P.DT;
-      const horizon = (data.horizon || 480) * P.DT;
-      const u = Math.max(0, Math.min(1, 1 - arrival / horizon));
-
-      const freq = 1.2 + 4.3 * u;
-      const now = clockNow() / 1000;
-      const pulse = 0.5 + 0.5 * Math.sin(now * Math.PI * 2 * freq);
-
-      const baseAlpha = 0.25 + 0.15 * (1 - u);
-      const peakAlpha = 0.45 + 0.55 * u;
-      const alpha = baseAlpha + (peakAlpha - baseAlpha) * pulse;
-      const blur = (8 + 20 * u * (0.6 + 0.4 * pulse)) * (view.canvas.width / 1000);
-
-      const k = shownRink(), goal = k.goals[defendingSide ? 1 : 0], depth = goal.depth, gt = goal.top, gb = goal.bottom;
-      const mouthX = defendingSide ? k.right : k.left;
-      const backX = defendingSide ? k.right + depth : k.left - depth;
-      const minX = Math.min(mouthX, backX);
-
-      ctx.save();
-      ctx.fillStyle = color;
-      ctx.globalAlpha = (0.04 + 0.16 * u) * (0.6 + 0.4 * pulse);
-      ctx.fillRect(minX, gt, depth, gb - gt);
-
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = bench?.flags.noGlowBlur ? 0 : blur;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.lineWidth = 4 + 3 * u;
-      ctx.beginPath();
-      ctx.moveTo(mouthX, gt);
-      ctx.lineTo(backX, gt);
-      ctx.lineTo(backX, gb);
-      ctx.lineTo(mouthX, gb);
-      ctx.stroke();
-
-      ctx.lineWidth = 5 + 4 * u;
-      line(mouthX, gt, mouthX, gb, color, 5 + 4 * u);
-      ctx.restore();
     }
 
     // Foul lamps, lit zones and offender rims, written once for both renderers through a `pen`
@@ -6529,7 +6512,6 @@
         }
       };
 
-      let predictedGoalBloom = null;
       if (phase === 'plan' && !bench?.flags.noPredictAll) {
         const key = predictionKey();
         const t0 = bench?.rec ? clockNow() : 0;
@@ -6542,28 +6524,9 @@
           const pred = predictionCache.data;
           drawPredictionOverlayWebGL(pred);
 
-          // Pulsing predicted goal glow (single mitered/rounded-rect SDF strokes to avoid overlapping corner caps)
-          if (pred.goal !== null && pred.goalTick != null) {
-            const defSide = pred.goal === 1 ? 0 : 1;
-            const col = defSide === 0 ? home : away;
-            const arrival = pred.goalTick * P.DT;
-            const horizon = (pred.horizon || 480) * P.DT;
-            const u = Math.max(0, Math.min(1, 1 - arrival / horizon));
-            const freq = 1.2 + 4.3 * u;
-            const pulse = 0.5 + 0.5 * Math.sin((clockNow() / 1000) * Math.PI * 2 * freq);
-            const alpha = Math.min(1, (0.25 + 0.15 * (1 - u)) + ((0.45 + 0.55 * u) - (0.25 + 0.15 * (1 - u))) * pulse);
-            const k = shownRink(), goal = k.goals[defSide], depth = goal.depth, gh = goal.bottom - goal.top;
-            const mouthX = defSide ? k.right : k.left, backX = defSide ? k.right + depth : k.left - depth;
-            const goalX = Math.min(mouthX, backX), goalCx = goalX + depth * 0.5;
-            gpu.fillRect(goalX, goal.top, depth, gh, col, (0.04 + 0.16 * u) * (0.6 + 0.4 * pulse));
-            const netW = 4.5 + 3.5 * u;
-            if (!noBlur) {
-              const glowW = netW + 10 + 10 * u * pulse;
-              gpu.fillRoundRect(goalCx, goal.mid, depth, gh, 0, col, alpha * 0.24, glowW);
-              predictedGoalBloom = { cx: goalCx, cy: goal.mid, h: gh, depth, col, netW: netW + 4, alpha: alpha * 0.65 };
-            }
-            gpu.fillRoundRect(goalCx, goal.mid, depth, gh, 0, col, alpha, netW);
-          }
+          gpu.setClip(5);
+          plannedGoalDots(iceDots, home, away);
+          gpu.setClip(0);
         }
         if (bench?.rec) {
           bench.rec.predictSimMs += (t1 - t0);
@@ -7331,9 +7294,6 @@
             gpu.fillCircle(p.x, p.y, r, col, Math.min(1, fade * 1.8) * (p.flame ? 0.72 : (p.emberSpark ? 0.45 * (p.alphaScale ?? 1) : 0.62)));
           }
         }
-        if (predictedGoalBloom) {
-          gpu.fillRoundRect(predictedGoalBloom.cx, predictedGoalBloom.cy, predictedGoalBloom.depth, predictedGoalBloom.h, 0, predictedGoalBloom.col, predictedGoalBloom.alpha, predictedGoalBloom.netW);
-        }
         gpu.endEmissive(0.5);
       }
 
@@ -7421,16 +7381,7 @@
         const dim = 0.14 * Math.sin(Math.PI * p);
         gpu.setClip(1);
         if (dim > 0.005) gpu.fillRect(k.left, k.top, rw, rh, `rgba(8, 10, 14, ${dim.toFixed(3)})`, 1);
-        goalSweepDots(k, sweep, (x, y, r, crest) => gpu.fillCircle(x, y, r, crest ? '#ffffff' : sColor, .9));
-        const scorer = getScoringPlayer();
-        if (scorer && scorer.x != null && scorer.y != null) {
-          const spotR = (scorer.radius || 25) * 3.8;
-          gpu.drawRadialStops(scorer.x, scorer.y, spotR, [
-            [0.00, hexToRgba(sColor, 0.28 * (1 - p * 0.7))],
-            [0.55, hexToRgba(sColor, 0.11 * (1 - p * 0.7))],
-            [1.00, hexToRgba(sColor, 0)]
-          ], 1, 24);
-        }
+        goalSweepDots(k, sweep, getScoringPlayer(), (x, y, r, crest) => gpu.fillCircle(x, y, r, crest ? '#ffffff' : sColor, .9));
         gpu.setClip(0);
 
         // The goal scored into: the left one when team 1 scores.
@@ -7932,7 +7883,7 @@
       if (!view.field) { drawFoulZones(penFor2D(view.ctx), playback?.viewFouls ?? getFouls()); drawFoulFocus(text); }
       if (phase === 'plan') {
         drawPrediction(home, away);
-        drawPredictedGoalGlow(home, away);
+        inGoals(() => plannedGoalDots(printDots, home, away));
       }
       if (!bench?.flags.noTrails) {
         drawTrails(view.ctx, fx.trails, view.bodies, home, away, ballHeat);
@@ -8707,7 +8658,6 @@
       getPredictionCache,
       paintPrediction,
       drawPrediction,
-      drawPredictedGoalGlow,
       drawFouls,
       drawFoulFocus,
       flashFoulLamps,

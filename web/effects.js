@@ -415,9 +415,9 @@
         },
         {
           id: 'plan-goal-glow',
-          title: 'Predicted Fireball Ignition & Pulsing Goal Beacon',
-          when: 'Planned shot reaches 60 heat ticks (>840 px/s) and enters a goal (`IGNITION_FLAME`, `drawPredictedGoalGlow`).',
-          visual: 'Team-colored flame icon at exact ignition point, reticle target in goal mouth, and urgency-pulsing net glow (1.2-5.5 Hz).',
+          title: 'Predicted Fireball Ignition & Planned Goal Dots',
+          when: 'Planned shot reaches 60 heat ticks (>840 px/s) and enters a goal (`IGNITION_FLAME`, `plannedGoalDots`).',
+          visual: 'Team-colored flame icon at exact ignition point, reticle target in goal mouth, and halftone dots in the scorers’ colour beating in the goal and crease round the target (1.2-3.5 Hz, faster the sooner it goes in; still under reduced motion).',
           duration: 3.2,
           run: ctx => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
@@ -1950,9 +1950,9 @@
       items: [
         {
           id: 'goal-celebration',
-          title: 'Goal Halftone Sweep, Scorer Spotlight, Fireworks & Fanfare',
+          title: 'Goal Halftone Sweep, Scorer Burst, Fireworks & Fanfare',
           when: 'Ball crosses a goal line (`celebrate`, `drawGoalSweep`, `drawGoalCall`, `playFanfare`, `playFirework`).',
-          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim & radial scorer spotlight, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s portrait over its edge. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
+          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim, the same dots standing up in a ring round the scorer, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s portrait over its edge. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
           soundLabel: 'Play goal fanfare',
           variants: GOAL_CALL_VARIANTS,
           duration: 4.5,
@@ -1974,17 +1974,19 @@
         {
           id: 'match-point',
           title: 'Match Point Arena Lights',
-          when: 'A side is one goal from winning a match with a goal target (`getMatchPoint`, `lightArena`).',
-          visual: 'The halftone print behind the rink takes the side\'s colour, spreading in from its end of the page over 0.9 s, then holding still. It draws back when match point ends. Reduced motion shows it at once. No sound.',
+          when: 'A side is one goal from winning a match with a goal target (`getMatchPoint`, `lightArena`), or its goal wins it (`getWinner`).',
+          visual: 'The halftone print behind the rink takes the side\'s colour, spreading in from its end of the page over 0.9 s, then holding still. The winning goal sweeps the winner\'s colour across the whole page over 1.6 s, putting the other side\'s lights out as it passes, and it holds until the match is left. Reduced motion shows it at once. No sound.',
           variants: [
             { id: 'home', label: 'Saffron' },
             { id: 'away', label: 'Amethyst' },
-            { id: 'both', label: 'Both' }
+            { id: 'both', label: 'Both' },
+            { id: 'win', label: 'Winning goal' }
           ],
           duration: 4,
           run: (ctx, variant = 'home') => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
             ctx.setMatchPoint([variant !== 'away', variant !== 'home']);
+            if (variant === 'win') ctx.after(1.2, () => ctx.setWinner(0));
           }
         },
         {
@@ -2315,7 +2317,7 @@
     let foulInfoKey = '';
     let play = ububallMatch.newPlay();
     let tally = ububallMatch.newTally();
-    let scoringPlayer = null, matchPoint = [false, false];
+    let scoringPlayer = null, matchPoint = [false, false], winner = -1;
     let postGoal = null;
     let goalReplay = null;
     let forcedGoalLabel = null;
@@ -2364,6 +2366,7 @@
       getFoulInfo: () => foulInfo,
       getScoringPlayer: () => scoringPlayer,
       getMatchPoint: () => matchPoint,
+      getWinner: () => winner,
       getArena: () => document.getElementById('arena-lights'),
       getGoalReplay: () => goalReplay,
       isMoving: () => !paused && (phase === 'play' || Boolean(postGoal) || Boolean(goalReplay)),
@@ -3179,6 +3182,7 @@
       postGoal = null;
       scoringPlayer = null;
       matchPoint = [false, false];
+      winner = -1;
       foulInfo = null;
       foulBox.hidden = true;
       view.mode = mode;
@@ -3458,6 +3462,7 @@
       openFoulInfo,
       setForcedGoalLabel: lbl => { forcedGoalLabel = lbl; },
       setMatchPoint: sides => { matchPoint = sides; },
+      setWinner: side => { winner = side; },
       startGoalReplayDemo,
       showAvatar() {
         const box = $('fx-avatar');
