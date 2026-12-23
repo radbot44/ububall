@@ -24,6 +24,7 @@ When unsure, ask: *would this look at home on an arcade machine, or in a web app
 **Surfaces.** The face rolls over a soft shoulder into a wall that drops straight down. The wall is a darker shade of the face, so the curve reads as one piece, never a smooth top glued to a sharp side. The rounding shows on every edge, including the left.
 
 **Halftone.** Dots grow and shrink across a surface; they don't fade. Dark ones grow toward the upper right, bright ones toward the lower left.
+- Halftone is decoration only. It can dress up a moment, such as a goal or the start of a turn, but it never shows how the game plays: supers, their reach, hits and anything else that moves or stops an ubu keep their own look. A player never has to wonder whether some dots do something.
 - At rest they stay subtle, with dots visible even at the strongest corner. They never touch or merge into solid colour. The one exception is a wipe that is meant to close.
 - Dots sit on a square grid that stays upright even when the panel slants. The grid never moves; a wave is dots swelling in turn.
 - A shape such as the centre circle or a crease cuts the dots with one clean edge.

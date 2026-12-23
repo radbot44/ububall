@@ -62,7 +62,7 @@
   const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
   // Counts demo games, so a demo turn still planning for an earlier game is dropped.
   let demoGame = 0, demoAimed = 0;
-  let demoTeams, demoTransition, previewBodies;
+  let demoTeams, demoTransition, demoRink = null, previewBodies;
   const demoFrames = [];
   const demoClient = createCPUClient(), DEMO_STOP = Symbol('demo stopped');
   let soundVolume = 80, interfaceVolume = 50;
@@ -1860,6 +1860,8 @@
   }
   function draw() {
     const _tDraw = bench?.rec ? performance.now() : 0;
+    // Home stretches a small rink to fill its place, so draw it at the size it is seen.
+    state.renderZoom = state.shot === 'home' ? Math.max(1, window.ububallHome?.zoom ?? 1) : 1;
     if (state.layoutDirty && !state.fieldView.field) {
       const w0 = state.fieldView.canvas.clientWidth, h0 = state.fieldView.canvas.clientHeight;
       fitStadium();
@@ -5150,8 +5152,9 @@
     buildTeam(); showMode(rules);
     // Replan against the new world without replaying the start-of-turn announcement.
     resetPlans(false, true);
-    refreshRinkAction();
     const to = ububallMatch.physics(P, rules).rink;
+    if (from !== to && !reducedMotion.matches) demoRink = from;
+    refreshRinkAction();
     if (from !== to || old.length !== view.bodies.length || old.some((b, i) => b.team !== view.bodies[i]?.team)) {
       demoFrames.length = 0;
       if (!reducedMotion.matches) {
@@ -5160,6 +5163,8 @@
         animateDemoLineup(460, u => {
           const t = u * u * (3 - 2 * u);
           view.rinkOverride = ububallPresentation.lerpRink(from, to, t);
+          // Home's panels take the same shape on the same frame.
+          if (demoRink) { demoRink = view.rinkOverride; showHomeRink(); }
           const frame = view.rinkOverride.frame;
           previewBodies = view.bodies.map((b, i) => {
             const p = sources[i], x0 = p ? (p.x - a.x) / a.w : b.team ? 1.08 : -.08;
@@ -5193,6 +5198,7 @@
     if (!demoTransition) return;
     cancelAnimationFrame(demoTransition);
     demoTransition = null; previewBodies = null; state.fieldView.rinkOverride = null;
+    if (demoRink) { demoRink = null; showHomeRink(); }
     state.demoHeld = false;
   }
   function startDemo() {
@@ -5492,7 +5498,7 @@
   const preview = $('lobby-preview');
   const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
   // Home's panels are cut around the rink on show.
-  function showHomeRink() { window.ububallHome?.showRink(ububallMatch.physics(P, state.fieldView.rules).rink); }
+  function showHomeRink() { window.ububallHome?.showRink(demoRink ?? ububallMatch.physics(P, state.fieldView.rules).rink, Boolean(demoRink)); }
   function refreshRinkAction() {
     showHomeRink();
     const action = $('demo-play'), active = lobbyActive();
@@ -5501,10 +5507,12 @@
       : active ? (watching ? 'Spectating · Paused' : 'Match paused')
       : matchLayout().counts.join('v') + ' turn-based hockey';
     const cta = active ? 'Click or tap to rejoin' : 'Click or tap to play';
+    const changed = action.hasAttribute('data-rejoin') !== active;
     action.toggleAttribute('data-rejoin', active);
     action.querySelector('.demo-hook').textContent = title;
     action.querySelector('.demo-cta > span').textContent = cta;
     action.setAttribute('aria-label', active ? title + '. Rejoin' : 'Quick play');
+    if (changed) window.ububallHome?.fitKeys();
   }
   function refreshLobby() {
     refreshRinkAction();

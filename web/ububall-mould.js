@@ -80,7 +80,7 @@ globalThis.ububallMould = (() => {
   const rgbOf = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const BANDS = 12;
   // `emblem(g, lift)` draws over the dots. Returns a function that prints the dots again, moving if it is given a life.
-  function paint(canvas, panel, { color, u, dots, emblem, round = 7.5 * u, scale = Math.min(2, Math.max(1, devicePixelRatio || 1)) }) {
+  function paint(canvas, panel, { color, u, dots, emblem, life, round = 7.5 * u, scale = Math.min(2, Math.max(1, devicePixelRatio || 1)) }) {
     const rgb = rgbOf(color);
     canvas.width = Math.ceil(panel.w * scale); canvas.height = Math.ceil(panel.h * scale);
     const g = canvas.getContext('2d'), { face, depth } = panel, path = new Path2D(trace(face));
@@ -136,8 +136,49 @@ globalThis.ububallMould = (() => {
       print.globalCompositeOperation = 'destination-in'; print.drawImage(k.canvas, ...size);
       g.clearRect(...size); g.drawImage(bare.canvas, ...size); g.drawImage(print.canvas, ...size);
     };
-    draw();
+    draw(life);
     return draw;
+  }
+  // One frame of a panel changing shape: the same light and dots in a single pass, with a coarser shoulder.
+  function sketch(canvas, panel, { color, u, dots, emblem, life, round = 7.5 * u }) {
+    const rgb = rgbOf(color), { face, depth } = panel, g = canvas.getContext('2d'), path = new Path2D(trace(face)), bands = 4, turns = 24 / Math.PI;
+    canvas.width = Math.ceil(panel.w); canvas.height = Math.ceil(panel.h);
+    g.fillStyle = tint(rgb, -.9); g.fill(new Path2D(trace(panel.body)));
+    // Stretches of the edge that face nearly the same way share their light, and are drawn together.
+    const ways = new Map();
+    face.forEach((p, i) => {
+      const q = face[(i + 1) % face.length], turn = Math.round(Math.atan2(p.ny + q.ny, p.nx + q.nx) * turns);
+      if (Math.hypot(q.x - p.x, q.y - p.y) < .01) return;
+      if (!ways.has(turn)) ways.set(turn, { nx: Math.cos(turn / turns), ny: Math.sin(turn / turns), edges: [] });
+      ways.get(turn).edges.push([p, q]);
+    });
+    for (const way of ways.values()) {
+      if (way.ny <= .01) continue;
+      const s = lit(way, steepest(way));
+      for (let i = 0; i < bands; i++) {
+        g.fillStyle = tint(rgb, s - .22 * ((i + .5) / bands) ** 1.5); g.beginPath();
+        for (const [p, q] of way.edges) {
+          const pad = Math.sign(q.x - p.x) * .4, a = depth * i / bands - .5, b = depth * (i + 1) / bands;
+          g.moveTo(p.x - pad, p.y + a); g.lineTo(q.x + pad, q.y + a); g.lineTo(q.x + pad, q.y + b); g.lineTo(p.x - pad, p.y + b);
+        }
+        g.fill();
+      }
+    }
+    g.fillStyle = color; g.fill(path);
+    g.save(); g.clip(path);
+    halftone(g, panel.w, panel.h - depth, u, dots, life); emblem?.(g, life?.lift);
+    for (const way of ways.values()) {
+      way.path = new Path2D();
+      for (const [p, q] of way.edges) { way.path.moveTo(p.x, p.y); way.path.lineTo(q.x, q.y); }
+    }
+    g.lineCap = 'round';
+    // The dots show through more and more toward the flat.
+    for (let band = bands; band > 0; band--) {
+      const t = 1 - (band - .5) / bands, roll = .35 * smooth(t, 0, 1) + .65 * t;
+      g.lineWidth = 2 * round * band / bands; g.globalAlpha = band === bands ? .6 : 1;
+      for (const way of ways.values()) { g.strokeStyle = tint(rgb, lit(way, roll * steepest(way))); g.stroke(way.path); }
+    }
+    g.restore();
   }
   const DOTS = { dark: '#00000026', bright: '#ffffff47' };
   const dotSize = v => .4 * Math.min(1, v) ** .8; // as in scripts/halftone.cjs
@@ -240,5 +281,5 @@ globalThis.ububallMould = (() => {
     }
   }
 
-  return { line, around, inset, lift, outline, trace, pushed, smooth, paint, halftone, DOTS, SLATE, INK, shape, slab, box, backdrop, lettering, scoreboard };
+  return { line, around, inset, lift, meet, outline, trace, pushed, smooth, paint, sketch, halftone, DOTS, SLATE, INK, shape, slab, box, backdrop, lettering, scoreboard };
 })();

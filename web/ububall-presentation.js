@@ -1356,7 +1356,7 @@
       getRinkWrap = () => s?.rinkWrap ?? null,
       // The canvas behind the page that match point lights, where the page has one.
       getArena = () => s ? doc?.getElementById?.('arena-lights') : null,
-      getRenderSize = s ? () => ({ renderWidth: s.renderWidth, renderHeight: s.renderHeight, deviceWidth: s.deviceWidth, deviceHeight: s.deviceHeight, visibleRinkHeight: s.visibleRinkHeight }) : null,
+      getRenderSize = s ? () => ({ renderWidth: s.renderWidth, renderHeight: s.renderHeight, deviceWidth: s.deviceWidth, deviceHeight: s.deviceHeight, zoom: s.renderZoom, visibleRinkHeight: s.visibleRinkHeight }) : null,
       isReducedMotion = () => false,
       clockNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
       gameAudio = () => null,
@@ -7743,8 +7743,9 @@
       const dprCap = bench?.flags.dprCap || 0;
       const effDprCap = isCollectionPortrait ? (dprCap ? Math.min(dprCap, 1.5) : 1.5) : dprCap;
       const dpr = effDprCap ? Math.min(nativeDpr, effDprCap) : nativeDpr;
-      const rawW = effDprCap ? Math.round(renderWidth * dpr) : (sizes.deviceWidth || Math.round(renderWidth * dpr));
-      const rawH = effDprCap ? Math.round(renderHeight * dpr) : (sizes.deviceHeight || Math.round(renderHeight * dpr));
+      const zoom = sizes.zoom || 1;
+      const rawW = zoom * (effDprCap ? Math.round(renderWidth * dpr) : (sizes.deviceWidth || Math.round(renderWidth * dpr)));
+      const rawH = zoom * (effDprCap ? Math.round(renderHeight * dpr) : (sizes.deviceHeight || Math.round(renderHeight * dpr)));
       const maxDim = isCollectionPortrait ? 1920 : 2560;
       const cap = Math.min(1, maxDim / Math.max(1, rawW, rawH));
       const width = view.field?.width ?? Math.max(1, Math.round(rawW * cap));
