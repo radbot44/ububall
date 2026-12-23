@@ -149,9 +149,9 @@
         },
         {
           id: 'kickoff-start',
-          title: 'Match Start Jingle & Kickoff Glow',
+          title: 'Match Start Jingle & Kickoff Bloom',
           when: 'New match begins or round resets to center ice (`newMatch` / `kickoff`).',
-          visual: 'Expanding primary-color glow ring around the center faceoff circle (`kickoffGlow = 1`) and initial Ubuquity meter fill.',
+          visual: 'Halftone dots bloom out from the center circle once and shrink away (`kickoffGlow = 1`, `centreDots`), orange, or pink in Pulse, with the initial Ubuquity meter fill. Reduced motion shows them still for a moment.',
           soundLabel: 'Play start jingle',
           duration: 2.8,
           playSound: ctx => ctx.audio()?.playGameStart({ volume: 0.95 }),
@@ -208,7 +208,7 @@
           id: 'launch-reveal',
           title: 'Launch Reveal',
           when: 'A local match launches (hot-seat or vs CPU, any rules): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays, as a count-in.',
-          visual: 'The side already on screen locks in on the first beat; the other side’s arrows grow out of their ubus over 140 ms on the second beat, 250 ms in (`revealPlan`), with their guards and armed supers. In a match, centre ice pulses on each beat (`#count-pulse`). Two low knocks and a brighter “go” knock as the skaters launch (`playCountIn`, Sound). Reduced motion keeps the beats and knocks and shows each side’s arrows at full length.',
+          visual: 'The side already on screen locks in on the first beat; the other side’s arrows grow out of their ubus over 140 ms on the second beat, 250 ms in (`revealPlan`), with their guards and armed supers. The halftone dots around the center circle thump on the first two beats (`countBeat`) and leave as a ring on the third; in Pulse they are pink and the turn’s own ring is the third beat. Two low knocks and a brighter “go” knock as the skaters launch (`playCountIn`, Sound). Reduced motion keeps the knocks, drops the dots and shows each side’s arrows at full length.',
           soundLabel: 'Play count-in',
           duration: 3.2,
           playSound: ctx => { for (const [beat, at] of [[0, 0], [1, 0.25], [2, 0.5]]) ctx.audio()?.playCountIn?.({ beat, at }); },
@@ -219,8 +219,9 @@
             });
             let step = 0;
             ctx.setPlanDriver(t => {
-              if (step === 0 && t >= 0.5) { step = 1; ctx.reveal(); }
-              else if (step === 1 && t >= 1.0) { step = 2; ctx.setPlanDriver(null); ctx.launchPlans(ctx.plans); }
+              if (step === 0 && t >= 0.5) { step = 1; ctx.reveal(); ctx.countBeat(0); }
+              else if (step === 1 && t >= 0.75) { step = 2; ctx.countBeat(1); }
+              else if (step === 2 && t >= 1.0) { step = 3; ctx.setPlanDriver(null); ctx.launchPlans(ctx.plans); ctx.countBeat(2); }
             });
           }
         },
@@ -393,15 +394,15 @@
           id: 'plan-prediction',
           title: 'Trajectory, Wall Stamps, Stop Marks & Pulse Ticks',
           when: 'Planning moves with board bounces, stops, or Pulse 1-second turns (`paintPrediction`).',
-          visual: 'Round-capped 4-tick skater/ball dashes whose length tracks speed, smoothly fading toward the horizon, translucent wall-impact stamps, settled `x` stop marks, and Pulse 1s turn-end ticks.',
+          visual: 'Round-capped 4-tick skater/ball dashes whose length tracks speed, smoothly fading toward the horizon, translucent wall-impact stamps, settled `x` stop marks, and Pulse 1s turn-end ticks. While Pulse is frozen, pink dots gather at the center circle and breathe (`updateRecharge`); they hold still under reduced motion.',
           variants: [
-            { id: 'pulse', label: 'Pulse 1s Ticks + Ice Tint' },
+            { id: 'pulse', label: 'Pulse 1s Ticks + Recharge' },
             { id: 'standard', label: 'Standard Full Horizon' }
           ],
           duration: 3.0,
           run: (ctx, variant = 'pulse') => {
             ctx.resetStage({ phase: 'plan', mode: variant === 'pulse' ? 'pulse' : 'standard' });
-            if (variant === 'pulse') ctx.bodies[3].vx = -40; // Unsettled field triggers Pulse plan ice tint
+            if (variant === 'pulse') ctx.bodies[3].vx = -40; // Unsettled field gathers Pulse's dots at the center circle
             ctx.place(0, 330, 155);
             ctx.place(1, 250, 390);
             ctx.place(2, 180, 300);
@@ -741,10 +742,10 @@
           }
         },
         {
-          id: 'pulse-bar',
-          title: 'Pulse Mode 1s Turn Progress Bar',
-          when: 'Active 1-second turn in Pulse mode (`drawFieldOver` `#DA4DB5` bottom strip).',
-          visual: 'Magenta progress bar along `y = 556` filling over 1.0s before freezing momentum into the tinted Pulse planning state.',
+          id: 'pulse-beat',
+          title: 'Pulse Beat',
+          when: 'Every 1-second turn in Pulse mode (`centreDots`), live and in replays. Hidden during goals and goal replays.',
+          visual: 'A faint ring of pink halftone dots leaves the center circle as the turn starts, spreads at a steady pace and shrinks away as the turn ends. Dots then gather at the circle and breathe while you plan, and the next ring leaves from there. Replays run ring to ring without the pause. Reduced motion keeps only the still dots. No sound.',
           duration: 2.2,
           run: ctx => {
             ctx.resetStage({ phase: 'play', mode: 'pulse' });
@@ -3459,6 +3460,7 @@
         phase = 'reveal'; revealStart = clockMs; syncScorebug();
         for (const [beat, at] of [[0, 0], [1, 0.25], [2, 0.5]]) activeAudio()?.playCountIn?.({ beat, at });
       },
+      countBeat: beat => { fx.countBeat = { beat, t: 0 }; },
       playTimedSizzle(seconds = 1.5) {
         const a = activeAudio();
         if (!a) return;
@@ -3892,7 +3894,7 @@
       if ((autoLoop && activeDemo) || fx.impactFaces.length || fx.playFaces.length) return true;
       if (phase !== 'plan' || postGoal || goalReplay || timedCallbacks.length || castState || stageChoreoActive) return true;
       if (planDriver || (presenter.pruneGuardSetTimes ? presenter.pruneGuardSetTimes() : Boolean(fx.guardSetTimes?.size)) || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp) return true;
-      if (fx.kickoffGlow > 0 || fx.fireWarp || fx.koWarp || fx.particles.length || fx.shockwaves.length || fx.skids.length || fx.burns.length || fx.pings?.length || fx.popups?.length) return true;
+      if (fx.kickoffGlow > 0 || fx.countBeat || fx.fireWarp || fx.koWarp || fx.particles.length || fx.shockwaves.length || fx.skids.length || fx.burns.length || fx.pings?.length || fx.popups?.length) return true;
       if (fouls.crease.some(Boolean) || presenter.stalling(fouls) || presenter.delaying(fouls)) return true;
       if (activeDemo) return true;
       return false;

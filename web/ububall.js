@@ -2141,17 +2141,17 @@
     state.phase = 'reveal'; sync(); say('Moves revealed.');
     const audio = gameAudio();
     for (const [beat, ms] of [[0, 0], [1, REVEAL_BEAT_MS], [2, REVEAL_MS]]) audio?.playCountIn?.({ beat, at: ms / 1000 });
-    const pulse = () => { if (!reducedMotion.matches) restartClassAnimation($('count-pulse'), 'show', 320); };
-    pulse();
+    const pulse = beat => { state.fieldEffects.countBeat = { beat, t: 0 }; };
+    pulse(0);
     const reveal = state.reveal;
     setTimeout(() => {
       if (state.reveal !== reveal) return;
-      arm(true); pulse();
+      arm(true); pulse(1);
       if (reducedMotion.matches || typeof requestAnimationFrame !== 'function') draw();
     }, REVEAL_BEAT_MS);
     return new Promise(resolve => {
       const end = reveal.start + REVEAL_MS;
-      const done = () => { if (state.phase === 'reveal') pulse(); resolve(); };
+      const done = () => { if (state.phase === 'reveal') pulse(2); resolve(); };
       if (reducedMotion.matches || typeof requestAnimationFrame !== 'function') { draw(); setTimeout(done, REVEAL_MS); return; }
       const step = now => { draw(); if (state.phase === 'reveal' && now < end) requestAnimationFrame(step); else done(); };
       requestAnimationFrame(step);

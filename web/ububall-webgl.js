@@ -86,6 +86,8 @@ float rinkSignedDist(vec2 p, int clipMode) {
   }
   float dRink = rinkBoxDist(p);
   if (clipMode == 2) return min(dRink, min(goalBoxDist(p, u_goalL), goalBoxDist(p, u_goalR)));
+  // The ice outside the centre circle.
+  if (clipMode == 4) return max(dRink, 71.0 - length(p - u_rink.xy));
   return dRink;
 }
 

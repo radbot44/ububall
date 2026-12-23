@@ -98,9 +98,11 @@
       popups: [],
       danger: [0, 0],
       matchPoint: [0, 0],
+      recharge: { level: 0, time: 0 },
       ballFlare: 0,
       ballWarpFlare: 0,
       kickoffGlow: 0,
+      countBeat: null,
       goalSweep: null,
       goalCall: null,
       hitStopUntil: 0,
@@ -1386,8 +1388,13 @@
       ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.w / 1000, f.h / 600);
       try { paint(); } finally { ctx.restore(); }
     }
-    // Compact landscape matches crop both vertical gutters. Leave room for the whole label.
-    const replayMarkY = () => getView().portrait ? 300 : Math.max(32, (600 - (getRenderSize?.()?.visibleRinkHeight ?? 600)) / 2 + 16);
+    // Where the REPLAY label sits in overlay space: over the boards, or just inside them on Home, where the header covers
+    // that strip. Compact landscape matches crop both vertical gutters, so leave room for the whole label.
+    function replayMarkAt() {
+      const { portrait } = getView(), k = shownRink();
+      if (live()?.shot === 'home') return portrait ? { x: toOverlay({ x: k.right, y: k.cy }).x - 26, y: 300 } : { x: 500, y: toOverlay({ x: k.cx, y: k.top }).y + 26 };
+      return portrait ? { x: 990, y: 300 } : { x: 500, y: Math.max(32, (600 - (getRenderSize?.()?.visibleRinkHeight ?? 600)) / 2 + 16) };
+    }
     // A point in the frame-relative overlay space, as rink coordinates, and back.
     function overlayPoint(x, y) { const f = shownRink().frame; return { x: f.x + x * f.w / 1000, y: f.y + y * f.h / 600 }; }
     function toOverlay(p) { const f = shownRink().frame; return { x: (p.x - f.x) * 1000 / f.w, y: (p.y - f.y) * 600 / f.h }; }
@@ -2295,7 +2302,7 @@
       fx.heatTime = 0;
       if (fx.netFire) fx.netFire.lit = false;
       fx.shake = fx.shakeX = fx.shakeY = 0; if (!view.field && rinkWrap) rinkWrap.style.translate = '';
-      fx.matchPoint[0] = fx.matchPoint[1] = fx.danger[0] = fx.danger[1] = fx.ballFlare = fx.ballWarpFlare = fx.kickoffGlow = 0; fx.goalSweep = fx.fireWarp = fx.koWarp = fx.ballTapWarp = null;
+      fx.matchPoint[0] = fx.matchPoint[1] = fx.danger[0] = fx.danger[1] = fx.ballFlare = fx.ballWarpFlare = 0; fx.goalSweep = fx.fireWarp = fx.koWarp = fx.ballTapWarp = fx.countBeat = null;
       fx.stickyHolderIdx = -1;
       if (fx.spaceWarps) fx.spaceWarps.length = 0;
       if (fx.contactMarks) fx.contactMarks.length = 0;
@@ -2315,6 +2322,7 @@
       const fx = getEffects(), view = getView();
       if (!view.field) onClearPostGoal?.();
       clearMotionEffects(fx);
+      fx.kickoffGlow = 0;
       fx.popups.length = 0;
       fx.fireTime = 0; fx.wasOnFire = null; quench();
       fx.goalCall = null;
@@ -2443,6 +2451,7 @@
 
     function updateEffects(dt, fx = getEffects()) {
       const fieldFx = getEffects(), view = getView(), rinkWrap = getRinkWrap();
+      fieldFx.kickoffGlow = Math.max(0, fieldFx.kickoffGlow - dt / 1.5);
       if (isReducedMotion()) {
         clearMotionEffects(fx);
         if (fx !== fieldFx) clearMotionEffects(fieldFx);
@@ -2521,7 +2530,6 @@
       };
       tickWarps(fieldFx.spaceWarps);
       if (fx !== fieldFx) tickWarps(fx.spaceWarps);
-      fieldFx.kickoffGlow = Math.max(0, fieldFx.kickoffGlow - dt / 1.5);
       if (fieldFx.goalSweep && (fieldFx.goalSweep.p += dt / 1.5) >= 1 - 1e-6) fieldFx.goalSweep = null;
       if (fieldFx.goalCall && (fieldFx.goalCall.t += dt) >= GOAL_CALL_SECONDS) fieldFx.goalCall = null;
       checkStickyRelease(fieldFx, view);
@@ -3095,10 +3103,6 @@
     function drawFieldUnder(colors) {
       const { primary, home, away } = colors, fx = getEffects(), view = getView(), ctx = view.ctx;
       const noBlur = Boolean(bench?.flags.noGlowBlur);
-      if (fx.kickoffGlow) {
-        ctx.save(); ctx.globalAlpha = fx.kickoffGlow; ctx.shadowColor = primary; ctx.shadowBlur = noBlur ? 0 : 12 * view.canvas.width / 1000;
-        circle(shownRink().cx, shownRink().cy, 70 + (1 - fx.kickoffGlow) * 10, primary, 3); ctx.restore();
-      }
       if (fx.skids.length || fx.burns.length) {
         const scale = Math.min(1, 1000 / view.canvas.width);
         if (bench?.flags.freezeIceKey) {
@@ -3144,15 +3148,17 @@
           ctx.restore();
         });
       }
-      if (getPhase() === 'plan' && pulseMode() && !P.settled(view.bodies)) {
-        const k = shownRink();
-        inRink(() => { ctx.fillStyle = 'rgba(120,170,255,.07)'; ctx.fillRect(k.left, k.top, k.right - k.left, k.bottom - k.top); });
-      }
-      matchPointDots((dots, color, alpha) => inRink(() => {
+      const iceDots = (dots, color, alpha) => inRink(() => {
         ctx.beginPath();
         for (const [x, y, r] of dots) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
         ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
-      }), home, away);
+      });
+      matchPointDots(iceDots, home, away);
+      const ice = shownRink();
+      ctx.save();
+      ctx.beginPath(); ctx.rect(ice.left, ice.top, ice.right - ice.left, ice.bottom - ice.top); ctx.arc(ice.cx, ice.cy, CENTRE.circle + 1, 0, Math.PI * 2); ctx.clip('evenodd');
+      centreDots(iceDots, primary);
+      ctx.restore();
       fx.danger.forEach((glow, side) => {
         if (glow < .02) return;
         const k = shownRink(), g = k.goals[side], x = side ? k.right : k.left, color = side ? away : home;
@@ -3178,6 +3184,88 @@
         }
         paint(dots, side ? away : home, alpha);
       });
+    }
+
+    // How far through its timed turn the play on screen is: 0 while planning, 1 as it freezes or once its goal is in.
+    function turnProgress() {
+      const seconds = ububallMatch.turnTicks(getView().rules) * P.DT, replay = getActivePlayback() || getTheater();
+      if (replay) return replay.called ? 1 : replay.tick * P.DT / seconds;
+      if (getPhase() !== 'play') return 0;
+      const online = getOnline()?.active && getOnlineReplay();
+      if (online?.goalPlayed) return 1;
+      return (getOnline()?.active ? (online?.currentTick ?? 0) * P.DT : getElapsed()) / seconds;
+    }
+
+    // Whether Pulse has frozen a play still in motion, through planning, waiting and the reveal.
+    const PULSE_WAITS = new Set(['plan', 'cpu-wait', 'handoff', 'waiting', 'reveal']);
+    function pulsePaused() {
+      if (!pulseMode() || getActivePlayback() || getTheater() || P.settled(getView().bodies)) return false;
+      if (PULSE_WAITS.has(getPhase())) return true;
+      // Online, a turn that has played out stays in 'play' until the server opens the next one.
+      const turn = getPhase() === 'play' && getOnline()?.active ? getOnlineReplay() : null;
+      return Boolean(turn && turn.goal === null && turn.currentTick >= turn.ticks);
+    }
+    function updateRecharge(dt) {
+      const r = getEffects().recharge, on = pulsePaused() && !isReducedMotion();
+      r.time = r.level ? r.time + dt : 0;
+      r.level = Math.max(0, Math.min(1, r.level + (on ? dt / PULSE.gather : -dt / PULSE.release)));
+    }
+
+    // Centre ice in newsprint dots, all on one grid cut clean by the circle (whole dots make it an octagon) and in one colour (Pulse's pink, orange elsewhere) so each effect grows
+    // out of the last: a bloom at kickoff, a thump on each knock of the launch count-in and a ring as it goes, and Pulse's
+    // beat. That is a ring for each turn, and while the play is frozen, dots that gather at the circle and breathe.
+    const CENTRE = { pitch: 12, dot: 3.2, circle: 70, rest: 46 };
+    const PULSE = { alpha: .37, color: '#DA4DB5', travel: 130, lead: 22, tail: 40, gather: .3, release: .12, breath: 2.2 };
+    const KICKOFF = { alpha: .6, size: 1.25, near: 50, far: 150, rise: .2 };
+    const COUNT_IN = { alpha: .55, size: 1.3, reach: 68, attack: .05, thump: .3, go: .45 };
+    function updateCountBeat(dt) {
+      const fx = getEffects(), b = fx.countBeat;
+      if (b && (b.t += dt) >= (b.beat === 2 ? COUNT_IN.go : COUNT_IN.thump)) fx.countBeat = null;
+    }
+    function centreDots(paint, primary) {
+      if (getGoalReplay() || isCardShot()) return;
+      const { pitch, dot, circle, rest } = CENTRE, half = pitch / 2, k = shownRink(), fx = getEffects(), pulse = pulseMode(), reduced = isReducedMotion();
+      const near = (d, reach) => Math.max(0, 1 - (d - circle) / reach) ** .9;
+      const layers = [];
+      let alpha = 0;
+      const add = (reach, strength, size) => { layers.push({ reach, size }); alpha = Math.max(alpha, strength); };
+      const ring = (p, beat) => {
+        const front = circle + PULSE.travel * p;
+        return d => { const off = (d - front) / (d > front ? PULSE.lead : PULSE.tail); return Math.abs(off) < 1 ? beat * Math.cos(off * Math.PI / 2) ** 2 : 0; };
+      };
+      if (fx.kickoffGlow > 0) {
+        const p = 1 - fx.kickoffGlow, { near: from, far, rise, size } = KICKOFF, reach = reduced ? (from + far) / 2 : from + (far - from) * (1 - (1 - p) ** 2);
+        const swell = size * (reduced ? 1 : p < rise ? Math.sin(p / rise * Math.PI / 2) : (1 - (p - rise) / (1 - rise)) ** 1.1);
+        add(reach, KICKOFF.alpha * (reduced ? Math.min(1, fx.kickoffGlow / .3) : 1), d => swell * near(d, reach));
+      }
+      if (pulse) {
+        const { level, time } = fx.recharge, replay = getActivePlayback() || getTheater(), p = reduced ? 0 : turnProgress();
+        if (p > 0 && p < 1) add(PULSE.travel * p + PULSE.lead, PULSE.alpha, ring(p, Math.min(1, p / .08) * (1 - p) ** .6));
+        const held = replay ? 0 : reduced ? Number(pulsePaused()) : (1 - (1 - level) ** 3) * (.86 + .14 * Math.cos(time * Math.PI * 2 / PULSE.breath));
+        if (held) add(rest, PULSE.alpha, d => held * near(d, rest));
+      }
+      if (fx.countBeat && !reduced) {
+        const { beat, t } = fx.countBeat, { size, reach, attack, thump, go } = COUNT_IN;
+        if (beat < 2) {
+          const hit = t < attack ? t / attack : (1 - (t - attack) / (thump - attack)) ** 1.6;
+          add(reach, pulse ? PULSE.alpha + (COUNT_IN.alpha - PULSE.alpha) * hit : COUNT_IN.alpha, d => size * hit * near(d, reach));
+        } else if (!pulse) {
+          // In Pulse the turn's own ring is the third beat.
+          const p = Math.min(1, t / go);
+          add(PULSE.travel * p + PULSE.lead, COUNT_IN.alpha, ring(p, size * (1 - p) ** .8));
+        }
+      }
+      if (!layers.length) return;
+      const n = Math.ceil((circle + Math.max(...layers.map(l => l.reach))) / half), dots = [];
+      for (let row = -n; row <= n; row++) {
+        for (let col = -n + (row + n) % 2; col <= n; col += 2) {
+          const x = col * half, y = row * half, d = Math.hypot(x, y);
+          if (d < circle - dot) continue;
+          const r = dot * Math.max(...layers.map(l => l.size(Math.max(circle, d))));
+          if (r > .45) dots.push([k.cx + x, k.cy + y, r]);
+        }
+      }
+      if (dots.length) paint(dots, pulse ? PULSE.color : primary, alpha);
     }
 
     // The flash after a goal: a slanted wave of newsprint dots. They sit still on a grid across the ice and swell as the
@@ -3280,25 +3368,26 @@
       return { label, name: named(call.scorer, call.name), assist: assistName ? `Assist · ${assistName}` : '' };
     }
     // The call sits on a moulded plate in the scorers' colour (ububall-mould.js), with the scorer's face over its edge.
-    const CALL = { size: 90, limit: 680, tilt: -4 };
+    // The words sit on centre ice, face or no face; `scale` keeps the names under them clear of Home's play button.
+    const CALL = { size: 90, limit: 680, tilt: -4, scale: .88 };
     function goalCallWidth(target, label) {
       target.font = `italic 800 ${CALL.size}px "Uburoom Sans", sans-serif`; target.letterSpacing = '0px';
       return Math.min(CALL.limit, Math.max(220, target.measureText(label).width * 1.02 + CALL.size * .19)) + 74;
     }
     function paintGoalCall(target, { label, name, assist }, color, face) {
-      const mould = root.ububallMould, y = face ? 48 : 0, w = goalCallWidth(target, label), h = 124;
-      target.save(); target.translate(0, y); target.rotate(CALL.tilt * Math.PI / 180);
+      const mould = root.ububallMould, w = goalCallWidth(target, label), h = 124;
+      target.save(); target.rotate(CALL.tilt * Math.PI / 180);
       mould.slab(target, mould.box(-w / 2, -h / 2, w, h, 12), { color, u: 1.7, r: 30, depth: 22 });
       target.restore();
       if (face) {
         // A thick token like the ubus in the share images, pushed the same way as the lettering.
         const disc = (x, cy, r, fill) => { target.beginPath(); target.arc(x, cy, r, 0, Math.PI * 2); target.fillStyle = fill; target.fill(); };
-        for (let i = 12; i >= 0; i--) disc(6 * i / 12, -88 + 11 * i / 12, 78, mould.INK);
-        disc(0, -88, 72, color); target.drawImage(face, -65, -153, 130, 130);
+        for (let i = 12; i >= 0; i--) disc(6 * i / 12, -136 + 11 * i / 12, 78, mould.INK);
+        disc(0, -136, 72, color); target.drawImage(face, -65, -201, 130, 130);
       }
-      mould.lettering(target, label, 0, y + 4, CALL.size, { width: CALL.limit, tilt: CALL.tilt, deep: 1.2 });
-      if (name) mould.lettering(target, name, 6, y + 112, 44, { width: 560, tilt: -2 });
-      if (assist) mould.lettering(target, assist, 6, y + (name ? 158 : 112), 30, { width: 560, tilt: -2 });
+      mould.lettering(target, label, 0, 0, CALL.size, { width: CALL.limit, tilt: CALL.tilt, deep: 1.2 });
+      if (name) mould.lettering(target, name, 6, 112, 44, { width: 560, tilt: -2 });
+      if (assist) mould.lettering(target, assist, 6, name ? 158 : 112, 30, { width: 560, tilt: -2 });
     }
     function goalCallBadge(call, color, face, pxScale) {
       const fx = getEffects(), text = goalCallText(call);
@@ -3307,8 +3396,8 @@
       if (cached || !doc?.createElement) return { cache: cached, text };
       const sc = doc.createElement('canvas'), sctx = sc?.getContext?.('2d');
       if (!sctx || typeof sctx.fillText !== 'function') return { cache: null, text };
-      const top = face ? 48 : 0, halfW = Math.ceil(goalCallWidth(sctx, text.label) / 2 + 40);
-      const topExt = face ? 180 : 130, logicalW = halfW * 2, logicalH = topExt + top + (text.name && text.assist ? 210 : text.name || text.assist ? 165 : 130);
+      const halfW = Math.ceil(goalCallWidth(sctx, text.label) / 2 + 40);
+      const topExt = face ? 228 : 130, logicalW = halfW * 2, logicalH = topExt + (text.name && text.assist ? 210 : text.name || text.assist ? 165 : 130);
       sc.width = Math.max(1, Math.ceil(logicalW * pxScale));
       sc.height = Math.max(1, Math.ceil(logicalH * pxScale));
       sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, topExt * pxScale);
@@ -3325,7 +3414,7 @@
       const pxW = view.canvas.width || 1000;
       const { cache, text } = typeof badgeCtx.drawImage === 'function' ? goalCallBadge(call, color, face, Math.max(0.5, Math.min(4, pxW / 1000))) : { cache: null, text: goalCallText(call) };
       const f = shownRink().frame;
-      badgeCtx.save(); badgeCtx.translate(f.x + f.w / 2, f.y + f.h / 2); if (view.portrait) badgeCtx.rotate(Math.PI / 2); badgeCtx.scale(scale * f.w / 1000, scale * f.w / 1000);
+      badgeCtx.save(); badgeCtx.translate(f.x + f.w / 2, f.y + f.h / 2); if (view.portrait) badgeCtx.rotate(Math.PI / 2); badgeCtx.scale(scale * CALL.scale * f.w / 1000, scale * CALL.scale * f.w / 1000);
       badgeCtx.globalAlpha = Math.max(0, Math.min(1, (GOAL_CALL_SECONDS - call.t) / .5));
       if (cache) badgeCtx.drawImage(cache.canvas, -cache.halfW, -cache.topExt, cache.logicalW, cache.logicalH);
       else paintGoalCall(badgeCtx, text, color, face);
@@ -3454,20 +3543,6 @@
       }
       if (fx.goalSweep) drawGoalSweep(fx.goalSweep, fx.goalSweep.team ? away : home);
       if (fx.goalCall) drawGoalCall(fx.goalCall, fx.goalCall.team ? away : home);
-      if (pulseMode() && !getGoalReplay() && !isCardShot()) {
-        const turnSeconds = ububallMatch.turnTicks(view.rules) * P.DT;
-        const activeReplay = getActivePlayback() || getTheater();
-        const online = getOnline(), onlineReplay = getOnlineReplay();
-        const progress = activeReplay ? activeReplay.tick * P.DT / turnSeconds
-          : getPhase() !== 'play' ? 0
-          : online?.active ? (onlineReplay?.currentTick ?? 0) * P.DT / turnSeconds
-          : getElapsed() / turnSeconds;
-        inOverlay(ctx, () => {
-          ctx.lineCap = 'round';
-          ctx.globalAlpha = .25; line(160, 556, 840, 556, border, 4);
-          if (progress > 0) { ctx.globalAlpha = .9; line(160, 556, 160 + 680 * Math.min(1, progress), 556, '#DA4DB5', 4); }
-        });
-      }
     }
 
     function isCreasing(b, team) {
@@ -6187,12 +6262,7 @@
         return { width, height, colors };
       }
 
-      // 2. Field underlays (kickoffGlow, feathered skids & warm umber-to-soot burns, Pulse tint, danger glow)
-      if (fx.kickoffGlow > 0) {
-        const kr = 70 + (1 - fx.kickoffGlow) * 10;
-        if (!noBlur) gpu.strokeCircle(rk.cx, rk.cy, kr, primary, 11, fx.kickoffGlow * 0.28);
-        gpu.strokeCircle(rk.cx, rk.cy, kr, primary, 3, fx.kickoffGlow);
-      }
+      // 2. Field underlays (feathered skids & warm umber-to-soot burns, Pulse tint, danger glow)
       if (fx.skids.length || fx.burns.length) {
         const hardIce = Boolean(bench?.flags.noIceShadow);
         gpu.setClip(1);
@@ -6256,13 +6326,11 @@
         }
         gpu.setClip(0);
       }
-      if (phase === 'plan' && pulseMode() && !P.settled(view.bodies)) {
-        gpu.setClip(1);
-        { const k = shownRink(); gpu.fillRect(k.left, k.top, k.right - k.left, k.bottom - k.top, 'rgba(120,170,255,0.07)', 1); }
-        gpu.setClip(0);
-      }
       gpu.setClip(1);
-      matchPointDots((dots, color, alpha) => { for (const [x, y, r] of dots) gpu.fillCircle(x, y, r, color, alpha); }, home, away);
+      const iceDots = (dots, color, alpha) => { for (const [x, y, r] of dots) gpu.fillCircle(x, y, r, color, alpha); };
+      matchPointDots(iceDots, home, away);
+      gpu.setClip(4);
+      centreDots(iceDots, primary);
       gpu.setClip(0);
       fx.danger.forEach((glow, side) => {
         if (glow < 0.02) return;
@@ -7356,19 +7424,6 @@
         }
       }
 
-      if (pulseMode() && !goalReplay && !isCardShot()) {
-        const turnSeconds = ububallMatch.turnTicks(view.rules) * P.DT;
-        const online = getOnline();
-        const progress = playback ? playback.tick * P.DT / turnSeconds
-          : phase !== 'play' ? 0
-          : online?.active ? (onlineReplay?.currentTick ?? 0) * P.DT / turnSeconds
-          : getElapsed() / turnSeconds;
-        inOverlayGL(gpu, () => {
-          gpu.strokeLine(160, 556, 840, 556, border, 4, 0.25, true);
-          if (progress > 0) gpu.strokeLine(160, 556, 160 + 680 * Math.min(1, progress), 556, '#DA4DB5', 4, 0.9, true);
-        });
-      }
-
       // Redraw non-distorted planning circles & turn previews on top so true positions stay readable through heat refraction
       if (phase === 'plan' && !view.castHidden && heatSources.length > 0) {
         if (!bench?.flags.noPredictAll && !bench?.flags.noPredictLayer && predictionCache?.data) {
@@ -7562,7 +7617,7 @@
           gpu.pushTransform();
           gpu.translate(f.x + f.w / 2, f.y + f.h / 2);
           if (view.portrait) gpu.rotate(Math.PI / 2);
-          gpu.scale(scFactor * f.w / 1000, scFactor * f.w / 1000);
+          gpu.scale(scFactor * CALL.scale * f.w / 1000, scFactor * CALL.scale * f.w / 1000);
           gpu.drawTexture('goalCall:' + cache.key, cache.canvas, -cache.halfW, -cache.topExt, cache.logicalW, cache.logicalH, alpha, 0, cache.rev || 1);
           gpu.popTransform();
         }
@@ -7654,8 +7709,9 @@
         });
         if (st) {
           inOverlayGL(gpu, () => {
+            const at = replayMarkAt();
             gpu.pushTransform();
-            gpu.translate(view.portrait ? 990 : 500, replayMarkY());
+            gpu.translate(at.x, at.y);
             if (view.portrait) gpu.rotate(Math.PI / 2);
             gpu.drawTexture(st.key, st.canvas, -140, -16, 280, 32, 1);
             gpu.popTransform();
@@ -8552,7 +8608,7 @@
       drawParticles(home, away, true);
 
       if (goalReplay) {
-        const f = shownRink().frame, at = overlayPoint(view.portrait ? 990 : 500, replayMarkY());
+        const f = shownRink().frame, mark = replayMarkAt(), at = overlayPoint(mark.x, mark.y);
         view.ctx.save(); view.ctx.translate(at.x, at.y); view.ctx.scale(f.w / 1000, f.w / 1000); if (view.portrait) view.ctx.rotate(Math.PI / 2);
         view.ctx.font = view.portrait ? 'bold 16px system-ui' : 'bold 18px system-ui'; view.ctx.textAlign = 'center'; view.ctx.textBaseline = 'middle'; view.ctx.fillStyle = text;
         const slow = goalReplay.played >= goalReplay.total || ububallMatch.replaySpeed(goalReplay.total - goalReplay.played) < 1;
@@ -8589,7 +8645,8 @@
       updateEffects,
       addWallEffect,
       popup,
-      updatePopups: (dt, popups = getEffects().popups) => updatePopups(dt, popups, isReducedMotion()),
+      // What keeps moving while Pulse is frozen.
+      updatePopups: (dt, popups = getEffects().popups) => { updatePopups(dt, popups, isReducedMotion()); updateRecharge(dt); updateCountBeat(dt); },
       rounded,
       line,
       circle,
