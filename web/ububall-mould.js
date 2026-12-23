@@ -140,6 +140,7 @@ globalThis.ububallMould = (() => {
     return draw;
   }
   const DOTS = { dark: '#00000026', bright: '#ffffff47' };
+  const dotSize = v => .4 * Math.min(1, v) ** .8; // as in scripts/halftone.cjs
   // Newsprint dots: dark ones grow toward the emblem, bright ones toward the label. They never touch.
   function halftone(g, w, h, u, { dark, bright, flip, flash = bright }, life) {
     if (life) { livePrint(g, w, h, u, { dark, bright, flip, flash }, life); return; }
@@ -151,8 +152,8 @@ globalThis.ububallMould = (() => {
         const x = w / 2 + (i - j) * pitch * Math.SQRT1_2, y = h / 2 + (i + j) * pitch * Math.SQRT1_2;
         if (x < -pitch || y < -pitch || x > w + pitch || y > h + pitch) continue;
         const across = ((x - w / 2) * dx + (y - h / 2) * dy) / span * 2, v = (tone === 'dark') !== Boolean(flip) ? across : -across;
-        if (v <= .05) continue;
-        const r = pitch * (.07 + .33 * Math.min(1, v));
+        if (v <= .01) continue;
+        const r = pitch * dotSize(v);
         g.moveTo(x + r, y); g.arc(x, y, r, 0, 7);
       }
       g.fill();
@@ -169,7 +170,7 @@ globalThis.ububallMould = (() => {
       const across = ((x - w / 2) * dx + (y - h / 2) * dy) / span * 2 * (flip ? -1 : 1), v = Math.min(1, Math.abs(across));
       const far = Math.hypot(x - ox, y - oy), ring = lift * Math.exp(-(((far - front) / wide) ** 2));
       const alive = lift * Math.max(held, smooth(front - far, 0, 2 * wide)), wave = .5 + .5 * Math.sin(time * 4 - far / (46 * u));
-      const r = pitch * Math.min(.46, (v > .05 ? .07 + .33 * v : 0) + alive * wave * (.13 + .12 * v)) * (1 - ring), spark = pitch * .46 * ring;
+      const r = pitch * Math.min(.46, dotSize(v) + alive * wave * (.13 + .12 * v)) * (1 - ring), spark = pitch * .46 * ring;
       if (r > .15) { const path = paths[across > 0 ? 0 : 1]; path.moveTo(x + r, y); path.arc(x, y, r, 0, 7); }
       if (spark > .15) { paths[2].moveTo(x + spark, y); paths[2].arc(x, y, spark, 0, 7); }
     }
