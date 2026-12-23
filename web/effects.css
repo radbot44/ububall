@@ -29,6 +29,7 @@ body.effects-page {
 }
 
 .effects-stage-card {
+  position: relative; isolation: isolate;
   background: #17191d;
   border: 1px solid var(--border, #333539);
   border-radius: 16px;
@@ -40,6 +41,8 @@ body.effects-page {
   gap: 8px;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
 }
+
+.effects-stage-card #arena-lights { position: absolute; }
 
 .effects-stage-card .scoreboard {
   position: relative;

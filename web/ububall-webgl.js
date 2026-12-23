@@ -44,6 +44,7 @@ uniform vec4 u_rink;
 uniform float u_rinkCorner;
 uniform vec4 u_goalL;
 uniform vec4 u_goalR;
+uniform float u_crease;
 uniform float u_time;
 uniform sampler2D u_tex0;
 uniform sampler2D u_tex1;
@@ -86,8 +87,10 @@ float rinkSignedDist(vec2 p, int clipMode) {
   }
   float dRink = rinkBoxDist(p);
   if (clipMode == 2) return min(dRink, min(goalBoxDist(p, u_goalL), goalBoxDist(p, u_goalR)));
-  // The ice outside the centre circle.
+  // The ice outside the centre circle, and the goals with their creases.
   if (clipMode == 4) return max(dRink, 71.0 - length(p - u_rink.xy));
+  float dCrease = min(distance(p, u_goalL.xy + vec2(u_goalL.z, 0.0)), distance(p, u_goalR.xy - vec2(u_goalR.z, 0.0))) - u_crease;
+  if (clipMode == 5) return min(max(dRink - 1.0, dCrease + 1.0), min(goalBoxDist(p, u_goalL), goalBoxDist(p, u_goalR)));
   return dRink;
 }
 
@@ -1064,7 +1067,7 @@ void main() {
     function initGpuResources() {
       maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
       batchProg = compileProgram(BATCH_VERT, BATCH_FRAG, [
-        'u_view', 'u_pxScale', 'u_portraitLen', 'u_time', 'u_rink', 'u_rinkCorner', 'u_goalL', 'u_goalR',
+        'u_view', 'u_pxScale', 'u_portraitLen', 'u_time', 'u_rink', 'u_rinkCorner', 'u_goalL', 'u_goalR', 'u_crease',
         'u_tex0', 'u_tex1', 'u_tex2', 'u_tex3', 'u_tex4', 'u_tex5', 'u_tex6', 'u_tex7'
       ]);
       warpProg = compileProgram(WARP_VERT, WARP_FRAG, [
@@ -1424,13 +1427,13 @@ void main() {
     }
 
     // The rink that clip modes 1 and 2 and the heat warp keep to: a shown rink (left, right, top,
-    // bottom, corner, and goals[0] / goals[1] with top, bottom and depth). Standard until set.
-    const rinkU = new Float32Array([500, 300, 340, 140, 100, 41, 300, 19, 70, 959, 300, 19, 70]);
+    // bottom, corner, and goals[0] / goals[1] with top, bottom, depth and crease). Standard until set.
+    const rinkU = new Float32Array([500, 300, 340, 140, 100, 41, 300, 19, 70, 959, 300, 19, 70, 80]);
     function setRink(k) {
       const c = k.corner, [lg, rg] = k.goals;
       const next = [(k.left + k.right) / 2, (k.top + k.bottom) / 2, (k.right - k.left) / 2 - c, (k.bottom - k.top) / 2 - c, c,
         k.left - lg.depth / 2, (lg.top + lg.bottom) / 2, lg.depth / 2, (lg.bottom - lg.top) / 2,
-        k.right + rg.depth / 2, (rg.top + rg.bottom) / 2, rg.depth / 2, (rg.bottom - rg.top) / 2];
+        k.right + rg.depth / 2, (rg.top + rg.bottom) / 2, rg.depth / 2, (rg.bottom - rg.top) / 2, lg.crease ?? 80];
       if (next.every((v, i) => v === rinkU[i])) return;
       if (vertCount > 0) flush();
       rinkU.set(next);
@@ -1440,6 +1443,7 @@ void main() {
       gl.uniform1f(prog.u.u_rinkCorner, rinkU[4]);
       gl.uniform4f(prog.u.u_goalL, rinkU[5], rinkU[6], rinkU[7], rinkU[8]);
       gl.uniform4f(prog.u.u_goalR, rinkU[9], rinkU[10], rinkU[11], rinkU[12]);
+      if (prog.u.u_crease) gl.uniform1f(prog.u.u_crease, rinkU[13]);
     }
 
     function setClip(mode, pLen = portraitLen) {

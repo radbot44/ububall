@@ -1182,7 +1182,7 @@
       const hadEffects = fx.particles?.length || fx.fireworks?.length || fx.trails?.some?.(trail => trail.length) || fx.shockwaves?.length || fx.goalCall || fx.fireWarp || fx.koWarp ||
         fx.materialEmitters?.some(e => e.wake?.points.length || e.wake?.hits.length) ||
         fx.ripples?.length || fx.pings?.length || fx.popups?.length || fx.contactMarks?.length || fx.guardFlexes?.length || fx.launchNicks?.length || fx.ubuRecoils?.length || fx.impactFaces?.length || fx.playFaces?.length || fx.wallSmudges?.length || fx.tapeCatches?.length || fx.ballTapWarp ||
-        fx.kickoffGlow || fx.goalSweep || (fx.danger?.[0] > .02) || (fx.danger?.[1] > .02) || (fx.matchPoint?.[0] > .02) || (fx.matchPoint?.[1] > .02) || fx.recharge?.level > 0 || fx.countBeat;
+        fx.kickoffGlow || fx.goalSweep || (fx.danger?.[0] > .02) || (fx.danger?.[1] > .02) || fx.recharge?.level > 0 || fx.countBeat;
       const { simDelta, handledReplay } = stepFrameEffects({ state, actions: deps, ububallMatch, delta, active });
       if (!handledReplay) {
         if ((state.phase === 'play' || state.postGoal) && active && !state.online?.active) {

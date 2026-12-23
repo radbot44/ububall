@@ -74,6 +74,8 @@ html::before {
     radial-gradient(ellipse 110% 85% at 50% 35%, transparent 50%, rgb(0 0 0 / .55)),
     url('assets/halftone-page.svg') 50% / 100% 100% no-repeat;
 }
+/* Match point colours the page print from that side's end (lightArena). */
+#arena-lights { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
 /* Slim game scrollbars everywhere; the browser's own never show. Chromium and Safari take the
    ::-webkit-scrollbar styles, which the standard properties would override, so those are for Firefox. */
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; } }

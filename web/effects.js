@@ -1973,18 +1973,38 @@
         },
         {
           id: 'match-point',
-          title: 'Match Point Print',
-          when: 'A side is one goal from winning a match with a goal target (`getMatchPoint`, `matchPointDots`).',
-          visual: 'Faint halftone dots in the side\'s colour breathe over its own half, biggest at its boards. They hold still under reduced motion. No sound.',
+          title: 'Match Point Arena Lights',
+          when: 'A side is one goal from winning a match with a goal target (`getMatchPoint`, `lightArena`).',
+          visual: 'The halftone print behind the rink takes the side\'s colour, spreading in from its end of the page over 0.9 s, then holding still. It draws back when match point ends. Reduced motion shows it at once. No sound.',
           variants: [
             { id: 'home', label: 'Saffron' },
             { id: 'away', label: 'Amethyst' },
             { id: 'both', label: 'Both' }
           ],
-          duration: 9,
+          duration: 4,
           run: (ctx, variant = 'home') => {
             ctx.resetStage({ phase: 'plan', mode: 'standard' });
             ctx.setMatchPoint([variant !== 'away', variant !== 'home']);
+          }
+        },
+        {
+          id: 'goal-danger',
+          title: 'Goal Danger Print',
+          when: 'The ball is on its way into a goal within 0.9 s (`goalThreat`, `dangerDots`).',
+          visual: 'Faint halftone dots in the defenders’ colour gather in the goal and crease where the ball will cross the line, and swell as it closes in. The patch is the same size on every rink and is cut clean by the crease line. A save shrinks them away; a goal clears them for its sweep. Not shown under reduced motion. No sound.',
+          variants: [
+            { id: 'save', label: 'Saved' },
+            { id: 'goal', label: 'Goal' }
+          ],
+          duration: 2.4,
+          run: (ctx, variant = 'save') => {
+            ctx.resetStage({ phase: 'play', mode: 'standard' });
+            ctx.place(0, variant === 'goal' ? 150 : 128, variant === 'goal' ? 160 : 300);
+            ctx.place(1, 320, 120);
+            ctx.place(2, 320, 480);
+            ctx.place(6, 560, 368, { vx: -690, vy: -100, pace: 700, strikerTeam: 1 });
+            ctx.play.credit[3] = 1;
+            ctx.play.last = 3;
           }
         },
         {
@@ -2344,6 +2364,7 @@
       getFoulInfo: () => foulInfo,
       getScoringPlayer: () => scoringPlayer,
       getMatchPoint: () => matchPoint,
+      getArena: () => document.getElementById('arena-lights'),
       getGoalReplay: () => goalReplay,
       isMoving: () => !paused && (phase === 'play' || Boolean(postGoal) || Boolean(goalReplay)),
       getSkaters: () => skaters,
