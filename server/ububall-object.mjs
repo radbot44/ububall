@@ -230,6 +230,10 @@ export class UbuballMatch extends DurableObject {
         if (!s?.game || s.phase === 'over' || now >= s.expires || !s.watch?.allowed.every(Boolean) || (activity && s.activity !== activity)) return json({}, 404);
         return json({ names: s.names, scores: s.game.scores });
       }
+      if (path === '/invite-info') {
+        const s = this.room?.state;
+        return json({ host: s?.team && s.phase !== 'over' && now < s.expires ? s.names[this.room.hostSeat()] || null : null });
+      }
       if (path === '/lobby-info') {
         const s = this.room?.state;
         if (!s || s.activity !== request.headers.get('X-Match-Activity') || now >= s.expires) return json({}, 404);

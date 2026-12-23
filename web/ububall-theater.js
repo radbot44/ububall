@@ -5,7 +5,7 @@
 
   const SEEK_EFFECTS = 1.2; // A saved shot can follow half a second of recoil.
   const VIDEO = Object.freeze({
-    width: 1920, height: 1080, fps: 60, bitrate: 4.5e6, keySeconds: 2, hold: 1, end: 2.6, endWipe: .55, bug: 78,
+    width: 1920, height: 1080, fps: 60, bitrate: 4.5e6, keySeconds: 2, hold: 1, end: 2.6, endWipe: .55, cut: 1.1, bug: 78,
     field: { x: 0, y: 78 - 42 * 1.92, width: 1920, height: 1152 }
   });
   const VIDEO_PROFILES = Object.freeze([
@@ -573,89 +573,44 @@
       return true;
     }
 
-    function composeWipeFrame(g, prevSession, nextSession, p, directGpuVideo, prev2d, next2d) {
-      const width = prevSession.videoSpec?.width || VIDEO.width;
-      const height = prevSession.videoSpec?.height || VIDEO.height;
-      const k = width / 1920;
-      const { home, away, surface } = getThemeColors();
-      const skew = 220 * k;
-      const accent = 48 * k;
-      const core = 860 * k;
-      const totalBand = core + accent * 2;
-      const startX = -totalBand - skew;
-      const endX = width + skew;
-      const centerX = (width - totalBand - skew) * 0.5;
-      const drift = 120 * k;
-      let x;
-      if (p < 0.28) {
-        const t = p / 0.28;
-        const easeOut = 1 - Math.pow(1 - t, 3);
-        x = startX + ((centerX - drift * 0.5) - startX) * easeOut;
-      } else if (p < 0.72) {
-        const t = (p - 0.28) / 0.44;
-        x = (centerX - drift * 0.5) + drift * t;
-      } else {
-        const t = (p - 0.72) / 0.28;
-        const easeIn = t * t * t;
-        x = (centerX + drift * 0.5) + (endX - (centerX + drift * 0.5)) * easeIn;
+    // A slanted front of dots that swell until they close up, as a clip over a video frame. `p` runs 0 to 1.
+    function dotFront(width, height, p) {
+      const k = width / 1920, step = 34 * k, reach = 620 * k, front = p * (width + reach + height * .3), hole = new Path2D();
+      if (p >= 1) { hole.rect(0, 0, width, height); return hole; }
+      for (let row = 0, y = 0; y <= height + step; row++, y += step) {
+        for (let x = row % 2 ? step : 0; x <= width + step; x += 2 * step) {
+          const r = step * 1.05 * Math.min(1, (front - x - y * .3) / reach);
+          if (r > 0) { hole.moveTo(x + r, y); hole.arc(x, y, r, 0, Math.PI * 2); }
+        }
       }
-      const seamX = x + accent + core * 0.5;
-
-      // 1. Right side (base): outgoing play still live in motion / celebration.
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      if (directGpuVideo) {
-        g.drawImage(prevSession.canvas, 0, 0, width, height);
-      } else {
-        composeFrame(prev2d.ctx, prevSession);
-        g.drawImage(prev2d.canvas, 0, 0, width, height);
-      }
-
-      // 2. Left side (clipped to left of the diagonal seam inside the ribbon): incoming play live in motion.
-      g.save();
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.lineTo(seamX + skew, 0);
-      g.lineTo(seamX, height);
-      g.lineTo(0, height);
-      g.closePath();
-      g.clip();
-      if (directGpuVideo) {
-        g.drawImage(nextSession.canvas, 0, 0, width, height);
-      } else {
-        composeFrame(next2d.ctx, nextSession);
-        g.drawImage(next2d.canvas, 0, 0, width, height);
-      }
-      g.restore();
-
-      // 3. Diagonal broadcast ribbon with flanking amethyst/saffron stripes and centered Ububall logo.
-      const drawStripe = (sx, sw, fill) => {
-        g.beginPath();
-        g.moveTo(sx + skew, 0);
-        g.lineTo(sx + sw + skew, 0);
-        g.lineTo(sx + sw, height);
-        g.lineTo(sx, height);
-        g.closePath();
-        g.fillStyle = fill;
-        g.fill();
-      };
-      drawStripe(x, accent, away);
-      drawStripe(x + accent, core, surface);
-      drawStripe(x + accent + core, accent, home);
+      return hole;
+    }
+    function paintCutCard(width, height) {
+      const card = Object.assign(document.createElement('canvas'), { width, height }), g = card.getContext('2d'), k = width / 1920;
+      root.ububallMould.backdrop(g, width, height, 2 * k, getThemeColors().background);
       const logo = videoLogoImage?.naturalWidth ? videoLogoImage : rinkLogo;
-      if (logo?.naturalWidth && logo?.naturalHeight) {
-        g.save();
-        g.beginPath();
-        g.moveTo(x + accent + skew, 0);
-        g.lineTo(x + accent + core + skew, 0);
-        g.lineTo(x + accent + core, height);
-        g.lineTo(x + accent, height);
-        g.closePath();
-        g.clip();
-        const logoW = 640 * k;
-        const logoH = logoW * logo.naturalHeight / logo.naturalWidth;
-        g.drawImage(logo, (width - logoW) * 0.5, (height - logoH) * 0.5, logoW, logoH);
-        g.restore();
+      if (logo?.naturalWidth) {
+        const w = 820 * k, h = w * logo.naturalHeight / logo.naturalWidth;
+        g.drawImage(logo, (width - w) / 2, (height - h) / 2, w, h);
       }
+      return card;
+    }
+    // Between two highlights: dots close over the outgoing play into the logo's card, and a second front opens the
+    // next play behind it. Both games keep moving underneath.
+    function composeWipeFrame(g, prevSession, nextSession, p, card, directGpuVideo, prev2d, next2d) {
+      const { width, height } = card;
+      const play = (session, flat) => {
+        if (!directGpuVideo) composeFrame(flat.ctx, session);
+        g.drawImage(directGpuVideo ? session.canvas : flat.canvas, 0, 0, width, height);
+      };
+      const reveal = (at, paint) => {
+        if (at <= 0) return;
+        g.save(); g.clip(dotFront(width, height, at)); paint(); g.restore();
+      };
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      play(prevSession, prev2d);
+      reveal(p / .58, () => g.drawImage(card, 0, 0));
+      reveal((p - .42) / .58, () => play(nextSession, next2d));
     }
 
     function advanceReplay(delta, th = currentReplay()) {
@@ -880,20 +835,10 @@
       drawInvitation(g, 230, 540, 1460, 430);
       return card;
     }
-    // The card arrives behind a slanted front of dots that swell until they close up.
     function composeEndFrame(g, last, card, p) {
-      const { width, height } = card, k = width / 1920;
       g.setTransform(1, 0, 0, 1, 0, 0);
-      if (p >= 1) { g.drawImage(card, 0, 0); return; }
       g.drawImage(last, 0, 0);
-      const step = 34 * k, reach = 620 * k, front = p * (width + reach + height * .3), hole = new Path2D();
-      for (let row = 0, y = 0; y <= height + step; row++, y += step) {
-        for (let x = row % 2 ? step : 0; x <= width + step; x += 2 * step) {
-          const r = step * 1.05 * Math.min(1, (front - x - y * .3) / reach);
-          if (r > 0) { hole.moveTo(x + r, y); hole.arc(x, y, r, 0, Math.PI * 2); }
-        }
-      }
-      g.save(); g.clip(hole); g.drawImage(card, 0, 0); g.restore();
+      g.save(); g.clip(dotFront(card.width, card.height, p)); g.drawImage(card, 0, 0); g.restore();
     }
 
     // `until` wraps each wait so a cancelled export stops waiting; `onProgress` gets 0..1.
@@ -952,7 +897,7 @@
       const dialog = $('export-dialog'), status = $('export-status'), progress = $('export-progress'), close = $('export-close');
       videoCancelled = false; exportingVideo = true; progress.value = 0; progress.hidden = false; status.textContent = 'Preparing…';
       let session = null, out = null, encoder = null, blob = null, stopAudio = null;
-      let endCard = null, lastFrame = null, endOut = null;
+      let endCard = null, cutCard = null, lastFrame = null, endOut = null;
       let wipe = null, wipeOut = null, wipeCtx = null, prev2d = null, next2d = null;
       // Cancel ends every wait below, including the sound render and encode, which cannot be aborted.
       let abort = null;
@@ -999,7 +944,7 @@
           const cutList = session.replay.highlights?.cuts || [];
           if (cutList.length) session.highlightCuts = new Map(cutList.map(c => [c.at, c]));
           const holdFrames = Math.ceil(VIDEO.hold * vid.fps), endFrames = Math.ceil(VIDEO.end * vid.fps), rate = 48000;
-          const wipeFrames = cutList.length * (Math.ceil(0.72 * vid.fps) + 1);
+          const wipeFrames = cutList.length * (Math.ceil(VIDEO.cut * vid.fps) + 1);
           const frameBudget = 1 + holdFrames + endFrames + wipeFrames + session.replay.turns.reduce((frames, t) => frames +
             Math.ceil(t.ticks * P.DT * vid.fps) + 1 +
             t.stops.reduce((extra, stop) => extra + Math.ceil(stop.ms * vid.fps / 1000) + 1, 0) +
@@ -1154,7 +1099,7 @@
                 if (!session.replay.turns[session.index]?.goal && cut.outNextTurn) {
                   session.outgoingContinuation = cut.outNextTurn;
                 }
-                wipe = { prev: session, next: nextSession, t: 0, duration: 0.72 };
+                wipe = { prev: session, next: nextSession, t: 0, duration: VIDEO.cut };
               }
             }
             if (wipe) {
@@ -1167,7 +1112,7 @@
               // Advance BOTH games live for this frame: outgoing on the right, incoming on the left.
               advanceIsolated(wipe.prev, dt, exportClockMs);
               advanceIsolated(wipe.next, dt, exportClockMs);
-              composeWipeFrame(wipeCtx, wipe.prev, wipe.next, p, directGpuVideo, prev2d, next2d);
+              composeWipeFrame(wipeCtx, wipe.prev, wipe.next, p, cutCard ||= paintCutCard(vid.width, vid.height), directGpuVideo, prev2d, next2d);
               frameSource = wipeOut;
               if (wipe.t >= wipe.duration) {
                 wipe.next.audio = exportAudio;
@@ -1222,7 +1167,7 @@
         if (encoder && encoder.state !== 'closed') encoder.close();
         if (out) { out.width = 0; out.height = 0; }
         if (wipeOut) { wipeOut.width = 0; wipeOut.height = 0; }
-        for (const canvas of [endCard, lastFrame, endOut]) if (canvas) canvas.width = canvas.height = 0;
+        for (const canvas of [endCard, cutCard, lastFrame, endOut]) if (canvas) canvas.width = canvas.height = 0;
         if (prev2d?.canvas) { prev2d.canvas.width = 0; prev2d.canvas.height = 0; }
         if (next2d?.canvas) { next2d.canvas.width = 0; next2d.canvas.height = 0; }
         if (wipe?.prev && wipe.prev !== session) disposeIsolated(wipe.prev);

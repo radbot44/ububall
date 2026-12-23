@@ -97,6 +97,7 @@
       pings: [],
       popups: [],
       danger: [0, 0],
+      matchPoint: [0, 0],
       ballFlare: 0,
       ballWarpFlare: 0,
       kickoffGlow: 0,
@@ -230,44 +231,42 @@
     for (let i = popups.length - 1; i >= 0; i--) if ((popups[i].life -= dt) <= 0) popups.splice(i, 1);
   }
 
-  function drawPopups(badgeCtx, popups, isPortrait, width, home, away, reduced = false, docRef = null) {
-    const pxScale = Math.max(0.5, Math.min(4, (width || 1000) / 1000));
+  // Small calls on the ice ("Save!", "Spin strike!") for both renderers: block letters in the team's colour, white
+  // when the call belongs to no team. They pop in, hold, then shrink away. A goal's call keeps the plate.
+  const POPUP = { size: 34, halfH: 40, pad: 26 };
+  // The words stay inside `frame`, the part of the rink on screen; in portrait they read along the rink's width.
+  function popupPose(p, reduced, sprite, portrait, frame) {
+    const age = 1 - p.life / (p.duration || 1.2), [w, h] = portrait ? [sprite.halfH, sprite.halfW] : [sprite.halfW, sprite.halfH];
+    const x = Math.max(frame.x + w, Math.min(frame.x + frame.w - w, p.x)), y = Math.max(frame.y + h, Math.min(frame.y + frame.h - h, p.y));
+    if (reduced) return { x, y, scale: 1 };
+    const t = Math.min(1, age / .16) - 1, out = Math.max(0, (age - .84) / .16);
+    return { x, y: y - Math.min(1, age / .3) * 10, scale: (1 + 2.70158 * t ** 3 + 1.70158 * t ** 2) * (1 - out * out) };
+  }
+  function popupSprite(p, home, away, width, doc) {
+    const color = p.team == null ? '#ffffff' : p.team ? away : home, key = `${p.text}\0${color}\0${width}`;
+    if (p._sprite?.key === key) return p._sprite;
+    const canvas = doc?.createElement?.('canvas'), g = canvas?.getContext?.('2d');
+    if (!g?.fillText) return null;
+    const { size, halfH, pad } = POPUP, scale = Math.max(1, Math.min(4, (width || 1000) / 1000));
+    g.font = `italic 800 ${size}px "Uburoom Sans", sans-serif`;
+    const halfW = Math.ceil((g.measureText(p.text)?.width || 200) / 2 + pad);
+    canvas.width = Math.ceil(halfW * 2 * scale); canvas.height = Math.ceil(halfH * 2 * scale);
+    g.setTransform(scale, 0, 0, scale, halfW * scale, halfH * scale);
+    // Amethyst alone is too deep to read on the ice at this size.
+    const fill = p.team ? '#' + [1, 3, 5].map(i => Math.round(parseInt(color.slice(i, i + 2), 16) * .72 + 71).toString(16)).join('') : color;
+    root.ububallMould.lettering(g, p.text, 0, 0, size, { tilt: -4, fill });
+    return p._sprite = { key, canvas, halfW, halfH, lw: halfW * 2, lh: halfH * 2 };
+  }
+  function drawPopups(ctx, popups, isPortrait, width, home, away, reduced = false, docRef = null, frame = { x: 0, y: 0, w: 1000, h: 600 }) {
     const d = docRef || (typeof document !== 'undefined' ? document : null);
     for (const p of popups) {
-      const duration = p.duration || 1.2;
-      const age = 1 - p.life / duration, t = reduced ? 1 : Math.min(1, age / .2), scale = reduced ? 1 : 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2;
-      const color = p.team ? away : home;
-      badgeCtx.save(); badgeCtx.translate(p.x, reduced ? p.y : p.y - age * 22); if (isPortrait) badgeCtx.rotate(Math.PI / 2); badgeCtx.scale(scale, scale);
-      badgeCtx.globalAlpha = age < .7 ? 1 : (1 - age) / .3;
-      const key = `${p.text}\0${color}\0${width}`;
-      let sprite = p._sprite?.key === key ? p._sprite : null;
-      if (!sprite && d?.createElement && typeof badgeCtx.drawImage === 'function') {
-        const sc = d.createElement('canvas');
-        const sctx = sc?.getContext?.('2d');
-        if (sctx && typeof sctx.fillText === 'function') {
-          sctx.font = '900 26px system-ui, sans-serif';
-          const tw = typeof sctx.measureText === 'function' ? (sctx.measureText(p.text)?.width || 220) : 220;
-          const halfW = Math.ceil(Math.max(80, tw / 2) + 32), halfH = 44;
-          const lw = halfW * 2, lh = halfH * 2;
-          sc.width = Math.max(1, Math.ceil(lw * pxScale));
-          sc.height = Math.max(1, Math.ceil(lh * pxScale));
-          sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, halfH * pxScale);
-          sctx.font = '900 26px system-ui, sans-serif'; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-          sctx.shadowColor = color; sctx.shadowBlur = 12 * pxScale;
-          sctx.lineWidth = 4; sctx.strokeStyle = color; sctx.strokeText(p.text, 0, 0);
-          sctx.fillStyle = '#ffffff'; sctx.fillText(p.text, 0, 0);
-          sprite = p._sprite = { key, canvas: sc, halfW, halfH, lw, lh };
-        }
-      }
-      if (sprite) {
-        badgeCtx.drawImage(sprite.canvas, -sprite.halfW, -sprite.halfH, sprite.lw, sprite.lh);
-      } else {
-        badgeCtx.font = '900 26px system-ui, sans-serif'; badgeCtx.textAlign = 'center'; badgeCtx.textBaseline = 'middle';
-        badgeCtx.shadowColor = color; badgeCtx.shadowBlur = 12 * width / 1000;
-        badgeCtx.lineWidth = 4; badgeCtx.strokeStyle = color; badgeCtx.strokeText(p.text, 0, 0);
-        badgeCtx.fillStyle = '#ffffff'; badgeCtx.fillText(p.text, 0, 0);
-      }
-      badgeCtx.restore();
+      const sprite = popupSprite(p, home, away, width, d);
+      if (!sprite) continue;
+      const { x, y, scale } = popupPose(p, reduced, sprite, isPortrait, frame);
+      if (scale <= 0) continue;
+      ctx.save(); ctx.translate(x, y); if (isPortrait) ctx.rotate(Math.PI / 2); ctx.scale(scale, scale);
+      ctx.drawImage(sprite.canvas, -sprite.halfW, -sprite.halfH, sprite.lw, sprite.lh);
+      ctx.restore();
     }
   }
 
@@ -1327,6 +1326,13 @@
       getFouls = () => s?.fouls ?? ububallMatch.newFouls(),
       getFoulInfo = () => live()?.foulInfo ?? null,
       getScoringPlayer = () => live()?.scoringPlayer ?? null,
+      // Per side, whether its next goal wins the match on screen, live or replayed.
+      getMatchPoint = () => {
+        const shown = s?.activePlayback ?? s?.theater, rules = (shown ?? s?.fieldView)?.rules, scores = (shown ?? s)?.scores;
+        if (!rules || !scores || s.demo || s.goalReplay || (!shown && (s.shot !== 'match' || s.phase === 'over')) || ububallMatch.victoryActive(rules)) return [false, false];
+        const goals = ububallMatch.goalsToWin(rules);
+        return scores.map(n => n && n === goals - 1 && Math.max(...scores) < goals);
+      },
       getGoalReplay = () => live()?.goalReplay ?? null,
       getOnline = () => live()?.online ?? null,
       getOnlineReplay = () => live()?.onlineReplay ?? null,
@@ -2289,7 +2295,7 @@
       fx.heatTime = 0;
       if (fx.netFire) fx.netFire.lit = false;
       fx.shake = fx.shakeX = fx.shakeY = 0; if (!view.field && rinkWrap) rinkWrap.style.translate = '';
-      fx.danger[0] = fx.danger[1] = fx.ballFlare = fx.ballWarpFlare = fx.kickoffGlow = 0; fx.goalSweep = fx.fireWarp = fx.koWarp = fx.ballTapWarp = null;
+      fx.matchPoint[0] = fx.matchPoint[1] = fx.danger[0] = fx.danger[1] = fx.ballFlare = fx.ballWarpFlare = fx.kickoffGlow = 0; fx.goalSweep = fx.fireWarp = fx.koWarp = fx.ballTapWarp = null;
       fx.stickyHolderIdx = -1;
       if (fx.spaceWarps) fx.spaceWarps.length = 0;
       if (fx.contactMarks) fx.contactMarks.length = 0;
@@ -2488,6 +2494,7 @@
         }
       }
       if (fieldFx.ballTapWarp && (fieldFx.ballTapWarp.life -= dt) <= 0) fieldFx.ballTapWarp = null;
+      getMatchPoint().forEach((on, side) => { fieldFx.matchPoint[side] += (Number(on) - fieldFx.matchPoint[side]) * Math.min(1, dt * 1.5); });
       const threat = moving ? goalThreat() : null;
       for (const side of [0, 1]) fieldFx.danger[side] += ((threat?.side === side ? threat.level : 0) - fieldFx.danger[side]) * Math.min(1, dt * 10);
       burnNet(dt);
@@ -3141,11 +3148,35 @@
         const k = shownRink();
         inRink(() => { ctx.fillStyle = 'rgba(120,170,255,.07)'; ctx.fillRect(k.left, k.top, k.right - k.left, k.bottom - k.top); });
       }
+      matchPointDots((dots, color, alpha) => inRink(() => {
+        ctx.beginPath();
+        for (const [x, y, r] of dots) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); }
+        ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+      }), home, away);
       fx.danger.forEach((glow, side) => {
         if (glow < .02) return;
         const k = shownRink(), g = k.goals[side], x = side ? k.right : k.left, color = side ? away : home;
         ctx.save(); ctx.globalAlpha = Math.min(1, glow) * .4; ctx.shadowColor = color; ctx.shadowBlur = noBlur ? 0 : 8 * glow * view.canvas.width / 1000;
         line(x, g.top, x, g.bottom, color, 5); ctx.restore();
+      });
+    }
+
+    // Match point: a faint print breathes over the half of the side one goal from winning, biggest at its own boards.
+    const MATCH_POINT = { pitch: 28, dot: 5.5, alpha: .11, seconds: 4.5 };
+    function matchPointDots(paint, home, away) {
+      const fx = getEffects(), k = shownRink(), reduced = isReducedMotion(), on = reduced ? getMatchPoint().map(Number) : fx.matchPoint;
+      const { pitch, dot, alpha, seconds } = MATCH_POINT, reach = (k.right - k.left) / 2;
+      const breath = reduced ? .8 : .75 - .25 * Math.cos((fx.heatTime || 0) * Math.PI * 2 / seconds);
+      on.forEach((level, side) => {
+        if (level < .02) return;
+        const dots = [];
+        for (let row = 0, y = k.top + pitch / 4; y < k.bottom; row++, y += pitch / 2) {
+          for (let along = row % 2 ? pitch / 2 : 0; along < reach; along += pitch) {
+            const r = dot * level * breath * (1 - along / reach) ** .7;
+            if (r > .6) dots.push([side ? k.right - along : k.left + along, y, r]);
+          }
+        }
+        paint(dots, side ? away : home, alpha);
       });
     }
 
@@ -6230,6 +6261,9 @@
         { const k = shownRink(); gpu.fillRect(k.left, k.top, k.right - k.left, k.bottom - k.top, 'rgba(120,170,255,0.07)', 1); }
         gpu.setClip(0);
       }
+      gpu.setClip(1);
+      matchPointDots((dots, color, alpha) => { for (const [x, y, r] of dots) gpu.fillCircle(x, y, r, color, alpha); }, home, away);
+      gpu.setClip(0);
       fx.danger.forEach((glow, side) => {
         if (glow < 0.02) return;
         const k = shownRink(), g = k.goals[side], x = side ? k.right : k.left, col = side ? away : home;
@@ -7593,43 +7627,17 @@
       }
 
       // Popups ("Save!", "Big save!", "Trap!", "Spin strike!", "Assist", "Yellow card")
-      if (fx.popups.length && doc?.createElement) {
-        for (const p of fx.popups) {
-          const duration = p.duration || 1.2;
-          const age = 1 - p.life / duration;
-          const u = reduced ? 1 : Math.min(1, age / 0.2);
-          const scFactor = reduced ? 1 : 1 + 2.70158 * (u - 1) ** 3 + 1.70158 * (u - 1) ** 2;
-          const col = p.team ? away : home;
-          const alpha = age < 0.7 ? 1 : Math.max(0, (1 - age) / 0.3);
-          const key = `${p.text}\u0000${col}\u0000${width || 1000}`;
-          let sprite = p._sprite?.key === key ? p._sprite : null;
-          if (!sprite) {
-            const sc = doc.createElement('canvas');
-            const sctx = sc?.getContext?.('2d');
-            if (sctx && typeof sctx.fillText === 'function') {
-              sctx.font = '900 26px system-ui, sans-serif';
-              const tw = sctx.measureText(p.text)?.width || 220;
-              const halfW = Math.ceil(Math.max(80, tw / 2) + 32), halfH = 44;
-              const lw = halfW * 2, lh = halfH * 2;
-              sc.width = Math.max(1, Math.ceil(lw * pxScale));
-              sc.height = Math.max(1, Math.ceil(lh * pxScale));
-              sctx.setTransform(pxScale, 0, 0, pxScale, halfW * pxScale, halfH * pxScale);
-              sctx.font = '900 26px system-ui, sans-serif'; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
-              sctx.shadowColor = col; sctx.shadowBlur = 12 * pxScale;
-              sctx.lineWidth = 4; sctx.strokeStyle = col; sctx.strokeText(p.text, 0, 0);
-              sctx.fillStyle = '#ffffff'; sctx.fillText(p.text, 0, 0);
-              sprite = p._sprite = { key, canvas: sc, halfW, halfH, lw, lh };
-            }
-          }
-          if (sprite) {
-            gpu.pushTransform();
-            gpu.translate(p.x, reduced ? p.y : p.y - age * 22);
-            if (view.portrait) gpu.rotate(Math.PI / 2);
-            gpu.scale(scFactor, scFactor);
-            gpu.drawTexture('popup:' + sprite.key, sprite.canvas, -sprite.halfW, -sprite.halfH, sprite.lw, sprite.lh, alpha);
-            gpu.popTransform();
-          }
-        }
+      for (const p of fx.popups) {
+        const sprite = popupSprite(p, home, away, width, doc);
+        if (!sprite) continue;
+        const { x, y, scale } = popupPose(p, reduced, sprite, view.portrait, shownRink().frame);
+        if (scale <= 0) continue;
+        gpu.pushTransform();
+        gpu.translate(x, y);
+        if (view.portrait) gpu.rotate(Math.PI / 2);
+        gpu.scale(scale, scale);
+        gpu.drawTexture('popup:' + sprite.key, sprite.canvas, -sprite.halfW, -sprite.halfH, sprite.lw, sprite.lh, 1);
+        gpu.popTransform();
       }
 
       drawParticlesWebGL(true);
@@ -8540,7 +8548,7 @@
 
       drawFieldOver(colors);
       drawFouls(text, playback?.viewFouls ?? getFouls());
-      drawPopups(view.badgeCtx, fx.popups, view.portrait, width, home, away, isReducedMotion(), doc);
+      drawPopups(view.badgeCtx, fx.popups, view.portrait, width, home, away, isReducedMotion(), doc, shownRink().frame);
       drawParticles(home, away, true);
 
       if (goalReplay) {

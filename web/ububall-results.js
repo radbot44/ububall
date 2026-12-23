@@ -412,6 +412,12 @@ const ububallResults = (() => {
       const i = Math.max(0, plays.findIndex(p => p.title === 'Winning goal'));
       const pick = plays[i];
       tools.append(button(pick.title + ' · T' + pick.e.turn, () => select(2, i), 'player-play', 'result-highlight'));
+      if (pick.e.type !== 'Goal' || $('replay-export-video').hidden) return;
+      tools.append(button('Save video', () => theaterController.openExport('video', playClip(pick)), 'movie', 'quiet'));
+    }
+    function playClip({ e, title }) {
+      const { replay, stats } = board, { first } = ububallAnalysis.leadIn(replay, stats.trails, e);
+      return ububallReplay.clip(replay, first, e.turnIndex, title + ' · Turn ' + e.turn);
     }
 
     function renderStars() {
@@ -614,7 +620,7 @@ const ububallResults = (() => {
       content.append(el('div', 'result-moments', view, list));
       const chosen = list.children[index];
       list.scrollTop = chosen.offsetTop - (list.clientHeight - chosen.clientHeight) / 2;
-      board.clip = () => ububallReplay.clip(replay, first, e.turnIndex, title + ' · Turn ' + e.turn);
+      board.clip = () => playClip(plays[index]);
       board.exportClip = () => {
         board.pause();
         theaterController.openExport($('replay-export-video').hidden ? 'replay' : 'video', board.clip());

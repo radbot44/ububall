@@ -29,7 +29,7 @@ When unsure, ask: *would this look at home on an arcade machine, or in a web app
 - Pages have the same print behind them, larger and very faint.
 - No dots inside lettering.
 
-**Lettering.** Big names are white, italic and slightly tilted, with a black outline. The whole outlined shape is pushed down and to the right as one solid black block. The block is always hard-edged. Ordinary text stays plain and level.
+**Lettering.** Big names are white, italic and slightly tilted, with a black outline. The whole outlined shape is pushed down and to the right as one solid black block. The block is always hard-edged. Small calls on the ice wear the same letters in the team's colour, without a plate. Ordinary text stays plain and level.
 
 **Colour.** Saffron and Amethyst mean the two teams, so a purple win is purple. Gold can also mean a cup. Orange is for the main action. Other bright colours give each big choice its own identity, against a near-black background.
 

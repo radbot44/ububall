@@ -1528,7 +1528,7 @@
           id: 'standard-save',
           title: 'Goal-Line Save (`"Save!"` & `"Save..."`)',
           when: 'Skater intercepts a shot within 300 px of own goal that was heading in within 1s (`creditSave`, `playSave`).',
-          visual: 'Crisp metallic blade shing/tink (gentler tink on `"Save..."`), pop-in `"Save!"` callout, 60-100ms hit-stop + shake, and meter glint.',
+          visual: 'Crisp metallic blade shing/tink (gentler tink on `"Save..."`), `"Save!"` in block letters in the saver\'s team colour, 60-100ms hit-stop + shake, and meter glint.',
           soundLabel: 'Play save shing',
           variants: [
             { id: 'save', label: 'Save! (Opponent Shot)' },
@@ -1971,6 +1971,22 @@
           }
         },
         {
+          id: 'match-point',
+          title: 'Match Point Print',
+          when: 'A side is one goal from winning a match with a goal target (`getMatchPoint`, `matchPointDots`).',
+          visual: 'Faint halftone dots in the side\'s colour breathe over its own half, biggest at its boards. They hold still under reduced motion. No sound.',
+          variants: [
+            { id: 'home', label: 'Saffron' },
+            { id: 'away', label: 'Amethyst' },
+            { id: 'both', label: 'Both' }
+          ],
+          duration: 9,
+          run: (ctx, variant = 'home') => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.setMatchPoint([variant !== 'away', variant !== 'home']);
+          }
+        },
+        {
           id: 'burning-net-goal',
           title: 'Fireball Goal & Burning Net (`lightNet` / `burnNet`)',
           when: 'Scoring while the ball is on fire (`ballOnFire() === true` on goal).',
@@ -2278,7 +2294,7 @@
     let foulInfoKey = '';
     let play = ububallMatch.newPlay();
     let tally = ububallMatch.newTally();
-    let scoringPlayer = null;
+    let scoringPlayer = null, matchPoint = [false, false];
     let postGoal = null;
     let goalReplay = null;
     let forcedGoalLabel = null;
@@ -2326,6 +2342,7 @@
       getFouls: () => fouls,
       getFoulInfo: () => foulInfo,
       getScoringPlayer: () => scoringPlayer,
+      getMatchPoint: () => matchPoint,
       getGoalReplay: () => goalReplay,
       isMoving: () => !paused && (phase === 'play' || Boolean(postGoal) || Boolean(goalReplay)),
       getSkaters: () => skaters,
@@ -3139,6 +3156,7 @@
       goalReplay = null;
       postGoal = null;
       scoringPlayer = null;
+      matchPoint = [false, false];
       foulInfo = null;
       foulBox.hidden = true;
       view.mode = mode;
@@ -3417,6 +3435,7 @@
       banner,
       openFoulInfo,
       setForcedGoalLabel: lbl => { forcedGoalLabel = lbl; },
+      setMatchPoint: sides => { matchPoint = sides; },
       startGoalReplayDemo,
       showAvatar() {
         const box = $('fx-avatar');

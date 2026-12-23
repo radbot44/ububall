@@ -315,13 +315,19 @@ export class MintRegistry extends DurableObject {
 }
 
 // A room's link opens the game itself, with a preview that says what it is. The page then becomes /?match=<id>.
+// The link's preview names the host while the room lasts. Guests have no name, and a failed lookup leaves the plain title.
+async function inviteHost(env, id) {
+  if (!uuid.test(id)) return null;
+  try { return (await (await env.UBUBALL.get(env.UBUBALL.idFromName(id)).fetch('https://match/invite-info')).json()).host; } catch { return null; }
+}
 async function invitePage(request, env, url) {
-  const page = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+  const id = url.searchParams.get('match') || '';
+  const [page, host] = await Promise.all([env.ASSETS.fetch(new Request(new URL('/', url), request)), inviteHost(env, id)]);
   const set = (key, content) => [`meta[property="og:${key}"]`, { element: e => { e.setAttribute('content', content); } }];
   return [
-    set('title', "You're invited to a match | Ububall"),
+    set('title', (host ? host + ' invited you to a match' : "You're invited to a match") + ' | Ububall'),
     set('description', 'Join the room and bring your ubus. Free turn-based 3v3 hockey.'),
-    set('url', url.origin + '/invite?match=' + encodeURIComponent(url.searchParams.get('match') || '')),
+    set('url', url.origin + '/invite?match=' + encodeURIComponent(id)),
     set('image', url.origin + '/assets/ububall-invite.png'),
     set('image:alt', "You're invited to a match: ubus chase the puck in front of the gold goal.")
   ].reduce((rewriter, [selector, handler]) => rewriter.on(selector, handler), new HTMLRewriter()).transform(page);
