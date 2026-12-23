@@ -290,9 +290,10 @@
   };
   const specOf = name => upright.matches ? { ...PANELS[name], ...UPRIGHT[name] } : PANELS[name];
   let now = null, stale = true;
+  const visible = () => $('online-open').getClientRects().length > 0;
   function layout() {
     // Away from Home the header and labels have no size to go by, so measure again on the way back.
-    stale = !$('online-open').getClientRects().length;
+    stale = !visible(); land();
     if (stale && !wide.matches) return;
     const header = document.querySelector('.site-header'), bar = wide.matches ? 0 : header.offsetTop + header.offsetHeight;
     const safe = getComputedStyle(root), inset = side => parseFloat(safe.getPropertyValue('--safe-' + side)) || 0;
@@ -349,6 +350,7 @@
   // Longer labels (a team's name, "Searching…") shrink to stay on their panel.
   function fitLabels() {
     if (!now) return;
+    if (!visible()) { stale = true; return; } // Hidden words have no width. Measure them when Home is back.
     printKey(document.querySelector('.demo-cta')); printKey($('home-end-match'));
     for (const name of Object.keys(PANELS)) {
       const spec = specOf(name), host = name === 'team' ? $('home-team') : $(spec.id), text = name === 'team' ? $('home-title') : host.querySelector('strong');
@@ -375,16 +377,92 @@
     root.style.setProperty('--ice-foot', ((ice.top + ice.height) * 100).toFixed(2) + '%');
   }
 
+  // ---- Page changes. The panels ride the rink's own camera move (camera() in ububall-playback.js). Within it they
+  // slide straight out from the rink's centre while the whole board spins around that centre, so neighbours only
+  // ever move apart. `away` is how far out they are: 0 in place, 1 off the screen.
+  const still = matchMedia('(prefers-reduced-motion: reduce)'), body = document.body;
+  const SPIN = 38, OWN_SPIN = 22, LEAVE_MS = 420, ALONE_MS = 480, STEPS = 32;
+  const shown = () => body.dataset.shot === 'home' && !('tournament' in body.dataset) && !$('online-dialog').matches('.home-ice[open]');
+  let trip = null;
+  function land() {
+    if (!trip) return;
+    const { moves, way } = trip;
+    trip = null;
+    delete body.dataset.panels;
+    for (const move of moves) move.cancel();
+    // Online keeps your team beside the rink as a plate of its own.
+    if (way === 'out' && $('home-team').offsetWidth) $('home-team').animate([{ opacity: 0 }, { opacity: 1 }], 180);
+  }
+  // Home has just come or gone. `wait` holds the panels back until travel() says the camera is turning.
+  function turn(was, pose, wait) {
+    const on = shown();
+    if (was === on) return;
+    if (still.matches || document.hidden || !now) { land(); return; }
+    const away = trip ? trip.away() : on ? 1 : 0;
+    if (wait && on) {
+      for (const move of trip?.moves || []) move.cancel();
+      trip = { way: 'in', moves: [], away: () => 1 };
+      body.dataset.panels = 'wait';
+    } else fly(on ? 'in' : 'out', away, pose);
+  }
+  const travel = pose => { if (trip) fly(trip.way, trip.away(), pose); };
+  function fly(way, start, pose) {
+    for (const move of trip?.moves || []) move.cancel();
+    const ms = pose?.ms ?? ALONE_MS, ease = pose?.ease ?? (t => 1 - (1 - t) ** 3), { rink, panels } = now;
+    const cx = rink.x + rink.w / 2, cy = rink.y + rink.h / 2;
+    // The stage's transform at this point of its move, from its old box to its new one.
+    const stage = e => pose ? new DOMMatrix().translateSelf(pose.x + pose.dx * (1 - e), pose.y + pose.dy * (1 - e))
+      .rotateSelf(pose.turn * (1 - e)).scaleSelf(pose.scale + (1 - pose.scale) * e).translateSelf(-pose.x, -pose.y) : new DOMMatrix();
+    const home = way === 'out' ? stage(0).inverse() : new DOMMatrix(), camera = e => stage(e).multiply(home);
+    const middle = p => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
+    const thrown = (view, m, reach, away) => view.translate(cx, cy).rotateSelf(SPIN * away)
+      .translateSelf((m.x - cx) * reach * away + m.x - cx, (m.y - cy) * reach * away + m.y - cy).rotateSelf(OWN_SPIN * away).translateSelf(-m.x, -m.y);
+    // Far enough that every panel ends off the screen.
+    const far = camera(way === 'out' ? 1 : 0), W = root.clientWidth, H = root.clientHeight;
+    const clear = reach => Object.values(panels).every(p => {
+      const m = thrown(far, middle(p), reach, 1);
+      const at = [[0, 0], [p.w, 0], [0, p.h], [p.w, p.h]].map(([x, y]) => m.transformPoint({ x: p.x + x, y: p.y + y }));
+      const xs = at.map(q => q.x), ys = at.map(q => q.y);
+      return Math.min(...xs) > W || Math.max(...xs) < 0 || Math.min(...ys) > H || Math.max(...ys) < 0;
+    });
+    let reach = 1.2;
+    while (reach < 8 && !clear(reach)) reach += .2;
+    const awayAt = t => way === 'out' ? start + (1 - start) * Math.min(1, t * ms / LEAVE_MS) ** 1.5 : start * (1 - ease(t));
+    const moves = [], ride = (el, x, y, matrix) => {
+      const keys = [];
+      for (let i = 0; i <= STEPS; i++) keys.push({ transform: new DOMMatrix().translateSelf(-x, -y).multiplySelf(matrix(i / STEPS)).translateSelf(x, y).toString() });
+      moves.push(el.animate(keys, { duration: ms, fill: 'both' }));
+    };
+    body.dataset.panels = way;
+    // End sits on the ice. It can show up just after the move has begun, and then joins it part way.
+    const rideEnd = () => {
+      const end = $('home-end-match'), box = end.getBoundingClientRect();
+      if (way !== 'in' || !box.width) return;
+      ride(end, box.x, box.y, t => camera(ease(t)));
+      moves.at(-1).currentTime = moves[0].currentTime ?? 0;
+    };
+    for (const [name, p] of Object.entries(panels)) {
+      // Quick play is set into Match, so it goes wherever Match goes.
+      const m = middle(name === 'quick' ? panels.match : p);
+      ride(name === 'team' ? $('home-team') : $(PANELS[name].id), p.x, p.y, t => thrown(camera(ease(t)), m, reach, awayAt(t)));
+    }
+    const began = performance.now();
+    trip = { way, moves, rideEnd, away: () => awayAt(Math.min(1, (performance.now() - began) / ms)) };
+    const mine = trip;
+    moves[0].onfinish = () => { if (trip === mine) land(); };
+    rideEnd();
+  }
+
   let frame = 0;
   const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(layout); };
   addEventListener('resize', later);
-  const returned = () => { if (stale) layout(); else fitLabels(); };
-  new MutationObserver(returned).observe(document.body, { attributeFilter: ['data-shot', 'data-tournament'] });
-  $('online-dialog').addEventListener('close', returned);
+  const settle = () => { if (stale && visible()) layout(); };
+  new ResizeObserver(settle).observe($('online-open'));
   const watch = new MutationObserver(fitLabels);
   for (const el of [$('home-title'), $('home-play-label'), $('online-open-label'), $('lobby-tournament-sub')]) watch.observe(el, { childList: true, characterData: true, subtree: true });
-  new MutationObserver(fitLabels).observe($('home-end-match'), { attributeFilter: ['hidden'] });
+  new MutationObserver(() => { fitLabels(); if (!$('home-end-match').hidden) trip?.rideEnd?.(); }).observe($('home-end-match'), { attributeFilter: ['hidden'] });
   document.fonts?.ready.then(fitLabels);
+  document.fonts?.addEventListener('loadingdone', fitLabels);
   layout();
-  window.ububallHome = { fitRink, fitLabels };
+  window.ububallHome = { fitRink, fitLabels, settle, shown, turn, travel };
 })();

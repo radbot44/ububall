@@ -4,7 +4,6 @@
 html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#online-dialog.home-ice[open])) {
   & .ball-page { position: static; display: block; width: auto; height: var(--board-h, 0); min-height: 0; margin: 0; padding: 0; }
   & .play-home { position: static; width: auto; margin: 0; }
-  & #lobby-menu, & .lobby-row { display: contents; }
 
   /* The rink: the frame is centred on the ice the panels were cut around. */
   & .arena-layout {
@@ -17,6 +16,29 @@ html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#
   & .stadium:not(.portrait-mode) .stadium-stage-area { aspect-ratio: 1000 / 600; }
   & .stadium { position: relative; }
   & .rink-stage { width: 100%; margin: 0; }
+
+  /* The rink is Quick play too. Its own button covers the ice, not the frame around it. */
+  & .demo-play { clip-path: inset(8% 4.5% round 11.4% / 19%); }
+  & .demo-play:is(:hover, :focus-visible) { outline: none; }
+  & .home-glow {
+    display: block; position: absolute; z-index: -1; pointer-events: none; left: var(--rink-x); top: var(--rink-y); width: var(--rink-w); height: var(--rink-h);
+    border-radius: calc(var(--rink-w) * 100 / 880); box-shadow: 0 0 0 calc(5 * var(--u)) var(--primary), 0 0 calc(34 * var(--u)) calc(6 * var(--u)) var(--primary); opacity: 0; transition: opacity .15s ease;
+  }
+  @media (hover: hover) { &:has(:is(.demo-play, #home-play):is(:hover, :focus-visible)) .home-glow { opacity: 1; } }
+  & .demo-hook { display: none; }
+  /* A match waiting: its score on the ice, Resume in place of Quick play, and End beside the way back in. */
+  & .scoreboard { display: none; }
+  &:has(.demo-play[data-rejoin]) {
+    & .demo-hook { display: block; position: absolute; top: max(27%, 14% + 2.5rem); left: 50%; translate: -50% 0; margin: 0; white-space: nowrap; opacity: 1; font-size: max(1.25rem, 46 * var(--rink-u)); }
+    & .scoreboard { display: block; position: absolute; z-index: 7; inset: 14% 0 auto; padding: 0; pointer-events: none; }
+    & .scoreboard > :not(.bug-center) { display: none; }
+    & .bug-center { width: max-content; margin: auto; }
+  }
+}
+
+/* The panels keep their looks while they fly out to another page (data-panels, set by ububall-home.js). */
+html:not(.discord-activity) body:is([data-shot="home"]:not([data-tournament], :has(#online-dialog.home-ice[open])), [data-panels="out"]) {
+  & #lobby-menu, & .lobby-row { display: contents; }
 
   /* Panels. The clip is the whole key, so a pressed face sinks into its own wall and only the key takes clicks. */
   & :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team) {
@@ -69,12 +91,7 @@ html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#
   & .lobby-bar:not(.lobby-end) > *, & .home-team :is(.home-key, .home-ring, h1, .home-lineup, .home-pack) { transform: translateY(var(--sink, 0)); transition: transform .06s ease-out; }
   & .lobby-bar:active:not(:disabled), & .home-team:has(#new-match:active) { --sink: calc(var(--depth) * .75); }
 
-  /* Whatever is picked stays lit; the rest step back. */
-  @media (hover: hover) {
-    &:has(:is(#lobby-menu .lobby-bar, #new-match, .demo-play):is(:hover, :focus-visible)) :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team):not(:hover, :focus-visible, :has(:focus-visible)) { filter: brightness(.62) saturate(.85); }
-    &:has(.demo-play:is(:hover, :focus-visible)) #home-play { filter: none; }
-    & :is(#lobby-menu .lobby-bar, .home-team):is(:hover, :focus-visible, :has(:focus-visible)) { filter: brightness(1.05); }
-  }
+  @media (hover: hover) { & :is(#lobby-menu .lobby-bar, .home-team):is(:hover, :focus-visible, :has(:focus-visible)) { filter: brightness(1.05); } }
 
   /* Your team: the panel is the button, and your ubus are its picture. */
   & .home-team { --pick-ink: #fff; isolation: isolate; }
@@ -105,15 +122,6 @@ html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#
   & .home-pack .candy-pack { width: auto; height: 100%; }
   & .home-pack .candy-pack canvas { width: auto; height: 100%; }
 
-  /* The rink is Quick play too. Its own button covers the ice, not the frame around it. */
-  & .demo-play { clip-path: inset(8% 4.5% round 11.4% / 19%); }
-  & .demo-play:is(:hover, :focus-visible) { outline: none; }
-  & .home-glow {
-    display: block; position: absolute; z-index: -1; pointer-events: none; left: var(--rink-x); top: var(--rink-y); width: var(--rink-w); height: var(--rink-h);
-    border-radius: calc(var(--rink-w) * 100 / 880); box-shadow: 0 0 0 calc(5 * var(--u)) var(--primary), 0 0 calc(34 * var(--u)) calc(6 * var(--u)) var(--primary); opacity: 0; transition: opacity .15s ease;
-  }
-  @media (hover: hover) { &:has(:is(.demo-play, #home-play):is(:hover, :focus-visible)) .home-glow { opacity: 1; } }
-  & .demo-hook { display: none; }
   & .demo-cta, & .lobby-end {
     --key: #ff9954; --key-ink: #361b08;
     position: absolute; left: 50%; top: calc(var(--ice-foot, 90%) - max(1.125rem, 50 * var(--rink-u))); translate: -50% -50%; isolation: isolate; margin: 0;
@@ -125,14 +133,6 @@ html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#
   & :is(.demo-cta, .lobby-end)::after { background: var(--dots, none) center / 100% 100%, var(--key); }
   & .demo-play:active .demo-cta, & .lobby-end:active:not(:disabled) { --drop: calc(5 * var(--u)); padding-top: calc(5 * var(--u)); padding-bottom: calc(1.5 * var(--u)); }
 
-  /* A match waiting: its score on the ice, Resume in place of Quick play, and End beside the way back in. */
-  & .scoreboard { display: none; }
-  &:has(.demo-play[data-rejoin]) {
-    & .demo-hook { display: block; position: absolute; top: max(27%, 14% + 2.5rem); left: 50%; translate: -50% 0; margin: 0; white-space: nowrap; opacity: 1; font-size: max(1.25rem, 46 * var(--rink-u)); }
-    & .scoreboard { display: block; position: absolute; z-index: 7; inset: 14% 0 auto; padding: 0; pointer-events: none; }
-    & .scoreboard > :not(.bug-center) { display: none; }
-    & .bug-center { width: max-content; margin: auto; }
-  }
   & .lobby-end:not([hidden]) {
     --key: #e5484d; --key-ink: #fff; z-index: 3;
     left: calc(50% + max(6.25rem, 235 * var(--rink-u))); top: calc(var(--rink-y) + var(--rink-h) - max(1.125rem, 50 * var(--rink-u))); translate: 0 -50%;
@@ -159,3 +159,22 @@ html:not(.discord-activity) body[data-shot="home"]:not([data-tournament], :has(#
   }
 }
 .home-glow { display: none; }
+
+/* Page changes: the panels leave the page's flow and pass under the rink and the header. */
+html:not(.discord-activity) body[data-panels] {
+  & :is(#lobby-menu .lobby-bar, .home-team) { position: fixed !important; z-index: 29; transform-origin: 0 0; pointer-events: none; will-change: transform; }
+  & #lobby-menu #home-play { z-index: 29; }
+  & .arena-layout { z-index: 30; }
+  /* The rink is placed against the page, so the body can only clip its move by being its container. */
+  &[data-shot="home"] { position: relative; }
+  @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) { &[data-panels="in"] #roster-slots { display: none; } }
+  /* The next page's controls wait for the panels to clear them. */
+  &[data-panels="out"] :is(.team-sheet, .team-sheet > *, .team-sheet :is(.mode-step, .board, .board-cols) > *, #online-dialog, .tournament-panel, main:not([data-screen="play"]), .team-column, .match-tools, .stadium-actions, .scoreboard) { animation: home-clear .52s ease-out; }
+  &[data-panels="wait"] :is(#lobby-menu, .home-team) { visibility: hidden; }
+  &[data-panels="out"] :is(#lobby-menu .lobby-end, #lobby-menu .quick-play-status) { display: none; }
+  &[data-panels="out"]:not([data-shot="home"]) {
+    & main[data-screen="play"], & .play-home { display: contents !important; }
+    & .play-home > :not(#lobby-menu, .home-team) { display: none; }
+  }
+}
+@keyframes home-clear { 0%, 45% { opacity: 0; } }

@@ -3858,7 +3858,20 @@
       fn('draw')();
     }
 
+    // Every change of view: the rink stage plays from its old box to its new one, and Home's panels ride along.
     function camera(change, prevShot = state.shot, nextShot = state.shot) {
+      const home = getWin()?.ububallHome, was = home?.shown();
+      state.cameraPose = null;
+      moveCamera(() => { change(); home?.settle(); }, prevShot, nextShot);
+      home?.turn(was, state.cameraPose, Boolean(state.collectionShrinkingBox));
+    }
+    // Where the stage starts, relative to `to`, the box it ends in.
+    function startPose(to, dx, dy, scale, turn = 0, ms = 480) {
+      state.cameraPose = { x: to.left + to.width / 2, y: to.top + to.height / 2, dx, dy, scale, turn, ms, ease: p => cubicBezier(.3, .8, .2, 1, p) };
+      return `translate(${dx}px, ${dy}px)${turn ? ` rotate(${turn}deg)` : ''} scale(${scale})`;
+    }
+
+    function moveCamera(change, prevShot, nextShot) {
       const now = getPerf()?.now?.() ?? 0;
       const rs = getRinkStage(), st = getStadium(), fv = state.fieldView, d = getDoc();
       const ububallMatch = getMatch(), win = getWin();
@@ -3929,9 +3942,7 @@
         }
         const dx = from.left + from.width / 2 - (to1.left + to1.width / 2);
         const dy = from.top + from.height / 2 - (to1.top + to1.height / 2);
-        const startTransform = turned
-          ? `translate(${dx}px, ${dy}px) scale(${from.width / to1.width})`
-          : `translate(${dx}px, ${dy}px) rotate(90deg) scale(${from.width / to1.height})`;
+        const startTransform = turned ? startPose(to1, dx, dy, from.width / to1.width) : startPose(to1, dx, dy, from.width / to1.height, 90);
         st?.classList?.add?.('camera-moving');
         state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
         const move1 = state.cameraMove = rs.animate([{ transform: startTransform }, { transform: 'none' }],
@@ -4029,13 +4040,12 @@
           }
           const dx = (from.left + wCol / 2) - (to.left + to.width / 2);
           const dy = (rotStageTop + hMin / 2) - (to.top + to.height / 2);
-          const startPose = fv?.portrait
-            ? `translate(${dx}px, ${dy}px) scale(${wCol / to.width})`
-            : `translate(${dx}px, ${dy}px) rotate(-90deg) scale(${wCol / to.height})`;
-          const rotMove = state.cameraMove = rs.animate([{ transform: startPose }, { transform: 'none' }],
+          const startTransform = fv?.portrait ? startPose(to, dx, dy, wCol / to.width) : startPose(to, dx, dy, wCol / to.height, -90);
+          const rotMove = state.cameraMove = rs.animate([{ transform: startTransform }, { transform: 'none' }],
             { duration: 480, easing: 'cubic-bezier(.3, .8, .2, 1)' });
           if (needMorph) startRinkMorph(startRink, toRink, 480, targetOverride);
           else state.pendingRinkOverride = targetOverride;
+          getWin()?.ububallHome?.travel(state.cameraPose);
           posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
           rotMove.onfinish = () => {
             if (state.cameraMove !== rotMove) return;
@@ -4106,7 +4116,9 @@
       change();
       const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
       const morphNeeded = Boolean(fromRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(fromRink, toRink));
-      if (!rs.animate || compactPhoneStage() || turned || fv?.portrait || reduced || d?.hidden || !from.width) {
+      // Phones cut between shots, except to and from Home, where the panels need the rink to lead them.
+      const cut = compactPhoneStage() && prevShot !== 'home' && nextShot !== 'home';
+      if (!rs.animate || cut || turned || fv?.portrait || reduced || d?.hidden || !from.width) {
         if (fv) fv.rinkOverride = targetOverride;
         state.layoutDirty = true;
         fn('draw')();
@@ -4131,7 +4143,7 @@
       st?.classList?.add?.('camera-moving');
       state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
       const move = state.cameraMove = rs.animate(
-        boxMoved ? [{ transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` }, { transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }],
+        boxMoved ? [{ transform: startPose(to, dx, dy, from.width / to.width, 0, 520) }, { transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }],
         { duration: 520, easing: 'cubic-bezier(.3, .8, .2, 1)' }
       );
       if (morphNeeded) startRinkMorph(fromRink, toRink, 520, targetOverride);

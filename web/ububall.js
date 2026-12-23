@@ -3725,11 +3725,11 @@
         stopDemo();
         if (matchInProgress() && !state.tournamentMatch) finishCpuMatch();
         if (state.shot !== 'home') exitMatchMode();
-        document.body.dataset.tournament = '';
+        camera(() => { document.body.dataset.tournament = ''; });
         // The bracket is drawn on clear ice: the last match's skaters scatter off first.
         castTo(true);
       } else {
-        delete document.body.dataset.tournament;
+        camera(() => { delete document.body.dataset.tournament; });
         castTo(false);
         if (lobby.shown === 'tournament') lobby.shown = 'quick';
         void findTournament();
@@ -5652,6 +5652,14 @@
     }, delay);
   }
   const menu = $('lobby-menu'), onlineDialog = $('online-dialog');
+  // On Home, Online opens beside the rink, so the camera carries the rink and the panels there and back.
+  for (const name of ['show', 'close']) {
+    const run = onlineDialog[name].bind(onlineDialog);
+    onlineDialog[name] = (...args) => {
+      if (state.shot === 'home' && onlineDialog.classList.contains('home-ice') && onlineDialog.open !== (name === 'show')) camera(() => run(...args));
+      else run(...args);
+    };
+  }
   onlineDialog.addEventListener('homeice', () => {
     onlineDialog.dataset.preview = 'public';
     if (document.body.dataset.preview === 'online' && !state.cast) previewIce('online');

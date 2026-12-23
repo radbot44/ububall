@@ -39,7 +39,8 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
   Portrait screens keep the logo and account at the top and dock `.site-nav` at the bottom.
   Compact setup hides navigation and keeps a wordmark above the rink or in the mode sheet.
 - Phones (portrait and short/narrow landscape, standalone and Discord Activity) use stacked variants
-  across every shot on the persistent stage and cut cleanly between shots (`compactPhoneStage()`),
+  across every shot on the persistent stage. They cut between shots (`compactPhoneStage()`) except to and
+  from Home, where the rink glides so the panels can follow it,
   preserving isolated portrait-play orientation (`match` and `replay`) and full touch aiming/overlay
   geometry.
 - `web/effects.html` (`EFFECT_GROUPS` in `web/effects.js`) includes **`9. Stage & Mint`** covering
@@ -103,7 +104,7 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
    slots do now. Collection, search, filters and the game settings are a panel on the right, which
    covers the opponent's half; opponent ubus are hidden behind it. The ubus that were playing
    (demo or real) scatter away before yours arrive.
-6. **Phones.** Agent's call; the site must work on phones. Phones may skip the camera moves.
+6. **Phones.** Agent's call; the site must work on phones. Phones may skip the camera moves, but not to and from Home (updated 2026-12-22).
 7. **Discord Activity** stays level with the site, including working Mint and Collection. It uses
    the same stage with its own layout (lobby beside the rink, see AGENTS.md).
 8. **Navigation** (owner, updated 2026-12-22). The header is a row of slanted moulded keys over the arena background. The current page's key is held down and lit from inside, with dark lettering. On wide windows the keys span the straight top of the home rink and keep that place on every screen. Only the plates slant. Portrait phones keep bottom navigation. Home and the Discord lobby show the wordmark in the header. Matches and replays hide the header and show the wordmark beside the score. The faint centre-ice mark stays in place.
@@ -146,7 +147,8 @@ Working now (`web/index.html`, `web/app.js`, `web/site-header.js`, `web/ububall-
     - Each panel is one solid moulded key: a face, a rounded shoulder and a wall straight down the screen, all lit from the upper left by the same rule. No bright outlines. Newsprint dots run dark toward the emblem and bright toward the label, and never touch.
     - Names are white with a black outline, and the whole outlined shape is extruded down and to the right in solid black: no soft shadow. Each leans with its panel's edge. Only Match and Pulse carry a subtitle, plus Tournament while one is in progress; the other descriptions stay for screen readers.
     - **Your team** is a single button. It opens the team dialog, or the signup Bonus Pack while that waits.
-    - Hovering or focusing a panel previews it on the rink. With a mouse the others dim. The rink and Quick play light the rink's edge in orange. Pressing sinks the face into its wall.
+    - Hovering or focusing a panel previews it on the rink. The others stay as they are. The rink and Quick play light the rink's edge in orange. Pressing sinks the face into its wall.
+    - Changing pages (owner, 2026-12-22): the panels ride the rink's camera move. They slide straight out from the rink's centre as the whole board spins, and come back the same way, so they never cross each other. `camera()` hands its move to `ububallHome.turn()`; `data-panels` on the body marks a trip under way. Reduced motion skips it. Where the rink cuts, as in Collection on a phone, the panels fly on their own.
     - A match in progress puts its score and **Match paused** on the ice, with **Click or tap to rejoin** and a red **End** key at its foot.
     - `web/ububall-home.js` works the outlines out from the window size and paints them; `web/ububall-home.css` places everything. The outline is always a standard rink's, and other rink sizes are scaled to fill it. The Discord Activity keeps its lobby.
 
