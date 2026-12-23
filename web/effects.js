@@ -130,7 +130,7 @@
           id: 'arcade-feedback',
           title: 'Arcade Interface',
           when: 'Soft thock on buttons. Low knock on the dials, firmer at full power and zero spin. Switches snap and players click into the lineup. Hover stays silent.',
-          visual: 'Action keys sink into the panel and spring back on release. Start, Ready and Rematch have deeper sockets. Tab highlights slide, players settle into formation and a short confetti burst marks a win. Online, the search pulses and room notices slide in. Reduced motion skips these effects.',
+          visual: 'Action keys sink into the panel and spring back on release. Start, Ready and Rematch have deeper sockets. Players settle into formation and a short confetti burst marks a win. Online, the search pulses and room notices slide in. Reduced motion skips these effects.',
           variants: Object.entries({
             press: 'Soft thock · Flush mount', deep: 'Soft thock · Deep socket',
             knob: 'Low knock · Turn', stop: 'Low knock · Firm stop',

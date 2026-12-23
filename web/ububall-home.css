@@ -44,7 +44,7 @@ html:not(.discord-activity) body:is([data-shot="home"]:not([data-tournament], :h
   & :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team) {
     position: absolute; z-index: 1; display: block; left: var(--x); top: var(--y); width: var(--w); height: var(--h);
     min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; clip-path: var(--outline);
-    font-synthesis: style; color: var(--pick-ink); opacity: 1; translate: none; transition: filter .15s ease;
+    font-synthesis: style; color: var(--pick-ink); opacity: 1; translate: none;
   }
   & :is(#lobby-menu .lobby-bar:not(.lobby-end), .home-team)::before { display: none; }
   & #lobby-menu #home-play { --pick: #ff9954; --pick-ink: #361b08; z-index: 2; }
@@ -91,7 +91,17 @@ html:not(.discord-activity) body:is([data-shot="home"]:not([data-tournament], :h
   & .lobby-bar:not(.lobby-end) > *, & .home-team :is(.home-key, .home-ring, h1, .home-lineup, .home-pack) { transform: translateY(var(--sink, 0)); transition: transform .06s ease-out; }
   & .lobby-bar:active:not(:disabled), & .home-team:has(#new-match:active) { --sink: calc(var(--depth) * .75); }
 
-  @media (hover: hover) { & :is(#lobby-menu .lobby-bar, .home-team):is(:hover, :focus-visible, :has(:focus-visible)) { filter: brightness(1.05); } }
+  /* Hover: the name jumps off its panel on a deeper block.
+     ububall-home.js runs the panel's own dots. */
+  & .lobby-bar:not(.lobby-end) :is(strong, small), & .home-team h1 {
+    transition: transform .06s ease-out, translate .24s cubic-bezier(.3, 1.9, .5, 1), scale .24s cubic-bezier(.3, 1.9, .5, 1), filter .24s cubic-bezier(.3, 1.9, .5, 1);
+  }
+  & :is(.lobby-bar:not(.lobby-end), .home-team):is(:hover, :focus-visible, :has(:focus-visible)) {
+    & :is(strong:not(.home-ubu strong), h1) { --x: .11em; --y: .145em; translate: -.03em -.05em; scale: 1.05; }
+    & > small { translate: 0 .02em; }
+  }
+  /* These two names run up to the right edge, so they jump away from it. */
+  & :is(#lobby-tournament, #replays-open):is(:hover, :focus-visible) strong { translate: -.12em -.05em; }
 
   /* Your team: the panel is the button, and your ubus are its picture. */
   & .home-team { --pick-ink: #fff; isolation: isolate; }

@@ -217,14 +217,14 @@
       }
     }
     g.restore();
-    if (!dots) return;
-    // Print the halftone and emblem on the flat of the face, fading out where it starts to roll.
-    const print = document.createElement('canvas');
-    print.width = canvas.width; print.height = canvas.height;
-    const k = print.getContext('2d');
-    k.scale(scale, scale);
-    halftone(k, panel.w, panel.h - depth, u, dots);
-    if (emblem) drawEmblem(k, emblem);
+    // The halftone and emblem go on the flat of the face, fading out where it starts to roll. `flat` is where they show.
+    const sheet = () => {
+      const c = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height }), k = c.getContext('2d');
+      k.scale(scale, scale);
+      return k;
+    };
+    const k = sheet();
+    k.fill(path);
     k.globalCompositeOperation = 'destination-out';
     let left = 1;
     for (let band = BANDS; band > 0; band--) {
@@ -232,13 +232,23 @@
       k.globalAlpha = left > .001 ? 1 - keep / left : 1; left = keep;
       k.lineWidth = 2 * round * band / BANDS; k.stroke(path);
     }
-    k.globalAlpha = 1; k.fillStyle = '#000'; k.globalCompositeOperation = 'destination-in'; k.fill(path);
-    g.drawImage(print, 0, 0, print.width / scale, print.height / scale);
+    const print = sheet(), bare = sheet(), size = [0, 0, canvas.width / scale, canvas.height / scale];
+    bare.drawImage(canvas, ...size);
+    const draw = life => {
+      print.globalCompositeOperation = 'source-over'; print.clearRect(...size);
+      halftone(print, panel.w, panel.h - depth, u, dots, life);
+      if (emblem) drawEmblem(print, emblem, life?.lift);
+      print.globalCompositeOperation = 'destination-in'; print.drawImage(k.canvas, ...size);
+      g.clearRect(...size); g.drawImage(bare.canvas, ...size); g.drawImage(print.canvas, ...size);
+    };
+    draw();
+    return draw;
   }
   const lipOf = u => 11 * u;
   const DOTS = { dark: '#00000026', bright: '#ffffff47' };
   // Newsprint dots: dark ones grow toward the emblem, bright ones toward the label. They never touch.
-  function halftone(g, w, h, u, { dark, bright, flip }) {
+  function halftone(g, w, h, u, { dark, bright, flip, flash = bright }, life) {
+    if (life) { livePrint(g, w, h, u, { dark, bright, flip, flash }, life); return; }
     const pitch = 12.5 * u, dx = .78, dy = -.62, span = w * dx - h * dy, n = Math.ceil((w + h) / pitch);
     for (const tone of ['dark', 'bright']) {
       g.fillStyle = tone === 'dark' ? dark : bright;
@@ -254,9 +264,26 @@
       g.fill();
     }
   }
-  function drawEmblem(g, { icon, ink, x, y, size, turn }) {
+  // The same dots under the pointer. A ring of ink runs out from (x, y), and behind it the dots keep swelling in
+  // slow waves. `front` is how far the ring has gone, `held` how much of the panel was already moving.
+  function livePrint(g, w, h, u, { dark, bright, flip, flash }, { x: ox, y: oy, front, held, lift, time }) {
+    const pitch = 12.5 * u, dx = .78, dy = -.62, span = w * dx - h * dy, n = Math.ceil((w + h) / pitch), wide = 62 * u;
+    const paths = [new Path2D(), new Path2D(), new Path2D()];
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const x = w / 2 + (i - j) * pitch * Math.SQRT1_2, y = h / 2 + (i + j) * pitch * Math.SQRT1_2;
+      if (x < -pitch || y < -pitch || x > w + pitch || y > h + pitch) continue;
+      const across = ((x - w / 2) * dx + (y - h / 2) * dy) / span * 2 * (flip ? -1 : 1), v = Math.min(1, Math.abs(across));
+      const far = Math.hypot(x - ox, y - oy), ring = lift * Math.exp(-(((far - front) / wide) ** 2));
+      const alive = lift * Math.max(held, smooth(front - far, 0, 2 * wide)), wave = .5 + .5 * Math.sin(time * 4 - far / (46 * u));
+      const r = pitch * Math.min(.46, (v > .05 ? .07 + .33 * v : 0) + alive * wave * (.13 + .12 * v)) * (1 - ring), spark = pitch * .46 * ring;
+      if (r > .15) { const path = paths[across > 0 ? 0 : 1]; path.moveTo(x + r, y); path.arc(x, y, r, 0, 7); }
+      if (spark > .15) { paths[2].moveTo(x + spark, y); paths[2].arc(x, y, spark, 0, 7); }
+    }
+    [dark, bright, flash].forEach((tone, i) => { g.fillStyle = tone; g.fill(paths[i]); });
+  }
+  function drawEmblem(g, { icon, ink, x, y, size, turn }, lift = 0) {
     g.save();
-    g.translate(x + size / 2, y + size / 2); g.rotate(turn * Math.PI / 180); g.scale(size / 24, size / 24); g.translate(-12, -12);
+    g.translate(x + size / 2, y + size / 2); g.rotate((turn - 7 * lift) * Math.PI / 180); g.scale(size / 24 * (1 + .07 * lift), size / 24 * (1 + .07 * lift)); g.translate(-12, -12);
     g.globalAlpha = .26; g.fillStyle = g.strokeStyle = ink; g.lineCap = g.lineJoin = 'round';
     for (const el of $('icon-' + icon).querySelectorAll('path')) {
       const path = new Path2D(el.getAttribute('d'));
@@ -332,10 +359,60 @@
         emblem = { icon: spec.icon, ink, turn, x: panel.w - right * u * grow, y: y * u, size: size * u * grow };
       }
       const color = name === 'team' ? '#363e51' : name === 'quick' ? '#ff9954' : style.getPropertyValue('--pick').trim();
-      paint(canvas, panel, { color, u, emblem, dots: name === 'team'
-        ? { dark: '#0000002e', bright: '#ffffff12' } : { ...DOTS, flip: spec.flip } });
+      const draw = paint(canvas, panel, { color, u, emblem, dots: name === 'team'
+        ? { dark: '#0000002e', bright: '#ffffff12', flash: '#ffffff3d' } : { ...DOTS, flip: spec.flip, flash: name === 'tour' ? '#ffffffc0' : '#ffffff80' } });
+      stir(name, host, draw);
     }
     fitLabels(); fitRink();
+  }
+  // ---- Hover. The panel under the pointer comes alive: a ring of dots runs out from where the pointer came in, and
+  // the rest keep moving until it leaves. The lettering lifts in ububall-home.css. Only that one panel repaints.
+  const RING_MS = 680, REST_MS = 260, lives = new Map();
+  function stir(name, host, draw) {
+    const old = lives.get(name);
+    if (old) { cancelAnimationFrame(old.frame); old.frame = 0; old.on = false; old.draw = draw; return; }
+    const life = { draw, frame: 0, on: false, lift: 0, held: 0 };
+    lives.set(name, life);
+    const step = at => {
+      const past = Math.min(50, at - life.last);
+      life.last = at; life.time += past / 1000;
+      life.lift = Math.max(0, Math.min(1, life.lift + past / (life.on ? REST_MS / 2 : -REST_MS)));
+      life.front += life.reach * past / RING_MS;
+      if (!life.on && !life.lift) { life.frame = 0; life.draw(); return; }
+      life.draw({ ...life, lift: smooth(life.lift, 0, 1) });
+      life.frame = requestAnimationFrame(step);
+    };
+    const wake = (x, y) => {
+      if (life.on || trip) return;
+      const { w, h } = now.panels[name], edge = 130 * now.u;
+      Object.assign(life, { on: true, x, y, held: life.frame ? life.lift : 0, front: -edge / 2, time: life.frame ? life.time : 0,
+        reach: edge + Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) });
+      if (still.matches) { life.lift = 1; life.draw({ ...life, held: 1, front: 1e6, time: 0 }); return; }
+      if (!life.frame) { life.lift = 0; life.last = performance.now(); life.frame = requestAnimationFrame(step); }
+    };
+    const rest = () => {
+      if (!life.on || host.matches(':focus-visible, :has(:focus-visible)')) return;
+      life.on = false;
+      if (!life.frame) { life.lift = 0; life.draw(); }
+    };
+    host.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      const box = host.getBoundingClientRect();
+      wake(event.clientX - box.x, event.clientY - box.y);
+    });
+    host.addEventListener('pointerleave', rest);
+    host.addEventListener('focusin', event => {
+      if (event.target.matches(':focus-visible')) wake(0, now.panels[name].h / 2);
+    });
+    host.addEventListener('focusout', () => { if (!host.matches(':hover')) requestAnimationFrame(rest); });
+  }
+  // A page change moves the panels as pictures, so they hold still for it.
+  function calm() {
+    for (const life of lives.values()) if (life.on || life.frame) {
+      cancelAnimationFrame(life.frame);
+      Object.assign(life, { frame: 0, on: false, lift: 0 });
+      life.draw();
+    }
   }
   // The keys on the ice are as wide as their words. CSS slants their plates, so slant the dots back to keep them round.
   function printKey(key) {
@@ -407,6 +484,7 @@
   }
   const travel = pose => { if (trip) fly(trip.way, trip.away(), pose); };
   function fly(way, start, pose) {
+    calm();
     for (const move of trip?.moves || []) move.cancel();
     const ms = pose?.ms ?? ALONE_MS, ease = pose?.ease ?? (t => 1 - (1 - t) ** 3), { rink, panels } = now;
     const cx = rink.x + rink.w / 2, cy = rink.y + rink.h / 2;
