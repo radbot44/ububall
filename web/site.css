@@ -193,8 +193,10 @@ a { color: inherit; text-decoration: none; }
   background: var(--card); color: var(--text); box-shadow: var(--panel-shadow);
 }
 .more-menu:popover-open { display: grid; }
-.more-menu a { padding: .625rem .875rem; border-radius: .625rem; color: var(--muted); }
-.more-menu a:hover, .more-menu a[aria-current="page"] { background: var(--elevated); color: var(--text); }
+.more-menu :is(a, button) { padding: .625rem .875rem; border-radius: .625rem; color: var(--muted); }
+.more-menu button { min-height: 0; justify-content: flex-start; border: 0; background: none; box-shadow: none; font: inherit; text-align: left; }
+.more-menu hr { width: 100%; margin: .25rem 0; border: 0; border-top: .0625rem solid var(--border); }
+.more-menu :is(a, button):hover, .more-menu a[aria-current="page"] { background: var(--elevated); color: var(--text); }
 
 @media (orientation: landscape) and (max-width: 56rem) {
   .site-header { width: calc(100% - 1.5rem); gap: .625rem; padding-block: .125rem; }
@@ -951,7 +953,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   justify-content: center;
 }
 .collection-ice > #signed-out-panel {
-  margin: auto;
+  margin: 0 auto;
   width: min(100%, 30rem);
   padding: 1.375rem;
   border-radius: 1.25rem;

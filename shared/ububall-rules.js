@@ -693,7 +693,7 @@
   // otherwise (docs/ububall.md, Rink sizes); Standard is the standard game's own rink and goals.
   const RINK_SIZES = freezeDeep({
     small: { name: 'Small', rink: { width: 660, height: 360, corner: 75 }, goal: { width: 110, crease: 65 }, goals: 5 },
-    standard: { name: 'Standard', rink: { width: 880, height: 480, corner: 100 }, goal: { width: 140, crease: 80 }, goals: 5 },
+    standard: { name: 'Medium', rink: { width: 880, height: 480, corner: 100 }, goal: { width: 140, crease: 80 }, goals: 5 },
     large: { name: 'Large', rink: { width: 1100, height: 600, corner: 125 }, goal: { width: 300, crease: 160 }, goals: 3 },
     huge: { name: 'Huge', rink: { width: 1320, height: 720, corner: 150 }, goal: { width: 400, crease: 210 }, goals: 3 }
   });

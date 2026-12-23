@@ -542,7 +542,7 @@ body[data-shot="home"][data-preview="tournament"] .scoreboard { visibility: hidd
 /* Phones and narrow windows: Quick play fills the menu's width and the other bars pair up under it, so the
    whole menu fits beside or below the rink. Bars fill their cells; they light up on hover without growing. */
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
-  body[data-shot="home"] .lobby-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem .5rem; padding-inline: .5rem; }
+  body[data-shot="home"] .lobby-menu:where(#lobby-menu) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem .5rem; padding-inline: .5rem; }
   body[data-shot="home"] .lobby-menu > :is(.lobby-row, .quick-play-status) { grid-column: 1 / -1; }
   body[data-shot="home"] .lobby-menu > :is(.lobby-row, .lobby-bar) { width: 100%; }
   body[data-shot="home"] .lobby-bar { flex-direction: row; justify-content: flex-start; align-items: center; gap: .625rem; min-height: 3.25rem; padding: .25rem 3.25rem .375rem 1.375rem; }
@@ -1191,12 +1191,14 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
 #first-turn-arrow { fill: none; stroke: var(--team-active); stroke-width: 3; stroke-dasharray: 6 5; stroke-linecap: round; }
 .first-turn-prompt {
   position: absolute; top: var(--tip-y, 1rem); left: var(--tip-x, 50%); transform: translateX(-50%);
-  width: max-content; max-width: min(23rem, var(--tip-width, 100%), calc(100% - 1rem)); padding: .5rem .75rem;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .375rem .625rem;
+  width: max-content; max-width: min(27rem, var(--tip-width, 100%), calc(100% - 1rem)); padding: .5rem .75rem;
   background: color-mix(in srgb, var(--background) 90%, transparent);
   color: var(--text); border-radius: .75rem; text-align: center;
 }
-.first-turn-prompt p { margin: 0; font: 700 clamp(.875rem, 2vw, 1.125rem)/1.35 var(--font-display); }
-.first-turn-prompt button { pointer-events: auto; min-height: 1.875rem; margin-top: .25rem; padding: .125rem .5rem; font-size: .75rem; }
+.first-turn-prompt p { flex: 1 1 11rem; margin: 0; font: 700 clamp(.875rem, 2vw, 1.125rem)/1.35 var(--font-display); }
+.first-turn-prompt button { pointer-events: auto; min-height: 1.875rem; padding: .125rem .5rem; font-size: .75rem; }
+.first-turn-prompt:has(#first-turn-tour:not([hidden])) p { flex-basis: 100%; }
 .stadium-stage-area:has(> .first-turn-guide:not([hidden])) .field-banner[data-tone="plan"] { visibility: hidden; }
 .skater { position: absolute; width: 5%; aspect-ratio: 1; transform: translate(-50%, -50%); }
 .skater svg, .skater img { width: 100%; height: 100%; display: block; }
@@ -1463,7 +1465,10 @@ body:has(#online-dialog[open]) { overflow: hidden; }
   translate: calc(100% + 2rem) 0;
   transition: translate .45s cubic-bezier(.3, .8, .2, 1), display .45s allow-discrete;
 }
-.team-sheet.open { display: flex; translate: 0 0; }
+/* Only a closing panel keeps its display while it slides away. */
+.team-sheet.open { display: flex; translate: 0 0; transition-property: translate; }
+/* The setup board has no box of its own to slide: held open, its parts would land in the home layout. */
+.team-sheet[data-for="cpu"][data-step="mode"] { transition: none; }
 @starting-style { .team-sheet.open { translate: calc(100% + 2rem) 0; } }
 @media (prefers-reduced-motion: reduce) { .team-sheet { transition: none; } }
 @media (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
@@ -1630,8 +1635,9 @@ body[data-planner="1"] { --team-active: var(--team-away); }
 .roster-status { margin: .25rem 0; color: var(--muted); font-size: .75rem; }
 .roster-status:empty { display: none; }
 .roster-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -1rem; padding: 0 1rem .75rem; overscroll-behavior: contain; }
-.roster-signin { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem; border-radius: .875rem; background: var(--elevated); }
-.roster-signin p { margin: 0; font-size: .8125rem; }
+.roster-signin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem; border-radius: .875rem; background: var(--elevated); }
+.roster-signin p { flex: 1 1 10rem; margin: 0; font-size: .8125rem; }
+.roster-signin small { flex-basis: 100%; }
 /* Picker tiles are smaller than Collection's; the toolbar stays put while the list scrolls. */
 .roster-toolbar { position: sticky; top: 0; z-index: 2; margin: 0 -1rem; padding: 0 1rem; background: var(--card); }
 .roster-toolbar .ubu-toolbar { margin: 0 0 .5rem; padding-top: .125rem; }
@@ -2582,8 +2588,8 @@ body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-ste
 #custom-sheet footer button { min-height: 2.75rem; }
 #custom-done { min-width: 35%; }
 #custom-edit span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#custom-edit .icon { flex: none; }
-#rules-setup button, #custom-edit { min-height: 2.75rem; min-width: 0; gap: .375rem; padding: .25rem .625rem; font: 700 .9375rem var(--font-display); border-radius: .75rem; }
+#custom-setup .icon { width: 1rem; height: 1rem; flex: none; }
+#rules-setup button, #custom-setup button { min-height: 2.75rem; min-width: 0; gap: .375rem; padding: .25rem .625rem; font: 700 .9375rem var(--font-display); border-radius: .75rem; }
 #rules-setup small { flex: 1; text-align: left; color: var(--muted); font-size: .8125rem; }
 #rules-setup .icon { width: .875rem; height: .875rem; }
 .board-col {
@@ -2595,6 +2601,9 @@ body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-ste
 .board-head { justify-content: space-between; color: var(--team); font-size: clamp(1rem,1.35vw,1.375rem); letter-spacing: -.025em; }
 .board-controller, .board-brain, .board-members { gap: .375rem; padding: .25rem .5rem; font: 700 .875rem var(--font-display); border-radius: .625rem; min-height: 2.5rem; }
 .board-controller { background: var(--background); box-shadow: none; font-size: .8125rem; gap: .125rem; }
+#rink-value, #goal-value { white-space: nowrap; }
+.board-brain > span { flex: 1; min-width: 0; display: grid; text-align: left; line-height: 1.15; }
+.board-brain small { font-size: .6875rem; }
 .board-brain strong, .board-members span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-brain small { color: var(--muted); }
 .board-col :is(.board-controller,.board-brain,.board-members) .icon { width: .875rem; height: .875rem; flex: none; }
@@ -2694,7 +2703,6 @@ body[data-shot="rules"] .ball-page:has(.team-sheet.open[data-for="cpu"][data-ste
 @media (max-width: 23.5rem) {
   .team-sheet[data-for="cpu"][data-step="mode"] {
     & .board-col { padding-inline: .3125rem; }
-    & .board-brain small { display: none; }
     & .board-controller { padding-inline: .25rem; font-size: .6875rem; }
     & .board-controller .icon { width: .6875rem; }
     & .mode-option { padding-inline: .375rem; }

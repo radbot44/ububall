@@ -139,7 +139,7 @@
       const side = sideOf(i), place = humans(side).findIndex(s => s.i === i);
       const entry = place >= 0 ? hooks.entry(side, place) : hooks.cpuEntry(i);
       const options = [heading(entry?.model?.parts.fullName || teamNames[side])];
-      if (place >= 0) options.push(item('Edit lineup', () => hooks.pick(side, place)));
+      if (place >= 0) options.push(item(hooks.editLabel(), () => hooks.pick(side, place)));
       if (room) {
         options.push(item('Remove ubu', () => changeMine(mine - 1, place), false, mine < 2));
       } else {
@@ -236,8 +236,8 @@
     function cpuPicker(side) {
       const brain = hooks.levels().find(l => l.value === levelOf(side)).label;
       const brawn = hooks.brawns().find(l => l.value === brawns[side]).label;
-      const b = node('button', { type: 'button', className: 'board-brain', ariaLabel: 'CPU settings · ' + brain + ' · ' + brawn },
-        node('strong', { textContent: brain }), node('small', { textContent: brawn }), gameUi.icon('chevron-down'));
+      const b = node('button', { type: 'button', className: 'board-brain', ariaLabel: 'CPU settings · Brain ' + brain + ' · Brawn ' + brawn },
+        ...[['Brain', brain], ['Brawn', brawn]].map(([name, value]) => node('span', {}, node('small', { textContent: name }), node('strong', { textContent: value }))), gameUi.icon('chevron-down'));
       function update() {
         changed();
         menu.anchor = $('board-cols').children[side].querySelector('.board-brain');
@@ -300,7 +300,7 @@
         const rows = node('div', { className: 'board-rows' }, ...(room ? benchRows(players) : players.map(slotRow)));
         rows.classList.toggle('many', players.length > 4);
         if (!room && !human) {
-          const edit = node('button', { type: 'button', className: 'board-edit cpu-edit' }, gameUi.icon('edit'), 'Edit lineup');
+          const edit = node('button', { type: 'button', className: 'board-edit cpu-edit' }, gameUi.icon('edit'), 'Edit players');
           col.append(dropdown(edit, () => lineupChoices(side)));
         }
         col.append(rows);
@@ -322,11 +322,10 @@
     function renderRules() {
       const current = rinkSize(), custom = hooks.custom();
       $('rules-setup').hidden = custom;
-      $('custom-edit').hidden = !custom;
+      $('custom-setup').hidden = !custom;
       $('custom-open').setAttribute('aria-pressed', String(custom));
-      $('rink-label').textContent = choice.size === current ? 'Rink' : 'Auto rink';
-      $('rink-value').textContent = Rules.RINK_SIZES[current].name;
-      $('goal-value').textContent = goals() + (choice.target == null ? ' · Auto' : '');
+      $('rink-value').textContent = (choice.size === current ? '' : 'Auto · ') + Rules.RINK_SIZES[current].name;
+      $('goal-value').textContent = (choice.target == null ? 'Auto · ' : '') + goals();
       if (room) {
         const rules = $('room-rules'), expanded = rules.getAttribute('aria-expanded') === 'true';
         $('room-home').textContent = 'Saffron · ' + counts()[0];
@@ -389,8 +388,8 @@
       },
       // Rules with their own team sizes (custom rules brought back) set how many ubus each side fields.
       fitCounts,
-      // Sized rules being reopened bring their rink and goal choices with them.
-      pin(from) { choice.size = from.size; choice.target = from.goals === Rules.RINK_SIZES[from.size].goals ? null : from.goals; },
+      // Sized rules being reopened bring their rink and goal choices with them. A rink Auto already picks stays on Auto.
+      pin(from) { if (from.size !== rinkSize()) choice.size = from.size; choice.target = from.goals === Rules.RINK_SIZES[from.size].goals ? null : from.goals; },
       remember() { if (room) return; try { localStorage.setItem(KEY, JSON.stringify({ slots, levels, brawns, friend, size: choice.size, target: choice.target })); } catch {} }
     };
   }

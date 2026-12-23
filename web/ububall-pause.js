@@ -19,10 +19,20 @@ window.ububallPause = (() => {
     const nav = pane => links.find(b => b.dataset.pane === pane);
     const quick = () => menu.dataset.layout === 'quick';
     const desktop = () => menu.dataset.layout === 'timeout';
+    // Opened from More, the same panes are the settings: no match, score or match options around them.
+    let settings = false;
+    const root = () => quick() ? 'home' : settings ? 'controls' : 'stats';
     let page, refreshId, source, count, details, generation = 0;
     const client = ububallStats.createStatsClient();
 
     function header() {
+      if (settings) {
+        text('pause-status', 'Settings');
+        text('pause-context', '');
+        menu.removeAttribute('data-live');
+        $('pause-notice').hidden = true;
+        return;
+      }
       const th = state.theater, online = state.online?.active, s = online && state.online.state;
       const live = Boolean(online || th?.live);
       const timer = $('blitz-clock');
@@ -163,19 +173,20 @@ window.ububallPause = (() => {
       page = next;
       menu.dataset.page = page;
       text('pause-heading', titles[page]);
-      for (const link of links) link.setAttribute('aria-pressed', String(link.dataset.pane === (page === 'help' ? 'controls' : page)));
+      for (const link of links) link.setAttribute('aria-pressed', String(link.dataset.pane === (page === 'help' && !settings ? 'controls' : page)));
       for (const section of sections) section.hidden = section.dataset.section !== page;
-      $('pause-back').hidden = !quick() && page !== 'help';
+      $('pause-back').hidden = page === root() || (!quick() && (settings || page !== 'help'));
       body.scrollTop = 0;
       if (page === 'help') help();
       if (page === 'stats') updateStats();
       if (focus && !$('pause-back').hidden) $('pause-back').focus({ preventScroll: true });
     }
     function back() {
-      if (page === 'home' || (!quick() && page === 'stats')) return false;
+      if (page === root()) return false;
       const from = page;
-      show(page === 'help' ? 'controls' : quick() ? 'home' : 'stats', false);
-      (from === 'help' ? $('pause-help') : nav(quick() ? from : 'stats')).focus({ preventScroll: true });
+      const nested = from === 'help' && !settings;
+      show(nested ? 'controls' : root(), false);
+      (nested ? $('pause-help') : nav(quick() ? from : root())).focus({ preventScroll: true });
       return true;
     }
     for (const link of links) link.onclick = () => show(link.dataset.pane);
@@ -232,25 +243,32 @@ window.ububallPause = (() => {
       $('setting-hud').hidden = !$('btn-sidebars').getClientRects().length;
       setSettingPill($('setting-hud'), document.body.classList.contains('sidebars-hidden') ? 'open' : 'bench');
       header();
-      show(!page || page === 'home' ? quick() ? 'home' : 'stats' : page, false);
+      show(!page || page === 'home' ? root() : page, false);
     }
-    function open() {
-      page = null;
-      nav('controls').hidden = watching();
-      nav('lobby').hidden = !state.inDiscord;
+    const open = () => start(false);
+    const openSettings = pane => start(true, pane);
+    function start(asSettings, pane = null) {
+      settings = asSettings;
+      menu.toggleAttribute('data-settings', settings);
+      page = pane;
+      nav('stats').hidden = settings;
+      nav('controls').hidden = !settings && watching();
+      nav('lobby').hidden = settings || !state.inDiscord;
+      nav('help').hidden = !settings;
+      $('pause-help').hidden = settings;
       $('setting-reveal').hidden = Boolean(state.theater);
       $('match-help-tour').hidden = !local() || state.touring || Boolean(state.tournamentMatch);
       $('pause-restart').hidden = !local() || Boolean(state.tournamentMatch) || state.touring;
       $('pause-restart').disabled = $('new-match').disabled;
       $('pause-end-match').hidden = !local() || !matchInProgress() || state.touring;
-      menu.querySelector('#pause-resume span').textContent = state.theater?.live || state.online?.spectating || isCpuSpectate() ? 'Resume watching' :
+      menu.querySelector('#pause-resume span').textContent = settings ? 'Done' : state.theater?.live || state.online?.spectating || isCpuSpectate() ? 'Resume watching' :
         state.theater ? 'Resume replay' : state.online?.active ? 'Back to match' : 'Resume';
       layout();
       preview();
       menu.showModal();
       $('pause-resume').focus({ preventScroll: true });
       window.addEventListener('resize', layout);
-      if (state.online?.active) refreshId = setInterval(() => {
+      if (state.online?.active && !settings) refreshId = setInterval(() => {
         if (!menu.open) return;
         header();
         if (page === 'stats') updateStats();
@@ -263,7 +281,7 @@ window.ububallPause = (() => {
       client.cancel();
       details = source = count = null;
     });
-    return { open };
+    return { open, openSettings };
   }
   return { create };
 })();

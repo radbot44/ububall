@@ -22,6 +22,7 @@ body.tabletop:is([data-tabletop-turn="90"], [data-tabletop-turn="-90"]) #pause-m
 #pause-menu :where(button) { gap: .5625rem; }
 #pause-menu .icon { width: 1.25rem; height: 1.25rem; flex: none; }
 #pause-menu :is(.timeout-header, .timeout-nav, .timeout-detail, .timeout-body, button) { min-width: 0; }
+#pause-menu[data-settings] :is(.timeout-score, #pause-title .icon, #pause-cancel-search, [data-pane="options"], #pause-resume .icon) { display: none; }
 .timeout-header { grid-area: header; margin-bottom: .375rem; }
 .timeout-title, .timeout-heading { display: flex; align-items: center; gap: .625rem; }
 .timeout-title { margin: -.375rem 0 .5rem; }

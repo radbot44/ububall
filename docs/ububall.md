@@ -28,12 +28,12 @@ Standard Ububall is 3v3, first to 5 goals, with stats from DNA, supers on, untim
 
 ### Rink sizes
 
-New match plays any built-in ruleset on one of four rinks (`RINK_SIZES`, `sized` in `shared/ububall-rules.js`). Auto picks by the bigger team, and the player can pin any size the teams fit on. The goals grow with the rink because a crowded rink barely scores otherwise: in Easy CPU matches, 8v8 on the standard rink took about 120 turns per goal, against 11-15 at 3v3. The result is ordinary rules, so replays and the CPU need nothing special.
+New match plays any built-in ruleset on one of four rinks (`RINK_SIZES`, `sized` in `shared/ububall-rules.js`). Auto picks by the bigger team, and the player can pin any size the teams fit on. The goals grow with the rink because a crowded rink barely scores otherwise: in Easy CPU matches, 8v8 on the medium rink took about 120 turns per goal, against 11-15 at 3v3. The result is ordinary rules, so replays and the CPU need nothing special.
 
 | Size | Auto for | Rink | Goal width | Crease | Default first to |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Small | 1-2 a side | 660 × 360 | 110 | 65 | 5 |
-| Standard | 3-4 a side | 880 × 480 | 140 | 80 | 5 |
+| Medium | 3-4 a side | 880 × 480 | 140 | 80 | 5 |
 | Large | 5-6 a side | 1100 × 600 | 300 | 160 | 3 |
 | Huge | 7-8 a side | 1320 × 720 | 400 | 210 | 3 |
 
@@ -318,7 +318,7 @@ Gains (`METER` in `shared/ububall-match.js`). Every gain is multiplied by `rate`
 
 ### Goal camping
 
-Each goal has a **crease**, a half-circle of radius 80 px around the centre of the goal mouth that includes the net. Each end also has an **attack zone**, from the end boards to a line across the rink at the rear kickoff spot. On the standard rink that line is at x 180 and x 820, just inside where the corners curve. An ubu is in an area when its centre is.
+Each goal has a **crease**, a half-circle of radius 80 px around the centre of the goal mouth that includes the net. Each end also has an **attack zone**, from the end boards to a line across the rink at the rear kickoff spot. On the medium rink that line is at x 180 and x 820, just inside where the corners curve. An ubu is in an area when its centre is.
 
 A team is **camping** when it has more ubus in its own crease than the larger of 1 and the number of opponents in that attack zone (crease included). Each attacker that deep allows one more defender. An active Stalwart never counts as camping.
 
@@ -327,14 +327,14 @@ A team is **camping** when it has more ubus in its own crease than the larger of
 
 ### Corner stalling
 
-Each corner has a zone anchored to its corner wall, 100 px on the standard rink. That keeps a consistent pocket depth across smaller and larger corner radii while staying clear of the goal mouth.
+Each corner has a zone anchored to its corner wall, 100 px on the medium rink. That keeps a consistent pocket depth across smaller and larger corner radii while staying clear of the goal mouth.
 
 - When the ball's centre ends 2 turns in a row in the same corner zone, without leaving it by more than the 45 px hysteresis margin in between, that corner is warned.
 - If the next turn also ends with the ball there, the team with more ubus overlapping that corner has those ubus yellow-carded. An even count cards nobody. The ball is then reset to rest at centre ice (or the nearest clear spot on the centre line) for a fresh play: responsibility, assists and last touches are cleared, and a Sticky carrier's super ends.
 
 ### Delay of game
 
-Delay of game breaks a stalemate where nobody plays the ball. A turn counts as **dead** when it ends without a goal and the ball never got more than its own width (36 px on the standard rink) from where it began the turn. Only the ball counts: a Guard, a coasting ubu or a launch that misses the ball is not play, and creeping the ball a little each turn is still dead.
+Delay of game breaks a stalemate where nobody plays the ball. A turn counts as **dead** when it ends without a goal and the ball never got more than its own width (36 px on the medium rink) from where it began the turn. Only the ball counts: a Guard, a coasting ubu or a launch that misses the ball is not play, and creeping the ball a little each turn is still dead.
 
 - When the ball ends 3 dead turns in a row (`mechanics.delay.stallTurns`), delay of game is warned.
 - If the next turn is also dead, the ball is reset to centre ice as for corner stalling. Each team that launched no ubu that turn (a Guard is not a launch) has its ubu nearest the ball yellow-carded. If both teams coasted, both are carded; if one team launched, only the other is.

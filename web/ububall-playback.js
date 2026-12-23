@@ -1916,7 +1916,8 @@
         else if (isMatchShot() && !fn('ownsFullscreen')() && !doc?.querySelector?.('dialog[open]')) {
           let hasOpenPopover = false;
           try { hasOpenPopover = Boolean(doc?.querySelector?.(':popover-open')); } catch {}
-          if (!hasOpenPopover) fn('openPause')();
+          // The same key press would otherwise close the menu it opens.
+          if (!hasOpenPopover) { e.preventDefault(); fn('openPause')(); }
         }
         return;
       }
@@ -3508,11 +3509,40 @@
       if (!state.firstTurnStep || !state.fieldBox) return;
       const P = getP(), guide = $('first-turn-guide');
       if (!guide) return;
-      const portrait = Boolean(state.fieldView?.portrait);
-      const top = stagePoint(portrait ? { x: P.rink.right, y: P.rink.cy } : { x: P.rink.cx, y: P.rink.top });
-      guide.style.setProperty('--tip-x', top.x + 'px');
-      guide.style.setProperty('--tip-y', Math.max(8, top.y + 10) + 'px');
       guide.style.setProperty('--tip-width', Math.max(130, state.fieldBox.width * 0.8) + 'px');
+      if (state.drag != null) return; // It stays put while an arrow is being drawn.
+      const portrait = Boolean(state.fieldView?.portrait), tip = guide.querySelector('.first-turn-prompt');
+      const top = stagePoint(portrait ? { x: P.rink.right, y: P.rink.cy } : { x: P.rink.cx, y: P.rink.top });
+      const w = tip.offsetWidth, h = tip.offsetHeight, W = guide.clientWidth, H = guide.clientHeight;
+      const home = { x: top.x, y: Math.max(8, top.y + 10) }, spots = guideHazards();
+      // The clearest place on the ice, then the nearest to the top centre.
+      let best = home, least = Infinity;
+      for (let y = 8; y <= Math.max(8, H - h - 8); y += 8) {
+        for (let x = w / 2 + 8; x <= Math.max(w / 2 + 8, W - w / 2 - 8); x += 8) {
+          const covered = spots.reduce((sum, p) => sum + p.weight *
+            Math.max(0, Math.min(x + w / 2, p.x + p.r) - Math.max(x - w / 2, p.x - p.r)) * Math.max(0, Math.min(y + h, p.y + p.r) - Math.max(y, p.y - p.r)), 0);
+          const cost = covered * 100 + Math.hypot(x - home.x, y - home.y);
+          if (cost < least) { least = cost; best = { x, y }; }
+        }
+      }
+      guide.style.setProperty('--tip-x', best.x + 'px');
+      guide.style.setProperty('--tip-y', best.y + 'px');
+    }
+
+    // What the first-turn guide keeps clear of: every ubu, the ball, and the planner's arrows (or the demonstration's).
+    function guideHazards() {
+      const impFn = fn('impulseGeometry'), spots = [], own = plannerIndices(state);
+      (state.fieldView.bodies || []).forEach((b, i) => {
+        const at = stagePoint(b), edge = stagePoint({ x: b.x + b.radius, y: b.y }), r = Math.hypot(edge.x - at.x, edge.y - at.y) * 1.2 + 6;
+        spots.push({ ...at, r, weight: own.includes(i) || b.team === -1 ? 2 : 1 });
+        if (!own.includes(i)) return;
+        const plan = state.plans?.[i]?.power > 0 ? state.plans[i]
+          : i === state.selected && state.firstTurnStep === 'aim' ? { angle: b.team === 1 ? Math.PI : 0, power: 0.65 } : null;
+        if (!plan) return;
+        const tip = stagePoint(impFn(b, plan));
+        for (const t of [0.4, 0.7, 1]) spots.push({ x: at.x + (tip.x - at.x) * t, y: at.y + (tip.y - at.y) * t, r: 10, weight: 1 });
+      });
+      return spots;
     }
 
     // After the guided first turn has played, the guide offers the tour (state.tourOfferTurn, set by the launch
@@ -4580,7 +4610,7 @@
       const locked = Boolean(fn('teamLocked')());
       const fixed = Boolean(fn('fixedTeam')());
       const text = locked ? '' :
-        fixed ? (classic ? 'Guests play with these ubus.' : 'Pick a position to change its super. Sign in to build your own team.') : '';
+        fixed ? (classic ? 'Guests play with these ubus.' : 'Pick a position to change its super.') : '';
       hint.textContent = text;
     }
 
@@ -4635,6 +4665,7 @@
       const hadLineup = (slotsEl?.childElementCount || 0) > 0;
       const ububallMatch = getMatch();
       sheet.dataset.step = step; sheet.dataset.for = state.setupFor;
+      $('cancel-roster')?.setAttribute?.('aria-label', step === 'team' && state.setupFor === 'cpu' ? 'Back to match setup' : 'Close');
       const hotseat = state.setupFor === 'cpu' && state.setupKind === 'hotseat', sideName = state.setupSide ? 'Amethyst' : 'Saffron';
       const names = state.setupNames || ['Saffron', 'Amethyst'];
       sheet.dataset.kind = hotseat ? 'hotseat' : 'cpu';
@@ -4653,7 +4684,7 @@
       const lobbyPanel = $('lobby-panel');
       if (lobbyPanel) lobbyPanel.hidden = state.setupFor !== 'lobby';
       const titleEl = $('team-title');
-      if (titleEl) titleEl.textContent = state.setupFor === 'pick' ? 'My teams' : state.setupFor === 'lobby' ? `Online · ${sideName}` : hotseat ? `${names[state.setupSide ? 1 : 0]}'s team` : 'Your team';
+      if (titleEl) titleEl.textContent = state.setupFor === 'pick' ? fn('fixedTeam')() ? 'Guest team' : 'My teams' : state.setupFor === 'lobby' ? `Online · ${sideName}` : hotseat ? `${names[state.setupSide ? 1 : 0]}'s team` : 'Your team';
       const backBtn = $('team-back');
       if (backBtn) backBtn.hidden = state.setupFor === 'pick' || (state.setupFor === 'lobby' && !state.lobbyView?.state?.canChangeRules);
       if (backBtn?.lastChild?.nodeType === 3) backBtn.lastChild.nodeValue = state.setupFor === 'cpu' ? 'Back' : 'Mode';
@@ -4888,6 +4919,8 @@
     function updateHome() {
       const active = state.online?.active || matchInProgress();
       const ububallMatch = getMatch();
+      const teamBtn = $('new-match');
+      if (teamBtn?.lastChild) teamBtn.lastChild.textContent = fn('signedIn')() ? 'Change team' : 'Change supers';
       const playLbl = $('home-play-label');
       if (playLbl) playLbl.textContent = state.online?.active ? 'Online match' : active ? 'Resume match' : 'Quick play';
       const endMatchBtn = $('home-end-match');

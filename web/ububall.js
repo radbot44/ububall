@@ -2858,9 +2858,11 @@
     } });
   }
   const savedChoices = () => state.savedTeams.teams.map(t => ({ label: t.name, team: restoreTeam(t.slots).team }));
+  // A guest's ubus are dealt to them; only their supers can change.
+  const editLabel = () => !fixedTeam() ? 'Edit lineup' : setupClassic() ? 'View team' : 'Change supers';
   function teamPicker(side) {
     const { current, edited } = teamStatus(side);
-    const edit = node('button', { type: 'button', className: 'board-edit', ariaLabel: 'Edit lineup', onclick: () => pickFor(side, 0) }, gameUi.icon('edit'), 'Edit lineup');
+    const edit = node('button', { type: 'button', className: 'board-edit', ariaLabel: editLabel(), onclick: () => pickFor(side, 0) }, gameUi.icon('edit'), editLabel());
     const row = node('div', { className: 'board-team-row' }, edit);
     if (fixedTeam() || !state.savedTeams?.teams.length) return row;
     const button = node('button', { type: 'button', className: 'board-team' },
@@ -3590,6 +3592,7 @@
     brawns: () => BRAWN_LEVELS,
     brawnChanged: side => { boardPools[side] = null; },
     pick: pickFor,
+    editLabel,
     humanChanged(side, place, added) {
       const list = sideDraft(side);
       if (teamIndexOf(side) >= 0 || state.setupBench[side].length) refitTeam(side);
@@ -3897,7 +3900,7 @@
     const summary = rules && !fitBad ? ububallMatch.rulesName(rules) : 'Fix the highlighted rules to play';
     $('mode-summary').textContent = summary;
     if (customOn()) $('custom-edit').querySelector('span').textContent = rules && !fitBad
-      ? (rulesEditor.name || summary) + ' · Edit rules' : 'Check rink and lineup · Edit rules';
+      ? rulesEditor.name || 'Edit rules' : 'Fix custom rules';
     board.renderRules();
     // Standard or Pulse: the board's big switch is the Pulse rule's own checkbox.
     for (const b of $('play-style').children) b.setAttribute('aria-pressed', String((b.dataset.style === 'pulse') === $('rule-pulse').checked));
@@ -3919,6 +3922,13 @@
     if (!canStart) $('sheet-start').disabled = true;
   }
   const customSheet = $('custom-sheet');
+  // The rules last chosen on the board. It reopens on them, as it does on its sizes, whether or not a match started.
+  let setupRulesChoice = null;
+  function rememberRules() {
+    if (state.setupFor !== 'cpu' || board.inRoom() || tournamentSetup() || state.tourStop) return;
+    const rules = customOn() ? chosenRules() : null;
+    if (rules || !customOn()) setupRulesChoice = { mode: chosenMode(), rules };
+  }
   function editRules() {
     if (board.inRoom()) return;
     if (!customOn()) {
@@ -3940,9 +3950,10 @@
     if (tournamentSetup()) tournaments.renderSetup();
   }
   $('custom-open').onclick = $('custom-edit').onclick = editRules;
-  $('custom-off').onclick = () => {
+  $('custom-off').onclick = $('custom-clear').onclick = () => {
     customToggle.checked = false;
-    customSheet.close();
+    if (customSheet.open) customSheet.close();
+    rememberRules();
     board.render();
     syncSetupLineup();
     if (tournamentSetup()) tournaments.renderSetup();
@@ -3950,6 +3961,14 @@
   $('custom-done').onclick = () => customSheet.close();
   customSheet.onclose = () => {
     if (!sheetOpen() || !customOn()) return;
+    // Rules left as they were, or that the board's own pickers can show, aren't custom.
+    const edited = tournamentSetup() ? rulesEditor.rules() : chosenRules();
+    if (edited && ububallRules.same(edited, board.rules(chosenMode()))) customToggle.checked = false;
+    else if (edited && !tournamentSetup()) {
+      const sized = ububallRules.sizedOf(edited);
+      if (sized?.mode === chosenMode()) { customToggle.checked = false; board.pin(sized); }
+    }
+    rememberRules();
     board.render();
     syncSetupLineup();
     if (tournamentSetup()) tournaments.renderSetup();
@@ -4071,6 +4090,7 @@
       const before = ububallMatch.RULES.filter(r => r === rule ? !$('rule-' + r).checked : $('rule-' + r).checked).join('-') || 'standard';
       rulesEditor.rebase(ububallRules.builtIn(before));
     }
+    rememberRules();
     syncSetupLineup();
     if (state.setupFor === 'cpu') { board.render(); void checkBallistic(chosenRules()); }
     if (board.inRoom()) roomRules({ size: state.roomView.rink.size, goals: state.roomView.rink.goals });
@@ -4102,8 +4122,8 @@
     if (sizedRules && purpose === 'cpu') {
       for (const rule of ububallMatch.RULES) $('rule-' + rule).checked = ububallMatch.rule(sizedRules.mode, rule);
       if (rules !== state.cpuRules && rules !== state.lastCpuSetup?.rules) {
-        board.pin(sizedRules);
         board.fitCounts(ububallMatch.rosterLayout(rules).counts);
+        board.pin(sizedRules);
       }
     }
     customToggle.checked = Boolean(rules) && !sizedRules && purpose === 'cpu';
@@ -4417,7 +4437,13 @@
     if (entering || open) openSheet();
   }
   // In Discord, Ready to play fields the chosen team, so choosing one starts nothing.
-  $('new-match').onclick = async () => {
+  $('new-match').onclick = manageTeams;
+  // Reload, Back and Forward return to the setup screen the history entry names.
+  function restoreSetup() {
+    if (history.state.setup === 'pick') void manageTeams();
+    else openSetup(history.state.setup, 'cpu');
+  }
+  async function manageTeams() {
     if (!await ownTeamReady()) return;
     if (!signedIn()) { openSetup('team', 'pick', 'standard', 'easy', onGuestTeam() ? state.roster : guestTeam); return; }
     try {
@@ -4428,7 +4454,7 @@
     } catch (error) {
       await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
     }
-  };
+  }
   $('sheet-next').onclick = async () => {
     if (state.setupFor === 'lobby' || state.setupFor === 'rules') {
       const button = $('sheet-next'), purpose = state.setupFor;
@@ -4491,6 +4517,7 @@
     }
     const mode = chosenMode(), rules = chosenRules();
     if (!rules) return;
+    rememberRules();
     syncDraftSize(desiredTeamSize());
     syncBoardDrafts();
     // A You slot without an ubu is filled first.
@@ -4600,10 +4627,10 @@
       updateFirstTurnGuide();
     }
   }
-  $('cancel-roster').onclick = async () => {
-    if (!await allowDiscard()) return;
-    if (state.setupFor === 'tournament') return returnEntrant(false);
-    if (board.inRoom()) void state.online.leave(); else closeSheet();
+  // One step back, like Escape. The board's own close leaves an online room.
+  $('cancel-roster').onclick = () => {
+    if (board.inRoom() && $('roster-dialog').dataset.step === 'mode') void state.online.leave();
+    else cancelSheet();
   };
   $('lobby-leave').onclick = () => state.online.leave();
   // A modal pauses the simulation; cancelling preserves the current turn.
@@ -4639,6 +4666,10 @@
   });
   $('match-stats').onclick = () => state.theater ? openStats() : openMatchStats('pause');
   $('pause-resume').onclick = () => $('pause-menu').close();
+  for (const [id, pane] of [['more-settings', null], ['more-help', 'help']]) $(id).onclick = () => {
+    $('more-menu').hidePopover();
+    pauseUI.openSettings(pane);
+  };
   // Leaving a tournament match goes back to its bracket, even after a reload closed the bracket.
   async function leaveMatchMenu(button, end) {
     if (state.theater) { $('pause-menu').close(); $('replay-exit').click(); return; }
@@ -4659,7 +4690,8 @@
       const tempTeam = onGuestTeam() || state.roster.some(entry => !entry?.key || entry.key.startsWith('replay-'));
       if (state.online?.active || (signedIn() && tempTeam)) team = signedIn() ? await accountTeam() : guestTeam;
       if (location.pathname === '/' && !sheetOpen()) {
-        openSetup('mode', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null], undefined, game);
+        const kept = game === 'match' ? setupRulesChoice : null;
+        openSetup('mode', 'cpu', kept?.mode ?? state.lastCpuSetup?.mode, state.lastCpuSetup?.level, team || [null, null, null], kept?.rules ?? undefined, game);
       }
     } catch (error) {
       await gameUi.confirm({ title: 'Could not load your team', message: error.message, confirmLabel: 'OK' });
@@ -4772,8 +4804,7 @@
     if (history.state?.setup) {
       if (state.shot === 'home' && !tournaments.active() && !state.online?.active) {
         leaveLobbyPreview();
-        if (history.state.setup === 'pick') $('new-match').click();
-        else openSetup(history.state.setup, 'cpu');
+        restoreSetup();
       }
     } else if (isSetupShot() && state.returnShot === 'home' && (boardSetup() || managing() || state.setupFor === 'tournament') && !board.inRoom()) {
       void allowDiscard().then(ok => {
@@ -5432,7 +5463,7 @@
       'Send one ubu after the ball and another to the far post.',
       'A glancing check can spin an opponent off course.',
       'Quick play remembers your last CPU setup.',
-      'Prefer to pull back to aim? Switch to Pull back in the pause menu.',
+      'Prefer to pull back to aim? Switch to Pull back in More, then Settings.',
       'Click the demo rink to start a match.'
     ] },
     pulse: { icon: 'activity', hints: [
@@ -5732,8 +5763,11 @@
     if (game === 'tournament' && lobby.tournament) { await tournaments.resume(); return; }
     await openNewMatch(event, game);
     if (!sheetOpen()) return;
-    const box = $('rule-pulse');
-    if (pulse !== null && box.checked !== pulse) { box.checked = pulse; box.dispatchEvent(new Event('change')); }
+    const box = $('rule-pulse'), kept = setupRulesChoice;
+    if (pulse !== null && box.checked !== pulse) {
+      box.checked = pulse; box.dispatchEvent(new Event('change'));
+      setupRulesChoice = kept; // The Pulse bar's rule is its own; Match still opens as last set.
+    }
   }
   $('lobby-pulse').onclick = event => openLobbySetup(event, 'match', true);
   $('home-new-match').onclick = event => openLobbySetup(event, 'match', null);
@@ -5800,7 +5834,9 @@
   // Standalone reloads can resume a CPU match on Play. Discord starts at the Activity bench.
   if (!inDiscord && location.pathname === '/' && history.state?.setup) {
     startDemo();
-    openSetup(history.state.setup, 'cpu');
+    // My teams shows whoever is signed in, so it waits for the session. A session arriving later would close it.
+    if (history.state.setup !== 'pick') restoreSetup();
+    else void window.checkUbuSession().then(() => { if (state.shot === 'home' && history.state?.setup === 'pick') restoreSetup(); });
   } else if (!inDiscord && location.pathname === '/' && (restoredMatch || history.state?.match) && matchInProgress()) enterMatch();
   else if (location.pathname === '/') startDemo();
   openRosterFromLink();

@@ -114,11 +114,14 @@
     }
   });
 
-  async function checkSession(broadcast = true) {
+  // A check overtaken by a newer one answers with the newer one's result.
+  let latestCheck = null;
+  const checkSession = (broadcast = true) => latestCheck = readSession(broadcast);
+  async function readSession(broadcast) {
     const seq = ++sessionSeq;
     try {
       const res = await apiFetch('/api/session', { signal: window.ubuActivity?.signal });
-      if (seq !== sessionSeq) return currentSession;
+      if (seq !== sessionSeq) return latestCheck;
       if (res.status === 503) {
         const err = await res.json().catch(() => ({}));
         if (err?.error?.includes('not configured')) {
@@ -139,7 +142,7 @@
       if (!res.ok) return currentSession;
       loginConfigured = true;
       const data = await res.json();
-      if (seq !== sessionSeq) return currentSession;
+      if (seq !== sessionSeq) return latestCheck;
       if (data?.site) window.ubuPlatform?.setSiteOrigin?.(data.site);
       if (data?.token) window.ubuPlatform?.setMobileToken?.(data.token);
       const { token: _unusedToken, ...sessionPayload } = data || {};
@@ -156,7 +159,8 @@
       }
       return currentSession;
     } catch {
-      if (seq === sessionSeq && currentSession === null) updateHeaderUI();
+      if (seq !== sessionSeq) return latestCheck;
+      if (currentSession === null) updateHeaderUI();
       return currentSession;
     }
   }

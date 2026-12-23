@@ -100,7 +100,7 @@
       <a href="/collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5 4.8 H13.2 A2.2 2.2 0 0 1 15.4 7 V19.2 A2.2 2.2 0 0 1 13.2 21.4 H5 A2.2 2.2 0 0 1 2.8 19.2 V7 A2.2 2.2 0 0 1 5 4.8 Z M12.05 7 H6.15 A1.15 1.15 0 0 0 5 8.15 V13.65 A1.15 1.15 0 0 0 6.15 14.8 H12.05 A1.15 1.15 0 0 0 13.2 13.65 V8.15 A1.15 1.15 0 0 0 12.05 7 Z M12.4 16.8 H5.8 A1 1 0 0 0 5.8 18.8 H12.4 A1 1 0 0 0 12.4 16.8 Z M16.05 4.42 L20.32 5.41 A2.1 2.1 0 0 1 21.89 7.93 L19.19 19.62 A2.1 2.1 0 0 1 16.68 21.19 L16.5 21.15 A3.7 3.7 0 0 0 17 19.3 V6.9 A3.7 3.7 0 0 0 16.05 4.42 Z"/></svg><span>Collection</span></a>
       <button type="button" class="nav-more" popovertarget="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 9.95 A2.05 2.05 0 1 1 3.15 12 A2.05 2.05 0 0 1 5.2 9.95 Z M12 9.95 A2.05 2.05 0 1 1 9.95 12 A2.05 2.05 0 0 1 12 9.95 Z M18.8 9.95 A2.05 2.05 0 1 1 16.75 12 A2.05 2.05 0 0 1 18.8 9.95 Z"/></svg><span>More</span></button>
     </nav>
-    <div id="more-menu" class="more-menu" popover><a href="/demo.html">Designer</a><a href="/voice.html">Voice Demo</a><a href="/terms" data-legal="terms">Terms</a><a href="/privacy" data-legal="privacy">Privacy</a></div>
+    <div id="more-menu" class="more-menu" popover><button type="button" id="more-settings">Settings</button><button type="button" id="more-help">How to play</button><hr><a href="/demo.html">Designer</a><a href="/voice.html">Voice Demo</a><hr><a href="/terms" data-legal="terms">Terms</a><a href="/privacy" data-legal="privacy">Privacy</a></div>
     <div class="site-header-actions">
       <button id="login" class="button primary" type="button" hidden>Sign in with Discord</button>
       <button id="identity" class="button quiet" type="button" aria-haspopup="dialog" aria-controls="account-dialog" aria-label="Account settings" title="Account settings" hidden>
@@ -471,6 +471,7 @@
       <button type="button" data-pane="display"><i data-icon="columns-2"></i>Display</button>
       <button type="button" data-pane="audio"><i data-icon="volume"></i>Audio</button>
       <button type="button" data-pane="lobby"><i data-icon="world"></i>Lobby</button>
+      <button type="button" data-pane="help"><i data-icon="help"></i>How to play</button>
     </nav>
     <button type="button" data-pane="options"><i data-icon="dots"></i>Match options</button>
     <div class="timeout-detail">
@@ -788,10 +789,13 @@
       <p id="mode-summary" class="mode-summary" role="status"></p>
       <p id="rules-status" class="roster-status" role="status"></p>
       <div id="rules-setup" class="rules-setup">
-        <button id="rink-pick" type="button"><small id="rink-label"></small><strong id="rink-value"></strong><i data-icon="chevron-down"></i></button>
+        <button id="rink-pick" type="button"><small>Rink</small><strong id="rink-value"></strong><i data-icon="chevron-down"></i></button>
         <button id="goal-pick" type="button"><small>First to</small><strong id="goal-value"></strong><i data-icon="chevron-down"></i></button>
       </div>
-      <button id="custom-edit" type="button" hidden><i data-icon="edit"></i><span></span></button>
+      <div id="custom-setup" class="rules-setup" hidden>
+        <button id="custom-edit" type="button"><i data-icon="edit"></i><span></span></button>
+        <button id="custom-clear" type="button"><i data-icon="x"></i>Use defaults</button>
+      </div>
       </div>
     </section>
     <dialog id="custom-sheet" aria-label="Custom rules">
@@ -843,8 +847,8 @@
       <div id="roster-scroll" class="roster-scroll">
         <div id="team-bench" hidden></div>
         <div id="roster-super-grid" hidden></div>
+        <div id="roster-signin" class="roster-signin" hidden><p>Sign in to play with the ubus in your collection.</p><button id="roster-signin-btn" type="button" class="primary">Sign in with Discord</button><small class="legal-consent">By signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</small></div>
         <div id="roster-yours">
-          <div id="roster-signin" class="roster-signin" hidden><p>Sign in to play with the ubus in your collection.</p><button id="roster-signin-btn" type="button" class="primary">Sign in with Discord</button><small class="legal-consent">By signing in, you agree to our <a href="/terms" data-legal="terms">Terms</a> and <a href="/privacy" data-legal="privacy">Privacy Policy</a>.</small></div>
           <div id="roster-toolbar" class="roster-toolbar"></div>
           <p id="roster-collection-status" class="roster-status" role="status"></p>
           <div id="roster-options" class="ubu-grid roster-grid"></div>
