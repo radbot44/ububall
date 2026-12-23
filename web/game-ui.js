@@ -228,13 +228,14 @@
 
   // Tooltips: any element with data-tip names itself on hover, keyboard focus or a long press on
   // touch, above the element (below when there is no room). A long press swallows the tap that
-  // ends it, so naming a super on a tile never picks the tile.
+  // ends it, so naming a super on a tile never picks the tile. data-hold-tip shows on a long press only.
   let tip = null, tipFor = null, pressTimer = 0, hideTimer = 0, swallowTimer = 0, pressed = null, swallow = false;
+  const tipText = target => target?.dataset.tip || target?.dataset.holdTip;
   function showTip(target) {
-    if (!target?.dataset.tip) return;
+    if (!tipText(target)) return;
     tip ||= document.body.appendChild(el('div', { className: 'game-tip', popover: 'manual', role: 'tooltip' }));
     clearTimeout(hideTimer);
-    tip.textContent = target.dataset.tip; tipFor = target;
+    tip.textContent = tipText(target); tipFor = target;
     if (tip.matches(':popover-open')) tip.hidePopover();
     tip.showPopover();
     tip.style.left = tip.style.top = '0';
@@ -269,9 +270,9 @@
   addEventListener('focusout', event => { if (tipTarget(event) === tipFor) hideTip(); });
   addEventListener('pointerdown', event => {
     swallow = false; clearTimeout(pressTimer); clearTimeout(swallowTimer);
-    const t = tipTarget(event);
+    const t = event.target.closest?.('[data-tip], [data-hold-tip]');
     if (tipFor && tipFor !== t) hideTip();
-    if (event.pointerType === 'mouse' || !t || !t.dataset.tip) return;
+    if (event.pointerType === 'mouse' || !tipText(t)) return;
     pressed = { x: event.clientX, y: event.clientY };
     pressTimer = setTimeout(() => { swallow = true; showTip(t); }, 450);
   });
@@ -281,7 +282,8 @@
   addEventListener('pointerup', event => {
     clearTimeout(pressTimer); pressed = null;
     if (swallow && event.pointerType !== 'mouse') {
-      hideTip(1500);
+      // Longer notes stay up long enough to read.
+      hideTip(Math.max(1500, tipText(tipFor)?.length * 45 || 0));
       clearTimeout(swallowTimer);
       swallowTimer = setTimeout(() => { swallow = false; }, 0);
     }

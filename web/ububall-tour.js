@@ -156,7 +156,7 @@
       const resume = steps[stepIndex(progress.at)] || steps.find(s => !progress.done.includes(s.id));
       const go = $('tour-continue');
       go.hidden = !resume;
-      go.textContent = progress.done.length ? 'Continue' : 'Start the tour';
+      go.textContent = progress.done.length || progress.at ? 'Continue' : 'Start the tour';
       go.onclick = () => { menu.close(); void begin(resume.id); };
       $('tour-reset').hidden = !progress.done.length && !progress.at;
     }

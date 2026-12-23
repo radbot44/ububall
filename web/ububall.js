@@ -1418,7 +1418,7 @@
         if (hudSuperIcon.getAttribute('src') !== s.icon) hudSuperIcon.src = s.icon;
         if (hudSuperIcon.alt !== sName) hudSuperIcon.alt = sName;
         const masteryBonus = s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)}s duration, +${s.bonusRefund}% refund)` : '';
-        hudSuperIcon.dataset.tip = `${sName}: ${s.desc}${masteryBonus}`;
+        hudSuperIcon.dataset.tip = hudSuperBtn.dataset.holdTip = `${sName}: ${s.desc}${masteryBonus}`;
       }
       const canArm = planning && (ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB)) && knobEditable(state.selected);
       hudSuperBtn.disabled = !canArm;
@@ -4694,6 +4694,19 @@
   for (const [id, pane] of [['more-settings', null], ['more-help', 'help']]) $(id).onclick = () => {
     $('more-menu').hidePopover();
     pauseUI.openSettings(pane);
+  };
+  // The ubu viewer opens over any screen; its scripts load on first use.
+  $('more-import').onchange = async event => {
+    const file = event.target.files[0];
+    $('more-menu').hidePopover();
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.slice(0, 1025).arrayBuffer());
+      await window.loadMintScripts();
+      window.dispatchEvent(new CustomEvent('ubu:import-ubu-bytes', { detail: { bytes } }));
+    } catch (error) {
+      void gameUi.confirm({ title: 'Could not open .ubu file', message: error.message, confirmLabel: 'OK', cancelLabel: null });
+    } finally { event.target.value = ''; }
   };
   // Leaving a tournament match goes back to its bracket, even after a reload closed the bracket.
   async function leaveMatchMenu(button, end) {

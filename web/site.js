@@ -1890,7 +1890,7 @@
       }
       // With no ubus there is nothing to search or play with; the recovery button opens packs instead.
       const bare = reason === 'empty' && !collectionFailed;
-      $('collection-toolbar').hidden = $('play-with-ubus').hidden = bare;
+      $('collection-toolbar').hidden = $('play-with-ubus').hidden = $('import-wrap').hidden = bare;
       $('collection-ice').toggleAttribute('data-bare', bare);
       if (bare) collectionPacksLabel();
       if (!reason || (reason === 'empty' && collectionFailed)) return;
@@ -1960,7 +1960,7 @@
       else void gameUi.confirm({ title: 'Could not open .ubu file', message: error.message, confirmLabel: 'OK', cancelLabel: null });
     } finally { event.target.value = ''; }
   }
-  for (const id of ['import', 'signed-out-import', 'recovery-import']) {
+  for (const id of ['import', 'recovery-import']) {
     $(id)?.addEventListener('change', handleImportFile);
   }
   window.addEventListener('ubu:import-ubu-bytes', event => {
@@ -2202,8 +2202,6 @@
     signIn.hidden = !config.login;
     signIn.href = '/auth/discord?return=' + encodeURIComponent(path);
     signIn.onclick = config.login ? event => window.openDiscordLogin(event) : null;
-    const importWrap = $('signed-out-import-wrap');
-    if (importWrap) importWrap.hidden = screen !== 'collection';
   }
   window.addEventListener('ubu:before-screen', event => {
     if (event.detail !== 'mint') closeRevealImmediate();
@@ -2350,7 +2348,6 @@
     clearCoinTimer();
     window.ubuAudio?.stop();
     closeRevealImmediate();
-    if ($('viewer')?.open) $('viewer').close();
     packScene?.reset();
     resetChoiceCards();
     for (const view of choiceViews) view.scene?.reset();
@@ -2388,6 +2385,8 @@
     const gen = ++sessionGeneration;
     const prevOwner = session?.owner || null;
     const nextOwner = s?.owner || null;
+    // The first check after loading must not close a .ubu file already opened.
+    if (prevOwner && prevOwner !== nextOwner && $('viewer')?.open) $('viewer').close();
     if (prevOwner !== nextOwner || !nextOwner) resetAccountState();
     session = s?.owner ? s : null;
     sessionChecked = true;

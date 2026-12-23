@@ -201,6 +201,7 @@ const ububallResults = (() => {
       tabs[2].hidden = !replay;
       pin.hidden = true;
       if (replay && !tm) void setupPin(model);
+      offerSignin(!tm && winner != null && !forfeit && (s ? !s.spectator && winner === s.seat : sideName(winner) === 'You'));
       render();
       dialog.showModal();
       if (!tm && winner != null && !forfeit && !s?.spectator && (!s || winner === s.seat)) {
@@ -211,6 +212,24 @@ const ububallResults = (() => {
     }
 
     // Library previews own their entries. Never replace the live rink to browse a saved game.
+    // A guest's first win on this device offers sign-in once, for the signup Bonus Pack.
+    const signinKey = 'ububall-win-signin';
+    function offerSignin(won) {
+      const strip = $('summary-signin');
+      strip.hidden = true;
+      if (!won || window.getUbuSession?.()?.owner || $('login')?.hidden !== false) return;
+      try {
+        if (localStorage.getItem(signinKey)) return;
+        localStorage.setItem(signinKey, 'seen');
+      } catch { return; }
+      strip.hidden = false;
+    }
+    if (!archive) {
+      $('summary-signin-close').onclick = () => { $('summary-signin').hidden = true; $('summary-winner').focus({ preventScroll: true }); };
+      $('summary-signin-btn').onclick = event => window.openDiscordLogin?.(event);
+      window.addEventListener('ubu:session', event => { if (event.detail?.owner) $('summary-signin').hidden = true; });
+    }
+
     function preview(replay, options) {
       close();
       const layout = ububallMatch.rosterLayout(replay.rules);
