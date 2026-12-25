@@ -1,44 +1,196 @@
 'use strict';
-// The viewer controls one non-live theater session. It never drives export or tournament clocks.
+// The theater (docs/rink-stage.md, decision 21): one recording on the main rink, with the whole of it along a strip of film
+// underneath. A match watched live, a video being made and the newspaper's pictures keep their own clocks.
 const ububallViewer = (() => {
-  function open({ $, session: th, gameUi, statsController, theaterController: theater, P, draw }) {
-    const { replay, starts, total, seat } = th, { turns } = replay;
-    const { seekReplay, updateReplayBar, replayClock } = theater;
+  const { keyPlays, leadIn, clipOf, playName } = ububallAnalysis;
+  // Every goal has the last frame of its turn to itself. The rest of the film is shared out, so the frames cover about as
+  // long as each other.
+  function cut({ turns }, starts, total, room) {
+    const strips = [], strip = (start, end, goal) => { if (end > start) strips.push({ start, end, goal, frames: 1 }); };
+    let from = 0;
+    turns.forEach((turn, k) => {
+      if (!turn.goal) return;
+      strip(from, starts[k]);
+      strip(starts[k], from = starts[k] + turn.ticks, k);
+    });
+    strip(from, total);
+    const each = s => (s.end - s.start) / s.frames;
+    for (let n = strips.length; n && n < room; n++) strips.reduce((a, b) => each(b) > each(a) ? b : a).frames++;
+    return strips.flatMap(s => Array.from({ length: s.frames }, (_, i) =>
+      ({ start: s.start + i * each(s), end: s.start + (i + 1) * each(s), goal: i === s.frames - 1 ? s.goal : undefined })));
+  }
+
+  function open({ $, session: th, gameUi, statsController, replays, theaterController: theater, P, draw, dress, openSettings }) {
+    const { replay, starts, total } = th, { turns } = replay, { seekReplay, updateReplayBar, replayClock } = theater, { body } = document;
     const lifetime = new AbortController(), { signal } = lifetime;
-    const on = (el, type, fn) => el.addEventListener(type, fn, { signal });
-    const click = (id, fn) => on($(id), 'click', fn);
+    const on = (el, type, fn) => el.addEventListener(type, fn, { signal }), click = (id, fn) => on($(id), 'click', fn);
     const pressed = (id, value) => $(id).setAttribute('aria-pressed', String(value));
-    const body = document.body, stage = document.querySelector('.stadium-stage-area');
-    const range = $('replay-seek'), marks = $('replay-marks'), room = $('film-room');
-    const nearby = $('viewer-nearby'), preview = $('viewer-preview'), list = $('film-list');
-    const compact = matchMedia('(max-width: 900px), (max-height: 540px)');
-    const low = matchMedia('(orientation: landscape) and (max-height: 600px)');
-    const at = () => starts[th.index] + th.tick;
-    const prefs = { ball: $('replay-trails').getAttribute('aria-pressed') === 'true', clean: false, film: false };
+    const stage = document.querySelector('.stadium-stage-area'), finger = matchMedia('(pointer: coarse)'), low = matchMedia('(orientation: landscape) and (max-height: 600px)');
+    const at = () => starts[th.index] + th.tick, turnOf = tick => Math.max(0, starts.findLastIndex(start => start <= tick));
+    const prefs = { ball: $('replay-trails').getAttribute('aria-pressed') === 'true', clean: false };
     try { Object.assign(prefs, JSON.parse(localStorage.getItem('ububall.viewer'))); } catch {}
-    function store() {
-      try { localStorage.setItem('ububall.viewer', JSON.stringify(prefs)); } catch {}
+    function store() { try { localStorage.setItem('ububall.viewer', JSON.stringify(prefs)); } catch {} }
+
+    // ---- The film. It fills the gate, or runs through it under a playhead that stays put. ----
+    const film = $('film'), gate = film.querySelector('.film-gate'), reel = gate.firstElementChild, [holes, veil] = ['.film-holes', '.film-veil'].map(part => film.querySelector(part));
+    const head = $('film-head'), tag = head.firstElementChild, peek = $('film-peek');
+    const VIEW = 225; // How much of the rink a frame shows, top to bottom.
+    let frames = [], wide = 0, long = 0, tall = 0, placed = 0;
+    const running = () => long > wide + 1;
+    function along(tick) {
+      const i = Math.max(0, frames.findLastIndex(f => f.start <= tick)), f = frames[i];
+      return f ? (i + Math.min(1, (tick - f.start) / (f.end - f.start))) / frames.length : 0;
     }
-    let plays = [], rows = [], focus = null, selected = null, caption = null;
-    let drag = null, idle, toast, lastTap, reel = false, loaded = false;
-    let finished = false, cinema = false;
-    const name = e => e.actor == null ? th.names[e.team] || 'Full time' : th.entries[e.actor].model.parts.fullName;
-    const title = p => p.e.type === 'Goal' && p.title === 'Goal' && p.e.label && p.e.label !== 'GOAL'
-      ? p.e.label.toLowerCase().replace(/^./, s => s.toUpperCase()).replace(/!$/, '') : p.title;
-    const hideMenu = id => { if ($(id).matches(':popover-open')) $(id).hidePopover(); };
-    const note = text => {
-      clearTimeout(toast);
-      $('viewer-note').textContent = text;
-      $('viewer-note').hidden = false;
-      toast = setTimeout(() => { $('viewer-note').hidden = true; }, 2000);
-    };
-    function pause() {
-      if (!th.paused) $('replay-play').click();
+    function tickAt(part) {
+      const p = Math.max(0, Math.min(1, part)) * frames.length, i = Math.min(frames.length - 1, Math.floor(p)), f = frames[i];
+      return Math.round(f.start + (f.end - f.start) * (p - i));
     }
-    function clearLoop() {
-      th.loop = null;
-      reel = false;
+    function lay() {
+      const height = gate.clientHeight, step = height * .9;
+      wide = gate.clientWidth;
+      if (!wide || !height) return;
+      // A finger pulls a long film along. A mouse points anywhere on it, so the whole match is in view.
+      const fits = Math.floor(wide / step), next = cut(replay, starts, total, finger.matches ? Math.max(fits, Math.min(24, Math.round(total * P.DT / 4))) : fits);
+      long = Math.max(wide, next.length * step);
+      film.toggleAttribute('data-runs', running());
+      reel.style.cssText = `width: ${long}px; padding-inline: ${running() ? wide / 2 : 0}px`;
+      if (next.length !== frames.length || Math.abs(height / tall - 1) > .25) {
+        [frames, tall] = [next, height];
+        reel.replaceChildren(...frames.map(frame => {
+          frame.el = document.createElement('div');
+          frame.el.className = 'film-frame';
+          return frame.el;
+        }));
+        void develop();
+      }
+      place(drag ? drag.tick : at());
     }
+    // The pictures come from the positions sampled for the stats, a frame at a time while nothing else needs doing.
+    const quiet = () => new Promise(done => window.requestIdleCallback ? requestIdleCallback(done, { timeout: 120 }) : setTimeout(done, 16));
+    async function develop() {
+      if (!loaded || !frames.length) return;
+      const roll = frames, sharp = Math.min(2, devicePixelRatio || 1), h = Math.round(tall * sharp), w = Math.round(long / frames.length * sharp), scale = h / VIEW;
+      for (const frame of roll) if (frame.goal != null) frame.el.append(faceOf(frame.goal));
+      const camera = theater.createPhotographer(replay, 64), { crop, session } = camera;
+      try {
+        await camera.ready;
+        camera.size(Math.round(crop.w * scale));
+        for (const { start, end, goal, el } of roll) {
+          await quiet();
+          if (signal.aborted || roll !== frames) return;
+          const rink = camera.glance(goal == null ? (start + end) / 2 : end, th.stats.trails), ball = session.bodies[session.layout.ball];
+          const picture = Object.assign(document.createElement('canvas'), { width: w, height: h });
+          const [x, y] = [[ball.x - crop.x, w, rink.width], [ball.y - crop.y, h, rink.height]].map(([middle, side, all]) => Math.max(0, Math.min(all - side, middle * scale - side / 2)));
+          picture.getContext('2d').drawImage(rink, x, y, w, h, 0, 0, w, h);
+          el.prepend(picture);
+        }
+      } finally { camera.dispose(); }
+    }
+    // Whoever scored. It plays their goal.
+    function faceOf(turn) {
+      const p = plays.find(({ e }) => e.type === 'Goal' && e.turnIndex === turn), button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'film-goal';
+      button.dataset.team = p.e.team;
+      button.ariaLabel = `Turn ${p.e.turn}, ${playName(p)}, ${name(p.e)}`;
+      if (p.e.actor != null) button.append(ubuRender.spriteImg(th.entries[p.e.actor].model, '', 128));
+      on(button, 'click', () => watch(p));
+      return button;
+    }
+    // Under the playhead: `tick`. `tagged` is the turn its tag says.
+    let tagged = -1;
+    function place(tick) {
+      const part = along(tick), x = running() ? wide / 2 : part * wide;
+      if (running()) {
+        placed = part * long;
+        if (Math.abs(gate.scrollLeft - placed) > .2) gate.scrollLeft = placed;
+        slide(placed);
+      } else slide(0);
+      veil.style.transform = `scaleX(${1 - x / wide})`;
+      head.style.transform = `translateX(${x}px)`;
+      const k = turnOf(tick);
+      if (k !== tagged) { tagged = k; tag.textContent = 'T' + turns[k].turn; }
+    }
+    // The holes go along with a film that runs.
+    function slide(by) { holes.style.transform = `translateX(${-(by % (tall * 34 / 79))}px)`; }
+
+    // ---- Pulling it by hand. The rink follows, and the recording picks up where it is let go. A mouse lets go when its
+    // button is up. A finger scrolls a long film itself, so that is let go once the finger is off it and it has stopped. ----
+    let drag = null, asked = 0, settled = 0, touching = false;
+    function hold(event) {
+      drag = { x: event?.clientX, from: placed, paused: drag ? drag.paused : th.paused, tick: at(), moved: false, mouse: Boolean(event) && event.pointerType !== 'touch' };
+      pause();
+      peek.hidden = true;
+    }
+    function pull(tick) {
+      drag.moved = true;
+      drag.tick = tick;
+      place(tick);
+      asked ||= requestAnimationFrame(() => {
+        asked = 0;
+        if (drag && loaded && !signal.aborted) theater.glimpse(drag.tick, th.stats.trails, th);
+      });
+    }
+    function letGo() {
+      if (!drag) return;
+      const { tick, paused, moved } = drag;
+      drag = null;
+      if (moved) jump(tick, null, !paused); else if (!paused) $('replay-play').click();
+    }
+    function settle() {
+      clearTimeout(settled);
+      if (drag && !drag.mouse && !touching) settled = setTimeout(letGo, 160);
+    }
+    const partAt = x => { const { left } = gate.getBoundingClientRect(); return running() ? (placed + x - left - wide / 2) / long : (x - left) / wide; };
+    on(gate, 'pointerdown', event => {
+      if (event.button) return;
+      hold(event);
+      if (!event.target.closest('.film-goal') && !running()) pull(tickAt(partAt(event.clientX)));
+    });
+    on(gate, 'pointermove', event => {
+      if (!drag) {
+        if (event.pointerType !== 'mouse' || !wide) return;
+        const { left } = film.getBoundingClientRect(), k = turnOf(tickAt(partAt(event.clientX)));
+        peek.hidden = k === tagged;
+        peek.textContent = 'T' + turns[k].turn;
+        peek.style.transform = `translateX(${event.clientX - left}px)`;
+        return;
+      }
+      if (!drag.moved && Math.abs(event.clientX - drag.x) < 5 || running() && event.pointerType !== 'mouse') return;
+      if (!gate.hasPointerCapture(event.pointerId)) gate.setPointerCapture(event.pointerId);
+      pull(tickAt(running() ? (drag.from + drag.x - event.clientX) / long : partAt(event.clientX)));
+    });
+    on(gate, 'pointerup', event => {
+      if (drag && !drag.moved && !event.target.closest('.film-goal')) Object.assign(drag, { tick: tickAt(partAt(event.clientX)), moved: true });
+      letGo();
+    });
+    on(gate, 'pointercancel', () => { if (drag?.mouse) letGo(); else settle(); });
+    on(gate, 'pointerleave', () => { peek.hidden = true; });
+    for (const type of ['touchstart', 'touchend', 'touchcancel']) gate.addEventListener(type, event => { touching = event.targetTouches.length > 0; settle(); }, { signal, passive: true });
+    on(gate, 'scroll', () => {
+      if (!running() || Math.abs(gate.scrollLeft - placed) < 1.5) return;
+      if (!drag) hold();
+      placed = gate.scrollLeft;
+      pull(tickAt(placed / long));
+      settle();
+    });
+    on(gate, 'scrollend', () => { if (drag?.moved && !drag.mouse && !touching) letGo(); });
+
+    // ---- What happened in it, once the stats have been counted ----
+    const byTurn = new Map(), name = e => e.actor == null ? th.names[e.team] : th.entries[e.actor].model.parts.fullName;
+    let plays = [], loaded = false;
+    function ready() {
+      if (loaded || signal.aborted) return;
+      loaded = true;
+      plays = keyPlays(replay, th.stats).reverse();
+      for (const p of plays) byTurn.set(p.e.turnIndex, [...byTurn.get(p.e.turnIndex) || [], p]);
+      void develop();
+    }
+
+    // ---- Moving through it. `focus` is the play being watched, and `reel` goes on to the next one after it. ----
+    let focus = null, inReel = false;
+    function pause() { if (!th.paused) $('replay-play').click(); }
+    function clearLoop() { th.loop = null; inReel = false; }
     function jump(tick, index = null, play = false) {
       clearLoop();
       focus = null;
@@ -50,440 +202,178 @@ const ububallViewer = (() => {
       const k = Math.max(0, Math.min(turns.length - 1, th.index + dir));
       jump(starts[k], k, !th.paused);
     }
-    function loopTurn() {
-      if (th.loop) { clearLoop(); updateReplayBar(); return; }
-      const i = th.index;
-      jump(starts[i], i, true);
-      th.loop = { first: i, last: i, start: starts[i], end: starts[i] + turns[i].ticks };
-      updateReplayBar();
-    }
-    function sequence(p) {
-      const { e } = p;
-      const { start, first } = ububallAnalysis.leadIn(replay, th.stats.trails, e);
-      const last = e.turnIndex;
-      return { start, first, last, end: Math.min(starts[last] + turns[last].ticks, e.tick + Math.round(.65 / P.DT)), play: p };
+    const frame = dir => jump(at() + dir * Math.round(1 / (60 * P.DT)));
+    function sequence({ e }) {
+      const { start, first } = leadIn(replay, th.stats.trails, e), last = e.turnIndex;
+      return { start, first, last, end: Math.min(starts[last] + turns[last].ticks, e.tick + Math.round(.65 / P.DT)) };
     }
     function watch(p, loop = false, highlights = false) {
       if (!p) return;
       const span = sequence(p);
       focus = p;
       th.paused = false;
-      reel = highlights;
+      inReel = highlights;
       th.loop = loop ? span : null;
-      if (compact.matches && !room.hidden) showRoom(false);
       seekReplay(span.start, th, span.first);
       wake();
     }
-    function again() {
-      const p = current();
-      if (p) watch(p, !!th.loop?.play);
-      else jump(starts[th.index], th.index, true);
-    }
-    function toggleSequence() {
-      const p = current() || selected;
-      if (th.loop?.play) { clearLoop(); updateReplayBar(); }
-      else if (p) watch(p, true);
-    }
-    function move(dir) {
-      const idx = focus ? plays.indexOf(focus) + dir : dir > 0
-        ? plays.findIndex(p => p.e.tick > at()) : plays.findLastIndex(p => p.e.tick < at());
-      watch(plays[idx] || plays[dir > 0 ? 0 : plays.length - 1]);
-    }
     function current() {
       if (focus) return focus;
-      const group = byTurn.get(th.index);
-      return group?.find(p => p.e.tick >= at()) || group?.at(-1);
+      const here = byTurn.get(th.index);
+      return here?.find(p => p.e.tick >= at()) || here?.at(-1);
     }
-    function choose(p, scroll = true) {
-      if (p === selected) return;
-      if (selected) rows[plays.indexOf(selected)]?.setAttribute('aria-pressed', 'false');
-      selected = p;
-      if (!p) return;
-      const row = rows[plays.indexOf(p)];
-      row.setAttribute('aria-pressed', 'true');
-      if (scroll && !room.hidden) list.scrollTop = row.offsetTop - (list.clientHeight - row.clientHeight) / 2;
+    function again() {
+      const p = current();
+      if (p) watch(p, Boolean(th.loop)); else jump(starts[th.index], th.index, true);
     }
-    function showRoom(open) {
-      room.hidden = !open;
-      body.toggleAttribute('data-film', open);
-      $('replay-moments').setAttribute('aria-expanded', String(open));
-      if (!compact.matches) { prefs.film = open; store(); }
-      if (open) {
-        if (compact.matches) pause();
-        const p = selected;
-        if (p) {
-          const row = rows[plays.indexOf(p)];
-          list.scrollTop = row.offsetTop - (list.clientHeight - row.clientHeight) / 2;
-        }
-      }
-      wake();
-    }
-    function rowFor(p, mini = false) {
-      const b = document.createElement('button'), e = p.e;
-      b.className = 'film-row';
-      b.type = 'button';
-      b.dataset.team = e.team;
-      const label = document.createElement('span'), turn = document.createElement('small'), clock = document.createElement('span');
-      const action = document.createElement('b'), actor = document.createElement('span');
-      action.textContent = title(p);
-      actor.textContent = name(e);
-      label.append(action, actor);
-      turn.textContent = 'T' + e.turn;
-      clock.textContent = replayClock(e.tick);
-      if (!mini) {
-        const score = document.createElement('b');
-        score.textContent = p.scores.join(' – ');
-        clock.prepend(score);
-      }
-      b.append(turn);
-      if (e.actor != null) b.append(ubuRender.spriteImg(th.entries[e.actor].model, 'film-face', 64));
-      else b.append(gameUi.icon('world'));
-      b.append(label, clock);
-      b.onclick = () => { hideMenu('viewer-nearby'); watch(p); };
-      return b;
-    }
-    const byTurn = new Map(), assists = new Map();
-    function ready() {
-      if (loaded || signal.aborted) return;
-      loaded = true;
-      const winner = replay.final?.winner == null ? null : replay.final.winner ^ seat;
-      plays = ububallResults.keyPlays(replay, th.stats, winner).reverse();
-      for (const e of th.stats.events) {
-        if (e.type === 'Assist') assists.set(e.tick, name(e));
-        if (e.type === 'Foul') plays.push({ e, title: 'Yellow card', scores: seat ? [...turns[e.turnIndex].scores].reverse() : turns[e.turnIndex].scores });
-      }
-      plays.sort((a, b) => a.e.tick - b.e.tick);
-      for (const p of plays) {
-        if (!byTurn.has(p.e.turnIndex)) byTurn.set(p.e.turnIndex, []);
-        byTurn.get(p.e.turnIndex).push(p);
-      }
-      rows = plays.map(p => rowFor(p));
-      list.replaceChildren(...rows);
-      room.querySelector('.film-tools').hidden = !plays.length;
-      drawMarks();
+    function loop() {
+      if (th.loop) { clearLoop(); updateReplayBar(); return; }
+      const p = current(), k = th.index;
+      if (p) { watch(p, true); return; }
+      jump(starts[k], k, true);
+      th.loop = { first: k, last: k, start: starts[k], end: starts[k] + turns[k].ticks };
       updateReplayBar();
     }
-    function drawMarks() {
-      const width = marks.clientWidth;
-      if (!width || !loaded) return;
-      const fragment = document.createDocumentFragment(), groups = [];
-      let last = 0;
-      for (const tick of starts) {
-        const x = tick * width / total;
-        if (x - last < 6 || x > width - 5) continue;
-        const line = document.createElement('span');
-        line.style.left = x + 'px';
-        fragment.append(line);
-        last = x;
-      }
-      const space = matchMedia('(pointer:coarse)').matches ? 44 : 26;
-      for (const p of plays) {
-        const x = Math.max(space / 2, Math.min(width - space / 2, p.e.tick / total * width));
-        if (groups.length && x - groups.at(-1).x < space) groups.at(-1).items.push(p);
-        else groups.push({ x, items: [p] });
-      }
-      for (const { x, items } of groups) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'viewer-mark';
-        b.style.left = x + 'px';
-        b.style.width = space + 'px';
-        const desc = items.map(p => 'T' + p.e.turn + ' · ' + title(p) + ' · ' + name(p)).join(', ');
-        b.title = desc;
-        b.setAttribute('aria-label', desc);
-        for (const { e } of items.slice(0, 3)) {
-          const dot = document.createElement('i');
-          dot.dataset.type = e.type;
-          dot.dataset.team = e.team;
-          b.append(dot);
-        }
-        b.onclick = () => {
-          if (items.length === 1) return watch(items[0]);
-          pause();
-          nearby.replaceChildren(...items.map(p => rowFor(p, true)));
-          nearby.showPopover();
-          gameUi.place(nearby, b, x > width / 2 ? 'end' : 'start');
-        };
-        fragment.append(b);
-      }
-      marks.replaceChildren(fragment);
+    function move(dir) {
+      const next = focus ? plays.indexOf(focus) + dir : dir > 0 ? plays.findIndex(p => p.e.tick > at()) : plays.findLastIndex(p => p.e.tick < at());
+      watch(plays[next] || plays.at(dir > 0 ? 0 : -1));
     }
-    const resize = new ResizeObserver(drawMarks);
-    resize.observe(marks);
-    function failed() {
-      list.textContent = 'Moments unavailable. Open Stats to retry.';
+
+    // ---- Keeping a play ----
+    let toast = 0;
+    function note(text) {
+      clearTimeout(toast);
+      $('viewer-note').textContent = text;
+      $('viewer-note').hidden = false;
+      toast = setTimeout(() => { $('viewer-note').hidden = true; }, 2000);
     }
-    function clip(p) {
-      const i = p?.e.turnIndex ?? th.index;
-      // A .ububall clip contains complete turns, even when playback starts partway through one.
-      return ububallReplay.clip(replay, p ? sequence(p).first : i, i, (p ? title(p) + ' · ' : '') + 'Turn ' + turns[i].turn);
+    function clip() {
+      const p = current();
+      return p ? clipOf(replay, th.stats, { ...p, title: playName(p) }) : ububallReplay.clip(replay, th.index, th.index, 'Turn ' + turns[th.index].turn);
     }
-    async function save(p) {
-      hideMenu('replay-export-menu');
+    async function save() {
       try {
-        await statsController.saveClip(clip(p));
+        await replays.save(clip());
         if (!signal.aborted) note('Clip saved to Replays');
       } catch (error) { if (!signal.aborted) note(error.message); }
     }
-    function exportClip(p) {
-      hideMenu('replay-export-menu');
-      pause();
-      theater.openExport($('replay-export-video').hidden ? 'replay' : 'video', clip(p));
-    }
-    function gameLog(p) {
-      pause();
-      statsController.openMatchStats('replay', 'log', null, null, p?.e.type ? p.e : null);
-    }
 
-    // The preview reads the worker's 30 Hz samples. Only releasing a drag seeks the simulation.
-    function previewAt(tick) {
-      const { trails, simLayout, rink } = th.stats || {};
-      const k = Math.max(0, starts.findLastIndex(s => s <= tick));
-      preview.hidden = false;
-      preview.style.setProperty('--position', (100 * tick / total) + '%');
-      preview.lastElementChild.textContent = 'Turn ' + turns[k].turn + '  ·  ' + replayClock(tick);
-      const canvas = preview.firstElementChild, trail = trails?.[k];
-      canvas.hidden = !trail;
-      if (!trail) return;
-      const ctx = canvas.getContext('2d'), { samples, startTick } = trail;
-      const stride = simLayout.total * 2;
-      const offset = Math.min(samples.length - stride, Math.round((tick - startTick) / 8) * stride);
-      const w = rink.right - rink.left, h = rink.bottom - rink.top;
-      const scale = Math.min(328 / w, 196 / h);
-      ctx.resetTransform();
-      ctx.clearRect(0, 0, 360, 216);
-      ctx.translate(180, 108);
-      ctx.scale(seat ? -scale : scale, seat ? -scale : scale);
-      ctx.translate(-rink.cx, -rink.cy);
-      ctx.fillStyle = '#2b303a'; ctx.strokeStyle = '#505868'; ctx.lineWidth = 4 / scale;
-      ctx.beginPath(); ctx.roundRect(rink.left, rink.top, w, h, rink.corner); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(rink.cx, rink.cy, h / 7, 0, Math.PI * 2); ctx.stroke();
-      for (let i = 0; i < simLayout.total; i++) {
-        ctx.fillStyle = i === simLayout.ball ? '#fff' : i >= simLayout.skaters ? '#999' :
-          (Number(i >= simLayout.counts[0]) ^ seat) ? '#c678ea' : '#f2d353';
-        ctx.beginPath();
-        ctx.arc(samples[offset + 2 * i], samples[offset + 2 * i + 1], (i === simLayout.ball ? 6 : 10) / scale, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-    }
-    function scrub(e) {
-      const r = range.getBoundingClientRect();
-      previewAt(drag ? +range.value : Math.round(total * Math.max(0, Math.min(1, (e.clientX - r.left - 9) / (r.width - 18)))));
-    }
-    on(range, 'pointerdown', e => {
-      drag = { paused: th.paused };
-      pause();
-      range.setPointerCapture(e.pointerId);
-      scrub(e);
-    });
-    on(range, 'pointermove', scrub);
-    on(range, 'pointerleave', () => { if (!drag) preview.hidden = true; });
-    on(range, 'input', () => {
-      if (!drag) return jump(+range.value, null, !th.paused);
-      previewAt(+range.value);
-      progress(+range.value);
-    });
-    on(range, 'lostpointercapture', () => {
-      if (!drag) return;
-      const { paused } = drag;
-      drag = null;
-      preview.hidden = true;
-      jump(+range.value, null, !paused);
-    });
+    // ---- Cinema: the controls leave the rink alone until the pointer moves. A sideways phone is always like that. ----
+    let cinema = false, idle = 0;
     function wake() {
       clearTimeout(idle);
       body.removeAttribute('data-viewer-idle');
-      if ((!cinema && !low.matches) || th.paused || !room.hidden) return;
+      if ((!cinema && !low.matches) || th.paused || drag) return;
       idle = setTimeout(() => {
-        if (!th.paused && room.hidden && !document.querySelector('dialog[open], :popover-open') &&
-          !document.querySelector('.replay-bar :focus-visible')) body.setAttribute('data-viewer-idle', '');
-        else if (!th.paused) wake();
+        if (th.paused) return;
+        if (document.querySelector('dialog[open], :popover-open, #replay-bar :focus-visible')) wake();
+        else body.setAttribute('data-viewer-idle', '');
       }, 2600);
     }
     function setCinema(value) {
       cinema = value;
-      if (cinema && !room.hidden) {
-        room.hidden = true;
-        body.removeAttribute('data-film');
-        $('replay-moments').setAttribute('aria-expanded', 'false');
-      }
-      body.toggleAttribute('data-cinema', value);
-      body.toggleAttribute('data-clean-score', value && !!prefs.clean);
-      pressed('viewer-cinema', value);
-      $('option-cinema').textContent = value ? 'Leave cinema' : 'Cinema';
+      body.toggleAttribute('data-cinema', cinema);
+      body.toggleAttribute('data-clean-score', cinema && prefs.clean);
+      pressed('option-cinema', cinema);
       wake();
     }
-    function layout() {
-      showRoom(!compact.matches && !cinema && !!prefs.film);
-      drawMarks();
+    function leaveCinema() {
+      if (!cinema) return false;
+      setCinema(false);
+      return true;
     }
+
+    // ---- The keys ----
     on(low, 'change', wake);
-    on(compact, 'change', layout);
     on(document, 'pointermove', wake);
     on(document, 'pointerdown', wake);
-    on(document, 'keydown', e => {
+    on(document, 'keydown', event => {
       wake();
-      if (document.querySelector('dialog[open], :popover-open')) return;
-      if (e.key === 'Escape' && (cinema || !room.hidden)) {
-        e.preventDefault();
-        if (cinema) setCinema(false);
-        else showRoom(false);
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
-      if (e.key === ',' || e.key === '.') frame(e.key === ',' ? -1 : 1);
-      if (e.key === '[' || e.key === ']') move(e.key === '[' ? -1 : 1);
+      const { key, target } = event;
+      if (document.querySelector('dialog[open], :popover-open') || event.ctrlKey || event.metaKey || event.altKey || target.closest('input, select, textarea')) return;
+      const act = {
+        ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => jump(0, 0, !th.paused), End: () => jump(total),
+        ',': () => frame(-1), '.': () => frame(1), '[': () => move(-1), ']': () => move(1), ' ': target.closest('button') ? null : () => $('replay-play').click()
+      }[key];
+      if (act) { event.preventDefault(); act(); }
     });
-    on(stage, 'pointerup', e => {
-      if (e.pointerType !== 'touch' || !e.isPrimary || e.target.closest('button')) return;
-      const now = performance.now(), r = stage.getBoundingClientRect();
-      const dir = e.clientX < r.left + r.width / 2 ? -1 : 1;
-      if (lastTap && now - lastTap.time < 320 && lastTap.dir === dir && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 52) {
-        step(dir);
-        lastTap = null;
-      } else lastTap = { time: now, dir, x: e.clientX, y: e.clientY };
+    // Two quick taps on one side of the rink go back or on a turn.
+    let tapped = null;
+    on(stage, 'pointerup', event => {
+      if (event.pointerType !== 'touch' || !event.isPrimary || event.target.closest('button')) return;
+      const now = performance.now(), { left, width } = stage.getBoundingClientRect(), dir = event.clientX < left + width / 2 ? -1 : 1;
+      if (tapped?.dir === dir && now - tapped.now < 320 && Math.hypot(event.clientX - tapped.x, event.clientY - tapped.y) < 52) { step(dir); tapped = null; }
+      else tapped = { now, dir, x: event.clientX, y: event.clientY };
     });
-    const frame = dir => jump(at() + dir * Math.round(1 / (60 * P.DT)));
-    function openTools(id, anchor) {
-      pause();
-      const menu = $(id);
-      menu.showPopover();
-      gameUi.place(menu, anchor, 'end');
-    }
-    function labelTake() { $('take-turn').textContent = 'Start of turn ' + turns[th.index].turn; }
-    click('film-take', () => {
-      if (!selected) return;
-      const k = selected.e.turnIndex;
-      jump(starts[k], k);
-      labelTake();
-      openTools('replay-take-over-menu', $('film-take'));
+    const hideMenu = id => { if ($(id).matches(':popover-open')) $(id).hidePopover(); };
+    for (const id of ['replay-more', 'replay-export-open']) click(id, pause);
+    click('replay-more', () => { $('option-share').hidden = $('replay-export-open').checkVisibility(); });
+    on($('replay-options'), 'click', event => {
+      const button = event.target.closest('button');
+      if (button && !button.matches('[id^="frame-"], [id^="moment-"], [aria-pressed]:not(#option-loop, #option-cinema)')) hideMenu('replay-options');
     });
-    click('replay-take-over', () => {
-      hideMenu('replay-options');
-      labelTake();
-      openTools('replay-take-over-menu', $('replay-more'));
-    });
-    click('viewer-back', () => $('replay-exit').click());
-    click('replay-moments', () => { setCinema(false); showRoom(room.hidden); });
-    click('film-close', () => showRoom(false));
-    click('film-save', () => save(selected));
-    click('film-export', () => exportClip(selected));
-    click('film-log', () => {
-      if (compact.matches) showRoom(false);
-      gameLog(selected);
-    });
-    click('viewer-log', () => gameLog());
-    click('viewer-save', () => save(current()));
-    click('viewer-export', () => exportClip(current()));
-    click('replay-more', pause);
-    click('replay-export-open', pause);
-    click('option-share', () => {
-      hideMenu('replay-options');
-      openTools('replay-export-menu', $('replay-more'));
-    });
-    click('viewer-cinema', () => setCinema(!cinema));
-    click('option-cinema', () => setCinema(!cinema));
-    click('viewer-clean', () => {
-      prefs.clean = !prefs.clean;
-      store(); pressed('viewer-clean', prefs.clean);
-      setCinema(cinema);
-    });
-    click('replay-ball', () => {
-      prefs.ball = !prefs.ball;
-      pressed('replay-ball', prefs.ball);
-      th.guide.ballTrail = prefs.ball;
-      store(); draw();
-    });
-    click('viewer-loop', loopTurn);
-    click('option-turn', loopTurn);
-    for (const id of ['viewer-earlier', 'moment-prev']) click(id, () => move(-1));
-    for (const id of ['viewer-later', 'moment-next']) click(id, () => move(1));
-    for (const id of ['viewer-again', 'option-again']) click(id, again);
-    for (const id of ['film-loop', 'option-loop']) click(id, toggleSequence);
+    on($('replay-export-menu'), 'click', event => { if (event.target.closest('button')) hideMenu('replay-export-menu'); });
+    click('moment-prev', () => move(-1));
+    click('moment-next', () => move(1));
     click('frame-prev', () => frame(-1));
     click('frame-next', () => frame(1));
-    on($('replay-options'), 'click', e => {
-      const b = e.target.closest('button');
-      if (b && !b.matches('.replay-toggle, #viewer-clean, #replay-take-over, #frame-prev, #frame-next')) hideMenu('replay-options');
-    });
+    click('option-again', again);
+    click('option-loop', loop);
+    click('option-cinema', () => setCinema(!cinema));
+    click('option-settings', openSettings);
+    click('option-share', () => { $('replay-export-menu').showPopover(); gameUi.place($('replay-export-menu'), $('replay-more'), 'end'); });
+    click('replay-take-over', () => theater.askTakeOver({}));
+    click('viewer-clean', () => { prefs.clean = !prefs.clean; store(); pressed('viewer-clean', prefs.clean); setCinema(cinema); });
+    click('replay-ball', () => { prefs.ball = !prefs.ball; store(); pressed('replay-ball', prefs.ball); th.guide.ballTrail = prefs.ball; draw(); });
+    click('viewer-export', () => { pause(); theater.openExport($('replay-export-video').hidden ? 'replay' : 'video', clip()); });
+    click('viewer-save', save);
     on($('replay-speed'), 'change', () => { prefs.speed = th.speed; store(); });
-    click('finish-again', () => jump(0, 0, true));
     click('finish-moments', () => watch(plays[0], false, true));
-    click('finish-stats', () => $('replay-stats').click());
+    click('finish-stats', () => $('match-stats').click());
     click('finish-back', () => $('replay-exit').click());
-    function progress(value) {
-      range.parentElement.style.setProperty('--played', 100 * value / total + '%');
-    }
-    let wasPaused, lastIndex = -1, lastLoop, lastTick = -1;
+
+    // Every frame the recording shows.
+    const play = $('replay-play');
+    let shown = '', looped = false;
     function update(tick) {
       if (signal.aborted) return;
       th.guide.ballTrail = prefs.ball;
-      if (th.paused !== wasPaused) { wasPaused = th.paused; wake(); }
-      if (lastLoop !== th.loop || lastTick < 0) {
-        lastLoop = th.loop;
-        pressed('viewer-loop', !!th.loop);
-        pressed('option-turn', !!th.loop);
-        pressed('film-loop', !!th.loop?.play);
-        pressed('option-loop', !!th.loop?.play);
-        $('viewer-loop').querySelector('span').textContent = th.loop?.play ? 'Loop sequence' : 'Loop turn';
-      }
-      if (lastTick !== tick) {
-        lastTick = tick;
-        if (!drag) progress(tick);
-        range.setAttribute('aria-valuetext', replayClock(tick) + ', turn ' + turns[th.index].turn);
-      }
-      const moved = lastIndex !== th.index;
-      if (moved) {
-        lastIndex = th.index;
-        $('viewer-turn').textContent = 'Turn ' + turns[th.index].turn + ' / ' + turns.at(-1).turn;
-      }
       if (focus && !th.loop && (th.index > focus.e.turnIndex || tick > focus.e.tick + 1 / P.DT)) {
-        if (reel && focus !== plays.at(-1)) {
-          const next = plays[plays.indexOf(focus) + 1];
-          // Let the current simulation frame finish before seeking to the next highlight.
-          reel = false;
-          queueMicrotask(() => { if (!signal.aborted) watch(next, false, true); });
-          return;
-        }
+        const next = inReel && plays[plays.indexOf(focus) + 1];
         focus = null;
+        // The frame in progress ends before the next highlight begins.
+        if (next) { inReel = false; queueMicrotask(() => { if (!signal.aborted) watch(next, false, true); }); return; }
       }
-      const p = current();
-      const changed = p !== caption;
-      if (changed) {
-        caption = p;
-        const label = $('viewer-event');
-        label.dataset.team = p?.e.team;
-        const assist = p?.e.type === 'Goal' && assists.get(p.e.tick);
-        label.textContent = p ? title(p) + ' · ' + name(p.e) : '';
-        if (assist) {
-          const text = document.createElement('span');
-          text.textContent = ' · Assist by ' + assist;
-          label.append(text);
-        }
-      }
-      if (p || !selected || changed || moved) {
-        choose(p || plays.find(item => item.e.tick >= tick) || plays.at(-1));
-      }
-      const end = tick === total && th.paused && !th.loop;
-      if (finished !== end) {
-        finished = end;
-        if (end) {
-          $('viewer-note').hidden = true;
-          $('finish-title').textContent = (replay.final ? 'Final' : 'End of replay') + '  ·  ' + th.scores.join(' – ');
-          $('finish-back').textContent = $('replay-exit').textContent;
-        }
-        $('viewer-finish').hidden = !end;
-      }
+      if (!drag) place(tick);
+      if (Boolean(th.loop) !== looped) { looped = Boolean(th.loop); pressed('option-loop', looped); }
+      const ended = tick === total && th.paused && !th.loop && !drag, now = ended ? 'Again' : th.paused && !drag ? 'Play' : 'Pause';
+      const turn = turnOf(tick);
+      if (now === shown && (!th.paused || head.ariaValueNow === String(tick)) && head.dataset.turn === String(turn)) return;
+      head.dataset.turn = turn;
+      head.ariaValueNow = tick;
+      head.ariaValueText = `Turn ${turns[turn].turn}, ${replayClock(tick)} of ${replayClock(total)}`;
+      if (now === shown) return;
+      shown = now;
+      play.dataset.does = now.toLowerCase();
+      play.lastElementChild.textContent = now;
+      $('viewer-finish').hidden = !ended || plays.length < 2;
+      dress();
+      wake();
     }
+
+    const sized = new ResizeObserver(lay);
+    sized.observe(gate);
+    on(finger, 'change', lay);
     function dispose() {
       lifetime.abort();
-      resize.disconnect();
+      sized.disconnect();
       clearTimeout(idle);
       clearTimeout(toast);
-      for (const attr of ['data-film', 'data-viewer-idle', 'data-cinema', 'data-clean-score']) body.removeAttribute(attr);
-      for (const el of [room, preview, $('viewer-note'), $('viewer-finish')]) el.hidden = true;
-      for (const id of ['viewer-nearby', 'replay-options', 'replay-export-menu', 'replay-take-over-menu']) hideMenu(id);
-      for (const el of [nearby, marks, list, $('viewer-event')]) el.replaceChildren();
-      range.parentElement.style.removeProperty('--played');
+      clearTimeout(settled);
+      for (const attr of ['data-viewer-idle', 'data-cinema', 'data-clean-score']) body.removeAttribute(attr);
+      for (const el of [peek, $('viewer-note'), $('viewer-finish')]) el.hidden = true;
+      for (const id of ['replay-options', 'replay-export-menu']) hideMenu(id);
+      reel.replaceChildren();
     }
     if ([.25, .5, 1, 2, 4].includes(prefs.speed)) {
       $('replay-speed').value = prefs.speed;
@@ -491,13 +381,13 @@ const ububallViewer = (() => {
     }
     pressed('viewer-clean', prefs.clean);
     pressed('replay-ball', prefs.ball);
-    list.textContent = 'Reading plays…';
-    room.querySelector('.film-tools').hidden = true;
+    head.ariaValueMax = total;
+    $('finish-back').firstElementChild.textContent = th.back.name;
     setCinema(false);
-    layout();
-    // The archive hands us its precomputed stats before the next paint.
+    lay();
+    // A recording from the wall has its stats counted already.
     requestAnimationFrame(() => { if (!signal.aborted) statsController.prepareViewer(th); });
-    return { ready, failed, dispose, update, jump, step, get scrubbing() { return !!drag; } };
+    return { ready, dispose, update, jump, leaveCinema };
   }
   return { open };
 })();

@@ -196,7 +196,7 @@
     chapters: [
       {
         id: 'basics', title: 'The basics', blurb: 'Aim, launch, guard.',
-        doneTitle: 'Basics done', doneText: 'You know enough to play. The next chapters are where the tricks are.',
+        doneText: 'You know enough to play. The next chapters are where the tricks are.',
         steps: [
           {
             id: 'basics-turn', kind: 'card', title: 'How a turn works',
@@ -288,7 +288,7 @@
       // Planned chapters (see personal/tour/README.md and docs/tutorial.md). They show as "Soon" until they have steps.
       {
         id: 'spin', title: 'Spin', blurb: 'Curve shots, banks and post English.',
-        doneTitle: 'Spin done', doneText: 'Curves, banks and the odd post. Next up: hitting the ball harder.',
+        doneText: 'Curves, banks and the odd post. Next up: hitting the ball harder.',
         steps: [
           {
             id: 'spin-curve', kind: 'card', title: 'Spin bends your ubu',
@@ -365,7 +365,7 @@
       },
       {
         id: 'strikes', title: 'Strikes', blurb: 'Point-blank strikes, Spin strikes and rim-arounds.',
-        doneTitle: 'Strikes done', doneText: 'Get close, add spin, ride the corners. Next: keeping the ball on your stick.',
+        doneText: 'Get close, add spin, ride the corners. Next: keeping the ball on your stick.',
         steps: [
           {
             id: 'strike-point-blank', kind: 'card', title: 'Point-blank strike',
@@ -432,7 +432,7 @@
       },
       {
         id: 'control', title: 'Ball control', blurb: 'Soft touch, pocket turns, Wrist Snap, Cradle Cut.',
-        doneTitle: 'Ball control done', doneText: 'Soft to keep it, hard to snap it. Next: passing.',
+        doneText: 'Soft to keep it, hard to snap it. Next: passing.',
         steps: [
           {
             id: 'control-soft', kind: 'drill', title: 'Soft touch',
@@ -523,7 +523,7 @@
       },
       {
         id: 'passing', title: 'Passing', blurb: 'One-timers, drop passes and the wall give-and-go.',
-        doneTitle: 'Passing done', doneText: 'Meet it moving, get out of the way, use the boards. Next: fire.',
+        doneText: 'Meet it moving, get out of the way, use the boards. Next: fire.',
         steps: [
           {
             id: 'pass-one-timer', kind: 'drill', title: 'One-timer',
@@ -594,7 +594,7 @@
       },
       {
         id: 'fire', title: 'Fire', blurb: 'Lighting the ball, Meteor Banks and fireball spin.',
-        doneTitle: 'Fire done', doneText: 'Hit it square to light it, bank it to keep it fast, brush it to bend it. Next: defense.',
+        doneText: 'Hit it square to light it, bank it to keep it fast, brush it to bend it. Next: defense.',
         steps: [
           {
             id: 'fire-light', kind: 'drill', title: 'Light it up',
@@ -665,7 +665,7 @@
       },
       {
         id: 'defense', title: 'Defense', blurb: 'Iron Saves, traps, checks and drafting.',
-        doneTitle: 'Defense done', doneText: 'Square up and guard, trap the hard ones, hit them before they shoot. Next: supers.',
+        doneText: 'Square up and guard, trap the hard ones, hit them before they shoot. Next: supers.',
         steps: [
           {
             id: 'def-iron', kind: 'drill', title: 'Iron Save',
@@ -752,7 +752,7 @@
       },
       {
         id: 'supers', title: 'Supers', blurb: 'The meter, arming, and all eight supers.',
-        doneTitle: 'Supers done', doneText: 'Fill the meter, arm at the right moment, and know what everyone else’s does. Next: fouls.',
+        doneText: 'Fill the meter, arm at the right moment, and know what everyone else’s does. Next: fouls.',
         steps: [
           {
             id: 'sup-arm', kind: 'drill', title: 'Arm your super',
@@ -862,7 +862,7 @@
       },
       {
         id: 'fouls', title: 'Fouls', blurb: 'Goal camping and corner stalling.',
-        doneTitle: 'Fouls done', doneText: 'Don’t park in your crease, and don’t sit on the ball in a corner. Next: the rest of ububall.',
+        doneText: 'Don’t park in your crease, and don’t sit on the ball in a corner. Next: the rest of ububall.',
         steps: [
           {
             id: 'fouls-camp', kind: 'drill', title: 'Goal camping',
@@ -901,7 +901,7 @@
         ]
       },
       {
-        id: 'modes', title: 'The rest of ububall', blurb: 'Pulse, Blitz, Classic, big rinks, friends, replays and the Mint.',
+        id: 'modes', title: 'The rest of ububall', short: 'The rest', blurb: 'Pulse, Blitz, Classic, big rinks, friends, replays and the Mint.',
         doneTitle: 'Tour done', doneText: 'That’s ububall. Go play.',
         steps: [
           {
@@ -973,23 +973,23 @@
           // Tour stops: the card on a real screen, with rings around what it's about (`spots`, CSS selectors).
           {
             id: 'modes-board', kind: 'stop', title: 'New match',
-            text: 'New match sets up a game against the CPU. Pick Standard or [[pulse]], then turn [[classic]] and [[blitz]] on to mix them in, or leave them off. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. Use [[fewer]] and [[add]] to resize both teams, or tap the match size to set them separately. Tap the CPU difficulty to change its Brain and Brawn.',
-            stop: { screen: 'play', board: true, spots: ['#board-size', '#play-style', '.mode-options', '#rules-setup'] }
+            text: 'New match sets up a game against the CPU. Turn on [[pulse]], [[blitz]] and [[classic]] to mix them in, or leave them all off for Standard. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. Use [[fewer]] and [[add]] to resize both teams, or tap the match size to set them separately. Tap the CPU difficulty to change its Brain and Brawn.',
+            stop: { screen: 'play', board: true, spots: ['#board-size', '#goal-pick', '#rink-pick', '.mode-step [data-rule]'] }
           },
           {
             id: 'modes-custom', kind: 'stop', title: 'Custom rules',
             text: '[[custom]] opens the rules editor, where you can change almost anything: the rink, the goals, the physics, the fouls, stats and supers. The Supers lessons ran on custom rules: equal stats, with supers on.',
-            stop: { screen: 'play', board: true, open: 'custom', spots: ['#custom-open'], shownSpots: ['#custom-rules'] }
+            stop: { screen: 'play', board: true, open: 'custom', spots: ['#custom-open'], shownSpots: ['#blueprint .bp-panel'] }
           },
           {
             id: 'modes-friends', kind: 'stop', title: 'Play a friend',
-            text: 'Open a side’s controls and choose [[friend]] to play someone on this device. You each plan in secret, one after the other. Lay the device flat between you and turn on Tabletop with [[tabletop]] (above the rink, in a friend match): the controls turn to face whoever is planning, so nobody has to pass it around.',
-            stop: { screen: 'play', board: true, spots: ['.board-controller'] }
+            text: 'Open a side’s controls and choose [[friend]] to play someone on this device. You each plan in secret, one after the other. Lay the device flat between you and turn on Tabletop (in Settings, during a friend match): the controls turn to face whoever is planning, so nobody has to pass it around.',
+            stop: { screen: 'play', board: true, spots: ['.wing-who'] }
           },
           {
             id: 'modes-online', kind: 'stop', title: 'Play online',
-            text: '[[play-online]] invites a friend with a link, or finds you a match against someone new. Close it ([[close]]) to carry on.',
-            stop: { screen: 'play', open: 'online', spots: ['#online-open'] }
+            text: '[[play-online]] invites a friend with a link, or finds you a match against someone new.',
+            stop: { screen: 'play', open: 'online', spots: ['#online-open'], shownSpots: ['#online-private', '#online-public'] }
           },
           {
             id: 'modes-replays', kind: 'stop', title: 'Replays',

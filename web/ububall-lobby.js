@@ -11,7 +11,7 @@ function portrait(view, i) {
 }
 function player(view, i, count) {
   const card = tag('div', '', 'seat-card'), host = i === view.hostSeat, own = i === view.seat;
-  const title = tag('strong', label(view, i) + (own ? ' · You' : ''));
+  const title = tag('strong', own ? 'You' : label(view, i));
   if (host) {
     const crown = tag('span', '♛ ', 'host-crown');
     crown.ariaLabel = 'Host'; crown.title = 'Host';
@@ -20,7 +20,10 @@ function player(view, i, count) {
   const ready = view.ready[i] && view.connected[i];
   const status = !view.connected[i] ? 'Offline' : view.reviewing?.[i] ? 'Results' : host ? 'Hosting' : ready ? 'Ready' : 'Choosing';
   card.dataset.state = status;
-  card.append(portrait(view, i), title, tag('small', status + (count ? ' · ' + count + (count === 1 ? ' ubu' : ' ubus') : '')));
+  const state = tag('small', '');
+  state.append(tag('span', status));
+  if (count) state.append(tag('span', ' · ' + count + (count === 1 ? ' ubu' : ' ubus')));
+  card.append(portrait(view, i), title, state);
   return card;
 }
 let newsTimer;
@@ -32,9 +35,7 @@ function notice(text) {
 }
 function updateRoom(prev, view) {
   const ready = $('room-ready'), host = view.hostSeat === view.seat;
-  ready.hidden = host;
   ready.disabled = !view.connected[view.seat] || !view.counts[view.seat];
-  ready.textContent = view.ready[view.seat] ? 'Undo ready' : 'Ready';
   ready.setAttribute('aria-pressed', String(view.ready[view.seat]));
   $('roster-dialog').toggleAttribute('data-host', host);
   if (!prev) return;
@@ -56,24 +57,11 @@ function updateRoom(prev, view) {
   if (messages.length) notice(messages.join(' · '));
   if (cue) ububallArcade.cue(cue);
 }
-function duel(view, draft) {
-  const v = view.state, players = $('lobby-players'), wait = $('duel-wait');
-  players.hidden = false;
-  players.replaceChildren(...[0, 1].map(i => v.occupied[i] ? player(v, i) : tag('span', 'Waiting for player')));
-  players.firstChild.after(tag('b', 'VS'));
-  wait.hidden = !view.ready;
-  if (!view.ready) return;
-  const own = tag('div', ''), other = tag('div', '');
-  for (const entry of draft) {
-    if (entry?.model) own.append(ubuRender.spriteImg(entry.model, 'ball-thumb', 128));
-    other.append(tag('span', '?'));
-  }
-  const opponent = 1 - v.seat;
-  const message = v.ready[opponent] && v.connected[opponent] ? 'Taking the ice…' :
-    'Waiting for ' + (v.occupied[opponent] ? label(v, opponent) : 'an opponent');
-  const rink = tag('div', '', 'duel-ice');
-  rink.append(...(v.seat ? [other, own] : [own, other]));
-  wait.replaceChildren(tag('strong', message), rink, tag('small', 'Opponent lineup revealed at kickoff'));
+function duel(view) {
+  const v = view.state, other = 1 - v.seat, here = v.occupied[other];
+  $('lobby-players').replaceChildren(tag('b', 'VS', 'block'), here ? player(v, other) : tag('strong', 'Waiting for player'));
+  $('duel-wait').replaceChildren(tag('strong', v.ready[other] && v.connected[other] ? 'Taking the ice…' : 'Waiting for ' + (here ? label(v, other) : 'an opponent'), 'block'),
+    tag('p', 'Their lineup is revealed at kickoff.'));
 }
 function invite(url) {
   const dialog = $('invite-sheet'), link = $('invite-url'), feedback = $('invite-feedback');

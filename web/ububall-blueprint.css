@@ -1,0 +1,110 @@
+/* Custom rules (docs/rink-stage.md, decision 26): a blueprint. Squared paper under the header with the real rink on it,
+   measured, and beside it a tab for each part of the game with a row for each setting. ububall-blueprint.js places the rink
+   and draws the paper and measurements, and ububall-rules-editor.js makes the tabs and rows. */
+#blueprint {
+  --u: min(100vw / 1910, 100dvh / 991); --type: max(1rem, 28 * var(--u)); --row: max(2.75rem, 66 * var(--u)); --edge: max(.75rem, 43 * var(--u)); --key: #175246; --line: #7fe6cb; --quiet: #9fd2c5;
+  position: absolute; left: 0; top: var(--bp-top, 0); box-sizing: border-box; display: none; width: 100%; height: calc(100dvh - var(--bp-top, 0px) - var(--bp-foot, 0px)); padding: calc(26 * var(--u)) var(--edge) calc(28 * var(--u));
+  grid: "title tabs tabs" auto "area area panel" minmax(0, 1fr) / auto minmax(0, 1fr) calc(452 * var(--u)); gap: calc(12 * var(--u)) calc(30 * var(--u));
+  color: #fff; font-family: var(--font-display); transition: display .3s allow-discrete;
+  body[data-board="blueprint"] & { display: grid; }
+}
+/* The paper unrolls from under the header, and what is on it comes after. */
+.bp-paper { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; clip-path: inset(0 0 100% 0); transition: clip-path .28s ease-in; body[data-board="blueprint"] & { clip-path: inset(0); transition: clip-path .46s cubic-bezier(.3, .8, .2, 1); @starting-style { clip-path: inset(0 0 100% 0); } } }
+#blueprint > :not(.bp-paper) { z-index: 3; opacity: 0; transition: opacity .12s; body[data-board="blueprint"] & { opacity: 1; transition: opacity .2s .3s; @starting-style { opacity: 0; } } }
+#blueprint > .bp-panel { translate: calc(100% + var(--edge)) 0; transition: translate .22s ease-in, opacity .12s .1s; body[data-board="blueprint"] & { translate: 0; transition: translate .42s .1s cubic-bezier(.2, .9, .3, 1), opacity .1s .1s; @starting-style { translate: calc(100% + var(--edge)) 0; } } }
+
+#blueprint-title { grid-area: title; --most: calc(370 * var(--u)); position: relative; align-self: center; margin: 0 calc(10 * var(--u)) 0 calc(6 * var(--u)); font-size: calc(100 * var(--u) * var(--fit, 1)); --lean: -3deg; }
+.bp-area { grid-area: area; position: relative; min-width: 0; min-height: 0; margin-left: calc(-1 * var(--edge)); }
+.bp-marks { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-touch-callout: none; &.is-dragging { cursor: grabbing; } }
+/* Why an edit stopped where it did, or what was saved. */
+#rules-note { grid-area: area; place-self: end center; position: relative; box-sizing: border-box; width: max-content; max-width: 90%; margin: 0; padding: .4375rem .875rem; border-radius: .625rem; background: #071d18f2; font: 700 max(.875rem, 24 * var(--u))/1.3 var(--font-display); text-align: center; text-wrap: balance; pointer-events: none; &:empty { display: none; } }
+
+:is(#b.b, #blueprint) .cut-key {
+  --piece: var(--key); color: #d3f7ee; font: 800 max(.9375rem, 27 * var(--u))/1 var(--font-display); white-space: nowrap;
+  &[aria-pressed="true"], &[aria-selected="true"] { --piece: #fff8ea; color: #101112; }
+  &:disabled { opacity: 1; color: #6ba395; --piece: #123f36; }
+  &.board-close { position: fixed; --piece: var(--key); }
+  & > .fit { font-size: calc(1em * var(--fit, 1)); }
+}
+:is(#b.b, #rules-tabs) > .cut-key { flex: none; height: max(2.5rem, 62 * var(--u)); padding-inline: max(.75rem, 20 * var(--u)); font-size: max(.9375rem, 29 * var(--u)); }
+#rules-tabs {
+  grid-area: tabs; position: relative; align-self: center; display: flex; gap: calc(10 * var(--u)); min-width: 0; margin-right: calc(74 * var(--u)); padding-bottom: .125rem; overflow: auto hidden; scrollbar-width: none; overscroll-behavior: contain;
+  &::-webkit-scrollbar { display: none; }
+}
+.rule-count { margin-left: .4em; color: #5fd6b8; font: 800 .8em/1 var(--font-display); &:empty { display: none; } [aria-selected="true"] & { color: #a34a12; } }
+
+.bp-panel { grid-area: panel; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: calc(16 * var(--u)); }
+/* Its scrollbar runs in the margin, so the rows line up with the keys under them. */
+#rules-list { --bar: .5rem; flex: 1 1 auto; min-height: 0; margin: 0 calc(-14 * var(--u) - var(--bar)) 0 calc(-14 * var(--u)); padding: calc(6 * var(--u)) 0 1.25rem; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; outline: none; mask-image: linear-gradient(#000 calc(100% - 1.25rem), #0000); @media (pointer: coarse) { --bar: 0px; scrollbar-width: none; &::-webkit-scrollbar { display: none; } } }
+.bp-keys { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: calc(12 * var(--u)); & > .cut-key { height: max(2.5rem, 60 * var(--u)); padding-inline: .5rem; & > .fit { --most: calc(192 * var(--u)); } } }
+:is(#b.b, #blueprint) #rules-done { --piece: #ff9954; --key-wall: max(.375rem, 13 * var(--u)); --key-round: calc(15 * var(--u)); --key-impact: medium; flex: none; width: 100%; height: max(3.25rem, 116 * var(--u)); & > .block { font-size: max(1.75rem, 78 * var(--u)); } }
+
+/* ---- Rows: a name, its control, and what it was once it differs. ---- */
+.rule {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: .75rem; min-height: var(--row); box-sizing: border-box; padding: .1875rem calc(14 * var(--u)); border-radius: calc(12 * var(--u)); transition: background .15s;
+  &[hidden] { display: none; }
+  &[data-hot], &:has(:focus-visible) { background: #2fbf9b40; }
+  &.wide { grid-template-columns: minmax(0, 1fr); row-gap: .375rem; padding-block: .5rem; }
+  &.wide:has(> .rule-set) { grid-template-columns: minmax(0, 1fr) auto; & > .game-slider { grid-column: 1 / -1; } }
+}
+@media (hover: hover) { .rule:hover { background: #2fbf9b26; } }
+.rule-name { min-width: 0; & > div { display: flex; align-items: center; gap: .375rem; } }
+.rule-title { min-width: 0; font: 700 var(--type)/1.15 var(--font-display); [data-changed] & { color: #ffc79f; } [data-bad] & { color: #ffd166; } }
+.rule-help { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--quiet); & .icon { width: 1.125rem; height: 1.125rem; } }
+.rule-alert { flex: none; display: grid; color: #ffd166; &[hidden] { display: none; } & .icon { width: 1.125rem; height: 1.125rem; } }
+/* What it was. Tap to put it back. */
+.rule-was { display: flex; align-items: center; gap: .3125rem; width: max-content; min-height: 1.375rem; padding: 0; border: 0; background: none; box-shadow: none; color: var(--quiet); font: 700 max(.8125rem, 20 * var(--u))/1 var(--font-display); text-align: left; &[hidden] { display: none; } &:hover { background: none; color: #fff; } & .icon { width: 1em; height: 1em; } }
+.rule-set { display: flex; align-items: center; justify-content: flex-end; gap: calc(6 * var(--u)); }
+.rule-value { display: flex; align-items: baseline; gap: .1875rem; margin-right: calc(8 * var(--u)); &[hidden] { display: none; } & > small { color: var(--quiet); font: 700 max(.875rem, 24 * var(--u))/1 var(--font-display); } }
+.rule-number {
+  box-sizing: border-box; width: calc(var(--chars, 4) * .62em + .35em); min-height: 0; margin: 0; padding: .125em .15em; border: 0; border-radius: .25em; background: none; box-shadow: none; color: #fff; font: 800 max(1.125rem, 38 * var(--u))/1.1 var(--font-display); font-variant-numeric: tabular-nums; text-align: right; appearance: textfield; -moz-appearance: textfield;
+  &::-webkit-inner-spin-button, &::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
+  &:hover { background: #0a2a24; } &:focus { background: #071d18; outline: .125rem solid var(--line); }
+}
+.rule-off { margin-right: calc(12 * var(--u)); color: var(--quiet); font: 700 max(1rem, 28 * var(--u))/1 var(--font-display); &[hidden] { display: none; } }
+:is(#b.b, #blueprint) .rule-step { flex: none; width: max(2.5rem, 50 * var(--u)); height: max(2.5rem, 58 * var(--u)); touch-action: manipulation; user-select: none; & .icon { width: 42%; height: auto; } &:disabled { opacity: .5; } }
+.rule-picks { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); min-width: 0; }
+:is(#b.b, .rule-picks) > .cut-key { flex: 1 0 auto; min-width: 0; height: max(2.5rem, 58 * var(--u)); padding-inline: max(.25rem, 9 * var(--u)); }
+.rule-switch { --type: max(.9375rem, 23 * var(--u)); flex: none; display: grid; min-height: 0; margin-left: .5rem; padding: .25rem 0; border: 0; background: none; box-shadow: none; &:hover { background: none; } &:focus-visible { outline: .1875rem solid #fff; outline-offset: .125rem; } }
+.rule > .rule-name:has(+ .rule-switch) > .rule-title { cursor: pointer; }
+#rules-list .game-slider { width: 100%; }
+.rule-hint { margin: 0; padding: .5rem calc(14 * var(--u)); color: var(--quiet); font: 700 max(.875rem, 24 * var(--u))/1.3 var(--font-display); }
+.rule-rows[hidden] { display: none; }
+.rule-fold {
+  margin-top: .25rem; border-top: .125rem solid #7fe6cb26; &[hidden] { display: none; }
+  & h3 { display: flex; align-items: center; margin: 0; padding-right: calc(14 * var(--u)); }
+  & h3 > button:first-child { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: .5rem; min-width: 0; min-height: var(--row); padding: 0 calc(14 * var(--u)); border: 0; background: none; box-shadow: none; color: #d3f7ee; font: 700 var(--type)/1.15 var(--font-display); text-align: left; &:hover { background: none; color: #fff; } &:focus-visible { outline: .1875rem solid #fff; outline-offset: -.125rem; } &:disabled { opacity: 1; color: var(--quiet); } }
+  & h3 .icon { flex: none; width: .8em; height: .8em; color: var(--quiet); transition: rotate .15s; } & [aria-expanded="true"] > .icon { rotate: 90deg; } & :disabled > .icon { visibility: hidden; }
+}
+
+/* ---- Menus ---- */
+#rules-load-menu { & p { margin: 0; padding: .5rem .75rem; color: var(--muted); font: 600 .9375rem/1.2 var(--font-body); } & > div { grid-template-columns: minmax(9rem, 1fr) auto auto; & > button { justify-content: flex-start; padding-inline: .75rem; &:has(.icon) { padding-inline: .5rem; } & span:empty { display: none; } } } }
+#rules-changes-menu { max-height: min(28rem, calc(100dvh - 2rem)); & > button:not(:has(.icon)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding-left: .75rem; & b { color: var(--primary); } & small { grid-column: 1 / -1; color: var(--muted); font-size: .8125rem; } } & > button:has(.icon) { margin-top: .25rem; border-top: .125rem solid #333a49; border-radius: 0; } }
+
+/* Only the coins matter here, and their names are in the way of a drag. */
+body[data-blueprint] .token-plate { display: none; }
+
+/* ---- Phones: the drawing across the top, a strip of tabs, then the rows. Sideways, the rows are beside it. ---- */
+@media (orientation: portrait) {
+  #blueprint { --u: min(100vw / 696, 100dvh / 1250); --edge: calc(16 * var(--u) + .125rem); grid: "area" min(60vw, 33dvh) "tabs" auto "panel" minmax(0, 1fr) / minmax(0, 1fr); gap: calc(14 * var(--u)); padding-block: calc(8 * var(--u)) calc(16 * var(--u)); }
+  .bp-area { margin-inline: calc(-1 * var(--edge)); }
+  /* Clear of the drawing, over the end of the rows. */
+  #rules-note { grid-area: panel; max-width: 100%; margin-bottom: calc(max(2.5rem, 60 * var(--u)) + max(3.25rem, 92 * var(--u)) + 48 * var(--u)); }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  #blueprint { --edge: max(.75rem, var(--safe-left, 0px), var(--safe-right, 0px)); --done: 9.5rem; grid: "tabs tabs" 2.75rem "area panel" minmax(0, 1fr) / minmax(0, 1fr) min(21rem, 42vw); gap: .375rem .75rem; padding-block: .5rem; }
+}
+@media (orientation: portrait), (max-height: 600px) {
+  #blueprint-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #rules-tabs { margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge); gap: .375rem; }
+  .bp-keys { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; & > .cut-key > .fit { --most: calc((min(100vw, 21rem) - 1.5rem) / 4 - .5rem); } }
+  :is(#b.b, #blueprint) #rules-done { height: max(3.25rem, 92 * var(--u)); & > .block { font-size: max(1.75rem, 60 * var(--u)); } }
+}
+@media (orientation: portrait) { .bp-keys > .cut-key > .fit { --most: calc((100vw - 3rem) / 4 - .5rem) !important; } }
+/* Sideways, Done is up beside the tabs, and the rows have the height. */
+@media (orientation: landscape) and (max-height: 600px) {
+  #rules-tabs { margin-right: calc(var(--done) + .5rem); padding-right: 0; }
+  :is(#b.b, #blueprint) #rules-done { position: absolute; right: 0; bottom: calc(100% + .375rem); width: var(--done); height: 2.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) { #blueprint, #blueprint > *, .bp-paper { transition: none !important; } }

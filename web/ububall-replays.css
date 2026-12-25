@@ -1,0 +1,118 @@
+/* Replays (docs/rink-stage.md, decision 26): a wall of goals. Every recording is a block of the same size, and the newest one
+   is four of them. ububall-replays.js hangs the pictures. */
+.wall {
+  --side: calc(46 * var(--u)); --gap: calc(26 * var(--u)); --cols: 4; --shape: .69;
+  container: wall / size;
+  &[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  & > .screen-print { --piece: #0d0f15; }
+}
+@container wall (min-aspect-ratio: 21/10) { #replays-list, .wall-head { --cols: 5; } }
+@container wall (min-aspect-ratio: 28/10) { #replays-list, .wall-head { --cols: 6; } }
+
+.wall-head {
+  position: relative; display: flex; align-items: center; gap: calc(16 * var(--u)); padding: calc(26 * var(--u) + var(--safe-top)) calc(var(--side) + var(--safe-right)) calc(16 * var(--u)) calc(var(--side) + var(--safe-left));
+  & > h2 { --lean: -3deg; margin: 0 calc(30 * var(--u)) 0 calc(6 * var(--u)); font-size: max(2.5rem, calc(104 * var(--u))); line-height: 1.05; outline: none; }
+}
+.wall-tabs { display: flex; gap: calc(12 * var(--u)); margin-right: auto; }
+:is(#b.b, .wall) .wall-tabs > .cut-key {
+  --piece: #363e51; height: max(2.5rem, calc(62 * var(--u))); padding: 0 max(.75rem, calc(24 * var(--u))) var(--depth); font: 800 max(.9375rem, calc(28 * var(--u)))/1 var(--font-display);
+  &[aria-pressed="true"] { --piece: #fff8ea; color: #0b0c10; }
+}
+:is(#b.b, .wall) #library-filter[aria-pressed="true"] { --piece: #fff8ea; color: #0b0c10; }
+.wall-head label { position: relative; & > input { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; } }
+
+#replays-list {
+  --cell: calc((100cqw - 2 * var(--side) - var(--safe-left) - var(--safe-right) - (var(--cols) - 1) * var(--gap)) / var(--cols));
+  position: relative; display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); grid-auto-rows: calc(var(--cell) * var(--shape)); gap: calc(var(--gap) + 7 * var(--u)) var(--gap); align-content: start;
+  margin: 0; padding: calc(12 * var(--u)) calc(var(--side) + var(--safe-right)) calc(40 * var(--u) + var(--safe-bottom)) calc(var(--side) + var(--safe-left)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #414a5e transparent; list-style: none;
+}
+.tile {
+  --round: calc(16 * var(--u)); --bar: max(2.875rem, calc(66 * var(--u))); --edge: #050609; --big: 1;
+  position: relative; min-width: 0; container: tile / inline-size; border-radius: var(--round); background: #171b24; box-shadow: 0 calc(10 * var(--u)) 0 var(--edge);
+  &[data-first] { --bar: max(3.25rem, calc(100 * var(--u))); --big: 1.6; grid-area: span 2 / span 2; }
+  &:is(:hover, :has(.tile-watch:focus-visible)) { --edge: #a93a50; box-shadow: 0 0 0 calc(5 * var(--u)) #ff6f91, 0 calc(12 * var(--u)) 0 calc(5 * var(--u)) var(--edge); }
+}
+.tile-watch { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) var(--bar) / minmax(0, 1fr); place-content: stretch; place-items: stretch; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--round); background: none; box-shadow: none; color: #fff; text-align: left; overflow: hidden; cursor: pointer; &:focus-visible { outline: none; } }
+/* The whole rink is in every picture. A small one stands closer, over whatever `--x` and `--y` say. */
+.tile-photo {
+  position: relative; container-type: size; background: #222733; overflow: hidden;
+  & > :is(img, canvas) {
+    --tall: calc(max(100cqh, 100cqw / var(--aspect, 1.95)) * var(--zoom, 1)); --long: calc(var(--tall) * var(--aspect, 1.95));
+    position: absolute; left: clamp(100cqw - var(--long), 50cqw - var(--x, .5) * var(--long), 0px); top: clamp(100cqh - var(--tall), 50cqh - var(--y, .5) * var(--tall), 0px); width: var(--long); max-width: none; height: var(--tall);
+  }
+  & > canvas { --zoom: 1; }
+  .tile[data-torn] &::before { content: ''; position: absolute; inset: 0; background: url(assets/ububall-logo.svg) center / 40% no-repeat; opacity: .25; }
+}
+/* It stands by the net the goal went in, clear of the call, so it comes with the picture. */
+:is(#b.b, .wall) .tile-play {
+  --piece: #ff9954; --key-wall: calc(11 * var(--u)); position: absolute; z-index: 1; right: calc(26 * var(--u)); bottom: calc(18 * var(--u)); display: flex; align-items: center; gap: calc(18 * var(--u)); height: max(2.75rem, calc(92 * var(--u))); padding: 0 calc(30 * var(--u)) calc(11 * var(--u));
+  & > .icon { width: max(1.125rem, calc(38 * var(--u))); height: max(1.125rem, calc(38 * var(--u))); color: #fff; stroke: #0b0c10; stroke-width: 5; paint-order: stroke; overflow: visible; }
+  & > .block { font-size: max(1.25rem, calc(48 * var(--u))); line-height: 1.1; }
+  .tile[data-net="left"] & { right: auto; left: calc(26 * var(--u)); }
+  .tile:not([data-net], [data-torn]) & { visibility: hidden; }
+}
+.tile-bar {
+  position: relative; display: flex; align-items: center; gap: calc(6 * var(--u)); min-width: 0; padding: 0 max(2.25rem, calc(58 * var(--u))) 0 calc(14 * var(--u) * var(--big)); background: #0b0c10;
+  & > b {
+    --face: var(--team-home); --text: #171400;
+    position: relative; flex: none; display: grid; place-items: center; min-width: max(1.625rem, calc(50 * var(--u) * var(--big))); height: max(1.375rem, calc(38 * var(--u) * var(--big))); padding: 0 .3em; color: var(--text); font: 800 max(.9375rem, calc(27 * var(--u) * var(--big)))/1 var(--font-display); font-variant-numeric: tabular-nums; isolation: isolate;
+    &::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: calc(7 * var(--u) * var(--big)); background: var(--face); transform: skewX(-9deg); }
+    &[data-team="1"] { --face: var(--team-away); --text: #fff; }
+    &[data-behind] { --face: #7d6f35; --text: #1f1b0c; &[data-team="1"] { --face: #5b3270; --text: #cdb0dc; } }
+  }
+}
+.tile-name {
+  flex: 1; min-width: 0; display: grid; margin-left: calc(12 * var(--u) * var(--big)); white-space: nowrap;
+  .tile[data-first] & { display: flex; align-items: baseline; gap: calc(12 * var(--u) * var(--big)); }
+  & > span { flex: none; max-width: 100%; padding-right: .1em; font: italic 800 max(.9375rem, calc(27 * var(--u) * var(--big)))/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; }
+  & > small { flex: 0 1 auto; min-width: 0; color: #aeb7c9; font: 700 max(.75rem, calc(19 * var(--u) * var(--big)))/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; & > span + span::before { content: ' \00b7  '; white-space: pre; } }
+}
+.tile-more {
+  position: absolute; right: calc(8 * var(--u)); bottom: calc((var(--bar) - max(2.25rem, 48 * var(--u))) / 2); display: grid; place-items: center; width: max(2rem, calc(48 * var(--u))); height: max(2.25rem, calc(48 * var(--u))); min-height: 0; padding: 0; border: 0; border-radius: calc(10 * var(--u)); background: none; box-shadow: none; color: #8f9ab1; cursor: pointer;
+  & > .icon { width: max(1.25rem, calc(30 * var(--u))); height: max(1.25rem, calc(30 * var(--u))); }
+  &:is(:hover, :focus-visible, [aria-expanded="true"]) { background: #363e51; color: #fff; }
+}
+.tile-pin { position: absolute; top: calc(12 * var(--u)); right: calc(12 * var(--u)); display: grid; place-items: center; width: max(1.75rem, calc(42 * var(--u))); aspect-ratio: 1; border-radius: 50%; background: #0b0c10; color: #fff; pointer-events: none; & > .icon { width: 58%; height: 58%; } }
+/* A narrow one keeps its bar for the score and the name. */
+@container tile (max-width: 15.5rem) {
+  .tile-bar { padding-right: calc(10 * var(--u)); }
+  .tile-name { & > span { font-size: max(.8125rem, calc(25 * var(--u))); } & > small > span + span { display: none; } }
+  .tile-more { top: .3125rem; right: .3125rem; bottom: auto; width: 1.875rem; height: 1.875rem; border-radius: 50%; background: #0b0c10b8; color: #fff; &::before { content: ''; position: absolute; inset: -.3125rem -.3125rem -.5rem -.5rem; } }
+  .tile-pin { right: auto; left: calc(12 * var(--u)); }
+}
+.wall-foot { grid-column: 1 / -1; color: #8f9ab1; font: 600 max(.8125rem, calc(22 * var(--u)))/1.4 var(--font-display); }
+
+#replays-empty {
+  position: absolute; inset: 0; display: none; place-content: center; justify-items: center; gap: calc(26 * var(--u)); margin: 0; padding: 1.5rem; pointer-events: none; text-align: center;
+  .wall[data-blank] & { display: grid; }
+  & > .block { font-size: max(2.125rem, calc(92 * var(--u))); line-height: 1.1; } & > span { color: #c4cbd9; font: 600 max(1rem, calc(30 * var(--u)))/1.4 var(--font-display); }
+}
+.wall[data-blank] #replays-list { visibility: hidden; }
+:is(#b.b, .wall) #replays-note {
+  --piece: #fff8ea; position: absolute; z-index: 2; left: 50%; bottom: calc(max(1.25rem, 40 * var(--u)) + var(--safe-bottom)); display: flex; align-items: center; gap: 1rem; max-width: calc(100% - 2rem); min-height: 3.25rem; padding: .5rem .625rem calc(.5rem + var(--depth, 0px)) 1.125rem; width: max-content; translate: -50% 0; color: #0b0c10; font: 800 max(1rem, calc(27 * var(--u)))/1.25 var(--font-display);
+  &[hidden] { display: none; } &:has(#replays-undo[hidden]) { padding-right: 1.125rem; }
+  & > .cut-key { --piece: #222630; flex: none; height: max(2.375rem, calc(56 * var(--u))); padding: 0 max(1rem, calc(24 * var(--u))) var(--depth); color: #fff; font: 800 max(1rem, calc(25 * var(--u)))/1 var(--font-display); &[hidden] { display: none; } }
+}
+
+/* Upright: the newest across the top and the rest in twos, under the tabs. */
+@container wall (max-aspect-ratio: 1) {
+  .wall-head { flex-wrap: wrap; --side: calc(28 * var(--u)); gap: calc(18 * var(--u)) calc(14 * var(--u)); & > h2 { margin: 0 auto 0 calc(4 * var(--u)); font-size: calc(92 * var(--u)); } }
+  .wall-tabs { order: 1; flex: 1 0 100%; & > .cut-key { flex: 1; } }
+  #replays-list { --side: calc(28 * var(--u)); --gap: calc(20 * var(--u)); --cols: 2; --shape: .84; padding-top: calc(16 * var(--u)); &:has([data-first]) { grid-template-rows: repeat(2, calc(var(--cell) * .76)); } }
+  .tile-play > .icon { display: none; }
+  .tile { --bar: max(3rem, calc(88 * var(--u))); &[data-first] { --bar: max(3.25rem, calc(104 * var(--u))); --big: 1.25; } }
+  .tile-bar > b { min-width: max(1.5rem, calc(46 * var(--u) * var(--big))); }
+}
+@container wall (max-height: 560px) and (min-aspect-ratio: 1) { .wall-head { padding-bottom: calc(10 * var(--u)); } #replays-list { --shape: .72; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced]) .wall {
+    & > .screen-print { transition: opacity var(--leave); }
+    & > :is(.wall-head, #replays-list) { transition: translate var(--leave) cubic-bezier(.2, .9, .3, 1), opacity var(--leave); }
+    &[open] { & > .screen-print { @starting-style { opacity: 0; } } & > .wall-head { @starting-style { translate: 0 -40%; opacity: 0; } } & > #replays-list { @starting-style { translate: 0 14%; opacity: 0; } } }
+    &:not([open]) { & > .screen-print { opacity: 0; } & > .wall-head { translate: 0 -40%; opacity: 0; } & > #replays-list { translate: 0 14%; opacity: 0; } }
+    & .tile-photo > img { animation: picture-in .22s; }
+    & .tile { transition: box-shadow .12s, translate .16s cubic-bezier(.3, 1.9, .5, 1); &:hover { translate: 0 calc(-4 * var(--u)); } &:has(.tile-watch:active) { translate: 0 calc(5 * var(--u)); } }
+  }
+}
+@keyframes picture-in { from { opacity: 0; } }

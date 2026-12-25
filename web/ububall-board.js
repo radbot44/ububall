@@ -34,7 +34,7 @@
     const counts = () => [0, 1].map(side => lineup(side).length);
     // A room may still be waiting for someone on a side; its rink is sized as if they'd brought one ubu.
     // A tournament being set up fixes every side's size instead (fixCount).
-    let fixed = null;
+    let fixed = 0;
     const sizedCounts = () => fixed ? [fixed, fixed] : counts().map(count => room ? Math.max(1, count) : count);
     const fits = (mode, id) => {
       const [left, right] = sizedCounts();
@@ -124,11 +124,25 @@
           sprite(entry), node('span', { textContent: entry?.model?.parts.fullName || 'Player ' + (n + 1) }), role(side, kind));
       })];
     }
+    // Side panels (docs/rink-stage.md, decision 13) are cut around the rink, and their keys take the panel's shape there.
+    // Each has a name, so a panel drawn again keeps the focus where it was.
+    const block = (text, className = '') => node('strong', { className: 'block fit ' + className, textContent: text });
+    function panelKey(name, icon, label, onclick, className = '') {
+      const b = node('button', { type: 'button', className: 'cut-key ' + className, onclick }, node('span', { className: 'block fit' }, ...(icon ? [gameUi.icon(icon)] : []), label));
+      b.dataset.key = name;
+      return b;
+    }
+    const wing = side => $('wing-' + side);
+    function fill(box, items) {
+      const active = globalThis.document?.activeElement, key = active && box.contains(active) ? active.closest('[data-key]')?.dataset.key : null;
+      box.replaceChildren(...items);
+      if (key) box.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+    }
     function sideControl(side) {
       const current = control(side);
-      const b = button(current, null, 'board-controller');
-      b.append(gameUi.icon('chevron-down'));
-      b.ariaLabel = teamNames[side] + ' controls · ' + current;
+      const b = node('button', { type: 'button', className: 'wing-who', ariaLabel: teamNames[side] + ' controls · ' + current }, block(current),
+        node('span', { className: 'wing-team' }, node('small', { className: 'block sub fit', textContent: teamNames[side] }), node('span', { className: 'cut-key plain' }, gameUi.icon('chevron-down'))));
+      b.dataset.key = 'who';
       return dropdown(b, () => [
         heading('Whole team'),
         ...['You', 'Friend', 'CPU'].map(who => item(who, () => setControl(side, who), current === who)),
@@ -176,56 +190,42 @@
       fitCounts(sizes);
       changed();
     }
-    $('size-less').onclick = () => resize(counts().map(n => n - 1));
-    $('size-more').onclick = () => resize(counts().map(n => n + 1));
+    // The size piece: both teams' size, a tournament's, or in a room how many ubus this player brings.
+    function nudge(by) {
+      if (room) changeMine(mine + by, by < 0 ? mine - 1 : mine);
+      else if (fixed) hooks.sizeFixed(fixed + by);
+      else resize(counts().map(n => n + by));
+    }
+    $('size-less').onclick = () => nudge(-1);
+    $('size-more').onclick = () => nudge(1);
     function sizeMenu() {
       const sizes = counts();
       const presets = node('div', { className: 'board-presets' });
       for (let n = 1; n <= SLOTS; n++) {
-        const b = item(n + 'v' + n, () => resize([n, n]));
-        b.setAttribute('aria-pressed', String(sizes.every(v => v === n)));
+        const b = item(n + 'v' + n, () => fixed ? hooks.sizeFixed(n) : resize([n, n]));
+        b.setAttribute('aria-pressed', String(fixed ? fixed === n : sizes.every(v => v === n)));
         presets.append(b);
       }
-      return [heading('Match size'), presets, ...teamNames.map((name, side) =>
+      return [heading('Match size'), presets, ...(fixed ? [] : teamNames.map((name, side) =>
         stepper(name, Array.from({ length: SLOTS }, (_, i) => ({ value: i + 1, label: i + 1 })), sizes[side], value => {
           sizes[side] = value;
           resize(sizes);
           menu.replaceChildren(...sizeMenu());
-        }, 'Fewer on ' + name, 'More on ' + name))];
+        }, 'Fewer on ' + name, 'More on ' + name)))];
     }
     dropdown($('size-pick'), sizeMenu);
+    function renderSize() {
+      // A tournament's own rules set its size, and otherwise it has one of the sizes here.
+      const custom = Boolean(fixed) && hooks.custom(), sizes = custom ? hooks.customSizes() : fixed ? [fixed, fixed] : counts();
+      $('size-count').textContent = sizes.map(n => n || '?').join('v');
+      $('size-pick').hidden = Boolean(room) || custom;
+      $('size-pick').ariaLabel = 'Match size · ' + sizes.join('v');
+      $('size-less').disabled = custom || (room ? mine < 2 : sizes.includes(1));
+      $('size-more').disabled = custom || (room ? !(roomSpace() > 0 && hooks.canAdd(room.sides[room.seat])) : sizes.includes(SLOTS));
+      $('size-less').ariaLabel = room ? 'Bring one ubu fewer' : 'Fewer players on both sides';
+      $('size-more').ariaLabel = room ? 'Bring another ubu' : 'More players on both sides';
+    }
     const sprite = entry => entry?.model ? hooks.sprite(entry.model) : node('span', { className: 'board-art-empty' });
-    // A room's row for someone else: a teammate's ubu shows, and an opponent's is a silhouette until kickoff.
-    function roomRow({ kind, i }) {
-      const { seat, n } = owners[i];
-      const entry = kind === 'mate' ? hooks.mateEntry(room.rosters[seat]?.[n]) : null;
-      const title = entry?.model?.parts.fullName ?? '', power = entry?.model ? hooks.superOf(entry, n) : null;
-      const row = node('div', { className: 'board-row' }, sprite(entry),
-        node('div', { className: 'board-cycle' }, node('strong', { textContent: title }),
-          ...(power ? [node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName }))] : [])));
-      row.dataset.kind = kind;
-      row.toggleAttribute('data-absent', !room.connected[seat]);
-      return row;
-    }
-    function slotRow({ kind, i }, n) {
-      if (kind === 'mate' || kind === 'foe') return roomRow({ kind, i });
-      const side = sideOf(i), who = role(side, kind), place = humans(side).findIndex(s => s.i === i);
-      const entry = kind === 'you' ? hooks.entry(side, place) : hooks.cpuEntry(i);
-      const title = entry?.model?.parts.fullName || 'Choose ubu';
-      const power = entry?.model ? hooks.superOf(entry, n) : null;
-      const compact = !room && lineup(side).length > 4;
-      const row = node('button', { type: 'button', className: 'board-row', ariaLabel: title + ' · ' + who }, sprite(entry));
-      row.dataset.kind = kind === 'you' && friend === side ? 'friend' : kind;
-      if (!compact) {
-        const label = node('span', { className: 'board-cycle' }, node('strong', { textContent: title }));
-        if (power) label.append(node('small', {}, node('img', { src: power.icon, alt: '' }), node('span', { textContent: power.displayName })));
-        row.append(label);
-      }
-      if (!room && control(side) === 'Mixed') row.append(node('span', { className: 'board-who', textContent: who }));
-      if (!compact) row.append(gameUi.icon('chevron-down'));
-      wireToken(row, i);
-      return row;
-    }
     // A side's CPU: Brain is how well it plays, Brawn how good its generated ubus are (a change rerolls them).
     function stepper(name, list, value, set, less, more) {
       const at = Math.max(0, list.findIndex(l => l.value === value));
@@ -233,86 +233,86 @@
       return node('div', { className: 'board-level' }, node('small', { className: 'board-level-name', textContent: name }),
         button('chevron-left', less, -1), node('span', { textContent: list[at].label }), button('chevron-right', more, 1));
     }
-    function cpuPicker(side) {
-      const brain = hooks.levels().find(l => l.value === levelOf(side)).label;
-      const brawn = hooks.brawns().find(l => l.value === brawns[side]).label;
-      const b = node('button', { type: 'button', className: 'board-brain', ariaLabel: 'CPU settings · Brain ' + brain + ' · Brawn ' + brawn },
-        ...[['Brain', brain], ['Brawn', brawn]].map(([name, value]) => node('span', {}, node('small', { textContent: name }), node('strong', { textContent: value }))), gameUi.icon('chevron-down'));
-      function update() {
-        changed();
-        menu.anchor = $('board-cols').children[side].querySelector('.board-brain');
+    // One of the two on a side panel: its name over a row of blocks. Random ubus light none.
+    function gauge(name, list, value, set, less, more) {
+      const at = Math.max(0, list.findIndex(l => l.value === value)), none = list[0].value === 'random' ? 1 : 0;
+      const step = (icon, label, by) => {
+        const b = node('button', { type: 'button', className: 'cut-key plain', disabled: !list[at + by], ariaLabel: label, onclick: () => set(list[at + by].value) }, gameUi.icon(icon));
+        b.dataset.key = name + icon;
+        return b;
+      };
+      return node('div', { className: 'wing-gauge roomy' }, block(list[at].label + ' ' + name), node('div', { className: 'wing-steps' }, step('minus', less, -1),
+        node('span', { className: 'wing-blocks', ariaHidden: 'true' }, ...list.slice(none).map((_, i) => node('i', { className: i + none <= at ? 'on' : '' }))), step('plus', more, 1)));
+    }
+    // Both of them: `brain` and `brawn` are { list, value(), set(value) }. Where they don't fit, one key opens them.
+    function cpuGauges(box, title, brain, brawn) {
+      const label = ({ list, value }) => (list.find(l => l.value === value()) ?? list[0]).label;
+      const small = panelKey('cpu', null, label(brain), null, 'compact');
+      small.ariaLabel = 'CPU settings · Brain ' + label(brain) + ' · Brawn ' + label(brawn);
+      small.append(gameUi.icon('chevron-down'));
+      const again = (dial, value) => {
+        dial.set(value);
+        menu.anchor = box.querySelector('[data-key="cpu"]') ?? menu.anchor;
         menu.anchor.setAttribute('aria-expanded', 'true');
         menu.replaceChildren(...options());
-      }
-      const options = () => [heading(teamNames[side] + ' CPU'),
-        stepper('Brain', hooks.levels(), levelOf(side), value => { levels[side] = value; update(); }, 'Easier CPU', 'Harder CPU'),
-        stepper('Brawn', hooks.brawns(), brawns[side], value => { brawns[side] = value; hooks.brawnChanged(side); update(); }, 'Weaker CPU ubus', 'Stronger CPU ubus')];
-      return dropdown(b, options);
+      };
+      const options = () => [heading(title),
+        stepper('Brain', brain.list, brain.value(), value => again(brain, value), 'Easier CPU', 'Harder CPU'),
+        stepper('Brawn', brawn.list, brawn.value(), value => again(brawn, value), 'Weaker CPU ubus', 'Stronger CPU ubus')];
+      return [gauge('brain', brain.list, brain.value(), brain.set, 'Easier CPU', 'Harder CPU'),
+        gauge('brawn', brawn.list, brawn.value(), brawn.set, 'Weaker CPU ubus', 'Stronger CPU ubus'), dropdown(small, options)];
     }
-    function roomMembers(side) {
-      const seats = room.sides.flatMap((s, seat) => s === side ? [seat] : []);
-      const count = lineup(side).length;
-      const summary = seats.length + (seats.length === 1 ? ' player' : ' players') + ' · ' + count + (count === 1 ? ' ubu' : ' ubus');
-      const b = button(node('span', { textContent: summary }), null, 'board-members');
-      b.append(gameUi.icon('chevron-down'));
-      return dropdown(b, () => [heading(teamNames[side]), ...seats.map(seat => {
-        const name = ububallLobby.label(room, seat);
-        const label = node('div', { className: 'board-member' }, ububallLobby.player(room, seat, room.counts[seat]));
+    const sideGauges = side => cpuGauges(wing(side), teamNames[side] + ' CPU',
+      { list: hooks.levels(), value: () => levelOf(side), set: value => { levels[side] = value; changed(); } },
+      { list: hooks.brawns(), value: () => brawns[side], set: value => { brawns[side] = value; hooks.brawnChanged(side); changed(); } });
+    // Things that stand at the foot of a panel.
+    const lowest = (...items) => { for (const el of items) el.className += ' low'; return items; };
+    // What a side panel says: who plays the side, then what they play with, from the bottom up.
+    function sidePanel(side) {
+      const people = humans(side).length, team = people ? hooks.teamKeys(side) : [], cpus = people < lineup(side).length;
+      const players = cpus ? [dropdown(panelKey('players', null, 'Edit players'), () => lineupChoices(side))] : [];
+      // With both, a panel without much room keeps one key for each.
+      if (cpus && people) for (const el of [...team.slice(0, -1), ...players]) el.className += ' roomy';
+      return [sideControl(side), ...lowest(...team, ...(cpus ? sideGauges(side) : []), ...players)];
+    }
+    // In a room, the side's name over everyone on it and a place to join them.
+    function seatRows(side) {
+      const on = side === room.sides[room.seat], seats = room.sides.flatMap((s, seat) => s === side ? [seat] : []);
+      const rows = seats.map(seat => {
+        const name = ububallLobby.label(room, seat), row = node('div', { className: 'wing-seat' }, ububallLobby.player(room, seat, seat === room.seat ? mine : room.counts[seat]));
         if (seat !== room.seat && room.hostSeat === room.seat) {
-          const remove = item(gameUi.icon('x'), () => hooks.roomRemove(seat, name));
-          remove.ariaLabel = 'Remove ' + name;
-          label.append(remove);
+          const remove = node('button', { type: 'button', className: 'seat-remove', ariaLabel: 'Remove ' + name, onclick: () => { menu.hidePopover(); hooks.roomRemove(seat, name); } }, gameUi.icon('x'));
+          remove.dataset.key = 'remove-' + seat;
+          row.append(remove);
         }
-        return label;
-      })]);
+        return row;
+      });
+      const place = (label, act) => {
+        const b = node('button', { type: 'button', className: 'wing-seat seat-open', onclick: () => { if (menu.matches(':popover-open')) menu.hidePopover(); act(); } }, node('i', {}), node('strong', { textContent: 'Open' }), node('small', { textContent: label }));
+        b.dataset.key = 'open';
+        rows.push(b);
+      };
+      if (on && roomSpace() > 0 && hooks.canAdd(side)) place('Add an ubu', () => changeMine(mine + 1, mine));
+      if (!on && seats.length < SLOTS) place('Sit here', () => hooks.roomSide(side));
+      return { on, seats, rows };
     }
-    function benchRows(players) {
-      const rows = [];
-      for (const player of players) {
-        const { seat, n } = owners[player.i];
-        if (!n) rows.push(ububallLobby.player(room, seat, seat === room.seat ? mine : room.counts[seat]));
-        if (player.kind !== 'foe') rows.push(slotRow(player));
-        else if (!n) {
-          const hidden = node('div', { className: 'bench-hidden', ariaLabel: 'Lineup hidden until kickoff' });
-          for (let i = 0; i < room.counts[seat]; i++) hidden.append(node('span', { textContent: '?' }));
-          rows.push(hidden);
-        }
-      }
-      return rows;
+    function roomPanel(side) {
+      const { on, seats, rows } = seatRows(side);
+      const small = panelKey('seats', null, seats.length ? seats.length + (seats.length === 1 ? ' player' : ' players') : 'Nobody yet', null, 'compact');
+      small.append(gameUi.icon('chevron-down'));
+      const low = on ? hooks.teamKeys(side) : [panelKey('invite', 'share', hooks.inviteLabel(), hooks.invite, 'wing-invite')];
+      return [node('div', { className: 'wing-who' }, block(teamNames[side])), node('div', { className: 'wing-seats grow roomy' }, ...rows),
+        dropdown(small, () => [heading(teamNames[side]), ...seatRows(side).rows]), ...lowest(...low)];
+    }
+    // A 1v1 online only chooses its rules here, between the two people in it.
+    function renderDuel(names) {
+      for (const side of [0, 1]) fill(wing(side), [node('div', { className: 'wing-who' }, block(names[side]), node('span', { className: 'wing-team' }, node('small', { className: 'block sub', textContent: teamNames[side] })))]);
+      $('size-count').textContent = '1v1';
+      $('size-pick').hidden = $('size-less').disabled = $('size-more').disabled = true;
     }
     function render() {
-      const sizes = counts();
-      $('size-less').disabled = sizes.includes(1);
-      $('size-more').disabled = sizes.includes(SLOTS);
-      $('size-count').textContent = sizes.join('v');
-      $('size-pick').ariaLabel = 'Match size · ' + sizes.join('v');
-      $('board-heading').textContent = room ? 'Team room' : 'Tournament';
-      $('board-cols').replaceChildren(...teamNames.map((name, side) => {
-        const title = node('strong', { textContent: name });
-        const head = node('div', { className: 'board-head' }, title, room ? node('small', { textContent: side === room.sides[room.seat] ? 'Your side' : '' }) : sideControl(side));
-        const col = node('div', { className: 'board-col' }, head);
-        col.dataset.side = String(side);
-        const players = lineup(side);
-        const human = humans(side).length;
-        const picker = human ? hooks.teamPicker(side) : null;
-        if (picker) col.append(picker);
-        if (players.some(s => s.kind === 'cpu')) col.append(cpuPicker(side));
-        const rows = node('div', { className: 'board-rows' }, ...(room ? benchRows(players) : players.map(slotRow)));
-        rows.classList.toggle('many', players.length > 4);
-        if (!room && !human) {
-          const edit = node('button', { type: 'button', className: 'board-edit cpu-edit' }, gameUi.icon('edit'), 'Edit players');
-          col.append(dropdown(edit, () => lineupChoices(side)));
-        }
-        col.append(rows);
-        if (room) {
-          if (players.length) head.after(roomMembers(side));
-          else col.append(button('Invite friend', () => $('room-invite').click(), 'board-add board-invite'));
-          const on = side === room.sides[room.seat];
-          if (!on && room.sides.filter(s => s === side).length < SLOTS) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => hooks.roomSide(side) }, gameUi.icon('arrows-shuffle'), 'Switch sides'));
-          if (on && roomSpace() > 0 && hooks.canAdd(side)) col.append(node('button', { type: 'button', className: 'board-add', onclick: () => changeMine(mine + 1, mine) }, gameUi.icon('plus'), 'Add ubu'));
-        }
-        return col;
-      }));
+      renderSize();
+      for (const side of [0, 1]) fill(wing(side), room ? roomPanel(side) : sidePanel(side));
       renderRules();
     }
     function matchup(side) {
@@ -321,21 +321,14 @@
     }
     function renderRules() {
       const current = rinkSize(), custom = hooks.custom();
-      $('rules-setup').hidden = custom;
-      $('custom-setup').hidden = !custom;
+      $('goal-pick').hidden = $('rink-pick').hidden = custom;
+      $('custom-edit').hidden = $('custom-clear').hidden = !custom;
       $('custom-open').setAttribute('aria-pressed', String(custom));
-      $('rink-value').textContent = (choice.size === current ? '' : 'Auto · ') + Rules.RINK_SIZES[current].name;
-      $('goal-value').textContent = (choice.target == null ? 'Auto · ' : '') + goals();
-      if (room) {
-        const rules = $('room-rules'), expanded = rules.getAttribute('aria-expanded') === 'true';
-        $('room-home').textContent = 'Saffron · ' + counts()[0];
-        $('room-away').textContent = 'Amethyst · ' + counts()[1];
-        const mode = room.mode.split('-').map(part => part[0].toUpperCase() + part.slice(1)).join(' + ');
-        rules.textContent = expanded ? 'Done' : [mode, Rules.RINK_SIZES[current].name + ' rink', 'First to ' + goals()].join(' · ');
-        rules.disabled = !room.canChangeRules;
-        if (!rules.disabled && !expanded) rules.append(node('span', { className: 'room-edit', textContent: 'Rules' }), gameUi.icon('edit'));
-      }
-      $('board-summary').textContent = room ? room.hostSeat === room.seat ? room.sides.length + (room.sides.length === 1 ? ' player' : ' players') + ' · You host' : 'Host · ' + ububallLobby.label(room, room.hostSeat)
+      $('rink-value').textContent = Rules.RINK_SIZES[current].name;
+      $('goal-value').textContent = String(goals());
+      $('rink-pick').ariaLabel = 'Rink · ' + Rules.RINK_SIZES[current].name + (choice.size === current ? '' : ' · Auto');
+      $('goal-pick').ariaLabel = 'First to ' + goals() + (choice.target == null ? ' · Auto' : '');
+      $('board-summary').textContent = room ? room.hostSeat === room.seat ? 'You host' : 'Host · ' + ububallLobby.label(room, room.hostSeat)
         : matchup(0) + ' vs ' + matchup(1) + (custom ? ' · Custom' : ' · First to ' + goals());
     }
     function updateChoice(key, value) {
@@ -352,7 +345,9 @@
       item(n == null ? 'Auto · ' + Rules.RINK_SIZES[rinkSize()].goals : String(n), () => updateChoice('target', n), choice.target === n))]);
 
     return {
-      counts, humans, lineup, assign, wireToken, rules, render, renderRules, rinkSize, goals,
+      counts, humans, lineup, assign, wireToken, rules, render, renderDuel, renderRules, rinkSize, goals,
+      // The setup board's own parts, for the tournament's side of it.
+      parts: { fill, block, panelKey, lowest, cpuGauges, dropdown, heading, item, menu },
       inRoom: () => Boolean(room),
       // Who a room's row belongs to, with their ubu when this player may see it.
       rowOwner: i => owners[i] ? { name: ububallLobby.label(room, owners[i].seat), entry: owners[i].kind === 'mate' ? hooks.mateEntry(room.rosters[owners[i].seat]?.[owners[i].n]) : null } : null,
@@ -376,7 +371,7 @@
       },
       levels: () => [levelOf(0), levelOf(1)],
       brawn: side => brawns[side],
-      fixCount: n => { fixed = n || null; },
+      fixCount(n) { fixed = n || 0; renderSize(); },
       friendSide: () => friend,
       // The first side with a player on it (Saffron when all slots are CPU).
       homeSide: () => humans(0).length || !humans(1).length ? 0 : 1,

@@ -1,145 +1,306 @@
-/* Live planning. The scoreboard, skaters and controls keep their slots during resolution. */
-#hud-team, #hud-others, .move-name, .knob-reading, .bench-info, body:not([data-hud]) #shot-undo { display: none; }
-.hud-flash { position: absolute; z-index: 4; pointer-events: none; aspect-ratio: 1; translate: -50% -50%; border: .15rem solid; border-radius: 50%; }
-body:not([data-shot="match"]) .hud-flash { display: none; }
-.knob-popover .knob-step { width: 2.75rem; height: 2.75rem; }
-body[data-shot="match"][data-hud] {
-  --hud-pink: #ff82a7;
-  --hud-blue: #87bcff;
-  --hud-green: #6ce3be;
-  --dock-gap: clamp(.375rem, .8vw, .875rem);
-  --key-h: 3.75rem;
-  --face-size: 2.125rem;
-  --face-cell: 3.5rem;
-  --dock-width: min(100%, 65rem);
+/* The scoreboard and the bar of controls under the rink (docs/rink-stage.md, decision 18). Everything is measured in --m, and
+   `.stadium[data-bar]` says how it is arranged: `row` on one line, `stack` on two on an upright phone, or `side` down one side
+   of a sideways one. ububall-hud.js sets both. (#b.b only outranks the shared key rules.) */
+.stadium { --m: .66px; --hud-pink: #ff82a7; position: relative; overflow: hidden; }
 
-  & .stadium-actions {
-    box-sizing: border-box; width: var(--dock-width); justify-self: center; align-items: center;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.28fr);
-    grid-template-areas: "team knobs actions super launch";
-    padding: .625rem; margin: .25rem 0 .625rem; gap: var(--dock-gap);
-    border-radius: 1rem; background: linear-gradient(#222630,#191c24);
-    box-shadow: inset 0 1px #ffffff1f, 0 .25rem #0a0c11, 0 .625rem 2rem #0005;
-    transition: opacity .18s;
-  }
-  & .stadium:is([data-phase="play"], [data-phase="reveal"], [data-phase="cpu-wait"]) .stadium-actions { opacity: .52; }
-  & .shot-controls { display: contents; }
-  & .stadium-actions .knob-row { grid-area: knobs; width: 100%; gap: .25rem; }
-  /* The entire tile, including the value, is the slider's touch target. */
-  & .knob {
-    --label-h: 1.125rem;
-    --reading-h: 1.3125rem;
-    position: relative; justify-content: space-between; height: 4.875rem;
-    background: #11141b; box-shadow: inset 0 .125rem #090b11; border-radius: .625rem;
-    font-family: var(--font-display);
-  }
-  & .knob small, & .knob-reading { pointer-events: none; z-index: 1; line-height: 1; }
-  & .knob small { color: #c2c9d6; font-size: .75rem; padding-top: .375rem; }
-  & .knob-reading { display: block; font-size: .9375rem; padding-bottom: .3125rem; font-variant-numeric: tabular-nums; }
-  & .stadium .stadium-actions .knob svg {
-    position: absolute; inset: 0; width: 100%; height: 100%; padding: var(--label-h) 0 var(--reading-h);
-    box-sizing: border-box; border-radius: .625rem; touch-action: none;
-  }
-  & .knob-track { stroke: #383f4e; }
-  & .knob-face { fill: #292f3b; stroke: #50596a; }
-  & .knob-arrow { stroke: var(--primary); stroke-width: 7; }
-  & .knob:not(.disabled):is(:hover, :focus-within) { background: #212733; }
-  & .knob:not(.disabled):active .knob-face { fill: #444d60; }
-  & .shot-buttons {
-    grid-area: actions; gap: .25rem; margin: 0; display: grid;
-    grid-template-columns: repeat(3,minmax(0,1fr)); min-width: 0;
-  }
-  & .shot-buttons button {
-    display: flex; flex-direction: column; justify-content: center; gap: .25rem; padding: 0; min-width: 0;
-    height: calc(var(--key-h) - .1875rem); border-radius: .625rem; font-size: .75rem; color: #dce1ed;
-  }
-  & .shot-buttons .icon { width: 1.25rem; height: 1.25rem; }
-  & #shot-guard[aria-pressed="true"] { --key-color: #244f83; --key-ink: #fff; }
-  & #shot-guard[aria-pressed="true"] svg { color: var(--hud-blue); }
+/* ---- The score: two plates that meet over the middle of the rink. ---- */
+.scoreboard { position: relative; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; box-sizing: border-box; font-family: var(--font-display); font-synthesis: style; }
+.bug-center { display: flex; width: calc(540 * var(--m)); }
+.bug-team {
+  --wall: calc(9 * var(--m));
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; box-sizing: border-box; height: calc(62 * var(--m)); padding-bottom: var(--wall); border-radius: calc(13 * var(--m)); overflow: hidden;
+  box-shadow: inset 0 calc(-1 * var(--wall)) rgb(8 10 24 / .42), inset calc(-2 * var(--m)) calc(-12 * var(--m)) calc(5 * var(--m)) calc(-2 * var(--m)) rgb(8 10 24 / .34), inset calc(1.5 * var(--m)) calc(2.5 * var(--m)) calc(3 * var(--m)) calc(-1 * var(--m)) rgb(255 255 255 / .42);
+  font-size: calc(25 * var(--m)); font-weight: 800; line-height: 1; letter-spacing: .03em; text-transform: uppercase;
+  & > span:not(.bug-score) { flex: 1; min-width: 0; padding: .2em calc(14 * var(--m)); overflow: hidden; font-size: calc(1em * var(--fit, 1)); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+}
+body.online-match .bug-team { letter-spacing: 0; text-transform: none; }
+.bug-home { background: var(--print) var(--team-home); color: #1d1600; }
+.bug-away { background: var(--print) var(--team-away); color: #fff; }
+.bug-score {
+  align-self: stretch; flex: none; display: grid; place-items: center; width: calc(62 * var(--m)); background: #0000003d; color: #fff;
+  & strong { font-size: calc(41 * var(--m)); font-weight: 800; line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  &.scored { animation: bug-scored 1.1s ease-out; & strong { animation: bug-score-pop .6s cubic-bezier(.3, 1.6, .5, 1); } }
+}
+@keyframes bug-scored { 0%, 25% { background: #ffffffb3; } }
+@keyframes bug-score-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.35); opacity: 1; } }
+.home { color: var(--team-home); }
+.away { color: var(--team-away); }
 
-  & .stadium-actions > .stadium-super-controls { grid-area: super; min-width: 0; gap: .1875rem; }
-  & .stadium-actions #stadium-super-btn, & .stadium-actions #launch {
-    height: calc(var(--key-h) - .1875rem); border-radius: .75rem; gap: .25rem; padding: .125rem .25rem;
-    line-height: 1.15;
-  }
-  & #stadium-super-btn { position: relative; overflow: hidden; }
-  & #stadium-super-btn:disabled { color: var(--hud-pink); opacity: 1; background: #332530; border: 0; box-shadow: inset 0 1px #ffffff0e; }
-  & #stadium-super-btn .super-icon { width: 1.625rem; height: 1.625rem; object-fit: contain; }
-  & #stadium-super-text { display: grid; gap: .125rem; min-width: 0; }
-  & #super-action { font-size: .75rem; font-weight: 700; }
-  & #super-title { font-size: .84375rem; font-weight: 800; text-overflow: ellipsis; overflow: hidden; }
-  & #super-charge { position: absolute; left: 0; bottom: 0; height: .1875rem; border-radius: .25rem; background: var(--hud-pink); }
-  & #super-info { min-width: 1.75rem; width: 1.75rem; height: 2.5rem; box-shadow: none; background: none; border: 0; color: #bbc3d0; }
-  & .stadium-actions #launch { grid-area: launch; font-size: 1.1875rem; font-weight: 840; min-width: 0; }
-  & #launch-plan:not([hidden]) { font-size: .75rem; font-weight: 650; }
+.bug-left { display: flex; align-items: center; gap: calc(22 * var(--m)); min-width: 0; }
+.bug-brand img { display: block; width: auto; height: calc(48 * var(--m)); }
+.bug-modes { display: flex; gap: calc(12 * var(--m)); }
+.bug-mode {
+  color: var(--mode, var(--team-home)); font: italic 800 calc(26 * var(--m))/1 var(--font-display); font-synthesis: style;
+  & > b { display: none; font: inherit; }
+  &[data-rule="pulse"] { --mode: #ea6cc7; } &[data-rule="blitz"] { --mode: #6fa4ff; }
+}
+/* The turn, and under it in small letters who plans and what is left of the match. */
+.bug-right { display: flex; align-items: center; gap: calc(18 * var(--m)); min-width: 0; padding-left: calc(24 * var(--m)); }
+.bug-status {
+  --time-color: #6fa4ff;
+  position: relative; flex: 0 1 auto; display: flex; flex-direction: column; align-items: center; gap: calc(4 * var(--m)); min-width: 0; padding: calc(5 * var(--m)) 0; color: #aeb7c9; font: italic 800 calc(30 * var(--m))/1 var(--font-display); font-synthesis: style; font-variant-numeric: tabular-nums; white-space: nowrap;
+  & b { color: #fff; font: inherit; }
+  &:has(#clock-strip[data-time="soon"]) { --time-color: #ffba63; } &:has(#clock-strip[data-time="last"]) { --time-color: #ff7087; }
+}
+:is(.bug-turn, .bug-note) { align-items: baseline; gap: calc(12 * var(--m)); max-width: 100%; }
+.bug-turn, .bug-note:has(> :not([hidden])) { display: flex; }
+.bug-note {
+  display: none; font-size: calc(19 * var(--m));
+  /* A slanted last letter leans out of its box, and a name is cut short before what is left of the match. */
+  & > span { min-width: 0; padding: 0 .12em .3em 0; margin: 0 -.12em -.3em 0; overflow: hidden; text-overflow: ellipsis; }
+  & > #phase { flex-shrink: 99; & > small { font: inherit; } }
+  &:has(> #match-progress:not([hidden])) > #phase > small { display: none; }
+}
+#phase[data-team] { max-width: 10em; }
+#phase[data-team="0"] { color: var(--team-home); }
+#phase[data-team="1"] { color: #d08bf0; }
+#blitz-clock { color: var(--time-color); }
+.bug-clock { position: absolute; inset: auto 0 calc(-7 * var(--m)); height: calc(6 * var(--m)); border-radius: 1rem; background: #ffffff1c; overflow: hidden; & i { display: block; width: 100%; height: 100%; background: var(--time-color); transform-origin: left; } }
+.match-tools { --tool-w: 64; --tool-h: 58; --tool-icon: 27; flex: none; display: flex; margin-left: auto; gap: calc(12 * var(--m)); }
+:is(#b.b, .scoreboard) .match-tools > .cut-key { --piece: #363e51; width: calc(var(--tool-w) * var(--m)); height: calc(var(--tool-h) * var(--m)); & .icon { width: calc(var(--tool-icon) * var(--m)); height: calc(var(--tool-icon) * var(--m)); } }
+.stadium:not([data-bar="row"]) .match-tools { --tool-w: 42; --tool-h: 37; --tool-icon: 18; }
 
-  & #portrait-roster { display: none; }
-  & #hud-team { display: grid; grid-area: team; min-width: 0; position: relative; }
-  & #hud-own, & #hud-others {
-    position: relative; display: flex; justify-content: safe center; overflow-x: auto; overflow-y: hidden;
-    scrollbar-width: none; overscroll-behavior-inline: contain; touch-action: pan-x; align-items: center;
-    scroll-snap-type: x proximity; min-width: 0; pointer-events: auto;
+/* Event tabs: goals, cards, warnings, power plays, match point. Each slides out from behind a plate (ububall-hud.js places it),
+   over whatever sits in a row under the score. */
+.bug-tab {
+  position: absolute; z-index: -1; left: 50%; top: 100%; box-sizing: border-box; width: max-content; max-width: 100%; padding: calc(6 * var(--m)) calc(20 * var(--m)) calc(8 * var(--m)); border-radius: 0 0 calc(12 * var(--m)) calc(12 * var(--m));
+  background: var(--tab, #ffb020); color: var(--tab-ink, #2a1a00); font: italic 800 max(.75rem, calc(23 * var(--m)))/1.15 var(--font-display); font-synthesis: style; text-align: center; text-wrap: balance;
+  translate: -50% -110%; opacity: 0; pointer-events: none; transition: translate .25s ease, opacity .25s ease;
+  &::first-letter { text-transform: uppercase; }
+  &.show { translate: -50% 0; opacity: 1; }
+  &[data-tone="home"] { --tab: var(--team-home); --tab-ink: #1d1600; } &[data-tone="away"] { --tab: var(--team-away); --tab-ink: #fff; }
+}
+.scoreboard:has(.bug-tab.show) .under-tab { visibility: hidden; }
+
+/* ---- Faces. The ring is the charge, white for the one picked and pink once it is full, and a badge says what the ubu is about to do. ---- */
+#hud-team { position: relative; min-width: 0; }
+:is(#hud-own, #hud-others, .portrait-roster-group) { display: flex; min-width: 0; align-items: center; overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; scroll-snap-type: x proximity; &::-webkit-scrollbar { display: none; } }
+/* Someone out of view has a full charge. */
+#hud-team:is([data-ready-left], [data-ready-right])::before { content: ''; position: absolute; z-index: 1; inset: 13% auto 13% 0; width: calc(4 * var(--m)); border-radius: 1rem; background: var(--hud-pink); pointer-events: none; }
+#hud-team[data-ready-right]:not([data-ready-left])::before { inset: 13% 0 13% auto; }
+.portrait-pill {
+  --ring-color: var(--team-home);
+  position: relative; flex: none; display: grid; place-items: center; box-sizing: border-box; width: var(--cell); height: var(--cell); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; scroll-snap-align: start; --ring: calc(var(--cell) * .87);
+  &[data-team="away"] { --ring-color: #c06fe8; }
+  &:hover { background: none; }
+  &:focus-visible { outline: none; & .portrait-pill-ring { outline: calc(4 * var(--m)) solid #fff; } }
+  #hud-own > &.selected { --ring-color: #fff; & .portrait-pill-ring { box-shadow: 0 0 0 calc(var(--ring) * .042) #fff; } }
+  &:is(.ready, .armed) { --ring-color: var(--hud-pink); --meter: 100% !important; }
+  &.armed .portrait-pill-ring { box-shadow: 0 0 0 calc(var(--ring) * .07) var(--hud-pink); }
+  &:is(.carded, .stunned) .portrait-pill-ring { opacity: .45; filter: grayscale(.8); }
+}
+.portrait-pill-ring { display: grid; box-sizing: border-box; width: var(--ring); height: var(--ring); padding: calc(var(--ring) * .1); border-radius: 50%; background: conic-gradient(var(--ring-color) var(--meter, 0%), #0b0d12 0); }
+.portrait-pill-art { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--card); }
+:is(.portrait-pill-super, .portrait-pill-state) { position: absolute; bottom: 2%; box-sizing: border-box; width: calc(var(--ring) * .38); height: calc(var(--ring) * .38); border-radius: 50%; pointer-events: none; }
+.portrait-pill-super { display: none; left: 2%; border: calc(var(--ring) * .03) solid var(--hud-pink); background: #0b0d10; }
+.portrait-pill:is(.ready, .armed) .portrait-pill-super { display: block; }
+.portrait-pill-state {
+  right: 2%; display: grid; place-items: center; background: #0b0d10; color: #dce6f2;
+  &[hidden] { display: none; }
+  & .icon { width: 68%; height: 68%; }
+  &[data-state="aimed"] { background: #2fbf9b; color: #06261d; } &:is([data-state="guard"], [data-state="iron-guard"]) { background: #6fa4ff; color: #0a1a38; } &[data-state="stunned"] { color: #ffd166; }
+}
+.portrait-state-card { width: 38%; height: 58%; border-radius: 12%; background: #ffd166; }
+.classic-match .portrait-pill { --meter: 0% !important; & .portrait-pill-super { display: none; } }
+/* The other side's faces shrink to the room beside the turn, then scroll. */
+#hud-others { flex: 1 1 0; min-width: calc(min(var(--others, 3), 3) * var(--least, 28) * var(--m)); justify-content: safe flex-end; container-type: inline-size; & > .portrait-pill { --cell: clamp(calc(var(--least, 28) * var(--m)), 100cqw / var(--others, 3), calc(var(--usual, 56) * var(--m))); } }
+
+/* ---- The bar ---- */
+.stadium-actions { position: relative; z-index: 3; box-sizing: border-box; min-width: 0; display: flex; justify-content: center; align-items: center; }
+#plan-bar, #watch-bar { box-sizing: border-box; min-width: 0; }
+body:not([data-hud]) #plan-bar, body:not([data-cpu-watch]) #watch-bar, #hud-others:empty { display: none; }
+.stadium-actions > .cut-slab { --piece: #222630; }
+:is(#b.b, .stadium-actions) :is(#plan-bar, #watch-bar) .cut-key { --key-lean: 0; --piece: #363e51; }
+.knob-row { display: flex; gap: calc(8 * var(--m)); min-width: 0; }
+/* The whole tile, its reading included, is what you drag. */
+.knob {
+  position: relative; flex: 1 1 0; min-width: 0; border-radius: calc(12 * var(--m)); background: #12151d; box-shadow: inset 0 calc(3 * var(--m)) calc(4 * var(--m)) rgb(5 7 14 / .6), inset 0 -1px rgb(255 255 255 / .07); font-family: var(--font-display); touch-action: none; user-select: none; -webkit-user-select: none;
+  & svg { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; border-radius: inherit; cursor: grab; touch-action: none; overflow: visible; &:active { cursor: grabbing; } &:focus { outline: none; } &:focus-visible { outline: .1875rem solid #fff; } }
+  & :is(small, .knob-reading) { position: absolute; z-index: 1; line-height: 1; pointer-events: none; white-space: nowrap; }
+  & small { color: #aeb7c9; font-weight: 700; }
+  & .knob-reading { color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+  &:not(.disabled):is(:hover, :focus-within) { background-color: #1b202b; }
+  &.disabled { opacity: .45; & svg { cursor: default; } }
+}
+.knob-track { fill: none; stroke: #343c4d; stroke-width: 9; }
+.knob-value { fill: none; stroke: var(--primary); stroke-width: 9; stroke-linecap: round; }
+.knob-arc-arrow { fill: none; stroke: var(--primary); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.knob-face { fill: #2b3242; }
+.knob:not(.disabled):active .knob-face { fill: #444d60; }
+.knob-needle { stroke: #fff; stroke-width: 7; stroke-linecap: round; }
+.knob-arrow { fill: none; stroke: var(--primary); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.shot-buttons { display: flex; gap: calc(8 * var(--m)); min-width: 0; }
+:is(#b.b, .stadium-actions) #plan-bar .shot-buttons > .cut-key { flex: 1 1 0; min-width: 0; height: 100%; &#shot-guard[aria-pressed="true"] { --piece: #3a78cf; } }
+/* A super fills its key as it charges, then lights it. Until it can be armed, pressing it explains it. */
+.super-tile { position: relative; min-width: 0; }
+.classic-match .super-tile, .super-tile.no-super { display: none; }
+:is(#b.b, .stadium-actions) #plan-bar #stadium-super-btn {
+  --piece: var(--hud-pink); width: 100%; height: 100%; align-content: center; gap: calc(3 * var(--m));
+  &:disabled { --piece: #45293b; opacity: 1; & > .block { opacity: .75; } }
+  &[aria-pressed="true"] { --piece: #ff4f86; --sink: calc(var(--depth) * .55); }
+}
+#super-charge { position: absolute; z-index: -1; inset: 0 auto var(--depth) 0; background: #ff82a73d; }
+#super-action { color: #ffd0de; font: 800 calc(16 * var(--m))/1 var(--font-display); font-variant-numeric: tabular-nums; &[hidden] { display: none; } }
+#super-title { font-size: calc(33 * var(--m) * var(--fit, 1)); --most: calc(100% - 20 * var(--m)); }
+#super-info { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: calc(10 * var(--m)); background: none; box-shadow: none; &:focus-visible { outline: .1875rem solid #fff; } }
+#stadium-super-btn:enabled + #super-info { display: none; }
+.super-info-panel { max-width: min(18rem, calc(100vw - 2rem)); padding: .75rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); color: var(--text); }
+#super-ready-hint:not([hidden]) { position: absolute; z-index: 25; left: 50%; bottom: calc(100% + 10 * var(--m)); translate: -50% 0; padding: .375rem .75rem; border-radius: .625rem; background: var(--hud-pink); color: #320d19; font: 800 max(.8125rem, calc(20 * var(--m)))/1 var(--font-display); white-space: nowrap; pointer-events: none; }
+:is(#b.b, .stadium-actions) #launch {
+  --piece: #ff9954; --piece-ink: #361b08; --key-impact: medium; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: calc(5 * var(--m));
+  &:disabled { --piece: #363e51; --piece-ink: #0b0d12; opacity: 1; & > .block { opacity: .5; } }
+  &[hidden] { display: none; }
+}
+#launch-plan:not([hidden]) { max-width: 92%; overflow: hidden; color: #dfe4ee; font: 700 max(.6875rem, calc(18 * var(--m)))/1.2 var(--font-display); text-align: center; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: no-preference) {
+  .stadium.goal-phase #launch:enabled { animation: kickoff 1.1s ease-in-out infinite alternate; }
+  .portrait-pill.selected .portrait-pill-art, .portrait-pill-state:not([hidden]) { animation: hud-pick .2s ease-out; }
+  .portrait-pill.ready .portrait-pill-ring { animation: hud-ready .55s ease-out; }
+  .bug-status.new-plan b { animation: hud-turn .65s ease-out; }
+}
+@keyframes kickoff { to { filter: brightness(1.14); } }
+@keyframes hud-pick { 0% { transform: scale(.8); } 62% { transform: scale(1.15); } }
+@keyframes hud-ready { 45% { scale: 1.12; } }
+@keyframes hud-turn { 20% { color: var(--primary); } }
+/* What an online match can ask of you sits over the bar. */
+.online-match-actions { position: absolute; left: 50%; bottom: calc(100% + 10 * var(--m)); translate: -50% 0; display: flex; gap: .5rem; white-space: nowrap; &:not(:has(> :not([hidden]))) { display: none; } }
+.online-loading-slot { position: absolute; right: .5rem; top: .375rem; width: 1.25rem; height: 1.25rem; pointer-events: none; }
+/* Hot-seat: between one player's plans and the next's, the title card has the screen to itself. */
+body:has(#handoff:not([hidden])) .stadium-actions { visibility: hidden; }
+
+/* ---- One line, as wide as the rink with its goals. ---- */
+.stadium[data-bar="row"] {
+  & .scoreboard { height: calc(76 * var(--m)); padding: 0 calc(26 * var(--m)) 0 calc(50 * var(--m)); }
+  & .stadium-actions { gap: calc(14 * var(--m)); padding: calc(18 * var(--m)) 0 max(calc(26 * var(--m)), var(--safe-bottom, 0px)); }
+  & :is(#plan-bar, #watch-bar) { --key-lean: .135; --key-wall: calc(11 * var(--m)); --key-round: calc(14 * var(--m)); height: calc(92 * var(--m)); padding: 0 calc(34 * var(--m)) calc(11 * var(--m)) calc(26 * var(--m)); align-items: center; gap: calc(16 * var(--m)); }
+  & #hud-own { --cell: calc(var(--face) * var(--m)); height: calc(81 * var(--m)); & .portrait-pill { --ring: min(calc(74 * var(--m)), var(--cell) * .92); } }
+  & .knob { flex: none; width: calc(116 * var(--m)); height: calc(60 * var(--m)); & svg { padding: calc(8 * var(--m)) calc(66 * var(--m)) calc(8 * var(--m)) calc(6 * var(--m)); } & small { left: calc(56 * var(--m)); top: calc(10 * var(--m)); font-size: max(.5625rem, calc(17 * var(--m))); } & .knob-reading { left: calc(55 * var(--m)); bottom: calc(10 * var(--m)); font-size: calc(23 * var(--m)); } }
+  & .shot-buttons { flex: none; width: calc(190 * var(--m)); height: calc(62 * var(--m)); & span { display: none; } & .icon { width: calc(27 * var(--m)); height: calc(27 * var(--m)); } }
+  & .super-tile { flex: none; width: calc(150 * var(--m)); height: calc(64 * var(--m)); }
+  & #super-title { --most: calc(116 * var(--m)); }
+}
+body[data-hud] .stadium[data-bar="row"] #plan-bar, body[data-cpu-watch] .stadium[data-bar="row"] #watch-bar { display: flex; }
+:is(#b.b, .stadium[data-bar="row"]) #launch { --key-lean: .135; --key-wall: calc(11 * var(--m)); --key-round: calc(14 * var(--m)); flex: none; width: calc(var(--start) * var(--m)); height: calc(92 * var(--m)); & > .block { font-size: calc(72 * var(--m) * var(--fit, 1)); --most: calc((var(--start) - 76) * var(--m)); } &:has(#launch-plan:not([hidden])) > .block { font-size: calc(46 * var(--m) * var(--fit, 1)); } }
+
+/* ---- On a phone the bar is one panel. Each ubu says what it will do, and the keys have their names. ---- */
+.stadium:is([data-bar="stack"], [data-bar="side"]) {
+  & :is(#plan-bar, #watch-bar) { --key-wall: calc(6 * var(--m)); --key-round: calc(12 * var(--m)); }
+  & #hud-team { grid-area: team; }
+  & #hud-own > .portrait-pill {
+    --ring: calc(30 * var(--m)); height: 100%; grid-template-rows: auto auto; align-content: center; gap: calc(2.5 * var(--m)); border-radius: calc(8 * var(--m));
+    &::after { content: attr(data-move); height: 1em; color: #aeb7c9; font: 700 max(.625rem, calc(11.5 * var(--m)))/1 var(--font-display); }
+    &[data-move="Guard"]::after { color: #87bcff; } &[data-move="Aim"]::after { color: #6ce3be; } &.armed::after { color: var(--hud-pink); }
+    & .portrait-pill-state { display: none; }
+    & .portrait-pill-super { left: calc(50% - var(--ring) * .62); bottom: calc(15 * var(--m)); }
   }
-  & #hud-own::-webkit-scrollbar, & #hud-others::-webkit-scrollbar { display: none; }
-  & #hud-team::before, & #hud-team::after {
-    position: absolute; inset-block: 13%; width: .1875rem; background: var(--hud-pink); box-shadow: 0 0 .5rem var(--hud-pink);
-    z-index: 1; border-radius: .25rem; pointer-events: none;
-  }
-  & #hud-team[data-ready-left]::before { content: ""; left: 0; }
-  & #hud-team[data-ready-right]::after { content: ""; right: 0; }
-  & #hud-own .portrait-pill {
-    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .25rem;
-    width: var(--face-cell); height: var(--key-h); border-radius: .625rem;
-    scroll-snap-align: start; background: transparent;
-  }
-  & #hud-own .portrait-pill.selected {
-    background: color-mix(in srgb,var(--ring-color) 14%,#181b21);
-  }
-  & .portrait-pill .portrait-pill-ring { width: var(--face-size); height: var(--face-size); }
-  & .portrait-pill.selected .portrait-pill-ring { box-shadow: 0 0 0 .09375rem white; }
-  & #hud-own .portrait-pill-super { display: none; }
-  & #hud-own .portrait-pill:is(.ready,.armed) .portrait-pill-super { display: block; left: .0625rem; bottom: 33%; }
-  & #hud-own .portrait-pill-state { bottom: 33%; right: .125rem; }
-  & #hud-own .move-name { display: block; color: #c3cad6; font-size: .75rem; line-height: 1; height: 1em; }
-  & #hud-own [data-move="Guard"] .move-name, & .plan-card[data-move="guard"] small { color: var(--hud-blue); }
-  & #hud-own [data-move="Aim"] .move-name, & .plan-card[data-move="aim"] small { color: var(--hud-green); }
-  & .bug-right { align-items: center; }
-  & #hud-others { max-width: min(15rem,16cqw); padding: .25rem 0; margin-left: .75rem; }
-  & #hud-others:empty { display: none; }
-  & #hud-others .portrait-pill {
-    display: grid; place-items: center; width: calc(var(--face-size) + .75rem); height: calc(var(--face-size) + .375rem);
-  }
-  & #hud-others .portrait-pill-super { left: .125rem; bottom: 0; }
-  & #hud-others .portrait-pill-state { right: .125rem; bottom: 0; }
-  & .bug-status:has(#clock-strip:not([hidden])) { --time-color: #74b8ff; }
-  & .bug-status:has(#clock-strip[data-time="soon"]) { --time-color: #ffba63; }
-  & .bug-status:has(#clock-strip[data-time="last"]) { --time-color: #ff7087; }
-  & #blitz-clock { color: var(--time-color); font-size: 1.17em; font-weight: 850; }
-  & #clock-strip { height: .25rem; border-radius: .25rem; overflow: hidden; }
-  & #clock-strip i { background: var(--time-color); }
-  & #match-progress { color: var(--team-home); font-weight: 750; }
-  & .mate-tag:has(svg) { background: #12382d; color: var(--hud-green); }
-  & .portrait-pill.armed .portrait-pill-ring { box-shadow: 0 0 0 .125rem var(--hud-pink),0 0 .625rem #ff719799; }
-  & #hud-own .portrait-pill.armed .move-name { color: var(--hud-pink); }
-  & .stadium:not(.goal-phase) #launch:disabled { opacity: .75; }
+  & .knob-row { grid-area: knobs; gap: calc(4 * var(--m)); }
+  & .knob { border-radius: calc(7 * var(--m)); & svg { padding: calc(17 * var(--m)) 0 calc(19 * var(--m)); } & :is(small, .knob-reading) { left: 0; width: 100%; text-align: center; } & small { top: calc(4.5 * var(--m)); font-size: max(.625rem, calc(11.5 * var(--m))); } & .knob-reading { bottom: calc(4.5 * var(--m)); font-size: calc(13.5 * var(--m)); } }
+  & .shot-buttons { grid-area: keys; gap: calc(5 * var(--m)); & > .cut-key { align-content: center; gap: calc(1.5 * var(--m)); font: 700 max(.625rem, calc(11.5 * var(--m)))/1 var(--font-display); } & .icon { width: calc(16 * var(--m)); height: calc(16 * var(--m)); } }
+  & .super-tile { grid-area: super; }
+  & #super-title { font-size: calc(16.5 * var(--m) * var(--fit, 1)); } & #super-action { font-size: calc(10.5 * var(--m)); }
 }
 
-/* Bench shares the same selection and charge state. */
+/* ---- Two lines, in pixels of a 390 wide phone. ---- */
+.stadium[data-bar="stack"] {
+  & .scoreboard {
+    width: 100%; height: calc(78 * var(--m)); padding: calc(7 * var(--m)) calc(8 * var(--m)) 0; grid-template: "pause score score score stats" calc(38 * var(--m)) "brand brand turn others others" calc(33 * var(--m)) / calc(42 * var(--m)) minmax(max-content, 1fr) minmax(0, auto) minmax(calc(22 * var(--m)), 1fr) calc(42 * var(--m)); column-gap: calc(6 * var(--m));
+    & :is(.bug-right, .match-tools) { display: contents; }
+    & #pause { grid-area: pause; } & #match-stats { grid-area: stats; justify-self: end; }
+  }
+  & .bug-center { grid-area: score; width: auto; contain: inline-size; }
+  & .bug-team { --wall: calc(5.5 * var(--m)); height: calc(37 * var(--m)); border-radius: calc(8 * var(--m)); font-size: calc(13 * var(--m)); & > span:not(.bug-score) { padding-inline: calc(8 * var(--m)); } }
+  & .bug-home .bug-score { border-radius: 0 calc(8 * var(--m)) calc(4 * var(--m)) 0; } & .bug-away .bug-score { border-radius: calc(8 * var(--m)) 0 0 calc(4 * var(--m)); }
+  & .bug-score { width: calc(36 * var(--m)); & strong { font-size: calc(23 * var(--m)); } }
+  & .bug-left { grid-area: brand; width: max-content; gap: calc(8 * var(--m)); padding-left: calc(2 * var(--m)); } & .bug-brand img { height: calc(21 * var(--m)); }
+  & .bug-mode { font-size: calc(13 * var(--m)); } & .bug-modes { gap: calc(5 * var(--m)); &:has(> :nth-child(2)) .bug-mode { & > span { display: none; } & > b { display: inline; } } }
+  /* What is left of the match goes under the turn, and a long name gives way first. */
+  & .bug-status { grid-area: turn; justify-self: center; gap: calc(2 * var(--m)); padding: calc(3 * var(--m)) 0; font-size: calc(15.5 * var(--m)); } & :is(.bug-turn, .bug-note) { gap: calc(6 * var(--m)); } & .bug-note { font-size: calc(11.5 * var(--m)); }
+  & .bug-clock { bottom: calc(-3 * var(--m)); height: calc(3 * var(--m)); }
+  & #hud-others { grid-area: others; justify-self: end; width: 100%; max-width: calc(132 * var(--m)); --least: 19; --usual: 27; }
+  & .bug-tab { padding: calc(3 * var(--m)) calc(10 * var(--m)) calc(4 * var(--m)); font-size: max(.75rem, calc(13 * var(--m))); }
+
+  & .stadium-actions { padding: calc(6 * var(--m)) 0 max(calc(8 * var(--m)), var(--safe-bottom, 0px)); }
+  & #watch-bar { width: var(--across); padding: calc(8 * var(--m)) calc(12 * var(--m)) calc(14 * var(--m)); gap: calc(8 * var(--m)); }
+  /* Launch stands in the panel's last cell. */
+  & #plan-bar { --super: calc(var(--across) * .255); width: var(--across); padding: calc(8 * var(--m)) calc(8 * var(--m)) calc(14 * var(--m)); grid-template: "team keys keys" calc(45 * var(--m)) "knobs super ." calc(64 * var(--m)) / minmax(0, 1fr) var(--super) var(--go); gap: calc(6 * var(--m)) calc(5 * var(--m)); }
+  & #hud-own { height: 100%; & > .portrait-pill { --cell: calc(100cqw / 3); } &:has(> :nth-child(4)) > .portrait-pill { --cell: 25cqw; } &:has(> :nth-child(5)) > .portrait-pill { --cell: calc(40 * var(--m)); } }
+  & #hud-team { container-type: inline-size; }
+  & #super-title { --most: calc(var(--super) - 12 * var(--m)); }
+  & #launch-plan:not([hidden]) { font-size: max(.625rem, calc(10.5 * var(--m))); white-space: normal; }
+}
+body[data-hud] .stadium[data-bar="stack"] {
+  --go: calc(var(--across) * .3);
+  & .stadium-actions { display: grid; justify-content: center; & > :is(#plan-bar, #launch) { grid-area: 1 / 1; } }
+  & #plan-bar { display: grid; }
+  &:is(.classic-match *, :has(.super-tile.no-super)) { --go: calc(var(--across) * .555 + 5 * var(--m)); & #plan-bar { grid-template: "team keys" calc(45 * var(--m)) "knobs ." calc(64 * var(--m)) / minmax(0, 1fr) var(--go); } }
+}
+body[data-cpu-watch] .stadium[data-bar="stack"] #watch-bar { display: grid; }
+:is(#b.b, .stadium[data-bar="stack"]) #launch { --key-lean: 0; --key-wall: calc(6 * var(--m)); --key-round: calc(10 * var(--m)); place-self: end; width: var(--go, calc(var(--across) * .6)); height: calc(64 * var(--m)); margin: 0 calc(8 * var(--m)) calc(14 * var(--m)) 0; & > .block { font-size: calc(32 * var(--m) * var(--fit, 1)); --most: calc(var(--go, 200 * var(--m)) - 16 * var(--m)); } &:has(#launch-plan:not([hidden])) > .block { font-size: calc(23 * var(--m) * var(--fit, 1)); } }
+
+/* ---- Down one side of a sideways phone, whichever hand the player chose, clear of the goal. In pixels of an 844 wide phone. ---- */
+.stadium.stadium[data-bar="side"] {
+  grid-template: "score field" auto ". field" minmax(0, 1fr) "actions field" auto / calc(212 * var(--m)) minmax(0, 1fr);
+  &[data-controls-side="right"] { grid-template: "field score" auto "field ." minmax(0, 1fr) "field actions" auto / minmax(0, 1fr) calc(212 * var(--m)); }
+  & > .stadium-stage-area { grid-area: field; width: auto; height: 100%; justify-content: flex-start; } &[data-controls-side="right"] > .stadium-stage-area { justify-content: flex-end; }
+  & > .scoreboard {
+    grid-area: score; padding: calc(8 * var(--m)) calc(8 * var(--m)) 0; row-gap: calc(5 * var(--m)); grid-template: "pause brand stats" calc(37 * var(--m)) "score score score" calc(36 * var(--m)) "turn turn turn" calc(23 * var(--m)) / auto minmax(0, 1fr) auto;
+    & :is(.bug-right, .match-tools) { display: contents; }
+    & #pause { grid-area: pause; } & #match-stats { grid-area: stats; }
+  }
+  & .bug-center { grid-area: score; width: 100%; }
+  & .bug-team { --wall: calc(5 * var(--m)); height: calc(36 * var(--m)); border-radius: calc(8 * var(--m)); font-size: calc(12.5 * var(--m)); & > span:not(.bug-score) { padding-inline: calc(6 * var(--m)); } }
+  & .bug-score { width: calc(33 * var(--m)); & strong { font-size: calc(22 * var(--m)); } }
+  & .bug-left { grid-area: brand; justify-self: center; flex-direction: column; gap: calc(3 * var(--m)); } & .bug-brand img { height: calc(21 * var(--m)); } & .bug-mode { font-size: calc(11.5 * var(--m)); } & .bug-modes { gap: calc(5 * var(--m)); }
+  /* One line's height is all there is here. */
+  & .bug-status { grid-area: turn; justify-self: center; flex-direction: row; align-items: baseline; gap: calc(6 * var(--m)); max-width: 100%; padding: 0; font-size: calc(15.5 * var(--m)); }
+  & :is(.bug-turn, .bug-note) { gap: calc(6 * var(--m)); } & .bug-turn { flex: none; } & .bug-note { min-width: 0; font-size: calc(12.5 * var(--m)); }
+  & .bug-clock { bottom: calc(-5 * var(--m)); height: calc(3 * var(--m)); }
+  & #hud-others { display: none; }
+  & .bug-tab { padding: calc(3 * var(--m)) calc(8 * var(--m)) calc(4 * var(--m)); font-size: calc(12.5 * var(--m)); }
+
+  & > .stadium-actions { grid-area: actions; padding: 0 calc(8 * var(--m)) max(calc(8 * var(--m)), var(--safe-bottom, 0px)); }
+  & :is(#plan-bar, #watch-bar) { padding: calc(6 * var(--m)) calc(7 * var(--m)) calc(12 * var(--m)); }
+  & #watch-bar { width: 100%; gap: calc(6 * var(--m)); }
+  /* Launch stands in the panel's last row. */
+  & #plan-bar { grid-template: "team" calc(41 * var(--m)) "knobs" calc(58 * var(--m)) "keys" calc(38 * var(--m)) "super" calc(36 * var(--m)) "." calc(50 * var(--m)) / minmax(0, 1fr); gap: calc(4 * var(--m)); }
+  & #hud-own { height: 100%; justify-content: safe center; --cell: calc(46 * var(--m)); &:has(> :nth-child(5)) { --cell: calc(38 * var(--m)); } & > .portrait-pill { --ring: calc(28 * var(--m)); } }
+  & .knob svg { padding: calc(16 * var(--m)) 0 calc(18 * var(--m)); }
+  & #super-title { --most: calc(118 * var(--m)); }
+  & #launch-plan:not([hidden]) { font-size: max(.625rem, calc(11.5 * var(--m))); white-space: nowrap; }
+}
+body[data-hud] .stadium[data-bar="side"] {
+  & .stadium-actions { display: grid; grid-template-columns: minmax(0, 1fr); & > :is(#plan-bar, #launch) { grid-area: 1 / 1; } }
+  & #plan-bar { display: grid; }
+  &:is(.classic-match *, :has(.super-tile.no-super)) #plan-bar { grid-template: "team" calc(41 * var(--m)) "knobs" calc(62 * var(--m)) "keys" calc(42 * var(--m)) "." calc(56 * var(--m)) / minmax(0, 1fr); }
+}
+body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
+:is(#b.b, .stadium[data-bar="side"]) #plan-bar #stadium-super-btn { grid-auto-flow: column; justify-content: center; align-items: center; gap: calc(7 * var(--m)); }
+:is(#b.b, .stadium[data-bar="side"]) #launch { --key-wall: calc(6 * var(--m)); --key-round: calc(10 * var(--m)); align-self: end; width: calc(182 * var(--m)); height: calc(50 * var(--m)); margin: 0 calc(7 * var(--m)) calc(12 * var(--m)); & > .block { font-size: calc(33 * var(--m) * var(--fit, 1)); --most: calc(160 * var(--m)); } &:has(#launch-plan:not([hidden])) > .block { font-size: calc(21 * var(--m) * var(--fit, 1)); } }
+
+/* ---- Both teams' faces around the way out, when only CPUs are playing. ---- */
+#portrait-roster { display: contents; }
+.portrait-roster-group {
+  --usual: 76; --least: 38; width: calc(var(--count) * var(--usual) * var(--m)); container-type: inline-size;
+  & > .portrait-pill { --cell: clamp(calc(var(--least) * var(--m)), 100cqw / var(--count), calc(var(--usual) * var(--m))); }
+  &.home { order: -1; } &.away { order: 9; justify-content: safe flex-end; }
+}
+/* On a phone each team has half the width, and the ways out go under them. */
+.stadium:not([data-bar="row"]) {
+  & #watch-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  & .portrait-roster-group { --usual: 32; --least: 20; width: auto; grid-row: 1; }
+}
+.stadium[data-bar="side"] .portrait-roster-group:has(> :nth-child(5)) { grid-column: 1 / -1; &.away { grid-row: 2; } }
+:is(#b.b, .stadium-actions) #watch-bar .cut-key { grid-auto-flow: column; gap: .4em; width: auto; height: calc(62 * var(--m)); padding: 0 calc(24 * var(--m)) var(--depth); font: 800 calc(24 * var(--m))/1 var(--font-display); white-space: nowrap; & .icon { width: 1.1em; height: 1.1em; } &[hidden] { display: none; } }
+:is(#b.b, .stadium:not([data-bar="row"])) #watch-bar .cut-key { grid-row: 2; width: 100%; height: calc(38 * var(--m)); padding-inline: calc(6 * var(--m)); font-size: calc(13.5 * var(--m)); &:is([hidden] + *) { grid-column: 1 / -1; } }
+:is(#b.b, .stadium[data-bar="side"]) #watch-bar .cut-key { grid-area: auto / 1 / auto / -1; }
+
+/* ---- Team cards beside the rink: the bar names the ubu picked, and the cards have the rest. ---- */
 @media (min-width: 68rem) and (orientation: landscape) and (min-height: 32.5625rem) and (not ((pointer: coarse) and (max-height: 600px))) {
-  body[data-shot="match"][data-hud]:not(.sidebars-hidden):not(.tabletop) {
+  body[data-shot="match"][data-hud]:not(.sidebars-hidden, .tabletop) {
     & #hud-others, & #hud-own .portrait-pill:not(.selected) { display: none; }
-    & #hud-own .portrait-pill.selected {
-      width: 100%; display: grid; grid-template-columns: 2.875rem minmax(0,1fr); text-align: left;
-      align-content: center; gap: .1875rem .5rem; background: none; box-shadow: none;
-    }
-    & #hud-own .selected .portrait-pill-ring { grid-area: 1 / 1 / 3 / 2; justify-self: center; --face-size: 2.375rem; }
-    & #hud-own .selected::before {
-      content: attr(data-name); grid-area: 1 / 2; font-size: .9375rem; font-weight: 800; color: var(--text);
-      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    }
-    & #hud-own .selected .move-name { grid-area: 2 / 2; font-size: .75rem; }
-    & #hud-own .selected :is(.portrait-pill-super,.portrait-pill-state) { display: none; }
-    & .arena-layout { --roster-width: clamp(12rem,14.25vw,15rem); }
+    & #hud-own { width: calc(268 * var(--m)); }
+    & #hud-own .portrait-pill.selected { width: 100%; grid-template-columns: auto minmax(0, 1fr); gap: calc(14 * var(--m)); border-radius: calc(12 * var(--m)); &::after { content: attr(data-name); overflow: hidden; color: #fff; font: 800 calc(23 * var(--m))/1.1 var(--font-display); text-align: left; text-overflow: ellipsis; } & :is(.portrait-pill-super, .portrait-pill-state) { display: none; } }
+    & .arena-layout { --roster-width: clamp(12rem, 14.25vw, 15rem); }
     & .home-column { --side: var(--team-home); }
     & .away-column { --side: var(--team-away); }
     & .column-heading { font-weight: 830; text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
@@ -149,6 +310,7 @@ body[data-shot="match"][data-hud] {
     & .card-guard { width: 1.375rem; min-height: 1.875rem; padding: 0; }
     & .team-card .card-titles strong { font-size: .875rem; }
     & .team-card .card-titles small { font-size: .75rem; }
+    & .plan-card[data-move="guard"] small { color: #87bcff; } & .plan-card[data-move="aim"] small { color: #6ce3be; }
     & .super-panel { margin-top: .375rem; padding-top: .25rem; }
     & .super-row { gap: .25rem; }
     & .super-name-badge { font-size: .8125rem; gap: .25rem; }
@@ -169,186 +331,21 @@ body[data-shot="match"][data-hud] {
     }
   }
 }
-@media (max-width: 75rem) {
-  body[data-shot="match"][data-hud] {
-    & #hud-others { max-width: 7.875rem; margin-left: 0; --face-size: 1.875rem; }
-    & .scoreboard[data-layout="row"] .bug-status { font-size: .8125rem; gap: .25rem; padding-inline: .375rem; }
-  }
-}
-@media (max-width: 61rem) {
-  body[data-shot="match"][data-hud] {
-    --face-cell: 2.875rem; --face-size: 1.875rem; --key-h: 3.375rem; --dock-gap: .375rem;
-    & #hud-others { max-width: 6.75rem; --face-size: 1.5rem; }
-    & .stadium-actions #launch { font-size: 1rem; }
-    & #launch-plan:not([hidden]) { font-size: .75rem; }
-    & #stadium-super-btn .super-icon { width: 1rem; height: 1rem; }
-    & #super-title { font-size: .75rem; }
-    & .knob-reading { font-size: .875rem; }
-  }
-}
-body[data-shot="match"][data-hud] .compact-hud {
-  & .knob { --label-h: .875rem; --reading-h: 1.0625rem; height: 4rem; }
-  & .knob small { font-size: .75rem; padding-top: .25rem; }
-  & .knob-reading { font-size: .8125rem; padding-bottom: .25rem; }
-}
-/* Compact uses a stable two-row dock, also on the short edge of a tabletop. */
-body[data-shot="match"][data-hud] .stadium.compact-hud {
-  --key-h: 3rem; --face-size: 1.625rem; --face-cell: 2.875rem;
-  & .stadium-actions {
-    grid-template-areas: "team actions actions" "knobs super launch";
-    grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr) minmax(0, 1.16fr);
-    width: min(calc(100% - .75rem), 33rem); padding: .375rem; gap: .3125rem; margin: .25rem 0 .5rem;
-  }
-  @media (max-width: 23.4375rem) {
-    & .stadium-actions { --face-cell: 2.6875rem; }
-    & .stadium-actions #launch:not([hidden]) { font-size: .875rem; padding-inline: 0; }
-  }
-  & .shot-buttons { gap: .375rem; }
-  & .shot-buttons button { font-size: .75rem; gap: .125rem; }
-  & .shot-buttons svg { width: 1.0625rem; height: 1.0625rem; }
+.bench-info { display: none; }
 
-  & #hud-own .move-name { font-size: .75rem; }
-  & #hud-own .portrait-pill { gap: .125rem; }
-  & #super-title { font-size: .75rem; }
-  & #stadium-super-btn { gap: 0; }
-  & #stadium-super-btn .super-icon { width: 1rem; height: 1rem; position: absolute; top: .1875rem; left: .25rem; padding: 0; }
-  & .stadium-actions #launch { font-size: .9375rem; gap: .1875rem; }
-  & #launch-plan:not([hidden]) { font-size: 0; }
-  & #launch-plan::before { content: attr(data-short); font-size: .75rem; }
-  & .stadium-actions #launch { line-height: 1; }
-  & .scoreboard[data-layout="stacked"] {
-    grid-template-columns: auto minmax(0,1fr) auto; grid-template-areas: "menu score tools" "brand status status";
-    gap: .125rem .375rem; padding: .375rem .5rem 0;
-    & .bug-team { font-size: .75rem; height: 2.25rem; }
-    &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .75rem; letter-spacing: 0; }
-    &:has(#btn-tabletop:not([hidden])) .bug-score { min-width: 1.5rem; padding: 0 .125rem; }
-    & .bug-team > span:not(.bug-score) { padding: 0 .25rem; text-align: center; flex: 1; }
-    & .bug-score { min-width: 1.875rem; padding: 0 .25rem; }
-    & .bug-score strong { font-size: 1.375rem; }
-    & .bug-right { justify-self: stretch; min-width: 0; justify-content: space-between; }
-    & .bug-status { font-size: .75rem; padding: 0 .25rem; min-width: 0; gap: .25rem; height: 2rem; }
-    & .bug-brand img { height: 1.125rem; }
-    & .bug-mode { font-size: .75rem; }
-    & .bug-left { min-width: 3.875rem; }
-    & #hud-others { max-width: 50%; --face-size: 1.625rem; padding: 0; margin: 0; }
-    & .stadium-tool-btn { width: 2.5rem; height: 2.5rem; }
-  }
-}
-body[data-shot="match"][data-hud] .stadium.tiny-hud {
-  & .stadium-actions {
-    grid-template-areas: "team super" "knobs actions" "launch launch";
-    grid-template-columns: repeat(2,minmax(0,1fr)); padding: .25rem; gap: .25rem;
-    --key-h: 2.75rem; --face-cell: 2.75rem; --face-size: 1.5rem;
-  }
-  & .stadium-actions #launch:not([hidden]) { height: 2.375rem; flex-direction: row; gap: .5rem; }
-  & #launch-plan::before { font-size: .75rem; }
-  & .scoreboard .stadium-tool-btn { width: 2.5rem; height: 2.5rem; min-height: 0; }
-}
-/* On the touch docks the whole super tile explains itself: tap it while it charges, hold it once it can be armed. */
-body[data-shot="match"][data-hud] .stadium.compact-hud {
-  & .stadium-actions .stadium-super-controls { display: block; position: relative; }
-  & #stadium-super-btn { width: 100%; }
-  & #super-info {
-    position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: .25rem; border-radius: .75rem;
-    display: flex; align-items: flex-start; justify-content: flex-end; color: var(--hud-pink);
-  }
-  & #super-info .icon { width: .875rem; height: .875rem; }
-  & #stadium-super-btn:enabled + #super-info { display: none; }
-}
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
-    & .stadium-actions .stadium-super-controls { display: block; position: relative; }
-    & #stadium-super-btn { width: 100%; }
-    & #super-info {
-      position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: .25rem; border-radius: .75rem;
-      display: flex; align-items: flex-start; justify-content: flex-end; color: var(--hud-pink);
-    }
-    & #super-info .icon { width: .875rem; height: .875rem; }
-    & #stadium-super-btn:enabled + #super-info { display: none; }
-  }
-}
-/* Side dock keeps clear of the goal, whichever hand the player chose. */
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
-  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
-    --controls-width: clamp(10.25rem,24vw,13.75rem); --controls-inset: .5rem;
-    --key-h: clamp(2.75rem,12.5dvh,3.25rem); --face-size: 1.5rem; --face-cell: min(33.33%, 3rem);
-    & > .stadium-stage-area { margin-inline: 0; }
-    & > .stadium-actions {
-      width: calc(100% - 1rem); grid-template-columns: minmax(0,1fr);
-      grid-template-areas: "team" "knobs" "actions" "super" "launch";
-      padding: .375rem; gap: .3125rem; margin: 0 0 .5rem;
-    }
-    & .stadium-actions .knob-row { width: 100%; }
-    & .knob { --label-h: .875rem; --reading-h: 1.0625rem; height: clamp(3.375rem,16dvh,4.125rem); }
-    & .knob small { font-size: .75rem; padding-top: .25rem; }
-    & .knob-reading { font-size: .8125rem; padding-bottom: .25rem; }
-    & .shot-buttons button { font-size: .75rem; gap: .125rem; }
-    & .shot-buttons svg { width: 1.0625rem; height: 1.0625rem; }
-    & #hud-own .move-name { font-size: .75rem; }
-    & #hud-own .portrait-pill { gap: .125rem; }
-    & #launch-plan:not([hidden]) { font-size: 0; }
-    & #launch-plan::before { content: attr(data-short); font-size: .75rem; }
-    & .stadium-actions #launch { line-height: 1; }
-    &:is(.classic-match *) .stadium-super-controls { height: 0; }
-    & > .scoreboard[data-layout="row"] {
-      grid-template-areas: "pause left tools" "home home away" "status status status";
-      grid-template-columns: 1fr 0 1fr; grid-template-rows: auto 2rem auto;
-      gap: .1875rem 0; padding: .375rem .5rem 0;
-      & .bug-team { font-size: .75rem; }
-      &:has(#btn-tabletop:not([hidden])) .bug-team { font-size: .75rem; letter-spacing: 0; }
-      & .bug-brand { display: none; }
-      & .bug-team > span:not(.bug-score) { padding: 0 .1875rem; }
-      & .bug-score { min-width: 1.375rem; padding: 0 .125rem; }
-      & .bug-left { flex-direction: column; gap: .125rem; min-width: max-content; }
-      & .bug-mode { font-size: .75rem; }
-      & .bug-status { font-size: .75rem; height: 1.5rem; min-width: 0; gap: .25rem; }
-      & #blitz-clock { flex-basis: auto; }
-      & .stadium-tool-btn { width: 2.5rem; height: 2.5rem; min-height: 0; }
-      & .turn-long { display: inline; }
-      & .turn-short { display: none; }
-      & #hud-others { display: none; }
-    }
-  }
-}
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 400px) {
-  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) > .stadium-actions { padding: .25rem; gap: .1875rem; }
-}
-@media (orientation: landscape) and (pointer: coarse) and (max-height: 365px) {
-  body[data-shot="match"][data-hud]:not(.tabletop) .stadium:not(.portrait-mode) {
-    --key-h: 2.5rem;
-    @media (max-height: 335px) {
-      & > .scoreboard[data-layout="row"] {
-        row-gap: 0; padding-top: .1875rem;
-        & .bug-status { height: 1.25rem; }
-        & .stadium-tool-btn { height: 2.25rem; }
-      }
-      & > .stadium-actions { margin-bottom: .25rem; }
-    }
-  }
-}
-body[data-shot="match"][data-hud]:is(.classic-match, :has(.stadium-super-controls.no-super)) {
-  & .stadium:not(.tiny-hud) .stadium-actions #launch { grid-column: super-start / launch-end; }
-  & .stadium.tiny-hud .shot-buttons { grid-area: super; }
-  & .stadium.tiny-hud .knob-row { grid-column: 1 / -1; }
-}
-body.tabletop[data-shot="match"][data-hud] {
+/* ---- Tabletop (hot-seat, the screen flat between two players). The rink stays put, and the scoreboard and the bar become two
+   equal bands either side of it, along the axis the players sit on. applyTabletop in ububall.js turns each to face the planner
+   (--tabletop-turn), the bar on their side. Overlays turn in place by the same angle. ---- */
+body.tabletop[data-shot="match"] {
+  & .stadium.stadium > .stadium-stage-area { grid-area: 1 / 1 / -1 / -1; width: auto; height: auto; margin: var(--tabletop-band, 0px) 0; justify-content: center; }
+  &[data-tabletop-axis="x"] .stadium.stadium > .stadium-stage-area { margin: 0 var(--tabletop-band, 0px); }
+  &[data-tabletop-axis="x"] .team-column { display: none; }
   & .team-column { max-height: calc(100% - 2 * var(--tabletop-band, 8rem)); }
-  & .stadium-actions { margin: 0; }
-  & .stadium:not(.compact-hud) > .stadium-actions {
-    grid-template-columns: minmax(0,1.25fr) minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.28fr);
-  }
-  & .scoreboard[data-layout="row"] .bug-team { height: 2.375rem; font-size: .8125rem; }
-  & .scoreboard[data-layout="row"] .bug-team > span:not(.bug-score) { padding: 0 .5rem; }
-  & .scoreboard[data-layout="row"] #hud-others { max-width: 9cqw; }
+  /* Both bands already face whoever is planning. */
+  & #phase[data-team] { display: none; }
+  & .stadium.stadium > :is(.scoreboard, .stadium-actions) { position: absolute; grid-area: auto; box-sizing: border-box; margin: 0; translate: -50% -50%; align-content: center; }
+  & :is(.team-column, .field-banner, #field-spin, .foul-info, .first-turn-prompt, dialog[open]:not(.screen), :popover-open) { rotate: var(--tabletop-turn, 0deg); }
+  &:is([data-tabletop-turn="90"], [data-tabletop-turn="-90"]) { & .field-banner { max-width: 92cqh; } & dialog[open]:not(.screen) { max-width: calc(100dvh - 1.5rem); max-height: calc(100dvw - 1.5rem); overflow: auto; } }
 }
-@media (prefers-reduced-motion: no-preference) {
-  body[data-shot="match"][data-hud] {
-    & #hud-own .selected .portrait-pill-art { animation: hud-pick .2s ease-out; }
-    & .portrait-pill.ready .portrait-pill-ring { animation: hud-ready .55s ease-out; }
-    & .bug-status.new-plan { animation: hud-turn .65s ease-out; }
-    & .portrait-pill-state:not([hidden]), & #shot-guard[aria-pressed="true"] svg { animation: hud-pick .2s ease-out; }
-  }
-}
-@keyframes hud-pick { 0% { transform: scale(.8); } 62% { transform: scale(1.15); } }
-@keyframes hud-ready { 45% { box-shadow: 0 0 0 .18rem #ff7da5,0 0 1rem #ff7197; } }
-@keyframes hud-turn { 20% { background: #ff994432; color: #ffb071; } }
+.hud-flash { position: absolute; z-index: 4; aspect-ratio: 1; translate: -50% -50%; border: .15rem solid; border-radius: 50%; pointer-events: none; }
+body:not([data-shot="match"]) .hud-flash { display: none; }

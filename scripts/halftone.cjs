@@ -12,8 +12,6 @@ const PRINTS = {
   halftone: { dark: '#00000026', bright: '#ffffff47' },
   'halftone-slate': SLATE,
   'halftone-slate-14': { ...SLATE, undo: 14 },
-  'halftone-slate-6': { ...SLATE, undo: 6 },
-  'halftone-slate-3': { ...SLATE, undo: 3 },
   'halftone-page': { dark: '#0000002e', bright: '#ffffff05', pitch: 13 }
 };
 for (const [name, { dark, bright, pitch = 8, undo = 0 }] of Object.entries(PRINTS)) {

@@ -2157,10 +2157,22 @@
           }
         },
         {
+          id: 'stage-pause-frost',
+          title: 'Pause Frost (`frostDots`)',
+          when: 'Pausing a match, or opening one of the sheets over it, and going back to it.',
+          visual: 'Cold blue halftone dots close in from the corners of the rink in 320 ms and stop short of its middle. They melt the same way. With reduced motion they come and go at once. No sound.',
+          duration: 2.6,
+          run: ctx => {
+            ctx.resetStage({ phase: 'plan', mode: 'standard' });
+            ctx.after(.4, () => ctx.setFrost(true));
+            ctx.after(1.9, () => ctx.setFrost(false));
+          }
+        },
+        {
           id: 'stage-mint-scamper',
-          title: 'Ubu Mint Spotlights, Charged & Special Packs, Reveal & Scamper (`mintLights`, `playPack`)',
-          when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1–5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`finishPackWithScamper`, `playPack`).',
-          visual: 'Charged Packs (`charge` 1–5 top-decile Ability ubus) flash angular Volt bolts along the seams. Each piece carries its glow as it moves and fades. Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off. Special Edition wrappers can open with a custom sound, colored bursts, stars or confetti. On reveal, Charged ubus play a bright C-major chime jingle that harmonizes cleanly alongside the high Material sparkle jingle.',
+          title: 'Ubu Mint Lights, Charged & Special Packs, Reveal & Scamper (`ububallMint`, `playPack`)',
+          when: 'Dealing Regular, Material (`special`), and Charged (`charge` 1–5) packs in Ubu Mint, revealing silhouetted ubus, and pressing `Done` (`ububallMint.scamper`, `playPack`).',
+          visual: 'The page is dark but for a lamp over each pack and ubu, printed with dots that grow away from the light (`ububallMint.paintLights`). Charged Packs (`charge` 1–5 top-decile Ability ubus) flash angular Volt bolts along the seams, and as one opens the lamps go out and it lights the ice by itself. Each piece carries its glow as it moves and fades. Silhouetted Charged ubus flicker with independently timed zigzags around the rim while Material ubus twinkle with pearlescent sparkles, and first-open cards burst around the ubu coin and call out the Ability / Rarity score ledges before scampering off. Special Edition wrappers can open with a custom sound, colored bursts, stars or confetti. On reveal, Charged ubus play a bright C-major chime jingle that harmonizes cleanly alongside the high Material sparkle jingle.',
           soundLabel: 'Play pack sound',
           variants: [
             { id: 'scamper-5', label: '5-Ubu Reveal + Scamper' },
@@ -2328,6 +2340,7 @@
     let lineupAnim = null;
     let mintSpots = [];
     let mintTargetSpots = [];
+    let frostGoal = 0;
     let previewWrapper = 'cookie';
     let packPreviews = [];
     let materialPreview = null;
@@ -2656,6 +2669,7 @@
       }
       mintSpots = [];
       mintTargetSpots = [];
+      frostGoal = 0;
       packPreviews = [];
       materialPreview = null;
       $('fx-material-reveal').replaceChildren();
@@ -2728,29 +2742,20 @@
       host.replaceChildren(...[0, 1, 2].map(i => {
         const entry = view.entries[i];
         const spot = kickoff[i];
-        ububallMatch.applyStats(P, spot, entry.model.stats, ububallRules.builtIn('standard'));
         const slot = doc.createElement('div');
         slot.className = 'formation-slot' + (i === 0 ? ' is-selected' : '');
-        slot.dataset.position = POSITIONS[i].toLowerCase();
         slot.style.setProperty('--x', spot.x / 10 + '%');
         slot.style.setProperty('--y', spot.y / 6 + '%');
-        slot.style.setProperty('--r', String(spot.radius / 5));
 
         const pick = doc.createElement('div');
         pick.className = 'formation-pick';
-        const pos = Object.assign(doc.createElement('span'), { className: 'formation-pos', textContent: POSITIONS[i] });
-        const art = ubuRender.spriteImg ? ubuRender.spriteImg(entry.model, 'formation-art', 256) : ubuRender(entry.model, 'formation-art');
-        const nameWrap = doc.createElement('span');
-        nameWrap.className = 'formation-name';
-        nameWrap.append(Object.assign(doc.createElement('strong'), { textContent: entry.model.parts.fullName }));
-        pick.append(pos, art, nameWrap);
+        pick.append(ubuRender.spriteImg(entry.model, 'formation-art', 256), Object.assign(doc.createElement('strong'), { className: 'formation-name', textContent: entry.model.parts.fullName }));
+        if (i === 0) pick.append(Object.assign(doc.createElement('span'), { className: 'formation-pos', textContent: POSITIONS[i] }));
 
         const sup = entry.equippedSuper || P.SUPERS[i];
         const supBadge = doc.createElement('span');
         supBadge.className = 'formation-super';
-        const supImg = Object.assign(doc.createElement('img'), { src: sup.icon, alt: '' });
-        const supTxt = Object.assign(doc.createElement('span'), { textContent: sup.displayName || sup.name });
-        supBadge.append(supImg, supTxt);
+        supBadge.append(Object.assign(doc.createElement('img'), { src: sup.icon, alt: '' }), Object.assign(doc.createElement('span'), { textContent: sup.displayName || sup.name }));
 
         slot.append(pick, supBadge);
         return slot;
@@ -2799,66 +2804,32 @@
       draw();
     }
 
-    function hexRgb(hex) {
-      const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-      if (!m) return [255, 236, 210];
-      const n = parseInt(m[1], 16);
-      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    }
-
+    // The Mint's lights ease to where they are wanted. Each is in hundredths of the stage, and `r` of its width.
     function setFxMintSpots(spots) {
-      mintTargetSpots = spots.map(s => ({ ...s }));
-      if (!mintSpots.length || isReduced()) {
-        mintSpots = spots.map(s => ({ ...s }));
-      }
+      mintTargetSpots = spots;
+      if (!mintSpots.length || isReduced()) mintSpots = spots;
+      paintFxMintLights();
     }
-
     function paintFxMintLights() {
-      const fxMint = $('fx-mint'), lightCanvas = $('fx-mint-lights');
-      if (!fxMint || fxMint.hidden || !lightCanvas) return;
-      const w = Math.max(1, Math.round((lightCanvas.clientWidth || 540) * (root.devicePixelRatio || 1)));
-      const h = Math.max(1, Math.round((lightCanvas.clientHeight || 300) * (root.devicePixelRatio || 1)));
-      if (lightCanvas.width !== w || lightCanvas.height !== h) {
-        lightCanvas.width = w;
-        lightCanvas.height = h;
+      const lightCanvas = $('fx-mint-lights'), w = lightCanvas.clientWidth, h = lightCanvas.clientHeight, scale = root.devicePixelRatio || 1;
+      if (!w || !h) return;
+      if (lightCanvas.width !== Math.round(w * scale) || lightCanvas.height !== Math.round(h * scale)) {
+        lightCanvas.width = Math.round(w * scale);
+        lightCanvas.height = Math.round(h * scale);
       }
       const lctx = lightCanvas.getContext('2d');
-      lctx.clearRect(0, 0, w, h);
-      lctx.fillStyle = 'rgba(8, 10, 16, 0.80)';
-      lctx.fillRect(0, 0, w, h);
-
-      lctx.save();
-      lctx.globalCompositeOperation = 'destination-out';
-      for (const s of mintSpots) {
-        if (s.alpha <= 0.01) continue;
-        const cx = (s.x / 100) * w, cy = (s.y / 100) * h, rad = (s.r / 100) * w;
-        const g = lctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-        g.addColorStop(0, `rgba(0,0,0,${Math.min(1, s.alpha * 0.96)})`);
-        g.addColorStop(0.55, `rgba(0,0,0,${Math.min(1, s.alpha * 0.62)})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        lctx.fillStyle = g;
-        lctx.beginPath();
-        lctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        lctx.fill();
-      }
-      lctx.restore();
-
-      lctx.save();
-      lctx.globalCompositeOperation = 'lighter';
-      for (const s of mintSpots) {
-        if (s.alpha <= 0.01) continue;
-        const [r, gCol, b] = hexRgb(s.color);
-        const cx = (s.x / 100) * w, cy = (s.y / 100) * h, rad = (s.r / 100) * w * 1.12;
-        const g = lctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-        g.addColorStop(0, `rgba(${r},${gCol},${b},${(0.30 * s.alpha).toFixed(3)})`);
-        g.addColorStop(0.5, `rgba(${r},${gCol},${b},${(0.11 * s.alpha).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        lctx.fillStyle = g;
-        lctx.beginPath();
-        lctx.arc(cx, cy, rad, 0, Math.PI * 2);
-        lctx.fill();
-      }
-      lctx.restore();
+      lctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ububallMint.paintLights(lctx, { w, h, u: Math.max(.5, w / 1910), lamp: -.04 * h }, mintSpots.map(s => ({ ...s, x: s.x / 100 * w, y: s.y / 100 * h, r: s.r / 100 * w })));
+    }
+    function easeFxMintLights(dt) {
+      if (!mintTargetSpots.length) return;
+      const k = isReduced() ? 1 : Math.min(1, dt * 9), had = new Map(mintSpots.map(s => [s.id, s])), wanted = new Set(mintTargetSpots.map(s => s.id));
+      const goals = [...mintTargetSpots, ...mintSpots.filter(s => !wanted.has(s.id)).map(s => ({ ...s, alpha: 0 }))];
+      mintSpots = goals.map(goal => {
+        const was = had.get(goal.id) ?? { ...goal, alpha: 0 }, to = key => was[key] + (goal[key] - was[key]) * k;
+        return { ...goal, x: to('x'), y: to('y'), r: to('r'), alpha: to('alpha') };
+      }).filter(s => s.alpha > .004);
+      paintFxMintLights();
     }
 
     let bracketUi = null;
@@ -2867,11 +2838,7 @@
       const node = (tag, props = {}, ...children) => { const n = Object.assign(doc.createElement(tag), props); n.append(...children); return n; };
       bracketUi = root.ububallTournamentUi.create({ $, node, gameUi: root.gameUi, T: root.ububallTournament, store: null, R: root.ububallReplay, ubu, Rules: ububallRules, hooks: {
         sprite: (model, size) => ubuRender.spriteImg(model, 't-art', size),
-        levels: () => [], teamSize: () => 3, rules: () => view.rules, sources: async () => [],
-        ice() {
-          const rink = ububallMatch.physics(P, view.rules).rink, f = rink.frame, w = rink.right - rink.left, h = rink.bottom - rink.top;
-          return { left: (rink.left - f.x) / f.w, top: (rink.top - f.y) / f.h, width: w / f.w, height: h / f.h, rx: rink.corner / w, ry: rink.corner / h };
-        }
+        levels: () => [], teamSize: () => 3, rules: () => view.rules, sources: async () => []
       } });
       return bracketUi;
     }
@@ -2953,7 +2920,7 @@
         const types = single ? [egg ? 'egg' : previewWrapper] : ['foil', 'gift', previewWrapper];
         const xs = single ? [50] : [23, 50, 77];
         const hints = view.entries.slice(0, 5).map(e => ({ background: e.model.attributes.background.hex }));
-        const volt = ['#ffecd2', '#82b6ff', '#579aff', '#2c7eff', '#126fff', '#0066ff'][charge];
+        const volt = ['#ffecd2', '#82b6ff', '#579aff', '#2c7eff', '#126fff', '#0066ff'][charge], lone = 34 + charge;
         packPreviews = types.map((type, i) => {
           const box = doc.createElement('div'), canvas = doc.createElement('canvas');
           box.className = 'fx-pack-preview' + (single ? ' solo' : '');
@@ -2965,8 +2932,7 @@
           scene.previewFrame(0, 0, 0, isReduced());
           return { box, scene, opensAt: Infinity, taps: 0 };
         });
-        setFxMintSpots(xs.map((x, i) => ({ id: 'p-' + i, x, y: 50, r: single ? 22 : 14, alpha: 1, color: volt })));
-        paintFxMintLights();
+        setFxMintSpots(xs.map((x, i) => ({ id: 'p-' + i, x, y: 50, r: single ? lone : 20, alpha: 1, color: volt })));
         if (!egg) activeAudio()?.playPack?.('deal');
         if (variant === 'deal') return;
         const selected = packPreviews[single ? 0 : 2];
@@ -2974,7 +2940,7 @@
           for (const pack of packPreviews) pack.box.hidden = pack !== selected;
           selected.box.style.left = '50%';
           selected.box.classList.add('solo');
-          setFxMintSpots([{ id: 'p-1', x: 50, y: 50, r: 22, alpha: 1, color: volt }]);
+          setFxMintSpots([{ id: single ? 'p-0' : 'p-2', x: 50, y: 50, r: lone, alpha: 1, color: volt }]);
           activeAudio()?.playPack?.('pick');
         } });
         const opensAt = egg ? 1.45 : 2.5;
@@ -2986,14 +2952,14 @@
         }
         selected.opensAt = opensAt;
         timedCallbacks.push({ at: opensAt, fn: () => {
-          setFxMintSpots([{ id: 'opened', x: 50, y: 50, r: 18, alpha: .45, color: '#ffecd2' }]);
+          if (charge) setFxMintSpots([{ id: 'charge', x: 50, y: 50, r: .7 * lone, alpha: .5 + .07 * charge, color: '#0066ff', glow: true }]);
           activeAudio()?.playUnwrap?.(selected.scene.getType(), selected.scene.durationMs / 1000);
         } });
         return;
       }
 
       const count = variant === 'scamper-3' ? 3 : 5;
-      const xs = count === 3 ? [31, 50, 69] : [24, 37, 50, 63, 76];
+      const xs = count === 3 ? [24, 50, 76] : [10, 30, 50, 70, 90], size = count === 3 ? 13 : 9.5, pool = 1.9 * size;
       const isSpecialDemo = variant === 'special-reveal' || variant === 'charged-reveal' || variant === 'material-reveal';
       const ubuEls = Array.from({ length: count }, (_, i) => {
         const entry = view.entries[i % view.entries.length];
@@ -3001,8 +2967,9 @@
         const material = variant === 'special-reveal' ? (i === 2 || i === 4) : variant === 'material-reveal' ? (i === 2) : false;
         const btn = doc.createElement('div');
         btn.className = 'mint-ubu is-silhouetted' + (charged ? ' is-charged' : '') + (material ? ' is-material' : '');
-        btn.style.setProperty('--ubu-x', xs[i] + '%');
-        btn.style.setProperty('--ubu-size', (count === 3 ? 8.2 : 7.0) + '%');
+        btn.style.setProperty('--x', xs[i] + '%');
+        btn.style.setProperty('--y', '50%');
+        btn.style.setProperty('--size', size + 'cqw');
         const svg = ubuRender.spriteImg ? ubuRender.spriteImg(entry.model, 'mint-ubu-svg', 256) : ubuRender(entry.model, 'mint-ubu-svg');
         btn.append(svg);
         if (charged) btn.append(createPackScene.makeElectricArcs('ubu-charge-fx'));
@@ -3011,8 +2978,7 @@
         return { el: btn, color: entry.model.attributes.background.hex || '#ffecd2', silColor, charged, material, x: xs[i] };
       });
 
-      setFxMintSpots(ubuEls.map((u, i) => ({ id: 'u-' + i, x: u.x, y: 50, r: 9.5, alpha: 0.92, color: u.silColor })));
-      paintFxMintLights();
+      setFxMintSpots(ubuEls.map((u, i) => ({ id: 'u-' + i, x: u.x, y: 50, r: pool, alpha: 1, color: u.silColor })));
 
       ubuEls.forEach((u, i) => {
         timedCallbacks.push({
@@ -3021,7 +2987,7 @@
             u.el.classList.remove('is-silhouetted');
             u.el.classList.add('is-revealed');
             setFxMintSpots(ubuEls.map((item, j) => ({
-              id: 'u-' + j, x: item.x, y: 50, r: j === i ? 12 : 9.5, alpha: j <= i ? 0.96 : 0.82,
+              id: 'u-' + j, x: item.x, y: 50, r: j === i ? 1.35 * pool : pool, alpha: j === i ? 1 : 0.8,
               color: j <= i ? item.color : item.silColor
             })));
             if (i === 0 || i === count - 1 || u.charged || u.material) {
@@ -3036,19 +3002,9 @@
         at: scamperAt,
         fn: () => {
           activeAudio()?.playPack?.('scamper', { count });
-          setFxMintSpots([{ id: 'center', x: 50, y: 50, r: 16, alpha: 0.32, color: '#ffecd2' }]);
+          setFxMintSpots([{ id: 'center', x: 50, y: 50, r: 37, alpha: 0.45 }]);
           if (!isReduced()) {
-            ubuEls.forEach((u, i) => {
-              const slot = i - (count - 1) / 2;
-              const dx = slot * 22 + (i % 2 ? -14 : 14);
-              const dy = (i % 2 ? -1 : 1) * (38 + Math.abs(slot) * 6);
-              const spin = (i % 2 ? 1 : -1) * 28;
-              u.el.animate?.([
-                { translate: '-50% -50%', rotate: '0deg', scale: 1, opacity: 1 },
-                { translate: '-50% -68%', rotate: `${-spin * 0.35}deg`, scale: 1.12, opacity: 1, offset: 0.2 },
-                { translate: `calc(-50% + ${dx}cqw) calc(-50% + ${dy}cqw)`, rotate: `${spin}deg`, scale: 0.62, opacity: 0 }
-              ], { duration: 480 / speedMultiplier, delay: (i * 45) / speedMultiplier, easing: 'cubic-bezier(.3, .1, .7, 1)', fill: 'forwards' });
-            });
+            ububallMint.scamper(ubuEls.map(u => u.el), { w: host.clientWidth, h: host.clientHeight }, speedMultiplier);
           } else {
             host.replaceChildren();
           }
@@ -3080,27 +3036,9 @@
         const openTime = Math.max(0, elapsed - pack.opensAt) * 1000;
         pack.scene.previewFrame(elapsed * 1000, openTime, pack.taps, isReduced());
       }
-      if (mintTargetSpots.length) {
-        const byId = new Map(mintSpots.map(s => [s.id, s]));
-        const next = [];
-        const k = isReduced() ? 1 : Math.min(1, dt * 9);
-        for (const tgt of mintTargetSpots) {
-          const cur = byId.get(tgt.id);
-          if (!cur) next.push({ ...tgt, alpha: tgt.alpha * k });
-          else {
-            next.push({
-              id: tgt.id,
-              x: cur.x + (tgt.x - cur.x) * k,
-              y: cur.y + (tgt.y - cur.y) * k,
-              r: cur.r + (tgt.r - cur.r) * k,
-              alpha: cur.alpha + (tgt.alpha - cur.alpha) * k,
-              color: tgt.color
-            });
-          }
-        }
-        mintSpots = next;
-        paintFxMintLights();
-      }
+      easeFxMintLights(dt);
+      const thaw = isReduced() ? 1 : dt / .32;
+      fx.frost = Math.max(fx.frost - thaw, Math.min(fx.frost + thaw, frostGoal));
     }
 
     function runMaterialTrail(key, mode) {
@@ -3477,6 +3415,7 @@
       runStageCast,
       runStageLineup,
       runStageMint,
+      setFrost: on => { frostGoal = Number(on); },
       runMaterialReveal,
       runMaterialTrail,
       runStageBracket,

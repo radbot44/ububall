@@ -1,8 +1,8 @@
 'use strict';
-/* The ububall tour: chapters of short lessons over the live rink. A lesson step is a card (words and a
-   figure) or a drill (a staged position the game demonstrates, then you try). The words and positions live
-   in ububall-tour-lessons.js; this file runs them. The live rink is driven through `host` (web/ububall.js).
-   Design and workflow: docs/tutorial.md. */
+/* The ububall tour: chapters of short lessons on the live rink. A lesson step is a card (words and a figure), a drill (a
+   staged position the game demonstrates, then you try) or a stop on another of the game's screens, and your ubu says it in
+   a bubble (ububall-speech.js). The words and positions live in ububall-tour-lessons.js; this file runs them. The map they
+   start from is ububall-tour-map.js. Design and workflow: docs/tutorial.md. */
 (root => {
   const KEY = 'ububall-tour';
   const sim = root.ububallTourSim;
@@ -65,15 +65,12 @@
     launch: { label: 'Launch', kind: 'primary' },
     guard: { label: 'Guard', icon: 'shield' },
     spin: { label: 'Spin' },
-    tabletop: { icon: 'picnic-table', kind: 'tool', title: 'Tabletop' },
     friend: { label: 'Friend' },
     add: { icon: 'plus', kind: 'tool', title: 'More players' },
     fewer: { icon: 'minus', kind: 'tool', title: 'Fewer players' },
-    easier: { icon: 'chevron-left', kind: 'tool', title: 'Easier CPU' },
-    harder: { icon: 'chevron-right', kind: 'tool', title: 'Harder CPU' },
     close: { icon: 'x', kind: 'tool', title: 'Close' },
     warning: { icon: 'alert-triangle', kind: 'warning', title: 'Warning' },
-    'play-online': { label: 'Play online' },
+    'play-online': { label: 'Online' },
     replays: { label: 'Replays' },
     ...Object.fromEntries(Object.entries(MODE_COLOURS).map(([mode, colour]) => [mode, { label: mode[0].toUpperCase() + mode.slice(1), kind: 'mode', colour }]))
   };
@@ -102,137 +99,169 @@
       if (c.icon) chip.insertAdjacentHTML('beforeend', `<svg class="icon" aria-hidden="true"><use href="#icon-${c.icon}"/></svg>`);
       if (c.label) chip.append(c.label);
       else { chip.setAttribute('role', 'img'); chip.setAttribute('aria-label', c.title); chip.title = c.title; }
-      parts.push(chip);
       last = m.index + m[0].length;
+      // Brackets stay on the chip's line.
+      if (parts.at(-1).endsWith('(') && text[last] === ')') {
+        parts.push(parts.pop().slice(0, -1), Object.assign(document.createElement('span'), { className: 'tour-chip-in' }));
+        parts.at(-1).append('(', chip, ')');
+        last++;
+      } else parts.push(chip);
     }
     parts.push(text.slice(last));
     el.replaceChildren(...parts.filter(p => p !== ''));
   }
 
+  // `host` is the game (web/ububall.js): it stages lessons on the live rink, and moves between it, the map and the stops.
   function createTour({ host, lessons = root.ububallTourLessons, $ = id => document.getElementById(id) }) {
-    const chapters = lessons.chapters;
-    const ready = chapters.filter(c => c.steps?.length);
-    const steps = ready.flatMap(c => c.steps.map(s => ({ ...s, chapter: c })));
-    let progress = loadProgress(), current = null, stopFigure = () => {}, misses = 0, phase = 'idle', busy = false, passed = false;
-    const card = $('tour-card'), menu = $('tour-menu');
-    const els = {
-      chapter: $('tour-card-chapter'), title: $('tour-card-title'), text: $('tour-card-text'), figure: $('tour-card-figure'),
-      status: $('tour-card-status'), back: $('tour-back'), show: $('tour-show'), next: $('tour-next'), exit: $('tour-exit'), toggle: $('tour-card-toggle')
-    };
+    const { upright, still, furnish, set, clamp } = root.ububallPanels, sideways = matchMedia('(orientation: landscape) and (pointer: coarse) and (max-height: 600px)');
+    const { body } = document, { chapters } = lessons, steps = chapters.flatMap(c => c.steps.map(s => ({ ...s, chapter: c })));
+    // `run` changes whenever a lesson starts or ends, so anything still waiting on the last one knows to stop.
+    let progress = loadProgress(), current = null, phase = 'idle', run = 0, misses = 0, stopFigure = () => {};
+    const card = $('tour-card'), words = card.querySelector('.tour-words'), strip = $('tour-strip'), ask = $('tour-ask');
+    const els = { chapter: $('tour-card-chapter'), title: $('tour-card-title'), text: $('tour-card-text'), figure: $('tour-card-figure'), status: $('tour-card-status') };
+    const cardKeys = { back: $('tour-back'), show: $('tour-show'), alt: $('tour-alt'), next: $('tour-next') }, stripKeys = { show: $('tour-strip-show'), skip: $('tour-strip-skip') };
 
-    const stepIndex = id => steps.findIndex(s => s.id === id);
-    const chapterDone = c => c.steps.every(s => progress.done.includes(s.id));
-    const tourDone = () => chapters.every(c => c.steps?.length && chapterDone(c));
-    // The first time every chapter is done, the tour ends on the Mint (justCompleted; see chapterFinished).
+    // ---- Progress ----
+    const isDone = step => progress.done.includes(step.id), chapterDone = c => c.steps.every(isDone), tourDone = () => chapters.every(chapterDone);
+    const indexOf = step => steps.findIndex(s => s.id === step?.id);
+    // The next lesson to do, from the one last open on. Undefined once every one is done.
+    const resume = () => steps.slice(Math.max(0, steps.findIndex(s => s.id === progress.at))).find(s => !isDone(s)) ?? steps.find(s => !isDone(s));
+    // The first time every chapter is done, the tour ends on the Mint (docs/tutorial.md#reward).
     let justCompleted = false;
     function markDone(step) {
-      if (!progress.done.includes(step.id)) progress.done.push(step.id);
-      progress.at = steps[stepIndex(step.id) + 1]?.id ?? null;
+      if (!isDone(step)) progress.done.push(step.id);
+      progress.at = steps[indexOf(step) + 1]?.id ?? null;
       const finishing = !progress.completed && tourDone();
       if (finishing) { progress.completed = true; justCompleted = true; }
       saveProgress(progress);
-      if (finishing) host.tourComplete?.();
-    }
-    const isDone = step => progress.done.includes(step.id);
-
-    function renderMenu() {
-      const list = $('tour-chapters');
-      list.replaceChildren(...chapters.map((c, n) => {
-        const li = document.createElement('li'), button = document.createElement('button');
-        const built = Boolean(c.steps?.length), done = built && chapterDone(c);
-        const count = built ? c.steps.filter(s => progress.done.includes(s.id)).length : 0;
-        button.type = 'button';
-        button.className = 'tour-chapter' + (done ? ' done' : '');
-        button.disabled = !built;
-        button.innerHTML = `<span class="tour-chapter-number"></span><span class="tour-chapter-body"><strong></strong><small></small></span><span class="tour-chapter-state"></span>`;
-        button.querySelector('.tour-chapter-number').textContent = String(n + 1);
-        button.querySelector('strong').textContent = c.title;
-        button.querySelector('small').textContent = c.blurb || '';
-        button.querySelector('.tour-chapter-state').textContent = !built ? 'Soon' : done ? 'Done' : count ? `${count}/${c.steps.length}` : '';
-        button.onclick = () => { menu.close(); void begin(c.steps[0].id); };
-        li.append(button);
-        return li;
-      }));
-      const resume = steps[stepIndex(progress.at)] || steps.find(s => !progress.done.includes(s.id));
-      const go = $('tour-continue');
-      go.hidden = !resume;
-      go.textContent = progress.done.length || progress.at ? 'Continue' : 'Start the tour';
-      go.onclick = () => { menu.close(); void begin(resume.id); };
-      $('tour-reset').hidden = !progress.done.length && !progress.at;
-    }
-    function openMenu() {
-      renderMenu();
-      if (!menu.open) menu.showModal();
+      if (finishing) host.tourComplete();
     }
 
-    // `alt`: a second way to try the drill (Try it / Try again) beside Next, for a drill you've already passed.
-    // `advance`: Next moves on instead of trying.
-    const alt = document.createElement('button');
-    alt.type = 'button'; alt.hidden = true;
-    els.show.after(alt);
-    alt.onclick = () => { if (!busy && current) void tryIt(); };
-    function setButtons({ back = false, show = null, alt: altLabel = null, next = null, advance = false }) {
-      els.back.hidden = !back;
-      els.show.hidden = !show; if (show) els.show.textContent = show;
-      alt.hidden = !altLabel; if (altLabel) alt.textContent = altLabel;
-      els.next.hidden = !next; if (next) els.next.textContent = next;
-      els.next.dataset.advance = String(advance);
+    // ---- The map (ububall-tour-map.js) ----
+    const map = root.ububallTourMap.create({
+      // Where you left off in a chapter, or its first lesson once it is done.
+      start: n => { const c = chapters[n], at = resume(); void begin((at?.chapter === c ? at : steps.find(s => s.chapter === c && !isDone(s)) ?? steps.find(s => s.chapter === c)).id); },
+      act: name => name === 'mint' ? host.toMint() : host.leaveMap(), leave: () => host.leaveMap(),
+      // The tour having been finished once stays: its reward comes once.
+      async reset() {
+        if (!await root.gameUi.confirm({ title: 'Start over?', message: 'Every lesson goes back to not done.', confirmLabel: 'Start over', cancelLabel: 'Keep my progress' })) return null;
+        progress = { done: [], at: null, completed: progress.completed };
+        saveProgress(progress);
+        return mapState();
+      }
+    });
+    const mapState = () => ({ now: chapters.indexOf(resume()?.chapter), started: Boolean(progress.done.length || progress.at),
+      chapters: chapters.map(c => ({ title: c.title, name: c.short ?? c.title, blurb: c.blurb, steps: c.steps.map(isDone) })) });
+    // What the map says when a chapter ends: its last words, at the next stop.
+    function chapterFinished(chapter) {
+      const from = chapters.indexOf(chapter), first = justCompleted;
+      justCompleted = false;
+      const reward = first ? host.tourReward() : null;
+      host.toMap(first ? { from, at: from, title: lessons.completeTitle, text: lessons.completeText[reward], ...reward === 'opened' ? { key: 'Play', act: 'play' } : { key: 'Go to the Mint', act: 'mint' } }
+        : chapters[from + 1] ? { from, at: from + 1, text: chapter.doneText }
+          : tourDone() ? { from, at: from, title: chapter.doneTitle, text: chapter.doneText, key: 'Play', act: 'play' } : { from, at: chapters.indexOf(resume().chapter) });
     }
-    // A drill's buttons before you try: a drill you've passed can be skipped with Next.
-    const drillButtons = (step, show) => isDone(step)
-      ? setButtons({ back: stepIndex(step.id) > 0, show, alt: 'Try it', next: 'Next', advance: true })
-      : setButtons({ back: stepIndex(step.id) > 0, show, next: 'Try it' });
-    function setStatus(text = '', tone = '') {
-      renderCopy(els.status, text);
-      els.status.hidden = !text;
-      els.status.dataset.tone = tone;
+
+    // ---- The bubble comes out of your ubu, wherever it hides least of the play. On a phone it is always at the foot of
+    // the screen, so its keys stay under your thumb, and the rink moves over until your ubu is clear of it. At a stop it
+    // comes out of the control it is about. ----
+    const unit = () => { const { clientWidth: w, clientHeight: h } = document.documentElement; return upright.matches ? .56 * clamp(.86, Math.min(w / 390, h / 844), 1.5) : sideways.matches ? .56 * clamp(.9, Math.min(w / 844, h / 390), 1.4) : clamp(.58, Math.min(w / 1910, h / 991), 1.3); };
+    let said = '', stood = '';
+    function place() {
+      if (card.hidden || !current) return;
+      const k = unit(), { clientWidth: vw, clientHeight: vh } = document.documentElement, edge = Math.max(10, 20 * k), stop = current.kind === 'stop', docked = !stop && (upright.matches || sideways.matches);
+      const { top, foot, controls, hand } = host.room(), area = { left: edge, right: vw - edge - 5 * k, top: stop ? edge : top, bottom: vh - Math.max(edge + 10 * k, foot) };
+      const points = stop ? [] : host.bodyPoints(), you = points[current.you?.[0] ?? 0], clear = 62 * k;
+      set(card, { k, tall: area.bottom - area.top - (docked && upright.matches ? 2.4 * you.r + clear : 0) });
+      // Its figures get smaller until it all fits.
+      for (let shrink = 1; shrink > .45; shrink -= .11) { set(card, { shrink: String(shrink) }); if (words.scrollHeight <= words.clientHeight + 1) break; }
+      furnish(card, k);
+      const w = card.offsetWidth, h = card.offsetHeight, boxOf = (p, dx = 0, dy = 0) => ({ left: p.x + dx - p.r, right: p.x + dx + p.r, top: p.y + dy - p.r, bottom: p.y + dy + p.r, weight: p === you ? 5 : p.weight });
+      const how = { most: 230 * k }, look = [0, 0];
+      let things = [], to = null, spot;
+      if (docked) {
+        // Your ubu, and the ball when it is beside you.
+        const near = points.filter(p => p === you || p.ball && Math.hypot(p.x - you.x, p.y - you.y) < 3.2 * you.r).map(p => boxOf(p)), most = side => Math.max(...near.map(b => b[side])), least = side => Math.min(...near.map(b => b[side]));
+        spot = { x: upright.matches ? (vw - w) / 2 - 2 * k : hand === 'right' ? area.right - w : area.left, y: area.bottom - h };
+        if (upright.matches) look[1] = Math.min(0, Math.max(top + 1.2 * you.r - you.y, spot.y - clear - most('bottom')));
+        else look[0] = hand === 'right' ? Math.min(0, Math.max(1.3 * you.r - you.x, spot.x - clear - most('right'))) : Math.max(0, Math.min(vw - 1.3 * you.r - you.x, spot.x + w + clear - least('left')));
+        how.most = 190 * k;
+      }
+      if (stop) {
+        const spots = spotRects();
+        things = spots.map(r => ({ ...r, weight: 1 }));
+        if (spots[0]) to = { x: spots[0].left + spots[0].width / 2, y: spots[0].top + spots[0].height / 2, r: Math.min(spots[0].width, spots[0].height) / 2 + 12 * k };
+      } else {
+        things = points.map(p => boxOf(p, ...look));
+        if (controls && !docked) things.push(controls);
+        if (you) to = { x: you.x + look[0], y: you.y + look[1], r: 1.16 * you.r + 14 * k };
+      }
+      host.look(...look);
+      spot ??= root.ububallSpeech.place({ w, h }, area, things, to, k, how);
+      set(card, { x: spot.x, y: spot.y });
+      // The tail reaches for the nearest part of a stop's control.
+      if (to && stop) { const r = things[0]; to = { x: clamp(r.left, spot.x + w / 2, r.right), y: clamp(r.top, spot.y + h / 2, r.bottom), r: 12 * k }; }
+      root.ububallSpeech.draw(card, { w, h }, root.ububallSpeech.tail({ x: spot.x, y: spot.y, w, h }, to, k, { ...how, things }), k);
+      // New words pop out of whoever says them. The same ones glide to where they are needed next.
+      const now = [run, phase, current.id].join(), at = [spot.x, spot.y].map(v => v + 'px').join(' ');
+      if (!still.matches && now !== said) card.animate([{ scale: .2, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 280, easing: 'cubic-bezier(.2, 1.4, .4, 1)' });
+      else if (!still.matches && at !== stood) card.animate([{ translate: stood }, { translate: at }], { duration: 300, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+      said = now; stood = at;
     }
-    function compact(on) {
-      glide(() => {
-        card.classList.toggle('compact', on);
-        els.toggle.setAttribute('aria-expanded', String(!on));
-        placeNow();
-      });
+    // In a lesson the game says when the rink has moved.
+    addEventListener('resize', () => requestAnimationFrame(() => { if (current?.kind === 'stop') place(); }));
+    document.fonts?.ready.then(place);
+    // The strip is paper too, in the match's bar.
+    new ResizeObserver(() => { if (strip.offsetWidth) root.ububallSpeech.draw(strip, { w: strip.offsetWidth, h: strip.offsetHeight }, null, Math.max(.36, .55 * unit())); }).observe(strip);
+
+    // ---- What is on show. A key is its label and what it does. ----
+    function setKeys(buttons, keys) {
+      for (const [name, button] of Object.entries(buttons)) {
+        const [label, act] = keys[name] ?? [];
+        button.hidden = !act; button.onclick = act ?? null;
+        if (label) button.querySelector('span').textContent = label;
+      }
     }
-    // The card glides to a new place (top, bottom, the slim bar) instead of jumping there.
-    function glide(change) {
-      const before = card.hidden ? null : card.getBoundingClientRect();
-      change();
-      if (!before?.width || card.hidden || root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      const after = card.getBoundingClientRect(), dx = before.left - after.left, dy = before.top - after.top;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-      card.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], { duration: 380, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    function open(keys, status = '', tone = '') {
+      strip.hidden = true; card.hidden = false;
+      body.toggleAttribute('data-reading', true);
+      card.dataset.phase = phase; card.dataset.kind = current.kind;
+      renderCopy(els.status, status);
+      els.status.hidden = !status; els.status.dataset.tone = tone;
+      setKeys(cardKeys, keys);
+      place();
+      if (root.gameUi.byKeys()) cardKeys.next.focus();
     }
-    const place = () => glide(placeNow);
-    // The open card sits at the bottom, or at the top when that hides less of the play (host.bodyPoints: where each
-    // ubu and the ball are on screen, weighted).
-    function placeNow() {
-      card.classList.remove('top');
-      if (card.hidden || card.classList.contains('compact') || !host.bodyPoints) return;
-      // At a stop, keep off the spotlit controls instead.
-      const boxes = spots.length ? spotRects().map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, weight: 1 }))
-        : host.bodyPoints().map(p => ({ left: p.x - p.r, right: p.x + p.r, top: p.y - p.r, bottom: p.y + p.r, weight: p.weight }));
-      const covered = () => {
-        const r = card.getBoundingClientRect();
-        return boxes.reduce((n, b) => n + (b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom ? b.weight : 0), 0);
-      };
-      const atBottom = covered();
-      if (!atBottom) return;
-      card.classList.add('top');
-      if (covered() >= atBottom) card.classList.remove('top');
+    // The controls and the rink are back where they were.
+    function putDown() { body.toggleAttribute('data-reading', false); host.look(); }
+    // While you play, the lesson folds into a strip in the match's bar: what to do, and a way back to the words.
+    function fold(text, keys = {}) {
+      stopFigure();
+      els.figure.hidden = true;
+      card.hidden = true; strip.hidden = false;
+      putDown();
+      renderCopy(ask, text);
+      $('tour-recall').disabled = !keys.show;
+      setKeys(stripKeys, keys);
+      host.dressBar();
+      if (root.gameUi.byKeys() && keys.show) stripKeys.show.focus();
     }
-    addEventListener('resize', () => requestAnimationFrame(place));
-    // The slim bar sits over the scoreboard's lower edge, so it carries its own copy of the Blitz clock.
-    const clock = document.createElement('span'), gameClock = $('blitz-clock');
-    clock.className = 'tour-clock';
-    els.status.after(clock);
-    const copyClock = () => { clock.hidden = !gameClock || gameClock.hidden; clock.textContent = gameClock?.textContent || ''; };
-    if (gameClock) new MutationObserver(copyClock).observe(gameClock, { attributes: true, childList: true, characterData: true, subtree: true });
+    const doing = step => fold(step.prompt, { show: ['Show me', demonstrate], ...isDone(step) && { skip: ['Skip', advance] } });
+    const previous = step => { const before = steps[indexOf(step) - 1]; return before && { back: [null, () => void show(before.id)] }; };
+    // You can pass over a drill you have done before.
+    const introKeys = (step, again) => ({ ...previous(step), ...step.kind === 'drill' ? { show: [again ? 'Watch again' : 'Show me', demonstrate], ...isDone(step) ? { alt: ['Try it', tryIt], next: ['Next', advance] } : { next: ['Try it', tryIt] } }
+      : { ...step.stop?.open && { show: ['Show me', openStop] }, next: ['Next', () => { markDone(step); advance(); }] } });
+    $('tour-recall').onclick = () => { if (phase === 'trying') open({ show: ['Show me', demonstrate], next: ['Got it', () => doing(current)] }); };
+    // The strip covers the game's own Blitz clock, so it has a copy.
+    const clock = $('tour-clock'), gameClock = $('blitz-clock');
+    const copyClock = () => { clock.hidden = gameClock.hidden; clock.textContent = gameClock.textContent; };
+    new MutationObserver(copyClock).observe(gameClock, { attributes: true, childList: true, characterData: true, subtree: true });
     copyClock();
-    // Tour stops: rings around the controls a stop is about (step.stop.spots, CSS selectors; hidden ones skipped),
-    // following them as the screen moves.
-    let spots = [], spotFrame = 0;
-    const rings = [];
+
+    // ---- Stops: rings around the controls a stop is about (step.stop.spots, CSS selectors; hidden ones are skipped),
+    // following them as the screen moves. Once they have come to rest somewhere else, so does the bubble. ----
+    let spots = [], spotFrame = 0, spotted = '', rest = 0;
+    const rings = [], SVG = 'http://www.w3.org/2000/svg';
     const spotTargets = () => spots.flatMap(sel => [...document.querySelectorAll(sel)]).filter(el => el.getClientRects().length && !el.closest('[hidden]'));
     // A spot's box, clipped to every scrolling or clipping box around it (a ring never leaks out of a scrolled panel).
     function visibleRect(el) {
@@ -247,208 +276,171 @@
       return right - left > 2 && bottom - top > 2 ? { left, top, right, bottom, width: right - left, height: bottom - top } : null;
     }
     const spotRects = () => spotTargets().map(visibleRect).filter(Boolean);
-    // A spot off screen (a narrow layout pushes Replays below the fold) scrolls smoothly into view, then the card
-    // finds its place clear of it.
-    function revealSpots() {
-      const el = spotTargets()[0];
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      if (r.top >= 0 && r.bottom <= innerHeight) return;
-      el.scrollIntoView({ behavior: root.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-      setTimeout(place, 600);
+    // A spot off the screen scrolls into view first.
+    async function revealSpots() {
+      const el = spotTargets()[0], r = el?.getBoundingClientRect();
+      if (!r || r.top >= 0 && r.bottom <= innerHeight) return;
+      el.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth', block: 'center' });
+      await wait(600);
+    }
+    // A key cut to a shape has a ring that shape. Anything else gets a box.
+    function ringAround(el, r) {
+      const whole = el.getBoundingClientRect(), cut = /"(.+)"/.exec(el.style.getPropertyValue('--outline'))?.[1];
+      if (cut && Math.abs(whole.width - r.width) + Math.abs(whole.height - r.height) < 2) return [whole.left, whole.top, cut];
+      const round = 14;
+      return [r.left - 6, r.top - 6, `M${round} 0h${r.width + 12 - 2 * round}a${round} ${round} 0 0 1 ${round} ${round}v${r.height + 12 - 2 * round}a${round} ${round} 0 0 1 ${-round} ${round}h${2 * round - 12 - r.width}a${round} ${round} 0 0 1 ${-round} ${-round}v${2 * round - 12 - r.height}a${round} ${round} 0 0 1 ${round} ${-round}z`];
     }
     function spotlight(selectors = []) {
-      spots = selectors;
+      spots = selectors; spotted = ''; rest = 0;
       cancelAnimationFrame(spotFrame);
       const frame = () => {
-        const rects = spots.length ? spotRects() : [];
-        while (rings.length < rects.length) { const ring = document.createElement('div'); ring.className = 'tour-spot'; document.body.append(ring); rings.push(ring); }
+        const targets = spots.length ? spotTargets().map(el => [el, visibleRect(el)]).filter(([, r]) => r) : [], found = targets.map(([, r]) => Math.round(r.left) + ',' + Math.round(r.top)).join(' ');
+        while (rings.length < targets.length) {
+          const ring = document.createElementNS(SVG, 'svg');
+          ring.setAttribute('class', 'tour-spot'); ring.setAttribute('aria-hidden', 'true');
+          ring.append(document.createElementNS(SVG, 'path'), document.createElementNS(SVG, 'path'));
+          document.body.append(ring); rings.push(ring);
+        }
         rings.forEach((ring, i) => {
-          const r = rects[i];
-          ring.hidden = !r;
-          if (r) Object.assign(ring.style, { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` });
+          ring.toggleAttribute('hidden', !targets[i]);
+          if (!targets[i]) return;
+          const [x, y, d] = ringAround(...targets[i]);
+          ring.style.translate = `${x}px ${y}px`;
+          if (ring.dataset.shape !== d) { ring.dataset.shape = d; for (const path of ring.children) path.setAttribute('d', d); }
         });
+        if (found !== spotted) { rest = spotted ? 1 : 0; spotted = found; } else if (rest && rest++ > 8) { rest = 0; place(); }
         if (spots.length) spotFrame = requestAnimationFrame(frame); else rings.splice(0).forEach(ring => ring.remove());
       };
       frame();
-      document.body.classList.toggle('tour-stop', spots.length > 0 || current?.kind === 'stop');
     }
-    // A drill's intro already takes input: drag your ubu and you're trying it (host calls this on your first change).
-    async function readyDrill() {
-      if (current?.kind === 'drill' && phase === 'intro') host.letPlayerTry(current, { quiet: true });
-    }
-    function engage() {
-      if (busy || !current || phase !== 'intro' || current.kind !== 'drill') return;
-      phase = 'trying';
-      stopFigure();
-      els.figure.hidden = true;
-      compact(true);
-      setStatus(current.prompt || 'Your turn. Plan it, then press Launch.');
-      setButtons({ show: 'Show me' });
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // Show me at a stop opens what it is about. Close a dialog to carry on.
+    async function openStop() {
+      const mine = run;
+      host.openStop(current.stop);
+      await wait(600);
+      if (mine !== run) return;
+      spotlight(current.stop.shownSpots || current.stop.spots);
+      if (!document.querySelector('dialog[open]')) cardKeys.show.hidden = true; // It is on show, behind the bubble.
+      place();
     }
 
-    async function begin(id) {
+    // ---- Lessons ----
+    async function begin(id = steps[0].id) {
       if (!await host.startTour()) return;
-      document.body.classList.add('touring');
+      body.classList.add('touring');
       await show(id);
     }
-    // Stages a step on the rink; false when a newer stage replaced it first (a lead-in was still playing).
-    const stage = async step => (await host.stage(step)) !== false;
+    // Put the lesson away. The rink and the page are the host's.
+    function put() {
+      run++;
+      stopFigure(); stopFigure = () => {};
+      spotlight([]);
+      card.hidden = true; strip.hidden = true; els.figure.hidden = true;
+      putDown();
+      body.classList.remove('tour-stop');
+    }
+    function leave() {
+      if (!current) return;
+      put();
+      current = null; phase = 'idle';
+      body.classList.remove('touring');
+      delete body.dataset.lesson;
+    }
+    // Stages a step on the rink. False when something newer replaced it first (a lead-in was still playing).
+    async function stage(step) { const mine = run; return await host.stage(step) !== false && mine === run; }
     async function show(id) {
-      const step = steps[stepIndex(id)];
-      if (!step) { finishTour(); return; }
-      current = step; misses = 0; phase = 'intro'; passed = false;
+      const step = steps.find(s => s.id === id), c = step.chapter;
+      put();
+      current = step; misses = 0; phase = 'intro';
       progress.at = step.id; saveProgress(progress);
-      stopFigure();
-      const c = step.chapter, n = c.steps.indexOf(c.steps.find(s => s.id === step.id));
+      const mine = run, n = c.steps.findIndex(s => s.id === step.id);
+      body.dataset.lesson = step.kind;
+      body.classList.toggle('tour-stop', step.kind === 'stop');
+      $('tour-chapter').textContent = c.short ?? c.title;
+      root.ububallTourMap.fillDots($('tour-bar').querySelector('.tour-dots'), c.steps.map(isDone), n);
       els.chapter.textContent = `${c.title} · ${n + 1} of ${c.steps.length}`;
       els.title.textContent = step.title;
       renderCopy(els.text, step.text);
-      setStatus('');
-      compact(false);
-      card.hidden = false;
-      card.dataset.kind = step.kind;
-      setButtons({});
-      spotlight([]);
       if (step.kind === 'stop') {
-        document.body.classList.add('tour-stop');
-        if (await host.visit(step.stop) === false || current !== step) return;
-        setButtons({ back: stepIndex(step.id) > 0, show: step.stop.open ? 'Show me' : null, next: 'Next' });
+        if (await host.visit(step.stop) === false || mine !== run) return;
         // Let the screen settle into place before ringing its controls.
-        setTimeout(() => { if (current === step && phase === 'intro') { spotlight(step.stop.spots); revealSpots(); place(); } }, 450);
+        await wait(560);
+        if (mine !== run) return;
+        spotlight(step.stop.spots);
+        await revealSpots();
+        if (mine === run) open(introKeys(step));
         return;
       }
-      document.body.classList.remove('tour-stop');
       if (!await stage(step)) return;
       stopFigure = mountFigure(els.figure, step.figure, host.entries());
-      const first = stepIndex(step.id) === 0;
-      if (step.kind === 'drill') drillButtons(step, 'Show me');
-      else setButtons({ back: !first, next: 'Next' });
-      place();
-      void readyDrill();
+      card.dataset.panels = step.figure ? step.figure.layout === 'stack' ? 'stack' : step.figure.columns || step.figure.panels.length : 0;
+      open(introKeys(step));
+      ready(step);
     }
-    // Show me at a stop opens what it's about (the rules editor, a dialog: close the dialog to carry on).
-    function openStop() {
-      host.openStop(current.stop);
-      setTimeout(() => { if (current?.kind === 'stop') { spotlight(current.stop.shownSpots || current.stop.spots); place(); } }, 350);
+    // A drill's intro already takes input: drag your ubu and you're trying it (the host calls `engage` on your first change).
+    const ready = step => { if (step.kind === 'drill') host.letPlayerTry(step, { quiet: true }); };
+    function engage() {
+      if (phase !== 'intro' || current?.kind !== 'drill') return;
+      phase = 'trying';
+      doing(current);
     }
+    // The words make way when you start to aim, and for the turn.
+    function makeWay() { if (phase === 'intro') engage(); else if (phase === 'trying' && strip.hidden) doing(current); }
     async function demonstrate() {
-      if (current?.kind === 'stop') { openStop(); return; }
-      if (busy || !current || current.kind !== 'drill') return;
-      busy = true; phase = 'watching';
-      stopFigure();
-      els.figure.hidden = true;
-      compact(true);
-      setButtons({});
-      setStatus('Watch…');
-      try {
-        if (!await stage(current)) return;
-        await host.demonstrate(current);
-      } finally { busy = false; }
-      if (!current) return;
+      const step = current, mine = ++run;
+      phase = 'watching';
+      fold('Watch…');
+      if (!await stage(step)) return;
+      await host.demonstrate(step);
+      if (mine !== run || !await stage(step)) return;
       phase = 'intro';
-      compact(false);
-      setStatus(current.watched || '', '');
-      if (!await stage(current)) return;
-      drillButtons(current, 'Watch again');
-      place();
-      void readyDrill();
+      card.dataset.panels = 0;
+      open(introKeys(step, true));
+      ready(step);
     }
     async function tryIt() {
-      if (busy || !current) return;
+      const step = current;
+      run++;
       phase = 'trying';
-      stopFigure();
-      els.figure.hidden = true;
-      compact(true);
-      setStatus(current.prompt || 'Your turn. Plan it, then press Launch.');
-      setButtons(isDone(current) ? { show: 'Show me', next: 'Skip', advance: true } : { show: 'Show me' });
-      if (!await stage(current)) return;
-      host.letPlayerTry(current);
+      doing(step);
+      if (await stage(step)) host.letPlayerTry(step);
     }
     // The host calls this when a turn you planned has played out.
     function turnPlayed(result) {
       if (phase === 'intro') engage(); // launched straight from the intro
       if (!current || phase !== 'trying') return;
-      const step = current;
+      const step = current, last = steps[indexOf(step) + 1]?.chapter !== step.chapter;
       result.you = step.you || [0];
       root.ububallTour.lastResult = result; // For testing in the console: what the last judged turn did.
       phase = 'result';
-      compact(false);
-      passed = sim.passes(step, result);
-      if (passed) {
+      card.dataset.panels = 0;
+      if (sim.passes(step, result)) {
         markDone(step);
-        setStatus(step.win || 'Nice!', 'win');
-        const last = stepIndex(step.id) === steps.length - 1 || steps[stepIndex(step.id) + 1].chapter !== step.chapter;
-        setButtons({ show: 'Again', next: last ? 'Finish chapter' : 'Next', advance: true });
+        root.ububallTourMap.fillDots($('tour-bar').querySelector('.tour-dots'), step.chapter.steps.map(isDone), step.chapter.steps.findIndex(s => s.id === step.id));
+        open({ show: ['Again', tryIt], next: [last ? 'Finish chapter' : 'Next', advance] }, step.win, 'win');
       } else {
         misses++;
-        setStatus(misses >= 2 && step.hint ? step.hint : step.miss || 'Not quite. Try again.', 'miss');
-        setButtons(isDone(step) ? { show: 'Show me', alt: 'Try again', next: 'Next', advance: true } : { show: 'Show me', next: 'Try again' });
+        open({ show: ['Show me', demonstrate], ...isDone(step) ? { alt: ['Try again', tryIt], next: ['Next', advance] } : { next: ['Try again', tryIt] } }, misses >= 2 && step.hint ? step.hint : step.miss, 'miss');
       }
     }
-    function next() {
-      if (busy || !current) return;
-      if (current.kind === 'card' || current.kind === 'stop') { markDone(current); void advance(); return; }
-      if (els.next.dataset.advance === 'true') void advance(); else void tryIt();
+    function advance() {
+      const { chapter } = current, following = steps[indexOf(current) + 1];
+      if (following?.chapter === chapter) void show(following.id); else chapterFinished(chapter);
     }
-    async function advance() {
-      const i = stepIndex(current.id), following = steps[i + 1];
-      if (following && following.chapter === current.chapter) { await show(following.id); return; }
-      chapterFinished(current.chapter, following);
-    }
-    function chapterFinished(chapter, following) {
-      stopFigure();
-      spotlight([]);
-      phase = 'chapter';
-      els.chapter.textContent = chapter.title;
-      // Finishing the tour the first time ends it on the Mint, for its Bonus Pack (docs/tutorial.md#reward), unless
-      // this account has already opened that pack; any other chapter end carries on, or ends with the chapter menu.
-      const first = justCompleted;
-      justCompleted = false;
-      const reward = first ? host.tourReward?.() || 'ready' : null, toMint = first && reward !== 'opened';
-      els.title.textContent = first ? lessons.completeTitle : chapter.doneTitle || 'Chapter complete';
-      renderCopy(els.text, first ? lessons.completeText[reward] : chapter.doneText || '');
-      els.figure.hidden = true;
-      setStatus('');
-      compact(false);
-      setButtons({ next: toMint ? 'Go to the Mint' : following ? 'Next chapter' : 'Done' });
-      els.next.onclick = () => {
-        els.next.onclick = next;
-        if (toMint) finishTour({ toMint: true });
-        else if (following) void show(following.id);
-        else finishTour({ showMenu: true });
-      };
-    }
-    function finishTour({ showMenu = false, toMint = false } = {}) {
-      stopFigure();
-      spotlight([]);
-      document.body.classList.remove('tour-stop');
-      current = null; phase = 'idle';
-      card.hidden = true;
-      document.body.classList.remove('touring');
-      els.next.onclick = next;
-      host.endTour({ toMint });
-      if (showMenu) openMenu();
-    }
-
-    els.next.onclick = next;
-    els.show.onclick = () => {
-      if (phase === 'result' && passed) { void tryIt(); return; }
-      void demonstrate();
-    };
-    els.back.onclick = () => { const i = stepIndex(current?.id); if (i > 0) void show(steps[i - 1].id); };
-    els.exit.onclick = () => finishTour();
-    els.toggle.onclick = () => compact(!card.classList.contains('compact'));
-    $('tour-menu-close').onclick = () => menu.close();
-    // Start over clears every step; the tour having been finished once (completed) stays.
-    $('tour-reset').onclick = () => { progress = { done: [], at: null, completed: progress.completed }; saveProgress(progress); renderMenu(); };
+    // One step back from any lesson is the map.
+    $('tour-exit').onclick = $('tour-card-exit').onclick = () => host.toMap();
+    addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || current?.kind !== 'stop' || document.querySelector('dialog[open], :popover-open')) return;
+      event.preventDefault();
+      host.toMap();
+    });
 
     return {
-      openMenu, turnPlayed, engage,
-      begin: (id = steps[0].id) => begin(id),
+      begin, turnPlayed, engage, makeWay, leave, place,
+      drawMap: told => map.show(mapState(), told),
       active: () => Boolean(current),
       phase: () => phase,
-      leave: () => { if (current) finishTour(); },
       progress: () => structuredClone(progress)
     };
   }

@@ -20,8 +20,7 @@
     { key: 'noDomSkaters', value: true, label: 'Hide DOM Skaters' },
     { key: 'noAudio', value: true, label: 'No Web Audio' },
     { key: 'noPredictLayer', value: true, label: 'No Predict Layer' },
-    { key: 'noPredictAll', value: true, label: 'No Prediction' },
-    { key: 'noCollectionScrollDraw', value: true, label: 'No Scroll Rink Draw' }
+    { key: 'noPredictAll', value: true, label: 'No Prediction' }
   ];
 
   const SUITE_PASSES = [
@@ -48,8 +47,7 @@
     { id: '20_aim_drag_no_predict', group: 'plan', title: 'Aim drag - Skip all prediction', scenario: 'aimDrag', flags: { noPredictAll: true }, frames: 90 },
     { id: '21_spin_slider_turn30', group: 'plan', title: 'Spin slider drag @ Turn 30 (coalesced)', scenario: 'spinSlider', flags: {}, frames: 90 },
     { id: '22_collection_cold_60', group: 'collection', title: 'Collection 60-ubu cold sprite bake', scenario: 'collectionCold', flags: {}, frames: 80, baseline: true },
-    { id: '23_collection_warm_scroll', group: 'collection', title: 'Collection warm scroll (default)', scenario: 'collectionWarm', flags: {}, frames: 80 },
-    { id: '24_collection_scroll_no_rink', group: 'collection', title: 'Collection warm scroll - Skip rink redraw', scenario: 'collectionWarm', flags: { noCollectionScrollDraw: true }, frames: 80 }
+    { id: '23_collection_warm_scroll', group: 'collection', title: 'Collection warm scroll (default)', scenario: 'collectionWarm', flags: {}, frames: 80 }
   ];
 
   function percentile(sorted, q) {

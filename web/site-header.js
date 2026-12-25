@@ -389,7 +389,7 @@
       loginBtn.addEventListener('click', openDiscordLogin);
     }
 
-    for (const id of ['online-login', 'lobby-login']) {
+    for (const id of ['online-login', 'join-login']) {
       $(id)?.addEventListener('click', openDiscordLogin);
     }
 

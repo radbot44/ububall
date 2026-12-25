@@ -13,7 +13,7 @@ Sign in with an administrator's Discord account and open **Admin** from Ubu Mint
 
 For a one-off gift use an edition size of 1, a single-use code and optionally a recipient Discord ID. For an Easter egg, leave edition size, maximum claims and uses per code blank and enter a memorable code. For an event, set a shared code's use count and expiration. Expiry is entered in local time and checked against the server clock.
 
-Players sign in and choose **Redeem code** on the Mint. Checking a code shows the sealed pack without reserving inventory. Opening it consumes one use, even for five characters. Each code works once per account. Repeat claims, when enabled, require different codes. The normal offer and Bonus Pack allowances remain independent. An unfinished reveal can be continued after a reload. The collection also recovers interrupted certificate signing.
+Players sign in and choose **Redeem code** on the Mint. Checking a code shows the sealed pack without reserving inventory. It opens on the Mint's stage like any other pack. Opening it consumes one use, even for five characters. Each code works once per account. Repeat claims, when enabled, require different codes. The normal offer and Bonus Pack allowances remain independent. An unfinished reveal can be continued after a reload. The collection also recovers interrupted certificate signing.
 
 ## Share and redeem
 

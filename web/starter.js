@@ -18,9 +18,10 @@
     return data;
   }
   const tourFinished = () => Boolean(window.ububallTour?.loadProgress().completed);
-  // The Bonus Pack to open next, if any; the rest wait their turn. The once-only packs come first, as the
-  // daily one is there every day. All are opened before regular packs are dealt.
-  const bonus = () => status?.signup ? 'signup' : status?.tour && tourFinished() ? 'tour' : status?.daily ? 'daily' : null;
+  // The Bonus Packs waiting, in the order they open: the once-only ones first, as the daily one is there every day.
+  // All are opened before regular packs are dealt.
+  const waiting = () => ['signup', 'tour', 'daily'].filter(kind => status?.[kind] && (kind !== 'tour' || tourFinished()));
+  const bonus = () => waiting()[0] ?? null;
   function tick() {
     const left = Math.ceil((deadline - Date.now()) / 1000);
     if (status && left <= 0) {
@@ -32,17 +33,15 @@
     dailyNext.hidden = !status || status.daily;
     if (!status || status.daily) return;
     const part = value => String(value).padStart(2, '0');
-    dailyNext.textContent = `Next Bonus Pack in ${part(Math.floor(left / 3600))}:${part(Math.floor(left / 60) % 60)}:${part(left % 60)}`;
+    dailyNext.lastElementChild.textContent = `${part(Math.floor(left / 3600))}:${part(Math.floor(left / 60) % 60)}:${part(left % 60)}`;
   }
   function publish() {
     const ready = Boolean(bonus());
-    for (const link of document.querySelectorAll('.site-nav a[href="/mint"], .mint-entry-cta')) {
+    for (const link of document.querySelectorAll('.site-nav a[href="/mint"]')) {
       link.classList.toggle('has-notice', ready);
       if (ready) link.setAttribute('aria-description', 'Bonus Pack ready');
       else link.removeAttribute('aria-description');
     }
-    const cta = $('mint-cta-label');
-    if (cta) cta.textContent = ready ? 'Open Bonus Pack' : 'Open packs';
     tick();
     window.dispatchEvent(new Event('ubu:starter'));
   }
@@ -90,7 +89,7 @@
     publish();
   }
 
-  window.ubuStarter = { get status() { return status; }, get known() { return known; }, bonus, refresh, claim, ensureSignup };
+  window.ubuStarter = { get status() { return status; }, get known() { return known; }, waiting, bonus, refresh, claim, ensureSignup };
   window.addEventListener('ubu:session', () => { void refresh().catch(() => {}); });
   if (signedIn()) void refresh().catch(() => {});
   setInterval(tick, 1000);

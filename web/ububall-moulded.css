@@ -3,86 +3,40 @@
    pressed, are in ububall-arcade.css. The #m in each list only outranks the layout rules elsewhere. */
 
 /* Slabs: dialogs, sheets and the boards that hold controls. Printed plastic on a thick wall. */
-body[data-shot] :is(#m, .team-sheet, .pause-menu, .replays-dialog, .export-dialog, .stats-dialog, .share-dialog, #match-summary,
-  #online-dialog:not(.home-ice), #print-dialog, #custom-sheet, .board-col, .rules-panel, .game-popover, .board-menu, .more-menu,
-  .stadium-actions, .preview-caption, .t-entries, .t-settings, .t-card, .t-round, .t-run, .t-recap, .activity-friends, #online-search, .game-dialog, .account-dialog, #live-players, #next-options, #signed-out-panel) {
+body[data-shot] :is(#m, .export-dialog, .share-dialog,
+  #print-dialog, .game-popover, .board-menu, .more-menu,
+  .preview-caption, .activity-friends, .game-dialog, .account-dialog, #live-players, #next-options) {
   border: 0; background: var(--slab); box-shadow: var(--panel-shadow);
 }
-body[data-shot] .team-sheet[data-for="cpu"][data-step="mode"] { box-shadow: none; }
-body[data-shot] :is(#m, .board-col, .rules-panel, .t-entries, .t-settings, .game-popover, .board-menu, .more-menu) { padding-bottom: calc(var(--slab-pad, .75rem) + .3125rem); }
+body[data-shot] :is(#m, .game-popover, .board-menu, .more-menu) { padding-bottom: calc(var(--slab-pad, .75rem) + .3125rem); }
 body[data-shot] :is(#m, .game-popover, .board-menu, .more-menu) { --slab-pad: .375rem; --card: #272c38; }
-body[data-shot] .rules-panel { --slab-pad: .625rem; }
-body[data-shot] .stadium-actions { --card: #222630; }
-/* A slab's own header and foot are part of it, not strips laid over its edge. */
-body[data-shot] :is(#m, .library-head, .team-sheet-foot) { background: none; border-color: transparent; }
-body[data-shot] .team-sheet:not([data-step="mode"]) .team-sheet-foot { padding-bottom: calc(1.0625rem + var(--safe-bottom)); }
 
 /* Blocks: rows, selects and cards that stand up from a slab. --face is their colour. */
-body[data-shot] :where(.board-row, .board-brain, .board-members, .board-controller, .board-team, #rink-pick, #goal-pick, .mode-option, .rules-group,
-  .tour-chapter, .t-entry, .t-edit, .t-source, .t-control, .formation-slot, .board-level button, .board-presets button, .t-choice-row button,
-  #room-rules, .rules-choice, .game-select, .activity-user, .activity-room, .roster-signin, .account-provider-row, #online-search button,
-  #stadium-super-btn:disabled, .rules-changes) { --face: #333a49; }
-body[data-shot] :is(#m, .board-row, .board-brain, .board-members, .board-controller, .board-team, #rink-pick, #goal-pick, .mode-option, .rules-group,
-  .tour-chapter, .t-entry, .t-edit, .t-source, .t-control, .formation-slot, .board-level button, .board-presets button, .t-choice-row button,
-  #room-rules, .rules-choice, .game-select, .activity-user, .activity-room, .roster-signin, .account-provider-row, #online-search button,
-  #stadium-super-btn:disabled, .rules-changes) {
+body[data-shot] :where(.board-level button, .board-presets button, .game-select, .activity-user, .activity-room, .account-provider-row) { --face: #333a49; }
+body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select, .activity-user, .activity-room, .account-provider-row) {
   border-width: 0; background: var(--face); box-shadow: var(--bevel);
 }
-body[data-shot] :is(#m, .rules-group, .tour-chapter, .mode-option, .t-entry, .roster-signin, .account-provider-row) { background: var(--print-slate) var(--face); }
+body[data-shot] :is(#m, .account-provider-row) { background: var(--print-slate) var(--face); }
 @media (hover: hover) {
-  body[data-shot] :is(#m, button.board-row, .board-brain, .board-members, .board-controller, .board-team, #rink-pick, #goal-pick, .mode-option, .tour-chapter,
-    .t-edit, .t-source, .t-control, button.formation-slot, .board-level button, .board-presets button, .t-choice-row button, .rules-choice, .game-select):hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(1.12); }
+  body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select):hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(1.12); }
 }
-body[data-shot] :is(#m, button.board-row, .board-brain, .board-members, .board-controller, .board-team, #rink-pick, #goal-pick, .mode-option, .tour-chapter,
-  .t-edit, .t-source, .t-control, .board-level button, .board-presets button, .t-choice-row button, .rules-choice, .game-select):active:not(:disabled) {
+body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select):active:not(:disabled) {
   box-shadow: var(--bevel-pressed);
 }
-body[data-shot] .board-row[data-kind="foe"] { --face: color-mix(in srgb, #333a49, var(--team) 14%); }
-body[data-shot] .formation-slot { --face: #2b303d; }
-body[data-shot] .formation-slot.is-selected { --face: #6b4128; }
-body[data-shot] .mode-option:has(:checked) { --face: color-mix(in srgb, #333a49, var(--mode) 26%); }
-body[data-shot] .t-entry[data-control="human"] { --face: #4a3a34; }
-body[data-shot] .t-entry[data-control="cpu"] { --face: #30405a; }
-body[data-shot] .rules-group.open { --face: #282d39; }
-body[data-shot] #stadium-super-btn:disabled { --face: #44283a; }
-
-/* Ubu tiles keep their rarity's tint and glow, so this stays weaker than those rules. */
-body .ubu-tile-main { border-color: transparent; background-color: #333a49; box-shadow: var(--bevel); }
-body .ubu-tile-main:hover { background-color: #3e475a; }
 
 /* Wells: tracks, sliders and fields sunk into a slab. */
-body[data-shot] :is(#m, #board-size, .play-style, .knob, .rules-stepper, .rules-number, .timeout-detail, .invite-links input,
-  .game-dialog-input, .ubu-search, #team-tabs, .t-views, .t-setup-tabs, .print-board nav, #stats-filter, .stats-tabs, .result-board nav, .viewer-tabs) {
+body[data-shot] :is(#m, .invite-links input,
+  .game-dialog-input, .ubu-search, .print-board nav, .viewer-tabs) {
   border-color: transparent; background-color: #0f1219; box-shadow: var(--well);
-}
-body[data-shot] .rules-stepper .rules-number { box-shadow: none; background: none; }
-body[data-shot] .rules-step { background: #333a49; box-shadow: var(--bevel); }
-body[data-shot] :is(#m, .rules-switch, .team-sheet .mode-check) { box-shadow: var(--well); }
-body[data-shot] :is(#m, .rules-switch, .team-sheet .mode-check)::after {
-  background: #e9e7e2; box-shadow: inset 0 -.1875rem .125rem -.0625rem rgb(8 10 24 / .45), inset 0 .0625rem .0625rem #fff, 0 .0625rem 0 rgb(8 10 24 / .6);
 }
 
 /* Tabs and choices: a well with one lit cap. */
-body[data-shot] :is(#m, #team-tabs, .t-views, .t-setup-tabs, .print-board nav, #stats-filter, .stats-tabs, .result-board nav) { gap: .25rem; padding: .25rem; border-radius: .75rem; }
-body[data-shot] :is(#m, #team-tabs, .t-views, .t-setup-tabs, .print-board nav, #stats-filter, .stats-tabs, .result-board nav, .library-filters, .viewer-tabs) > button:not(.icon-button, .t-tool) {
+body[data-shot] :is(#m, .print-board nav) { gap: .25rem; padding: .25rem; border-radius: .75rem; }
+body[data-shot] :is(#m, .print-board nav, .viewer-tabs) > button:not(.icon-button, .t-tool) {
   border: 0; border-radius: .5625rem; background: none; box-shadow: none; color: var(--muted);
   &:hover { background: #ffffff0f; color: var(--text); }
 }
-body[data-shot] :is(#m, #team-tabs, .t-views, .t-setup-tabs, .print-board nav, #stats-filter, .stats-tabs, .result-board nav, .library-filters, .viewer-tabs) > button:not(.icon-button, .t-tool):is(.is-on, [aria-pressed="true"], [aria-selected="true"]),
-body[data-shot] :is(#m, .play-style button, .t-choice-row button, .rules-choice, .board-presets button)[aria-pressed="true"],
-body[data-shot] .setting-seg.active {
+body[data-shot] :is(#m, .print-board nav, .viewer-tabs) > button:not(.icon-button, .t-tool):is(.is-on, [aria-pressed="true"], [aria-selected="true"]),
+body[data-shot] :is(#m, .board-presets button)[aria-pressed="true"] {
   background: var(--print) var(--cap, var(--primary)); box-shadow: var(--bevel); color: var(--cap-ink, #2b1608);
 }
-body[data-shot] .play-style [data-style="pulse"][aria-pressed="true"] { --cap: #da4db5; --cap-ink: #fff; }
-body[data-shot] .play-style button { padding-bottom: .5rem; }
-
-/* The pause menu's sections run down the side, so their lit cap does too. */
-#pause-menu .timeout-nav { gap: .1875rem; }
-#pause-menu .timeout-nav button { border: 0; border-radius: .625rem; }
-#pause-menu .timeout-nav [aria-pressed="true"] { background: var(--print) var(--primary); box-shadow: var(--bevel); color: #2b1608; & .icon { color: inherit; } }
-
-/* Score plates. */
-body[data-shot] :is(#m, .bug-team, .timeout-score) { box-shadow: var(--bevel); }
-body[data-shot] .bug-home { background: var(--print) var(--team-home); }
-body[data-shot] .bug-away { background: var(--print) var(--team-away); }
-body[data-shot] .timeout-score { background: var(--print), linear-gradient(90deg, var(--team-home) 50%, var(--team-away) 50%); }

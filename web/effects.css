@@ -44,45 +44,12 @@ body.effects-page {
 
 .effects-stage-card #arena-lights { position: absolute; }
 
-.effects-stage-card .scoreboard {
-  position: relative;
-  margin: 0;
-  width: 100%;
-  min-height: 44px;
-  display: flex;
-  justify-content: center;
-  z-index: 4;
+.effects-stage-card .scoreboard { --m: .56px; flex: none; width: 100%; height: calc(76 * var(--m)); }
+@media (max-width: 640px) {
+  .effects-stage-card .scoreboard { height: auto; row-gap: 6px; & > .bug-center { grid-area: 1 / 1 / 2 / 4; justify-self: center; } & > .bug-right { grid-column: 3; justify-content: flex-end; padding: 0; } }
 }
-
-.effects-stage-card .scoreboard .bug-main {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  background: #202329;
-  border: 1px solid var(--border, #333539);
-  border-radius: 10px;
-  padding: 4px 10px;
-}
-
-.effects-stage-card .bug-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.effects-stage-card:has(#fx-demo-intro:not([hidden])) .bug-logo { display: none; }
-.effects-stage-card:has(#fx-demo-intro:not([hidden])) .bug-demo { display: block; }
 #fx-demo-intro:not([hidden]) { display: flex; pointer-events: none; }
 #fx-avatar { position: absolute; z-index: 10; right: 1rem; top: 1rem; width: 1.875rem; height: 1.875rem; }
-.effects-stage-card .bug-logo {
-  height: 18px;
-  width: auto;
-  display: block;
-}
-
 .effects-stage-area {
   position: relative;
   width: 100%;
@@ -112,44 +79,11 @@ body.effects-page {
   container-type: size;
 }
 
-.effects-stage-area #fx-lineup .formation-slot {
-  pointer-events: none;
-  width: clamp(5.6rem, 20.5cqw, 7.6rem);
-  padding: .3rem .35rem;
-  gap: .14rem;
-  border-radius: .65rem;
-}
+#fx-lineup { --art: 12cqw; --type: 2.1cqw; }
 
-.effects-stage-area #fx-lineup .formation-slot canvas {
-  width: clamp(1.65rem, 6.2cqw, 2.3rem);
-  height: clamp(1.65rem, 6.2cqw, 2.3rem);
-}
-
-.effects-stage-area #fx-lineup .slot-pos {
-  font-size: .52rem;
-}
-
-.effects-stage-area #fx-lineup .slot-name {
-  font-size: .66rem;
-}
-
-.effects-stage-area #fx-lineup .slot-sub {
-  display: none;
-}
-
-.effects-stage-area #fx-lineup .slot-super {
-  min-height: 1.15rem;
-  padding: .1rem .35rem;
-  font-size: .53rem;
-  gap: .2rem;
-}
-
-.effects-stage-area #fx-lineup .slot-super .super-badge {
-  width: .72rem;
-  height: .72rem;
-}
-
-#fx-mint-packs { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#fx-mint, #fx-mint > :is(#fx-mint-lights, #fx-mint-packs, #fx-mint-ubus) { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+/* The Mint is centre ice from close up. */
+.effects-stage-area:has(#fx-mint:not([hidden])) .rink-wrap { scale: 2.2; }
 #fx-material-reveal:not(:empty) {
   position: absolute; inset: 0; display: grid; place-items: center;
   background: radial-gradient(ellipse at center, #304562db, #0a101cef 74%);
@@ -176,10 +110,6 @@ body.effects-page {
 .fx-pack-preview.solo { width: 78%; }
 .fx-pack-preview canvas { position: absolute; inset: -30% -15%; width: 130%; height: 160%; }
 .fx-wrapper-picker { display: inline-flex; align-items: center; gap: .5rem; font-size: .8rem; }
-
-.effects-stage-area #fx-mint .mint-ubu {
-  pointer-events: none;
-}
 
 .effects-stage-area .rink-wrap {
   position: relative;

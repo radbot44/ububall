@@ -3,35 +3,41 @@ window.ububallLive = (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const el = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
-  const line = $('live-line'), players = $('live-players'), tabs = $('cover-tabs'), options = $('next-options');
+  const players = $('live-players'), tabs = $('cover-tabs'), options = $('next-options');
   const score = document.querySelector('.bug-center'), teams = [...score.querySelectorAll('.bug-team')];
   const status = $('summary-rematch-status'), next = $('next-match'), againBtn = $('summary-rematch');
+  const label = (key, text) => ububallResults.label(key, text);
   const seconds = ms => Math.max(0, Math.ceil(ms / 1000));
   const name = (v, i) => !v.spectator && i === v.seat ? 'You' : ububallLobby.label(v, i);
   let stateRoomVersion = 0;
-  let last, lastGroup, lastScorer, timer, pending, reconnected = 0, offline = false;
+  let last, lastGroup, timer, pending, reconnected = 0, offline = false;
   for (const dialog of [players, options]) dialog.querySelector('header button').onclick = () => dialog.close();
+  // The score is the way into the list of players.
+  const live = () => Boolean(document.body.dataset.liveGame);
   function open() {
-    if (!line.hidden && !players.open) players.showModal();
+    if (live() && !players.open) players.showModal();
   }
-  line.onclick = open;
   score.addEventListener('click', open);
   score.addEventListener('keydown', e => {
-    if (!line.hidden && ['Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
+    if (live() && ['Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
   });
   function clear() {
-    last = lastScorer = pending = lastGroup = null;
+    last = pending = lastGroup = null;
     stateRoomVersion = 0; reconnected = 0; offline = false;
     clearInterval(timer);
     players.close(); options.close();
-    line.hidden = tabs.hidden = next.hidden = true;
-    line.replaceChildren(); tabs.replaceChildren();
-    for (const key of ['role','aria-label','tabindex']) score.removeAttribute(key);
-    for (const team of teams) team.querySelector('.live-check')?.remove();
-    document.body.removeAttribute('data-live-game');
+    tabs.hidden = next.hidden = true;
+    tabs.replaceChildren();
+    quiet();
     $('room-banner').hidden = true;
     $('match-summary').removeAttribute('data-online');
     for (const pill of $('hud-own').children) pill.classList.remove('off-group');
+  }
+  function quiet() {
+    players.close(); tabs.hidden = true;
+    document.body.removeAttribute('data-live-game');
+    for (const key of ['role', 'aria-label', 'aria-haspopup', 'tabindex']) score.removeAttribute(key);
+    for (const mark of score.querySelectorAll('.live-mark')) mark.remove();
   }
   function presence(v, i) {
     if (v.left[i]) return 'Left';
@@ -87,28 +93,28 @@ window.ububallLive = (() => {
   function sync(state, select) {
     const s = state.online.state;
     if (!s?.game || s.phase === 'over') {
-      if (!line.hidden) { line.hidden = tabs.hidden = true; players.close(); }
+      if (live()) quiet();
       return;
     }
     const v = s.room || s;
     if (s.room || lastGroup) groupControls(s.room, state.selected, select);
     const key = [v.revision, v.phase, v.locked, state.onlineDisconnected, state.phase].join('|');
     document.body.dataset.liveGame = s.spectator ? 'watch' : 'play';
-    line.hidden = false;
-    score.setAttribute('role', 'button'); score.tabIndex = 0; score.setAttribute('aria-label', 'Players and controls');
+    score.tabIndex = 0;
+    for (const [key, value] of [['role', 'button'], ['aria-label', 'Players'], ['aria-haspopup', 'dialog']]) score.setAttribute(key, value);
     if (state.phase === 'waiting') {
       const phase = state.onlineDisconnected ? 'Rejoining' : v.spectator ? 'Watching' :
         !v.planOpen ? 'Paused' : !v.owners[v.seat]?.length ? 'Returning' : 'Locked';
       $('phase').textContent = phase;
       const waiting = v.sides.flatMap((side, i) => !v.spectator && v.connected[i] && v.owners?.[i]?.length && !v.locked[i] ? [name(v, i)] : []);
-      $('launch-label').textContent = phase === 'Returning' ? 'Back next turn' : phase === 'Locked' ? 'Moves locked' : phase;
+      $('launch-label').textContent = phase === 'Returning' ? 'Back next turn' : phase === 'Locked' ? 'Locked in' : phase;
       if (phase === 'Locked' && waiting.length) {
         const plan = $('launch-plan');
         plan.hidden = false;
-        plan.dataset.short = plan.textContent = 'Waiting for ' + (waiting.length === 1 ? waiting[0] : waiting.length + ' players');
+        plan.textContent = 'Waiting for ' + (waiting.length === 1 ? waiting[0] : waiting.length + ' players');
       }
     } else if (state.phase === 'plan' && !s.spectator && !tabs.hidden) {
-      $('launch-label').textContent = 'Lock all ' + v.owned.length;
+      $('launch-label').textContent = 'Lock in ' + v.owned.length;
     }
     const away = state.onlineDisconnected || !s.room && !v.connected.every(Boolean);
     if (offline && !away) reconnected = Date.now() + 2600;
@@ -128,40 +134,17 @@ window.ububallLive = (() => {
         stats.append(row);
       }
     }
-    if (v.phase !== 'resolving' || !lastScorer) {
-      lastScorer = null; line.replaceChildren();
-      if (s.spectator) line.append(el('strong', 'Watching'));
-      for (const side of [0, 1]) {
-        const seats = v.sides.flatMap((team, i) => team === side && !v.left[i] ? [i] : []);
-        const active = seats.filter(i => v.connected[i] && v.owners?.[i]?.length);
-        const locked = active.filter(i => v.locked?.[i]).length;
-        const complete = !s.spectator && active.length && active.length === locked && v.phase === 'plan';
-        const block = el('span', '', 'live-side'); block.dataset.side = side;
-        const i = seats[0];
-        const full = seats.length === 1;
-        const label = full ? name(v, i) : side ? 'Amethyst' : 'Saffron';
-        const note = full ? presence(v, i) : s.spectator || v.phase !== 'plan' ?
-          active.length + ' playing' : locked + '/' + active.length + ' locked';
-        if (full) block.append(ububallLobby.portrait(v, i));
-        block.append(el('b', label), el('small', note, complete ? 'is-locked' : ''));
-        teams[side].querySelector('.live-check')?.remove();
-        if (complete) {
-          const icon = gameUi.icon('check'); icon.classList.add('live-check');
-          teams[side].querySelector('span:not(.bug-score)').after(icon);
-          block.append(gameUi.icon('check'));
-        }
-        line.append(block);
-      }
-      line.append(gameUi.icon('chevron-down'));
+    // A side's plate has its player's face, and a tick once everyone on it has locked in.
+    for (const side of [0, 1]) {
+      for (const mark of teams[side].querySelectorAll('.live-mark')) mark.remove();
+      const seats = v.sides.flatMap((team, i) => team === side && !v.left[i] ? [i] : []), called = teams[side].querySelector('span:not(.bug-score)');
+      const active = seats.filter(i => v.connected[i] && v.owners?.[i]?.length), locked = active.filter(i => v.locked?.[i]).length;
+      if (seats.length === 1) { const face = el('i', '', 'live-mark live-face'); face.append(ububallLobby.portrait(v, seats[0])); if (side) called.after(face); else called.before(face); }
+      if (s.spectator || v.phase !== 'plan' || !active.length) continue;
+      const done = locked === active.length, mark = el('b', done || active.length < 2 ? '' : locked + '/' + active.length, 'live-mark live-lock');
+      if (done) mark.append(gameUi.icon('check')); else if (active.length < 2) continue;
+      if (side) called.before(mark); else called.after(mark);
     }
-  }
-  function goal(s, id, ubu, label) {
-    const v = s.room || s, seat = v.owners?.findIndex(ids => ids.includes(id));
-    if (seat == null || seat < 0) return;
-    lastScorer = id + 1;
-    const row = el('span', '', 'live-side'); row.dataset.side = v.sides[seat];
-    row.append(ububallLobby.portrait(v, seat), el('b', name(v, seat)), el('small', ubu));
-    line.replaceChildren(el('strong', label || 'Goal'), row);
   }
   function clock(state, s) {
     const banner = $('room-banner'), now = state.online.now();
@@ -192,13 +175,15 @@ window.ububallLive = (() => {
     const list = el('span', '', 'returning');
     for (let i = 0; i < v.sides.length; i++) {
       const note = v.left[i] ? 'Left' : !v.connected[i] ? 'Offline' : v.reviewing && !v.reviewing[i] ? 'In room' : 'Results';
-      const chip = el('span', '', 'live-side');
+      const chip = el('span', '', 'live-side' + (note === 'In room' ? ' is-back' : ''));
       chip.dataset.side = v.sides[i];
-      chip.append(ububallLobby.portrait(v, i), el('b', name(v, i)), el('small', note, note === 'In room' ? 'is-locked' : ''));
+      chip.role = 'img';
+      chip.ariaLabel = chip.dataset.tip = name(v, i) + ' · ' + note;
+      chip.append(ububallLobby.portrait(v, i));
       list.append(chip);
     }
     status.append(list, el('small', back + ' of ' + total + ' back · Host ' + ububallLobby.label(v, v.hostSeat)));
-    againBtn.textContent = 'Return to room';
+    label(againBtn, 'Return to room');
   }
   function again(online) {
     if ($('match-summary').dataset.online === 'last') { $('match-summary').close(); return; }
@@ -216,7 +201,7 @@ window.ububallLive = (() => {
     againBtn.hidden = s.spectator; againBtn.disabled = false;
     next.hidden = true;
     if (s.spectator) {
-      $('summary-leave').textContent = 'Stop watching';
+      label($('summary-leave'), 'Stop watching');
       status.textContent = ''; return;
     }
     if (s.room) { roomFooter(s.room); return; }
@@ -224,13 +209,13 @@ window.ububallLive = (() => {
     $('find-another').hidden = s.matchKind !== 'online';
     if (s.left[i]) {
       status.textContent = them + ' left the match.';
-      againBtn.hidden = $('find-another').hidden; againBtn.textContent = 'Find another';
+      againBtn.hidden = $('find-another').hidden; label(againBtn, 'Find another');
       options.close(); return;
     }
     next.hidden = mine || theirs;
     if (next.hidden) options.close();
     const offer = s.offer === 'swap' ? 'Swap sides' : s.offer === 'teams' ? 'Change teams' : 'Same teams and sides';
-    againBtn.textContent = mine ? 'Cancel' : theirs ? 'Accept rematch' : 'Run it back';
+    label(againBtn, mine ? 'Cancel' : theirs ? 'Accept rematch' : 'Rematch');
     const update = () => {
       const countdown = s.rematchAt ? seconds(s.rematchAt - pending.now()) : 0;
       status.textContent = s.rematchAt ? (countdown ? 'Faceoff in ' + countdown : 'Taking the ice…') :
@@ -245,5 +230,5 @@ window.ububallLive = (() => {
   for (const btn of options.querySelectorAll('[data-offer]')) btn.onclick = () => {
     options.close(); pending?.rematch(btn.dataset.offer);
   };
-  return { sync, clock, goal, footer, roomFooter, again, clear };
+  return { sync, clock, footer, roomFooter, again, clear };
 })();

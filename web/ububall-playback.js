@@ -396,11 +396,8 @@
       cameraMove: null,
       cameraDone: Promise.resolve(),
       resolveCameraDone: null,
-      cameraStepRaf: 0,
       rinkMorphRaf: 0,
       pendingRinkOverride: undefined,
-      pendingExitCollection: null,
-      afterCollectionShrink: null,
       fullscreenRequest: null,
       lobbyGeneration: 0,
       lobbyView: null,
@@ -408,14 +405,6 @@
       teamIndex: -1,
       lastCpuSetup: null,
       knobs: [],
-      collectionShownLength: 1000,
-      collectionTargetLength: 1000,
-      collectionLengthRaf: 0,
-      collectionRotateHold: false,
-      collectionLengthOverride: null,
-      collectionShrinkingBox: null,
-      collectionScrollRaf: 0,
-      collectionPortrait: null,
       bugMode: 'standard'
     };
     if (bindings && typeof bindings === 'object') {
@@ -1012,11 +1001,13 @@
         Boolean(rosterDlg?.classList?.contains?.('open') || rosterDlg?.open) ||
         Boolean($('pause-menu')?.open) ||
         Boolean($('stats-dialog')?.open) ||
+        Boolean($('replays-dialog')?.open) ||
         Boolean(doc?.querySelector?.('.game-dialog[open]')) ||
         Boolean(state.foulInfo && !state.online?.active);
     }
-    // A lesson holds the Blitz clock (only the clock, never play) until your attempt starts (web/ububall.js).
-    const clockHeld = () => localPlayBlocked() || Boolean(state.tourClockHeld);
+    // A lesson holds the Blitz clock (only the clock, never play) until your attempt starts (web/ububall.js). The rink on
+    // its way back from Pause holds it too: you can't aim until it lands.
+    const clockHeld = () => localPlayBlocked() || Boolean(state.tourClockHeld || state.cameraMove);
 
     function startPlanClock() {
       const ububallMatch = getMatch();
@@ -1026,7 +1017,7 @@
     }
 
     function updateLocalPlanClock(blocked = localPlayBlocked()) {
-      blocked ||= Boolean(state.tourClockHeld);
+      blocked ||= Boolean(state.tourClockHeld || state.cameraMove);
       const blitz = Boolean(fn('blitzMode')());
       if (state.online?.active || state.phase !== 'plan' || !blitz) return;
       const now = getPerf()?.now?.() ?? 0;
@@ -1266,7 +1257,7 @@
       if (state.firstTurnStep !== null) fn('animateFirstTurnGuide')(time, active);
       fn('flushMeters')();
       const canSleep = !active && !state.online?.active && !state.dragDirty && state.firstTurnStep === null &&
-        (Boolean(getDoc()?.hidden) || state.shot === 'mint' || state.shot === 'collection');
+        (Boolean(getDoc()?.hidden) || state.shot === 'mint' || state.shot === 'collection' || state.shot === 'tour');
       if (!canSleep) scheduleFrame();
     }
 
@@ -1916,8 +1907,11 @@
         else if (isMatchShot() && !fn('ownsFullscreen')() && !doc?.querySelector?.('dialog[open]')) {
           let hasOpenPopover = false;
           try { hasOpenPopover = Boolean(doc?.querySelector?.(':popover-open')); } catch {}
+          if (hasOpenPopover) return;
           // The same key press would otherwise close the menu it opens.
-          if (!hasOpenPopover) { e.preventDefault(); fn('openPause')(); }
+          e.preventDefault();
+          if (state.theater) { if (!state.theater.viewer?.leaveCinema()) state.theater.back.go(); }
+          else fn('openPause')();
         }
         return;
       }
@@ -2374,12 +2368,13 @@
 
     function libraryEntry(r, file, auto) {
       const P = getP(), ububallReplay = getReplayMod(), ububallMatch = getMatch();
-      const last = r.turns.at(-1);
+      const last = r.turns.at(-1), { counts } = ububallMatch.rosterLayout(r.rules);
       return {
         format: ububallReplay.formatOf(r),
         physics: P.VERSION,
         recorded: r.recorded,
         rulesName: ububallMatch.rulesName(r.rules),
+        size: (r.seat ? [...counts].reverse() : counts).join('v'),
         seat: r.seat,
         title: r.title,
         clip: r.clip,
@@ -3062,10 +3057,11 @@
           const viewScorerIndex = toViewIdx(replay.scorer);
           const scorer = viewScorerIndex !== null ? viewBodies[viewScorerIndex] : viewBodies[viewGoal === 0 ? 0 : L.counts[0]];
           state.scoringPlayer = scorer;
-          if (scorerBody) root.ububallLive?.goal(s, replay.scorer, scorer.name, replay.label);
           const them = onlineNames(s)[1], scoringTeam = sideNames(s)[viewGoal];
           const scorerName = scorer?.name || (mine ? 'Your ubu' : `${scoringTeam}'s ubu`);
-          if (!scorerBody) fn('goalTab')(viewGoal, replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : scorerName);
+          // In a room, several people can be on a side.
+          const owner = scorerBody && s.room?.owners ? s.room.owners.findIndex(ids => ids.includes(replay.scorer)) : -1;
+          fn('goalTab')(viewGoal, replay.label || 'GOAL', replay.label === 'OWN GOAL' ? null : scorerName + (owner < 0 ? '' : ` (${root.ububallLobby.label(s.room, owner)})`));
           const callTxt = fn('callText')(replay.label || 'GOAL', scorerName) || '';
           const honourTxt = fn('honourText')(viewGoal) || '';
           fn('say')(state.online.spectating
@@ -3188,6 +3184,8 @@
       },
       cpuActive() { return Boolean(fn('matchInProgress')()); },
       resumeCpu() { fn('enterMatch')(); $('pause-menu')?.close?.(); },
+      showOnline(on) { fn('showOnlineBoard')(on); },
+      previewOnline() { fn('previewOnline')(); },
       prepareOnline() {
         const sheetOpenFn = fn('sheetOpen');
         fn('clearReplayViewer')();
@@ -3360,7 +3358,6 @@
     const getMatchMedia = () => deps.matchMedia ?? getWin()?.matchMedia?.bind?.(getWin()) ?? root.matchMedia;
     const getStorage = () => deps.localStorage ?? getWin()?.localStorage ?? root.localStorage;
     const getScrollTo = () => deps.scrollTo ?? getWin()?.scrollTo?.bind?.(getWin()) ?? root.scrollTo;
-    const getScrollY = () => (deps.scrollY !== undefined ? deps.scrollY : (getWin()?.scrollY ?? root.scrollY ?? 0));
     const getCancelRaf = () => deps.cancelAnimationFrame ?? getWin()?.cancelAnimationFrame?.bind?.(getWin()) ?? root.cancelAnimationFrame;
     const getCustomEvent = () => deps.CustomEvent ?? getWin()?.CustomEvent ?? root.CustomEvent;
     const getURL = () => deps.URL ?? getWin()?.URL ?? root.URL;
@@ -3368,8 +3365,6 @@
     const getStadium = () => deps.stadium ?? state.stadium ?? $('stadium');
     const getRinkStage = () => deps.rinkStage ?? state.rinkStage ?? $('rink-stage');
     const getRinkWrap = () => deps.rinkWrap ?? state.rinkWrap ?? $('rink-wrap');
-    const getBtnFullscreen = () => deps.btnFullscreen ?? state.btnFullscreen ?? $('btn-fullscreen');
-    const getBtnRotate = () => deps.btnRotate ?? state.btnRotate ?? $('btn-rotate');
     const getStatDrawer = () => deps.statDrawer ?? state.statDrawer;
     const getAddEvt = () => deps.addEventListener ?? getWin()?.addEventListener?.bind?.(getWin());
 
@@ -3509,7 +3504,7 @@
       if (!state.firstTurnStep || !state.fieldBox) return;
       const P = getP(), guide = $('first-turn-guide');
       if (!guide) return;
-      guide.style.setProperty('--tip-width', Math.max(130, state.fieldBox.width * 0.8) + 'px');
+      guide.style.setProperty('--tip-width', Math.min(innerWidth - 16, Math.max(312, state.fieldBox.width * 0.8)) + 'px');
       if (state.drag != null) return; // It stays put while an arrow is being drawn.
       const portrait = Boolean(state.fieldView?.portrait), tip = guide.querySelector('.first-turn-prompt');
       const top = stagePoint(portrait ? { x: P.rink.right, y: P.rink.cy } : { x: P.rink.cx, y: P.rink.top });
@@ -3518,7 +3513,7 @@
       // The clearest place on the ice, then the nearest to the top centre.
       let best = home, least = Infinity;
       for (let y = 8; y <= Math.max(8, H - h - 8); y += 8) {
-        for (let x = w / 2 + 8; x <= Math.max(w / 2 + 8, W - w / 2 - 8); x += 8) {
+        for (let x = Math.min(W / 2, w / 2 + 8); x <= Math.max(W / 2, W - w / 2 - 8); x += 8) {
           const covered = spots.reduce((sum, p) => sum + p.weight *
             Math.max(0, Math.min(x + w / 2, p.x + p.r) - Math.max(x - w / 2, p.x - p.r)) * Math.max(0, Math.min(y + h, p.y + p.r) - Math.max(y, p.y - p.r)), 0);
           const cost = covered * 100 + Math.hypot(x - home.x, y - home.y);
@@ -3737,28 +3732,6 @@
     const stagePoint = p => boxPoint(state.fieldBox, p);
     const posSpinCtrl = () => positionSpinControl({ state, stagePoint });
 
-    function stepCollectionLength() {
-      state.collectionLengthRaf = 0;
-      if (state.shot !== 'collection' || state.collectionLengthOverride !== null || state.collectionRotateHold) return;
-      const diff = state.collectionTargetLength - state.collectionShownLength;
-      const rs = getRinkStage();
-      if (Math.abs(diff) <= 1.5 || getReducedMotion()?.matches) {
-        state.collectionShownLength = state.collectionTargetLength;
-        rs?.style?.removeProperty?.('--collection-hold-h');
-        state.layoutDirty = true;
-        fn('draw')();
-        return;
-      }
-      state.collectionShownLength += diff * 0.24;
-      if (rs && rs.clientWidth > 0) {
-        rs.style?.setProperty?.('--collection-hold-h', Math.round(rs.clientWidth * state.collectionShownLength / 600) + 'px');
-      }
-      state.layoutDirty = true;
-      fn('draw')();
-      const raf = getRaf();
-      if (typeof raf === 'function') state.collectionLengthRaf = raf(stepCollectionLength);
-    }
-
     const WIDE_STAGE_QUERY = '(min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px)))';
     const mm = getMatchMedia();
     const portraitScreen = deps.portraitScreen ?? state.portraitScreen ?? mm?.('(orientation: portrait)') ?? { matches: false };
@@ -3820,26 +3793,11 @@
       }
     }
 
-    function clearCameraArtifacts() {
-      const cancelRaf = getCancelRaf();
-      if (state.cameraStepRaf && typeof cancelRaf === 'function') cancelRaf(state.cameraStepRaf);
-      state.cameraStepRaf = 0;
-      state.afterCollectionShrink = null;
-      state.collectionRotateHold = false;
-      state.collectionLengthOverride = null;
-      state.collectionShrinkingBox = null;
-      const rs = getRinkStage();
-      rs?.classList?.remove?.('collection-rotating', 'collection-shrinking');
-      rs?.style?.removeProperty?.('--shrink-left');
-      rs?.style?.removeProperty?.('--shrink-top');
-    }
-
     function cancelActiveCamera() {
       stopRinkMorph();
       state.pendingRinkOverride = undefined;
       if (state.cameraMove) { state.cameraMove.cancel(); state.cameraMove = null; }
       getStadium()?.classList?.remove?.('camera-moving');
-      clearCameraArtifacts();
       settleCameraPromise();
     }
 
@@ -3851,302 +3809,56 @@
       state.pendingRinkOverride = undefined;
       state.cameraMove = null;
       getStadium()?.classList?.remove?.('camera-moving');
-      clearCameraArtifacts();
       settleCameraPromise();
       updateFirstTurnGuide();
       state.layoutDirty = true;
       fn('draw')();
     }
 
-    // Every change of view: the rink stage plays from its old box to its new one, and Home's panels ride along.
-    function camera(change, prevShot = state.shot, nextShot = state.shot) {
-      const home = getWin()?.ububallHome, was = home?.shown();
+    // Every change of view: the rink stage plays from its old box to its new one, and the pieces around it ride along.
+    const CAMERA_MS = 520;
+    function camera(change, nextShot = state.shot) {
+      const panels = getWin()?.ububallPanels, was = panels?.shown();
       state.cameraPose = null;
-      moveCamera(() => { change(); fn('showHomeRink')(); home?.settle(); }, prevShot, nextShot);
-      home?.turn(was, state.cameraPose, Boolean(state.collectionShrinkingBox));
+      moveCamera(() => { change(); fn('showHomeRink')(); panels?.settle(); fn('fitHud')(); }, nextShot);
+      panels?.turn(was, state.cameraPose);
     }
     // Where the stage starts, relative to `to`, the box it ends in.
-    function startPose(to, dx, dy, scale, turn = 0, ms = 480) {
-      state.cameraPose = { x: to.left + to.width / 2, y: to.top + to.height / 2, dx, dy, scale, turn, ms, ease: p => cubicBezier(.3, .8, .2, 1, p) };
+    function startPose(to, dx, dy, scale, turn) {
+      state.cameraPose = { x: to.left + to.width / 2, y: to.top + to.height / 2, dx, dy, scale, turn, ms: CAMERA_MS, ease: p => cubicBezier(.3, .8, .2, 1, p) };
       return `translate(${dx}px, ${dy}px)${turn ? ` rotate(${turn}deg)` : ''} scale(${scale})`;
     }
 
-    function moveCamera(change, prevShot, nextShot) {
-      const now = getPerf()?.now?.() ?? 0;
-      const rs = getRinkStage(), st = getStadium(), fv = state.fieldView, d = getDoc();
-      const ububallMatch = getMatch(), win = getWin();
+    function moveCamera(change, nextShot) {
+      const rs = getRinkStage(), st = getStadium(), fv = state.fieldView;
       const pres = deps.presenter ?? state.presenter;
       const presMod = deps.ububallPresentation ?? state.ububallPresentation ?? presFallback();
       const fromRink = pres?.shownRink?.() ?? null;
-      const collectionMorphStart = prevShot === 'collection' ? (fv?.rinkOverride ?? presMod?.STANDARD_SHOWN ?? null) : null;
       const targetOverride = fn('targetRinkFor')(nextShot) ?? null;
-      let from = rs.getBoundingClientRect(), turned = Boolean(fv?.portrait);
-      let fromCollection = prevShot === 'collection' && nextShot !== 'collection';
-      let savedExit = null;
-      const resumeShrink = state.collectionShrinkingBox ? { ...state.collectionShrinkingBox } : null;
-      if (fromCollection && from.width > 0) {
-        const curLen = fv?.collectionPortrait?.length ||
-          (typeof state.collectionShownLength === 'number' && state.collectionShownLength > 0 ? state.collectionShownLength : 0) ||
-          Math.max(1000, 600 * (from.height / Math.max(1, from.width)));
-        savedExit = { rect: from, at: now, length: Math.max(1000, curLen) };
-        state.pendingExitCollection = savedExit;
-      } else if (!fromCollection && nextShot !== 'collection' && state.pendingExitCollection &&
-        (resumeShrink || (now - state.pendingExitCollection.at) < 120)) {
-        fromCollection = true;
-        savedExit = state.pendingExitCollection;
-        from = savedExit.rect;
-      } else {
-        state.pendingExitCollection = null;
-      }
-      if (fromCollection) {
-        const cancelRaf = getCancelRaf();
-        if (state.collectionLengthRaf && typeof cancelRaf === 'function') {
-          cancelRaf(state.collectionLengthRaf);
-          state.collectionLengthRaf = 0;
-        }
-        if (state.collectionScrollRaf && typeof cancelRaf === 'function') {
-          cancelRaf(state.collectionScrollRaf);
-          state.collectionScrollRaf = 0;
-        }
-      }
-      const enteringCollection = prevShot !== 'collection' && nextShot === 'collection';
-      if (state.cameraMove || state.cameraStepRaf || state.rinkMorphRaf) cancelActiveCamera();
-      const raf = getRaf();
-      const reduced = Boolean(getReducedMotion()?.matches);
-
-      if (enteringCollection) {
-        const canAnim = Boolean(rs.animate) && !compactPhoneStage() && !reduced && !d?.hidden && from.width > 0;
-        if (!canAnim) {
-          if (fv) fv.rinkOverride = null;
-          change();
-          state.layoutDirty = true;
-          fn('draw')();
-          return;
-        }
-        const standardRink = presMod?.STANDARD_SHOWN ?? null;
-        const morphNeeded = Boolean(fromRink && standardRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(fromRink, standardRink));
-        if (fv) fv.rinkOverride = morphNeeded ? fromRink : null;
-        state.collectionRotateHold = true;
-        state.collectionLengthOverride = 1000;
-        rs.classList.add('collection-rotating');
-        change();
-        state.layoutDirty = true;
-        fn('draw')();
-        const to1 = rs.getBoundingClientRect();
-        if (!(to1.width > 0 && to1.height > 0)) {
-          if (fv) fv.rinkOverride = null;
-          clearCameraArtifacts();
-          state.layoutDirty = true;
-          fn('draw')();
-          return;
-        }
-        const dx = from.left + from.width / 2 - (to1.left + to1.width / 2);
-        const dy = from.top + from.height / 2 - (to1.top + to1.height / 2);
-        const startTransform = turned ? startPose(to1, dx, dy, from.width / to1.width) : startPose(to1, dx, dy, from.width / to1.height, 90);
-        st?.classList?.add?.('camera-moving');
-        state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
-        const move1 = state.cameraMove = rs.animate([{ transform: startTransform }, { transform: 'none' }],
-          { duration: 480, easing: 'cubic-bezier(.3, .8, .2, 1)' });
-        if (morphNeeded) startRinkMorph(fromRink, standardRink, 480, null);
-        posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
-        move1.onfinish = () => {
-          if (state.cameraMove !== move1) return;
-          stopRinkMorph();
-          state.pendingRinkOverride = undefined;
-          if (fv) fv.rinkOverride = null;
-          state.collectionRotateHold = false;
-          rs.classList.remove('collection-rotating');
-          state.layoutDirty = true;
-          fn('draw')();
-          const to2 = rs.getBoundingClientRect();
-          const minH = to1.height || (to2.width * 5 / 3);
-          const fullH = Math.max(minH, to2.height);
-          const cw = $('collection-world');
-          cw?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
-          if (fullH <= minH + 4) {
-            finishCameraMove();
-            return;
-          }
-          const targetLen = Math.max(1000, 600 * (fullH / Math.max(1, to2.width)));
-          const dur = 360, t0 = getPerf()?.now?.() ?? 0;
-          state.collectionLengthOverride = 1000;
-          const move2 = state.cameraMove = rs.animate([
-            { clipPath: `inset(0 0 ${Math.max(0, fullH - minH)}px 0)` },
-            { clipPath: 'inset(0 0 0px 0)' }
-          ], { duration: dur, easing: 'cubic-bezier(.25, .85, .25, 1)' });
-          if (typeof raf === 'function') {
-            const tickStretch = ts => {
-              if (state.cameraMove !== move2) return;
-              const p = Math.min(1, Math.max(0, (ts - t0) / dur));
-              const eased = 1 - (1 - p) ** 3;
-              state.collectionLengthOverride = 1000 + (targetLen - 1000) * eased;
-              state.layoutDirty = true;
-              fn('draw')();
-              if (p < 1) state.cameraStepRaf = raf(tickStretch);
-            };
-            state.cameraStepRaf = raf(tickStretch);
-          }
-          move2.onfinish = () => {
-            if (state.cameraMove !== move2) return;
-            state.collectionShownLength = state.collectionTargetLength = targetLen;
-            finishCameraMove();
-          };
-        };
-        return;
-      }
-
-      if (fromCollection) {
-        state.pendingExitCollection = savedExit;
-        change();
-        const canAnim = Boolean(rs.animate) && !compactPhoneStage() && !reduced && !d?.hidden && from.width > 0;
-        if (!canAnim) {
-          if (fv) fv.rinkOverride = targetOverride;
-          state.pendingExitCollection = null;
-          state.layoutDirty = true;
-          fn('draw')();
-          return;
-        }
-        const wCol = from.width, pxPerUnit = Math.max(0.01, wCol / 600), hMin = wCol * 5 / 3;
-        const vh = (win && win.innerHeight) || d?.documentElement?.clientHeight || 860;
-        const rawStartTop = resumeShrink ? resumeShrink.stageTop : from.top;
-        const fromBottom = typeof from.bottom === 'number' ? from.bottom : (from.top + from.height);
-        const minCoverLen = 600 * (Math.max(0, Math.min(vh, fromBottom) - rawStartTop) / Math.max(1, wCol));
-        const rawStartLen = Math.max(1000, minCoverLen, resumeShrink?.length || savedExit?.length || (600 * (from.height / Math.max(1, wCol))));
-        const startBottom = rawStartTop + (wCol * rawStartLen / 600);
-        const visBottomRef = Math.max(Math.min(vh, hMin), Math.min(vh, Math.max(fromBottom, startBottom)));
-        const rotStageTop = Math.max(rawStartTop, visBottomRef - hMin);
-        st?.classList?.add?.('camera-moving');
-        state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
-
-        const startRotateBack = (startRink = presMod?.STANDARD_SHOWN ?? null) => {
-          state.pendingExitCollection = null;
-          state.collectionShrinkingBox = null;
-          rs.classList.remove('collection-shrinking');
-          rs.style?.removeProperty?.('--shrink-left');
-          rs.style?.removeProperty?.('--shrink-top');
-          const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
-          const needMorph = Boolean(startRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(startRink, toRink));
-          if (fv) fv.rinkOverride = needMorph ? startRink : targetOverride;
-          state.layoutDirty = true;
-          fn('draw')();
-          const runDeferred = state.afterCollectionShrink;
-          state.afterCollectionShrink = null;
-          runDeferred?.();
-          const to = rs.getBoundingClientRect();
-          if (!(to.width > 0 && to.height > 0)) {
-            if (fv) fv.rinkOverride = targetOverride;
-            finishCameraMove();
-            return;
-          }
-          const dx = (from.left + wCol / 2) - (to.left + to.width / 2);
-          const dy = (rotStageTop + hMin / 2) - (to.top + to.height / 2);
-          const startTransform = fv?.portrait ? startPose(to, dx, dy, wCol / to.width) : startPose(to, dx, dy, wCol / to.height, -90);
-          const rotMove = state.cameraMove = rs.animate([{ transform: startTransform }, { transform: 'none' }],
-            { duration: 480, easing: 'cubic-bezier(.3, .8, .2, 1)' });
-          if (needMorph) startRinkMorph(startRink, toRink, 480, targetOverride);
-          else state.pendingRinkOverride = targetOverride;
-          getWin()?.ububallHome?.travel(state.cameraPose);
-          posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
-          rotMove.onfinish = () => {
-            if (state.cameraMove !== rotMove) return;
-            finishCameraMove();
-          };
-        };
-
-        if (rawStartLen > 1006) {
-          if (fv) fv.rinkOverride = null;
-          const baseP = deps.P ?? state.P;
-          const zoneOffset = ububallMatch.attackZoneLine(baseP, 0) - baseP.rink.left;
-          const periodUnits = 2 * Math.max(120, 500 - (60 + zoneOffset));
-          let shrinkFromLen = rawStartLen, shrinkFromTop = rawStartTop;
-          const periodAdjusted = Boolean(resumeShrink?.periodAdjusted);
-          if (!periodAdjusted && shrinkFromLen > 1000 + periodUnits && shrinkFromTop < -300 * pxPerUnit) {
-            const maxByLen = Math.floor((shrinkFromLen - (1000 + periodUnits)) / periodUnits);
-            const maxByTop = Math.floor((-300 * pxPerUnit - shrinkFromTop) / (periodUnits * pxPerUnit));
-            const periods = Math.max(0, Math.min(maxByLen, maxByTop));
-            if (periods > 0) {
-              shrinkFromLen -= periods * periodUnits;
-              shrinkFromTop += periods * periodUnits * pxPerUnit;
-            }
-          }
-          const visStartTop = Math.max(0, shrinkFromTop);
-          const visStartBot = Math.max(visStartTop + 1, Math.min(vh, shrinkFromTop + wCol * shrinkFromLen / 600));
-          const visEndTop = Math.max(0, rotStageTop);
-          const visEndBot = Math.max(visEndTop + 1, Math.min(vh, rotStageTop + hMin));
-          const visibleTravelPx = Math.max(Math.abs(rotStageTop - shrinkFromTop), Math.max(0, visStartBot - visEndBot));
-          const dur = visibleTravelPx < 4 ? 16 : Math.round(Math.min(260, Math.max(120, visibleTravelPx * 0.45)));
-          const canvasH = resumeShrink?.canvasH || Math.max(120, Math.round(Math.min(wCol * rawStartLen / 600, vh)));
-          state.collectionShrinkingBox = { left: from.left, stageTop: shrinkFromTop, width: wCol, length: shrinkFromLen, canvasH, periodAdjusted: true };
-          rs.classList.add('collection-shrinking');
-          rs.style?.setProperty?.('--shrink-left', `${from.left}px`);
-          rs.style?.setProperty?.('--shrink-top', `${visStartTop}px`);
-          state.layoutDirty = true;
-          fn('draw')();
-          const t0 = getPerf()?.now?.() ?? 0;
-          const shrinkMove = state.cameraMove = rs.animate([{ opacity: 1 }, { opacity: 1 }], { duration: dur, easing: 'cubic-bezier(.35, 0, .25, 1)' });
-          posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
-          if (typeof raf === 'function') {
-            const tickShrink = ts => {
-              if (state.cameraMove !== shrinkMove) return;
-              const p = Math.min(1, Math.max(0, (ts - t0) / dur));
-              const eased = p < 0.5 ? 2 * p * p : 1 - ((-2 * p + 2) ** 2) / 2;
-              if (state.collectionShrinkingBox) {
-                state.collectionShrinkingBox.length = shrinkFromLen + (1000 - shrinkFromLen) * eased;
-                state.collectionShrinkingBox.stageTop = shrinkFromTop + (rotStageTop - shrinkFromTop) * eased;
-              }
-              state.layoutDirty = true;
-              fn('draw')();
-              if (p < 1) state.cameraStepRaf = raf(tickShrink);
-            };
-            state.cameraStepRaf = raf(tickShrink);
-          }
-          shrinkMove.onfinish = () => {
-            if (state.cameraMove !== shrinkMove) return;
-            const cancelRaf = getCancelRaf();
-            if (state.cameraStepRaf && typeof cancelRaf === 'function') cancelRaf(state.cameraStepRaf);
-            state.cameraStepRaf = 0;
-            startRotateBack(presMod?.STANDARD_SHOWN ?? null);
-          };
-        } else {
-          startRotateBack(collectionMorphStart);
-        }
-        return;
-      }
-
+      const from = rs.getBoundingClientRect(), stood = Boolean(fv?.portrait);
+      if (state.cameraMove || state.rinkMorphRaf) cancelActiveCamera();
       change();
       const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
       const morphNeeded = Boolean(fromRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(fromRink, toRink));
-      // Phones cut between shots, except to and from Home, where the panels need the rink to lead them.
-      const cut = compactPhoneStage() && prevShot !== 'home' && nextShot !== 'home';
-      if (!rs.animate || cut || turned || fv?.portrait || reduced || d?.hidden || !from.width) {
-        if (fv) fv.rinkOverride = targetOverride;
-        state.layoutDirty = true;
-        fn('draw')();
-        return;
-      }
-      if (fv) fv.rinkOverride = morphNeeded ? fromRink : targetOverride;
+      const moves = Boolean(rs.animate) && !getReducedMotion()?.matches && !getDoc()?.hidden && from.width > 0;
+      if (fv) fv.rinkOverride = moves && morphNeeded ? fromRink : targetOverride;
       state.layoutDirty = true;
       fn('draw')();
-      const to = rs.getBoundingClientRect();
-      if (!to.width) {
-        if (fv) fv.rinkOverride = targetOverride;
-        state.layoutDirty = true;
-        fn('draw')();
-        return;
-      }
+      if (!moves) return;
+      const to = rs.getBoundingClientRect(), stands = Boolean(fv?.portrait), turn = stood === stands ? 0 : stands ? 90 : -90;
       const dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2;
-      const boxMoved = Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || Math.abs(from.width - to.width) >= 1;
-      if (!boxMoved && !morphNeeded) {
-        if (fv) fv.rinkOverride = targetOverride;
+      const boxMoved = turn || Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || Math.abs(from.width - to.width) >= 1;
+      if (!to.width || !boxMoved && !morphNeeded) {
+        if (fv && fv.rinkOverride !== targetOverride) { fv.rinkOverride = targetOverride; fn('draw')(); }
         return;
       }
       st?.classList?.add?.('camera-moving');
       state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
       const move = state.cameraMove = rs.animate(
-        boxMoved ? [{ transform: startPose(to, dx, dy, from.width / to.width, 0, 520) }, { transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }],
-        { duration: 520, easing: 'cubic-bezier(.3, .8, .2, 1)' }
+        boxMoved ? [{ transform: startPose(to, dx, dy, from.width / (turn ? to.height : to.width), turn) }, { transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }],
+        { duration: CAMERA_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' }
       );
-      if (morphNeeded) startRinkMorph(fromRink, toRink, 520, targetOverride);
+      if (morphNeeded) startRinkMorph(fromRink, toRink, CAMERA_MS, targetOverride);
       else state.pendingRinkOverride = targetOverride;
       posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();
       move.onfinish = () => {
@@ -4177,29 +3889,33 @@
       if (replaySkipHint && replaySkipHint.textContent !== label) replaySkipHint.textContent = label;
     }
 
+    // The pages without a match that stand the rink on end on an upright screen, as a match does.
+    const STANDING = ['tour', 'mint'], standsUp = shot => STANDING.includes(shot) && Boolean(portraitScreen?.matches);
     function setShot(next, { keepPortrait = false, beforeLayout = null } = {}) {
       const d = getDoc();
       if (!beforeLayout && state.shot === next && d?.body?.dataset?.shot === next) return;
       if (state.shot === 'home' && next !== 'home') state.leaveLobbyPreview?.();
       if (state.drag !== null && next !== 'match') endCanvasDrag();
-      const prevShot = state.shot;
       camera(() => {
         beforeLayout?.();
         state.shot = next;
-        if (d?.body?.dataset) d.body.dataset.shot = next;
+        if (d?.body?.dataset) {
+          d.body.dataset.shot = next;
+          delete d.body.dataset.over; delete d.body.dataset.blueprint;
+          if (state.online?.active) delete d.body.dataset.online; // The match it was looking for has the rink now.
+        }
         if (isSetupShot(next)) {
           getScrollTo()?.(0, 0);
           setPortrait(false);
-          fitSetupShot();
         } else if (isMatchShot(next)) {
           if (keepPortrait) setPortrait(state.returnPortrait);
           else fitOrientation();
         } else {
-          setPortrait(false);
+          setPortrait(standsUp(next));
         }
         syncFullscreenButton();
-        fn('fitScorebug')();
-      }, prevShot, next);
+      }, next);
+      fn('wakeFrame')(); // It sleeps on the pages without a match.
       updateReplaySkip(state.shot === 'match' ? state.goalReplay : null);
     }
 
@@ -4616,24 +4332,7 @@
       stageAreaEl.addEventListener('lostpointercapture', finishStageSpin);
     }
 
-    function teamHint(classic) {
-      const hint = $('roster-hint');
-      if (!hint) return;
-      const locked = Boolean(fn('teamLocked')());
-      const fixed = Boolean(fn('fixedTeam')());
-      const text = locked ? '' :
-        fixed ? (classic ? 'Guests play with these ubus.' : 'Pick a position to change its super.') : '';
-      hint.textContent = text;
-    }
-
     const sheetOpen = () => Boolean($('roster-dialog')?.classList?.contains?.('open'));
-
-    function fitSetupShot() {
-      const d = getDoc();
-      if (isSetupShot() && d?.querySelector?.('.ball-page')) {
-        d.body.style.setProperty('--setup-top', Math.round(d.querySelector('.ball-page').getBoundingClientRect().top + getScrollY()) + 'px');
-      }
-    }
 
     function skateLineup(on) {
       const slots = $('roster-slots');
@@ -4675,43 +4374,24 @@
       const sheet = $('roster-dialog'), slotsEl = $('roster-slots');
       if (!sheet) return;
       const hadLineup = (slotsEl?.childElementCount || 0) > 0;
-      const ububallMatch = getMatch();
       sheet.dataset.step = step; sheet.dataset.for = state.setupFor;
       $('cancel-roster')?.setAttribute?.('aria-label', step === 'team' && state.setupFor === 'cpu' ? 'Back to match setup' : 'Close');
-      const hotseat = state.setupFor === 'cpu' && state.setupKind === 'hotseat', sideName = state.setupSide ? 'Amethyst' : 'Saffron';
-      const names = state.setupNames || ['Saffron', 'Amethyst'];
+      const hotseat = state.setupFor === 'cpu' && state.setupKind === 'hotseat';
       sheet.dataset.kind = hotseat ? 'hotseat' : 'cpu';
-      if (state.setupFor === 'cpu') fn('renderBoard')();
-      // The team being chosen stands on its own half; the panel covers the other.
+      if (state.setupFor === 'cpu' || step === 'mode') fn('renderBoard')();
+      // The team being chosen stands on its own half of the ice.
       sheet.dataset.side = state.setupSide ? '1' : '0';
       if (slotsEl) slotsEl.dataset.side = sheet.dataset.side;
       const nextBtn = $('sheet-next');
       if (nextBtn) {
-        nextBtn.textContent = state.setupFor === 'rules' ? 'Apply rules' : 'Choose team';
-        nextBtn.classList.toggle('primary', state.setupFor !== 'cpu');
+        nextBtn.querySelector('strong').textContent = state.setupFor === 'rules' ? 'Apply rules' : 'Choose team';
       }
-      const shortcut = step === 'mode' && state.setupFor === 'cpu';
-      const startBtn = $('sheet-start');
-      if (startBtn) startBtn.hidden = !shortcut;
-      const lobbyPanel = $('lobby-panel');
-      if (lobbyPanel) lobbyPanel.hidden = state.setupFor !== 'lobby';
-      const titleEl = $('team-title');
-      if (titleEl) titleEl.textContent = state.setupFor === 'pick' ? fn('fixedTeam')() ? 'Guest team' : 'My teams' : state.setupFor === 'lobby' ? `Online · ${sideName}` : hotseat ? `${names[state.setupSide ? 1 : 0]}'s team` : 'Your team';
-      const backBtn = $('team-back');
-      if (backBtn) backBtn.hidden = state.setupFor === 'pick' || (state.setupFor === 'lobby' && !state.lobbyView?.state?.canChangeRules);
-      if (backBtn?.lastChild?.nodeType === 3) backBtn.lastChild.nodeValue = state.setupFor === 'cpu' ? 'Back' : 'Mode';
       if (step === 'team') {
-        const tmEl = $('team-mode');
-        if (tmEl) tmEl.textContent = state.setupFor === 'lobby' ? ububallMatch.modeName(state.lobbyView.state.mode) : ububallMatch.rulesName(fn('chosenRules')() ?? getRules().builtIn('standard'));
         if (!fn('fixedTeam')()) { void fn('loadCollection')(); void fn('loadTeams')(); }
         fn('rosterSlots')();
       } else {
         if (state.setupFor === 'cpu') fn('rosterSlots')();
         else if (!sheetOpen()) slotsEl?.replaceChildren?.();
-      }
-      const startMatchEl = $('start-match');
-      if (startMatchEl && (state.setupFor !== 'pick' || fn('fixedTeam')())) {
-        startMatchEl.textContent = state.setupFor === 'cpu' ? 'Done' : state.setupFor === 'pick' ? 'Use team' : state.lobbyView?.ready ? 'Change team' : 'Ready to play';
       }
       if (sheetOpen()) {
         setShot(step === 'team' ? 'team' : 'rules');
@@ -4735,34 +4415,22 @@
           h.pushState({ ...h.state, setup: state.setupFor === 'pick' ? 'pick' : sheet.dataset.step }, '');
         }
       }
-      for (const id of ['pause-menu', 'stats-dialog', 'match-summary', 'replays-dialog', 'online-dialog']) {
-        if ($(id)?.open) $(id).close();
-      }
+      closeScreens();
+      if ($('online-dialog')?.open) $('online-dialog').close();
       const drawer = getStatDrawer();
       if (drawer?.matches?.(':popover-open')) drawer.hidePopover();
       closeFoulInfo();
       sheet.classList.add('open');
       setShot(sheet.dataset.step === 'team' ? 'team' : 'rules');
       fn('castTo')(true);
-      const rs = getRinkStage();
-      if ($('roster-slots')?.childElementCount) {
-        if (rs?.classList?.contains?.('collection-shrinking')) {
-          const prevDeferred = state.afterCollectionShrink;
-          state.afterCollectionShrink = () => {
-            prevDeferred?.();
-            if (sheetOpen() && $('roster-slots')?.childElementCount) skateLineup(true);
-          };
-        } else {
-          skateLineup(true);
-        }
-      }
+      if ($('roster-slots')?.childElementCount) skateLineup(true);
     }
 
     function closeSheet() {
       const sheet = $('roster-dialog');
       if (!sheet) return;
       if (!sheetOpen()) { state.handoffToMatch = false; return; }
-      if ($('custom-sheet')?.open) $('custom-sheet').close();
+      fn('keepRules')();
       for (const id of ['board-menu', 'board-control']) if ($(id)?.matches(':popover-open')) $(id).hidePopover();
       if ($('team-choices')?.matches?.(':popover-open')) $('team-choices').hidePopover();
       if ($('team-menu')?.matches?.(':popover-open')) $('team-menu').hidePopover();
@@ -4775,8 +4443,9 @@
     }
 
     function cancelSheet() {
-      if (!sheetOpen()) return;
-      if (state.setupFor === 'tournament') { $('team-back').click(); return; }
+      if (!sheetOpen() || fn('closeRules')()) return;
+      if (state.tourStop) { void fn('tourToMap')(); return; }
+      if (state.setupFor === 'tournament') { fn('returnEntrant')(false); return; }
       if ($('roster-dialog')?.dataset?.step === 'team' && state.setupFor !== 'lobby' && state.setupFor !== 'pick') setupStep('mode');
       else void fn('allowDiscard')().then(ok => { if (ok) closeSheet(); });
     }
@@ -4805,7 +4474,6 @@
     wideScreen?.addEventListener?.('change', () => {
       if (!isSetupShot()) return;
       getScrollTo()?.(0, 0);
-      fitSetupShot();
       state.layoutDirty = true;
       fn('draw')();
     });
@@ -4814,6 +4482,7 @@
     addEvt?.('keydown', event => {
       const d = getDoc();
       if (event.key !== 'Escape' || !isSetupShot() || event.defaultPrevented || d?.querySelector?.('dialog:modal, :popover-open')) return;
+      event.preventDefault();
       cancelSheet();
     });
 
@@ -4826,32 +4495,25 @@
         closeSheet();
       }
       state.setupFor = 'cpu'; state.lobbyView = null;
-      const scrollEl = $('roster-scroll'), lobbyPanel = $('lobby-panel'), dlg = $('roster-dialog');
-      if (scrollEl) scrollEl.hidden = false;
-      if (lobbyPanel) lobbyPanel.hidden = true;
-      dlg?.removeAttribute?.('data-locked');
+      $('roster-dialog')?.removeAttribute?.('data-locked');
     }
 
     const fullscreenTarget = doc?.documentElement ?? null;
     const ownsFullscreen = () => Boolean(fullscreenTarget && getDoc()?.fullscreenElement === fullscreenTarget);
 
     function syncFullscreenButton() {
-      const d = getDoc(), btn = getBtnFullscreen();
-      if (!btn) return;
-      const owned = Boolean(ownsFullscreen());
+      const d = getDoc(), setting = $('setting-fullscreen'), owned = ownsFullscreen();
       const active = Boolean(d?.fullscreenElement) || Boolean(fullscreenDisplay?.matches);
       d?.body?.classList?.toggle?.('match-fullscreen', isMatchShot() && active);
-      btn.hidden = !isMatchShot() || Boolean(state.inDiscord) || (!owned && (active || !d?.fullscreenEnabled));
-      btn.disabled = Boolean(state.fullscreenRequest);
-      const label = owned ? 'Exit fullscreen' : 'Enter fullscreen';
-      btn.title = label;
-      btn.setAttribute('aria-label', label);
-      btn.setAttribute('aria-pressed', String(owned));
+      if (!setting) return;
+      setting.hidden = !isMatchShot() || Boolean(state.inDiscord) || (!owned && (active || !d?.fullscreenEnabled));
+      setting.disabled = Boolean(state.fullscreenRequest);
+      setting.setAttribute('aria-checked', String(owned));
     }
 
     function updateFullscreenUI() {
       syncFullscreenButton();
-      fn('fitScorebug')();
+      fn('fitHud')();
       state.layoutDirty = true;
       fn('draw')();
     }
@@ -4861,17 +4523,17 @@
       if (ownsFullscreen()) await getDoc()?.exitFullscreen?.().catch(() => {});
     }
 
-    const btnFullscreenEl = getBtnFullscreen();
-    if (btnFullscreenEl) {
-      btnFullscreenEl.onclick = async () => {
-        if (btnFullscreenEl.hidden || state.fullscreenRequest) return;
+    const fullscreenSetting = $('setting-fullscreen');
+    if (fullscreenSetting) {
+      fullscreenSetting.onclick = async () => {
+        if (state.fullscreenRequest) return;
         if (ownsFullscreen()) {
           await exitOwnedFullscreen();
           return;
         }
         const request = { leaving: false };
         state.fullscreenRequest = request;
-        btnFullscreenEl.disabled = true;
+        fullscreenSetting.disabled = true;
         try {
           await fullscreenTarget.requestFullscreen();
           if (request.leaving) await exitOwnedFullscreen();
@@ -4890,12 +4552,6 @@
       if (state.fieldView) state.fieldView.portrait = next;
       getStadium()?.classList?.toggle?.('portrait-mode', next);
       getWin()?.ubuAudio?.setOrientation?.(next);
-      const rot = getBtnRotate();
-      if (rot) {
-        rot.setAttribute('aria-pressed', String(next));
-        rot.title = next ? 'Switch to landscape orientation' : 'Switch to portrait orientation';
-        rot.setAttribute('aria-label', next ? 'Switch to landscape orientation' : 'Switch to portrait orientation');
-      }
       // Knob arrows show screen directions, so they redraw with the rink's new orientation.
       if (isMatchShot()) fn('sync')();
       fn('draw')();
@@ -4909,12 +4565,11 @@
       } catch {}
     }
 
-    const btnRotateEl = getBtnRotate();
-    if (btnRotateEl && !btnRotateEl.onclick) btnRotateEl.onclick = toggleRotate;
     doc?.addEventListener?.('fullscreenchange', updateFullscreenUI);
     fullscreenDisplay?.addEventListener?.('change', updateFullscreenUI);
 
     function fitOrientation() {
+      if (STANDING.includes(state.shot)) setPortrait(standsUp(state.shot));
       if (!isMatchShot()) return;
       let want = Boolean(portraitScreen?.matches);
       try {
@@ -4956,7 +4611,7 @@
           h.replaceState(null, '', home);
         }
         if (h.state?.setup) h.replaceState({ match: true }, '', url);
-        else h.pushState({ match: true }, '', url);
+        else h.pushState({ match: true, ...state.touring && { tour: true } }, '', url); // A lesson is part of the tour's map.
       }
       leaveSetupShot(true);
       if (state.lineupMove) { state.lineupMove.cancel(); state.lineupMove = null; }
@@ -4986,7 +4641,8 @@
       state.returnShot = homeShot;
       state.returnPortrait = false;
       closeSheet();
-      for (const dialogId of ['pause-menu', 'replays-dialog', 'export-dialog', 'share-dialog']) {
+      closeScreens();
+      for (const dialogId of ['export-dialog', 'share-dialog']) {
         if ($(dialogId)?.open) $(dialogId).close();
       }
       const drawer = getStatDrawer();
@@ -5012,14 +4668,16 @@
       if (!matchInProgress() && getLoc()?.pathname === '/') fn('startDemo')();
     }
 
+    // Every full-screen page that is open: Pause, its sheets and the rest.
+    function closeScreens() {
+      for (const screen of getDoc()?.querySelectorAll?.('dialog.screen[open]') ?? []) screen.close();
+    }
+
     function openPause() {
       const pm = $('pause-menu');
       if (!pm || pm.open) return;
       if (state.inDiscord) {
-        const pl = $('pause-lobby');
-        if (pl) {
-          pl.append($('activity-play'));
-        }
+        $('lobby-sheet-body')?.append?.($('activity-play'));
         state.online?.contextChanged?.();
       }
       fn('showPause')();
@@ -5055,8 +4713,7 @@
           finishCpuMatch();
         }
         exitMatchMode();
-        const h = getHistory();
-        if (h?.state?.match) h.back();
+        void fn('dropEntries')();
         if (!matchInProgress()) fn('startDemo')();
       } finally {
         button.disabled = false;
@@ -5084,7 +4741,8 @@
       state.returnPortrait = false;
       state.handoffToMatch = false;
       closeSheet();
-      for (const dialogId of ['pause-menu', 'replays-dialog', 'export-dialog', 'share-dialog', 'stats-dialog', 'online-dialog']) {
+      closeScreens();
+      for (const dialogId of ['export-dialog', 'share-dialog', 'online-dialog']) {
         if ($(dialogId)?.open) $(dialogId).close();
       }
       const drawer = getStatDrawer();
@@ -5113,16 +4771,12 @@
         fn('castTo')(true);
         return;
       }
+      // Play has two pages, Home and the tour's map. Coming back to the map's place in the history is the map.
+      if (state.shot === 'tour' || getHistory()?.state?.tour) { setShot('tour', { beforeLayout: applyDom }); return; }
       setShot(homeShot, { beforeLayout: applyDom });
       const loc = getLoc();
       const openingRoster = Boolean(loc?.search && new URLSearchParams(loc.search).has('roster'));
-      const rs = getRinkStage();
-      if (openingRoster) return;
-      if (rs?.classList?.contains?.('collection-shrinking')) {
-        state.afterCollectionShrink = () => { if (isHomeShot()) fn('castTo')(false); };
-      } else {
-        fn('castTo')(false);
-      }
+      if (!openingRoster) fn('castTo')(false);
     }
 
     const screenGuard = async nextScreen => {
@@ -5164,11 +4818,9 @@
       measureField,
       stagePoint,
       positionSpinControl: posSpinCtrl,
-      stepCollectionLength,
       WIDE_STAGE_QUERY,
       compactPhoneStage,
       settleCameraPromise,
-      clearCameraArtifacts,
       cancelActiveCamera,
       finishCameraMove,
       camera,
@@ -5176,11 +4828,9 @@
       endCanvasDrag,
       updateAimLoupe,
       updateReplaySkip,
-      teamHint,
       setupStep,
       wideScreen,
       sheetOpen,
-      fitSetupShot,
       skateLineup,
       resetSetupSlots,
       openSheet,
@@ -5203,6 +4853,7 @@
       enterMatch,
       exitMatchMode,
       openPause,
+      closeScreens,
       finishCpuMatch,
       leaveForHome,
       leavePlayOverlays,

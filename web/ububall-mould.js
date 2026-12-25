@@ -9,7 +9,6 @@ globalThis.ububallMould = (() => {
   const around = (cx, cy, r) => ({ cx, cy, r });
   // Move an edge into the panel.
   const inset = (e, d) => e.r === undefined ? { ...e, x: e.x - e.dy * d, y: e.y + e.dx * d } : { ...e, r: e.r + d };
-  const lift = (e, d) => e.r === undefined ? { ...e, y: e.y - d } : { ...e, cy: e.cy - d };
   function meet(a, b, near) {
     if (a.r === undefined && b.r === undefined) {
       const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / (a.dx * b.dy - a.dy * b.dx);
@@ -41,7 +40,7 @@ globalThis.ububallMould = (() => {
       let turn = (Math.atan2(q.y - cy, q.x - cx) - a) * way;
       turn = ((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
       if (turn > Math.PI * 1.5) turn = 0;
-      const steps = Math.max(1, Math.ceil(turn / .06));
+      const steps = Math.max(1, Math.ceil(turn / Math.min(.2, Math.max(.06, Math.sqrt(.32 / r))))); // Tight corners need fewer.
       for (let i = 0; i <= steps; i++) {
         const t = a + way * turn * i / steps;
         points.push({ x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r, nx: Math.cos(t) * way, ny: Math.sin(t) * way });
@@ -185,20 +184,24 @@ globalThis.ububallMould = (() => {
   // Newsprint dots: dark ones grow toward the emblem, bright ones toward the label. They never touch.
   function halftone(g, w, h, u, { dark, bright, flip, flash = bright }, life) {
     if (life) { livePrint(g, w, h, u, { dark, bright, flip, flash }, life); return; }
-    const pitch = 12.5 * u, dx = .78, dy = -.62, span = w * dx - h * dy, n = Math.ceil((w + h) / pitch);
-    for (const tone of ['dark', 'bright']) {
-      g.fillStyle = tone === 'dark' ? dark : bright;
-      g.beginPath();
-      for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
-        const x = w / 2 + (i - j) * pitch * Math.SQRT1_2, y = h / 2 + (i + j) * pitch * Math.SQRT1_2;
-        if (x < -pitch || y < -pitch || x > w + pitch || y > h + pitch) continue;
-        const across = ((x - w / 2) * dx + (y - h / 2) * dy) / span * 2, v = (tone === 'dark') !== Boolean(flip) ? across : -across;
-        if (v <= .01) continue;
-        const r = pitch * dotSize(v);
-        g.moveTo(x + r, y); g.arc(x, y, r, 0, 7);
-      }
-      g.fill();
+    const dx = .78 * (flip ? -1 : 1), dy = -.62 * (flip ? -1 : 1), span = Math.abs(w * dx) + Math.abs(h * dy), across = (x, y) => ((x - w / 2) * dx + (y - h / 2) * dy) / span * 2;
+    tones(g, w, h, u, dark, across);
+    tones(g, w, h, u, bright, (x, y) => -across(x, y));
+  }
+  // Dots of one colour on the same grid, each as big as `tone(x, y)` says, from 0 to 1.
+  function tones(g, w, h, u, color, tone) {
+    const pitch = 12.5 * u, n = Math.ceil((w + h) / pitch);
+    g.fillStyle = color;
+    g.beginPath();
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const x = w / 2 + (i - j) * pitch * Math.SQRT1_2, y = h / 2 + (i + j) * pitch * Math.SQRT1_2;
+      if (x < -pitch || y < -pitch || x > w + pitch || y > h + pitch) continue;
+      const v = tone(x, y);
+      if (v <= .01) continue;
+      const r = pitch * dotSize(v);
+      g.moveTo(x + r, y); g.arc(x, y, r, 0, 7);
     }
+    g.fill();
   }
   // The same dots under the pointer. A ring of ink runs out from (x, y), and behind it the dots keep swelling in
   // slow waves. `front` is how far the ring has gone, `held` how much of the panel was already moving.
@@ -281,5 +284,5 @@ globalThis.ububallMould = (() => {
     }
   }
 
-  return { line, around, inset, lift, meet, outline, trace, pushed, smooth, paint, sketch, halftone, DOTS, SLATE, INK, shape, slab, box, backdrop, lettering, scoreboard };
+  return { trace, pushed, smooth, paint, sketch, halftone, tones, DOTS, SLATE, INK, shape, slab, box, backdrop, lettering, scoreboard };
 })();

@@ -464,22 +464,22 @@
   const shuffling = (state, query) => state.sort === 'random' || query.sorts.some(sort => sort.key === 'random');
 
   function toolbar(state, onChange, picker) {
-    const search = el('input', { type: 'search', placeholder: 'Search, e.g. power>200 sort:size', className: 'ubu-search' });
+    const search = el('input', { type: 'search', placeholder: 'Search', className: 'ubu-search' });
     search.setAttribute('aria-label', 'Search ubus');
     const help = el('button', { type: 'button', className: 'ubu-help-toggle' }, icon('help'));
     help.setAttribute('aria-label', 'Search help');
     help.dataset.tip = 'Search help';
-    const select = el('select', { className: 'ubu-sort' });
+    const select = el('select', { className: 'ubu-sort plain' });
     select.setAttribute('aria-label', 'Sort by');
     const options = keys => keys.map(key => new Option(METRICS[key].label, key));
     select.append(el('optgroup', { label: 'Collection' }, ...options(['recent', 'favorite', 'ability', 'rarity', 'ubuquity', 'serial', 'name', 'random'])),
       el('optgroup', { label: 'Averages' }, ...options(['all', 'movement', 'physical', 'engagement', 'super'])));
     for (const [group, , statKeys] of STAT_GROUPS) select.append(el('optgroup', { label: group }, ...options(statKeys)));
     const direction = el('button', { type: 'button', className: 'ubu-direction' });
-    const favorites = el('button', { type: 'button', className: 'card-heart ubu-favorites-only' }, heartIcon());
+    const favorites = el('button', { type: 'button', className: 'cut-key plain ubu-favorites-only' }, heartIcon());
     favorites.setAttribute('aria-label', 'Favorites only');
     favorites.dataset.tip = 'Favorites only';
-    const filters = el('button', { type: 'button', className: 'icon-button ubu-filters-toggle' }, icon('filter-2'));
+    const filters = el('button', { type: 'button', className: 'cut-key plain ubu-filters-toggle' }, icon('filter-2'));
     const chip = (text, pressed, toggle, image) => {
       const button = el('button', { type: 'button', className: 'ubu-chip' }, ...(image ? [el('img', { src: image, alt: '' })] : []), text);
       button.onclick = toggle;
@@ -500,7 +500,7 @@
     gradeGroup.setAttribute('role', 'group'); gradeGroup.setAttribute('aria-label', 'Grade');
     superGroup.setAttribute('role', 'group'); superGroup.setAttribute('aria-label', 'Supers');
     const sortWrap = el('span', { className: 'ubu-sort-wrap' }, select);
-    const sortRow = el('div', { className: 'ubu-sort-row' }, sortWrap, direction, favorites);
+    const sortRow = el('div', { className: 'ubu-sort-row' }, direction);
     const panel = el('div', { className: 'ubu-chips' }, sortRow, gradeGroup, superGroup, clear);
     // Shortcuts share the search parser, so they compose with names, supers and grades.
     const statChips = picker ? ['impulse', 'power', 'size', 'grip', 'strength'].map(key => {
@@ -527,7 +527,6 @@
     note.setAttribute('role', 'status');
     function update() {
       const query = parseQuery(state.query);
-      const inlineControls = Boolean(wideToolbar.matches);
       select.value = state.sort; sortUi?.sync();
       if (search.value !== state.query) search.value = state.query;
       if (shuffling(state, query)) {
@@ -540,16 +539,11 @@
       }
       for (const button of [...gradeChips, ...superChips, ...statChips]) button.update();
       favorites.setAttribute('aria-pressed', String(state.favoritesOnly));
-      const chipCount = state.grades.length + state.supers.length + statChips.filter(b => b.getAttribute('aria-pressed') === 'true').length;
-      const fullCount = chipCount + (state.favoritesOnly ? 1 : 0);
-      const nonDefaultSort = state.sort !== DEFAULT_STATE.sort || state.reverse;
-      filters.classList.toggle('is-active', inlineControls ? chipCount > 0 : (fullCount > 0 || nonDefaultSort));
-      const summary = inlineControls
-        ? (chipCount ? `Filters (${chipCount})` : 'Filters')
-        : `Sort: ${METRICS[state.sort].label}${fullCount ? ` · ${fullCount} filter${fullCount === 1 ? '' : 's'}` : ''}`;
-      filters.setAttribute('aria-label', inlineControls ? summary : `Sort and filters (${summary})`);
+      const count = state.grades.length + state.supers.length + statChips.filter(b => b.getAttribute('aria-pressed') === 'true').length;
+      filters.classList.toggle('is-active', count > 0 || state.reverse || (!wideToolbar.matches && state.sort !== DEFAULT_STATE.sort));
+      const summary = [wideToolbar.matches ? 'Filters' : 'Sort: ' + METRICS[state.sort].label, count ? count + (count === 1 ? ' filter' : ' filters') : ''].filter(Boolean).join(' · ');
+      filters.setAttribute('aria-label', wideToolbar.matches ? summary : `Sort and filters (${summary})`);
       filters.dataset.tip = summary;
-
       note.hidden = !query.errors.length;
       note.textContent = query.errors.length ? 'Not understood: ' + query.errors.join(' ') + ' (see search help)' : '';
     }
@@ -562,19 +556,15 @@
       changed(true);
     };
     favorites.onclick = () => { state.favoritesOnly = !state.favoritesOnly; changed(true); };
-    // Large screens keep sort, direction and favorites inline beside search; narrow screens tuck them into the filter popover.
-    const row = el('div', { className: 'ubu-toolbar-row' }, el('span', { className: 'ubu-search-box' }, search, help), filters);
+    // Large screens keep the sort beside the search. Narrow ones tuck it into the filters.
+    const row = el('div', { className: 'ubu-toolbar-row' }, el('span', { className: 'ubu-search-box' }, search, help), favorites, filters);
     const bar = el('div', { className: 'ubu-toolbar' }, row, note, helpPanel, panel);
     let sortUi = null;
     sortUi = gameUi.select(select);
     function syncToolbarLayout() {
-      if (wideToolbar.matches) {
-        filters.before(sortWrap, direction, favorites);
-        sortRow.hidden = true;
-      } else {
-        sortRow.append(sortWrap, direction, favorites);
-        sortRow.hidden = false;
-      }
+      // It is a key on the shelf, and a plain field in there.
+      sortWrap.querySelector('button').classList.toggle('cut-key', wideToolbar.matches);
+      if (wideToolbar.matches) favorites.before(sortWrap); else sortRow.prepend(sortWrap);
       update();
     }
     syncToolbarLayout();
@@ -584,47 +574,27 @@
     return bar;
   }
 
-  // A tile's face: art box (holding any stat-sort value badge on its bottom-right), single-line
-  // name and adjective-truncating archetype, grade and serial (wide screens), and distinct supers.
+  // A tile's face: its grade, art and name, the value it is sorted by, and a tag when it has a part to play. Hovering
+  // or holding it says the rest.
   function tileMain(model, caption) {
-    const value = el('span', { className: 'ubu-tile-value', hidden: true });
-    const artBox = el('span', { className: 'ubu-tile-art' }, value);
-    const supers = el('span', { className: 'ubu-tile-supers' });
-    for (const id of new Set(model.supers.map(s => s % 8))) {
-      const info = root.ububallPhysics?.SUPERS[id];
-      if (!info) continue;
-      const mastery = root.ububallPhysics.superMastery(model.supers, id);
-      const badge = el('span', {}, el('img', { src: info.icon, alt: mastery.displayName }));
-      badge.dataset.tip = mastery.displayName;
-      if (mastery.level > 1) badge.append(el('small', { textContent: mastery.level === 4 ? 'M' : 'I'.repeat(mastery.level) }));
-      supers.append(badge);
-    }
-    const grade = el('span', { className: 'ubu-tile-grade', textContent: model.grade });
+    const value = el('span', { className: 'ubu-tile-value', hidden: true }), tag = el('span', { className: 'ubu-tile-tag', hidden: true });
+    const artBox = el('span', { className: 'ubu-tile-art' }), grade = el('span', { className: 'ubu-tile-grade', textContent: model.grade });
     grade.dataset.grade = model.grade;
-    const archLabel = archetypeApi?.format?.(model) || '';
-    let archNode = '';
-    if (archLabel) {
-      const sp = archLabel.indexOf(' ');
-      archNode = sp > 0
-        ? el('span', { className: 'ubu-tile-archetype' },
-            el('span', { className: 'ubu-tile-adj', textContent: archLabel.slice(0, sp) }),
-            el('span', { className: 'ubu-tile-noun', textContent: archLabel.slice(sp) }))
-        : el('span', { className: 'ubu-tile-archetype' },
-            el('span', { className: 'ubu-tile-noun', textContent: archLabel }));
-    }
-    const main = el('button', { type: 'button', className: 'ubu-tile-main' }, artBox,
-      el('span', { className: 'ubu-tile-name', textContent: model.parts.fullName }),
-      archNode,
-      el('span', { className: 'ubu-tile-meta' }, grade, el('span', { textContent: caption })), supers);
+    const main = el('button', { type: 'button', className: 'ubu-tile-main shelf-card' }, artBox,
+      el('span', { className: 'ubu-tile-name', textContent: model.parts.fullName }), grade, value);
+    const supers = [...new Set(model.supers.map(s => s % 8))].map(id => root.ububallPhysics?.superMastery(model.supers, id).displayName).filter(Boolean);
     main.dataset.tileGrade = model.grade;
-    return { main, artBox, value };
+    main.dataset.tip = [archetypeApi?.format?.(model), caption, supers.join(', ')].filter(Boolean).join(' · ');
+    return { main, artBox, value, tag };
   }
-  // A picker tile's role: team border + accessible state for an ubu already chosen or available.
-  function describeTile(main, name, { badge = '', action = '' } = {}) {
-    if (main.dataset.position !== badge) main.dataset.position = badge;
-    const pressed = String(Boolean(badge)), label = name + ', ' + (badge ? badge + ' on your team' : action);
+  // A tile's part: `badge` is written on its tag, `on` marks the one being looked at, `pressed` one that is in use, and
+  // `label` says it out loud.
+  function describeTile({ main, tag }, name, { badge = '', on = false, pressed: held = on, label = '' } = {}) {
+    const pressed = String(held), said = [name, 'grade ' + main.dataset.tileGrade, label].filter(Boolean).join(', ');
+    if (tag.textContent !== badge) { tag.textContent = badge; tag.hidden = !badge; main.dataset.position = badge; }
+    main.toggleAttribute('data-on', on);
     if (main.getAttribute('aria-pressed') !== pressed) main.setAttribute('aria-pressed', pressed);
-    if (main.getAttribute('aria-label') !== label) main.setAttribute('aria-label', label);
+    if (main.getAttribute('aria-label') !== said) main.setAttribute('aria-label', said);
   }
   // Desktop tiles drag onto team positions; the key is the ubu's serial.
   function draggable(main, key) {
@@ -702,12 +672,12 @@
         return entry;
       }
       const name = item.model.parts.fullName;
-      const { main, artBox, value } = tileMain(item.model, item.model.edition ? (item.model.edition.front || item.model.edition.back ? 'Uboid ' : 'Edition ') +
+      const { main, artBox, value, tag } = tileMain(item.model, item.model.edition ? (item.model.edition.front || item.model.edition.back ? 'Uboid ' : 'Edition ') +
         item.model.edition.number + (item.model.edition.supply ? '/' + item.model.edition.supply : '') : serialLabel(item.serial));
-      const entry = { item, wrap, main, artBox, heart: null, value };
+      const entry = { item, wrap, main, artBox, heart: null, value, tag };
       main.onclick = () => (pick || inspect)(entry.item);
       if (drag) draggable(main, item.serial);
-      wrap.append(main);
+      wrap.append(main, tag);
       const heart = el('button', { type: 'button', className: 'card-heart ubu-tile-heart', title: 'Favorite' }, heartIcon());
       heart.setAttribute('aria-label', `Favorite ${name}`);
       heart.onclick = () => setFavorite(item.serial, !items.get(item.serial)?.favorite).catch(error => { if (status) status.textContent = 'Could not update favorite: ' + error.message; });
@@ -741,10 +711,9 @@
     function syncTile(entry, key) {
       const { item, main, heart, value } = entry;
       if (!main) return;
-      if (surface === 'collection') entry.wrap.toggleAttribute('data-avatar', root.ubuAvatar?.serial === item.serial);
       const favorite = items.get(item.serial)?.favorite === true;
       heart.setAttribute('aria-pressed', String(favorite)); heart.classList.toggle('is-favorite', favorite);
-      if (describe) describeTile(main, item.model.parts.fullName, describe(item));
+      if (describe) describeTile(entry, item.model.parts.fullName, describe(item));
       if (key) {
         const [text, color] = chipValue(item, key);
         value.hidden = !text;
@@ -776,10 +745,7 @@
     function refreshRoles() {
       if (stale || !describe) return render();
       if (paused?.()) { stale = true; return; }
-      for (const { item, main } of visible) {
-        if (!main) continue;
-        describeTile(main, item.model.parts.fullName, describe(item));
-      }
+      for (const entry of visible) if (entry.main) describeTile(entry, entry.item.model.parts.fullName, describe(entry.item));
     }
     let lastViewSig = '';
     function render() {
@@ -812,15 +778,6 @@
     }
     toolbarHost.append(toolbar(state, persist => { if (persist) saveState(surface, state); onToolbarChange?.(); render(); }, surface === 'picker'));
     root.addEventListener('ubu-list:change', render);
-    if (surface === 'collection') {
-      let marked = root.ubuAvatar?.serial;
-      root.addEventListener('ubu:avatar', () => {
-        if (marked === root.ubuAvatar.serial) return;
-        tiles.get(marked)?.wrap.removeAttribute('data-avatar');
-        marked = root.ubuAvatar.serial;
-        tiles.get(marked)?.wrap.setAttribute('data-avatar', '');
-      });
-    }
     return {
       render,
       refreshRoles,
@@ -831,7 +788,7 @@
   }
 
   root.ubuList = Object.assign(api, {
-    config, trustedKey, verifiedModel, load, verifyTeam, add, setFavorite, teams, saveTeams, heartIcon, tileMain, describeTile, draggable, mount,
+    config, trustedKey, verifiedModel, load, verifyTeam, add, setFavorite, teams, saveTeams, mount,
     get: serial => items.get(serial), items: () => [...items.values()], loading: () => Boolean(loading)
   });
 })(globalThis);

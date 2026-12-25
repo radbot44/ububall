@@ -4,20 +4,23 @@ Ububall is a game and should look like one on every screen. Read this before cha
 
 ## The idea
 
-**An arcade cabinet printed like a comic.** Controls are chunky moulded plastic you want to press. Colour is printed on them in newsprint dots. Names shout in block letters. The rink sits in the middle, and everything else fits around it.
+**An arcade cabinet printed like a comic.** Controls are chunky moulded plastic you want to press. Colour is printed on them in newsprint dots. Names shout in block letters. The rink sits at the heart of it: the menus for playing are cut to fit around it, and every other screen takes the shape of its own job.
 
 When unsure, ask: *would this look at home on an arcade machine, or in a web app?* If it's the web app, try again.
 
 ## Principles
 
-1. **The rink is the star.** Menus are cut to fit around it and never crowd it. The thing you want to do is often the rink itself: clicking it plays.
+1. **The rink is the star.** Home, the play menus, Team and Collection are cut to fit around it and never crowd it. The thing you want to do is often the rink itself: clicking it plays, and dragging it changes its size.
 2. **Things are solid.** A button is an object with a face, a rounded shoulder and a wall. Pressing it pushes it in. If it only reads as 3D because of an outline or a shadow, it isn't 3D yet.
 3. **One light.** It comes from the upper left, everywhere, on every surface and in every picture.
 4. **Different things look different.** Big choices get their own size, shape and colour, and interlock like pieces of one board. A grid of identical cards is a last resort.
-5. **Fewer words.** A big name usually says enough. Drop a subtitle that repeats it, a tip nobody needs and any line that states the obvious. "Sign in to claim it." beats "Sign in to check this pack. You choose when to open it."
-6. **Everything lines up.** Gaps are even, edges follow each other and nothing looks accidentally off balance. Leave space empty before stretching something to fill it.
-7. **Show the real game.** Promotional pictures use real screenshots with real ubus and effects. Never draw a stand-in rink.
-8. **Motion belongs to the world.** Panels fly with the rink's camera, dots ripple out from the pointer and goals send a wave across the ice. Things don't just fade or light up, and they never overlap on the way.
+5. **Every screen has its own layout.** Start from what the screen is for. A result is a poster, the box score a newspaper, Replays a wall of goals, custom rules a blueprint and the tour a map. The lettering, keys, dots and rink make them one game; one arrangement used everywhere makes them all the same. Cutting pieces around the rink is for choosing what to play and who with.
+6. **What you use every turn stays plain.** The match bar and Settings are where you expect them, in straight rows. Save the clever shapes for screens you pass through.
+7. **Fewer words.** A big name usually says enough. Drop a subtitle that repeats it, a tip nobody needs and any line that states the obvious. "Sign in to claim it." beats "Sign in to check this pack. You choose when to open it."
+8. **Everything lines up.** Gaps are even, edges follow each other and nothing looks accidentally off balance. Leave space empty before stretching something to fill it.
+9. **Shapes change, labels stay put.** A menu can change shape with the rink it is cut around, but only as far as it still looks like a good menu. An odd rink is fitted into the menu, not the menu bent around it. Words and keys stay where people last saw them unless something would run into them.
+10. **Show the real game.** Promotional pictures use real screenshots with real ubus and effects, and a goal on the Replays wall is that goal. Never draw a stand-in rink.
+11. **Motion belongs to the world.** Panels fly with the rink's camera, a sheet pushes the rink aside, dots ripple out from the pointer and goals send a wave across the ice. Things don't just fade or light up, and they never overlap on the way.
 
 ## The look
 
@@ -35,7 +38,7 @@ When unsure, ask: *would this look at home on an arcade machine, or in a web app
 
 **Lettering.** Big names are white, italic and slightly tilted, with a black outline. The whole outlined shape is pushed down and to the right as one solid black block. The block is always hard-edged. Small calls on the ice wear the same letters in the team's colour, without a plate. Ordinary text stays plain and level.
 
-**Colour.** Saffron and Amethyst mean the two teams, so a purple win is purple. Gold can also mean a cup. Orange is for the main action. Other bright colours give each big choice its own identity, against a near-black background.
+**Colour.** Saffron and Amethyst mean the two teams, so a purple win is purple. Gold can also mean a cup. Orange is for the main action. Other bright colours give each big choice its own identity, against a near-black background. Home is the only screen with all of them. A play menu has the teams, orange and the colour of the panel you pressed to get there. A page with one job can have one colour: a win is printed in the winner's, the box score on cream.
 
 ## Avoid
 
@@ -52,12 +55,13 @@ Real shadows are fine where a real object casts one, such as a pack in the Ubu M
 - **QR codes** are plain black on white, with clear space around them.
 - **App icons and logos** are flat and simple, so they work small.
 - **Trading cards, pack wrappers and ubus** have their own foils and materials. They are the collectibles, not the interface.
-- **Icon buttons and long lists** stay plain so they are easy to scan.
+- **Icon buttons, long lists and Settings** stay plain so they are easy to scan.
 
 ## Before calling it done
 
 - Look at it in a real browser at desktop, squarish, sideways phone and upright phone sizes. Check hover, press and page changes too.
 - Check that text clears its edges, including while hovered and with the longest name.
+- For a screen cut around the rink, try the smallest, biggest and roundest rinks and the widest goals.
 - Check reduced motion: the same look without the movement.
 - For a picture that gets shared, look at it thumbnail size.
 
@@ -72,4 +76,8 @@ Reuse these; don't imitate them. If a surface needs something new, add it here s
 | Buttons that travel when pressed | `web/ububall-arcade.css` |
 | The same material, dots and lettering on a canvas | `web/ububall-mould.js` |
 | The dot patterns | `scripts/halftone.cjs` |
+| Cutting, painting and moving the pieces around the rink | `web/ububall-panels.js`, `web/ububall-panels.css` |
+| Where each play menu, Team and Collection is cut | `web/ububall-cuts.js`, `web/ububall-cuts.css` |
 | Home's panels | `web/ububall-home.js`, `web/ububall-home.css` |
+| Full-screen pages: big words, sheets, settings rows, prints | `web/ububall-screens.js`, `web/ububall-screens.css` |
+| Speech bubbles | `web/ububall-speech.js` |

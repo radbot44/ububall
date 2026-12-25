@@ -263,13 +263,15 @@
   function victoryLabels(rules, scores, clock, turns, overtime = null, final = null) {
     const v = rules.settings.victory;
     const labels = [];
-    if (v.time != null) {
+    // The turn it is stands beside these.
+    const counted = v.turns != null && !overtime && !final;
+    if (v.time != null && !overtime) {
       const seconds = Math.max(0, Math.ceil((v.time - clock) / 240));
-      labels.push(overtime ? 'Clock lifted' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left`);
+      labels.push(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}${counted ? '' : ' left'}`);
     }
-    if (v.turns != null) {
+    if (counted) {
       const remaining = Math.max(0, v.turns - turns);
-      labels.push(overtime ? `${turns} turns played` : `${turns} played · ${remaining} turns left`);
+      labels.push(`${remaining} turn${remaining === 1 ? '' : 's'} left`);
     }
     const result = victory(rules, scores, clock, turns, overtime);
     if (final) labels.push(final.winner === null ? 'Draw' : 'Final');

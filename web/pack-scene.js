@@ -51,7 +51,9 @@
     return wrap;
   }
 
-  function createPackScene(canvas, { preview = false } = {}) {
+  // `across` is how many units of the picture the button is wide, with the wrapper in its middle. Without it the button is the whole
+  // picture, 600 wide, and the wrapper sits a little high in it.
+  function createPackScene(canvas, { preview = false, across } = {}) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     let sheet = null, sheetCtx = null;
@@ -76,6 +78,7 @@
     const chargePower = () => CHARGE_POWER[packCharge] || 0;
     const chargePulse = (speed = .0052, shift = 0) => .84 + .16 * Math.sin(paintClock * speed + shift);
     let print = null, snapshot = false, soundSource, generation = 0;
+    let drawn = { x: .5, y: .5, unit: 1 / 600 }; // Where the picture's middle is on the canvas, and how big one of its units is.
     const ink = (target, x, y) => { if (print) ubuPrint.draw(print, target, pointer, x, y); };
     let color, candyColors, previousColor = -1, currentType = null;
     const reduced = typeof ububallArcade !== 'undefined' ? ububallArcade.motion : matchMedia('(prefers-reduced-motion: reduce)');
@@ -1567,15 +1570,15 @@
       tap?.(); done?.();
     }
 
-    function recolor(packTypeId) {
+    function recolor(packTypeId, pick) {
       settlePending();
       tokenCache.clear();
-      packHints = null;
+      packHints = print = null;
       packCharge = 0;
       crypto.getRandomValues(chargeRolls);
       progress = 0;
-      let index;
-      do { index = crypto.getRandomValues(new Uint8Array(1))[0] & 31; } while (index === previousColor);
+      let index = pick ?? previousColor;
+      while (pick === undefined && index === previousColor) index = crypto.getRandomValues(new Uint8Array(1))[0] & 31;
       previousColor = index; color = paletteColor(index); canvas.dataset.color = String(index);
       candyColors = Array.from({ length: 5 }, (_, i) => paletteColor((index + i * 7) & 31));
 
@@ -1705,7 +1708,8 @@
       const settling = Math.abs(pointer - aimX) + Math.abs(pointerY - aimY) > .001;
       if (!settling) { pointer = aimX; pointerY = aimY; }
       if (finish) progress = clamp((now - started) / duration());
-      const host = !print && canvas.offsetParent === canvas.parentElement && canvas.parentElement?.clientWidth > 0 && canvas.parentElement?.clientHeight > 0
+      const poster = print && !across; // A printed pack by itself is as big as its canvas has room for.
+      const host = !poster && canvas.offsetParent === canvas.parentElement && canvas.parentElement?.clientWidth > 0 && canvas.parentElement?.clientHeight > 0
         ? canvas.parentElement
         : null;
       const dpr = Math.min(devicePixelRatio || 1, 2), width = snapshot ? 1024 : Math.round(canvas.clientWidth * dpr), height = snapshot ? 1024 : Math.round(canvas.clientHeight * dpr);
@@ -1721,11 +1725,12 @@
       }
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       ctx.resetTransform(); ctx.clearRect(0, 0, width, height);
-      // Center on the .candy-pack button even when the canvas overflows it so opening fragments stay unclipped.
-      const scale = print ? Math.min(width / (print.d.shape === 'starter' ? 600 : 400),height / 400) : (host ? host.clientWidth * dpr : width) / 600;
+      // Centre on the button the canvas is in, even when it runs over its edges to give the opening's pieces room.
+      const scale = poster ? Math.min(width / (print.d.shape === 'starter' ? 600 : 400),height / 400) : (host ? host.clientWidth * dpr : width) / (across ?? 600);
       const originX = host ? (host.clientWidth * .5 - canvas.offsetLeft) * dpr : width / 2;
-      const originY = host ? (host.clientHeight * .46 - canvas.offsetTop) * dpr : height * (print ? .5 : .46);
+      const middle = print || across ? .5 : .46, originY = host ? (host.clientHeight * middle - canvas.offsetTop) * dpr : height * middle;
       ctx.setTransform(scale, 0, 0, scale, originX, originY);
+      drawn = { x: originX / width, y: originY / height, unit: scale / width * (poster && print.d.shape !== 'starter' ? 2 / 3 : 1) };
 
       const revealStart = currentType?.reveal ?? null;
       if (print) {
@@ -1743,7 +1748,7 @@
         const reveal = ease(revealStart, revealStart + .14, progress);
         const fan = ease(.36, .78, progress);
         ctx.save();
-        if (print && print.d.shape !== 'starter') ctx.scale(2/3,2/3);
+        if (poster && print.d.shape !== 'starter') ctx.scale(2/3,2/3);
         ctx.globalAlpha = silhouetteReveal ? reveal : reveal * (1 - ease(.96, 1, progress));
         const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Math.abs(b - (count - 1) / 2) - Math.abs(a - (count - 1) / 2));
         for (const i of order) {
@@ -1787,7 +1792,8 @@
         requestPaint();
       });
       canvas.parentElement.addEventListener('pointerleave', () => { aimX = aimY = 0; requestPaint(); });
-      new ResizeObserver(requestPaint).observe(canvas);
+      // In time for the frame that has the new size, which would show the old picture stretched.
+      new ResizeObserver(() => { cancelAnimationFrame(frame); paint(performance.now()); }).observe(canvas);
       reduced.addEventListener('change', () => {
         aimX = aimY = pointer = pointerY = 0;
         if (reduced.matches) {
@@ -1885,7 +1891,8 @@
         else requestPaint();
       },
       setType(packTypeId) { recolor(packTypeId); },
-      setStarter(label) { starterLabel = label; recolor('starter'); },
+      // Its colour is picked at random unless it is given, and returned.
+      setStarter(label, pick) { starterLabel = label; recolor('starter', pick); return previousColor; },
       setHints(packTypeId, hints, charge = 0) {
         recolor(packTypeId);
         packHints = hints;
@@ -1902,12 +1909,12 @@
         requestPaint();
       },
       getCharge() { return packCharge; },
-      getSilhouetteTokens(amount = count) {
-        const isBlob = currentType?.id === 'blob';
+      // Where on the page the ubus of an opened pack are, in pixels.
+      ubusOut(amount = count) {
+        const box = canvas.getBoundingClientRect(), unit = drawn.unit * box.width, isBlob = currentType?.id === 'blob';
         return Array.from({ length: amount }, (_, i) => {
-          const slot = i - (amount - 1) / 2;
-          if (isBlob) return { x: slot * 104, y: 0, diameter: 84 };
-          return { x: slot * (amount === 3 && (!print || currentType.id !== 'envelope') ? 165 : 88), y: -26 + Math.abs(slot) * 14, diameter: 208 };
+          const slot = i - (amount - 1) / 2, x = slot * (isBlob ? 104 : amount === 3 && (!print || currentType.id !== 'envelope') ? 165 : 88), y = isBlob ? 0 : -26 + Math.abs(slot) * 14;
+          return { x: box.x + drawn.x * box.width + x * unit, y: box.y + drawn.y * box.height + y * unit, size: (isBlob ? 84 : 208) * unit };
         });
       },
       getType() { return currentType ? currentType.id : null; }

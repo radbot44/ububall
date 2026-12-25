@@ -1,0 +1,199 @@
+'use strict';
+/* The Ubu Mint's stage (docs/rink-stage.md, decision 2): centre ice from close up, in the dark, with a light on each thing
+   there is to look at. This says where things stand, and runs the lights and the camera. site.js has the packs and what
+   they do, and the effects catalog borrows the lights. Styles are in ububall-mint.css. */
+globalThis.ububallMint = (() => {
+  const clamp = (lo, v, hi) => Math.min(hi, Math.max(lo, v));
+
+  // ---- The lights. The page is dark but for a pool of light under each beam, and the dark is printed: its dots grow away
+  // from the light until they have all of it. `spots` are { x, y, r, alpha, color } in pixels, `u` is the size of the print
+  // and the lamps hang at the height of `lamp`. A spot with `glow` has no lamp: what is there shines by itself. ----
+  const LAMP = [223, 232, 255], DARK = '#040509';
+  const tinted = (hex, part) => LAMP.map((v, i) => Math.round(v + (parseInt(hex.slice(2 * i + 1, 2 * i + 3), 16) - v) * part)).join(' ');
+  function paintLights(g, { w, h, u, lamp }, spots) {
+    const lit = spots.filter(s => s.alpha > .004);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    g.clearRect(0, 0, w, h);
+    g.globalAlpha = .96; g.fillStyle = DARK; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'destination-out';
+    for (const { x, y, r, alpha } of lit) {
+      const pool = g.createRadialGradient(x, y, 0, x, y, r);
+      for (const [at, a] of [[0, 1], [.14, 1], [.44, .5], [.72, .14], [1, 0]]) pool.addColorStop(at, `rgb(0 0 0 / ${a})`);
+      g.globalAlpha = alpha; g.fillStyle = pool; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    g.globalCompositeOperation = 'source-over';
+    for (const { x, y, r, alpha, color = '#dfe8ff', glow } of lit) {
+      // What stands there colours the ice under it, and its beam a little.
+      const pool = g.createRadialGradient(x, y, 0, x, y, .8 * r), tint = tinted(color, glow ? 1 : .75), foot = y + .2 * r;
+      for (const [at, a] of [[0, .26], [.5, .12], [1, 0]]) pool.addColorStop(at, `rgb(${tint} / ${glow ? 1.6 * a : a})`);
+      g.globalAlpha = alpha; g.fillStyle = pool; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+      if (glow) continue;
+      const beam = g.createLinearGradient(0, lamp, 0, foot), white = tinted(color, .3);
+      beam.addColorStop(0, `rgb(${white} / .3)`); beam.addColorStop(1, `rgb(${white} / .03)`);
+      g.fillStyle = beam;
+      g.beginPath(); g.moveTo(x - .15 * r, lamp); g.lineTo(x + .15 * r, lamp); g.lineTo(x + .536 * r, foot);
+      g.quadraticCurveTo(x, y + .514 * r, x - .536 * r, foot); g.closePath(); g.fill();
+    }
+    g.globalAlpha = .95;
+    ububallMould.tones(g, w, h, 1.6 * u, DARK, (px, py) => {
+      let dark = 1;
+      for (const { x, y, r, alpha } of lit) dark = Math.min(dark, 1 - alpha * (1 - clamp(0, Math.hypot(px - x, (py - y) * 1.1) / r / .47 - 1, 1)));
+      return dark;
+    });
+    g.globalAlpha = 1;
+  }
+
+  // The ubus of a finished pack jump and run off the page, `w` by `h`: up and down by turns when they are in a row.
+  function scamper(ubus, { w, h }, speed = 1) {
+    ubus.forEach((el, i) => {
+      const x = el.offsetLeft - w / 2, y = el.offsetTop - h / 2, turn = i % 2 ? 1 : -1, way = Math.abs(y) < .1 * h ? turn : Math.sign(y), spin = 28 * turn;
+      el.animate([
+        { translate: '-50% -50%', rotate: '0deg', scale: 1, opacity: 1 }, { translate: '-50% -68%', rotate: `${-.35 * spin}deg`, scale: 1.12, opacity: 1, offset: .2 },
+        { translate: `calc(-50% + ${1.1 * x - .14 * w * turn}px) calc(-50% + ${.7 * h * way}px)`, rotate: `${spin}deg`, scale: .62, opacity: 0 }
+      ], { duration: 480 / speed, delay: i * 45 / speed, easing: 'cubic-bezier(.3, .1, .7, 1)', fill: 'forwards' });
+    });
+  }
+
+  const sheet = document.getElementById('mint-stage');
+  if (!sheet) return { paintLights, scamper };
+  const { windowFrame, upright, still, sharpness, set } = ububallPanels;
+  const $ = id => document.getElementById(id), canvas = $('mint-lights'), world = $('mint-world'), ice = document.querySelector('.rink-wrap');
+  const calm = () => still.matches || document.documentElement.hasAttribute('data-reduced');
+
+  // ---- Where everything stands. The page has three shapes: `wide`, `low` for a phone on its side and `tall` for an upright
+  // one. In each, `pack` is how wide a Bonus Pack's picture is, `q` one unit of a regular pack's, `picks` where those three
+  // stand, `ubus(n)` where the ubus of a pack of `n` do and how close the camera gets to one (`z`), and `card` where that
+  // one's card goes. `t` is one pixel of the big words' design, and `k` of the big key's. ----
+  const row = (n, step, x, y) => Array.from({ length: n }, (_, i) => ({ x: x + (i - (n - 1) / 2) * step, y }));
+  // Three packs side by side in `room`, no bigger than `most` units. Most are 220 units wide, but the twisted ends of a sweet
+  // make it 426, and those may touch the next one's but never cover it.
+  function abreast3(room, most, x, y) {
+    const q = Math.min(most, room / 1072);
+    return { q, picks: row(3, Math.min(440 * q, (room - 426 * q) / 2), x, y) };
+  }
+  // An upright screen has them two abreast, or zigzagging down it.
+  const DOWN = { 1: [[0, 0]], 2: [[-.2, -.22], [.2, .22]], 3: [[-.2, -.32], [.2, 0], [-.2, .32]], 4: [[-.23, -.24], [.23, -.24], [-.23, .24], [.23, .24]], 5: [[-.25, -.34], [.25, -.34], [0, 0], [-.25, .34], [.25, .34]] };
+  function place(page) {
+    const base = windowFrame(page), { vw, vh, safe, nav } = page, up = upright.matches, top = up ? page.bar : base.head, cx = vw / 2;
+    // A stack of Bonus Packs, tilted, reaches .37 of a picture up from its middle and .24 down.
+    const stacked = (from, room, pack) => from + .585 * (room - .61 * pack) + .37 * pack;
+    const abreast = (room, y) => n => n < 4 ? { d: Math.min(.13 * vw, .4 * room), z: 1.39, at: row(n, .26 * vw, cx, y) } : { d: Math.min(.38 * vw / (n - 1), .3 * room), z: .451 * (n - 1), at: row(n, .8 * vw / (n - 1), cx, y) };
+    if (up) {
+      const k = clamp(.86, Math.min(vw / 390, vh / 844), 1.5), edge = 12 * k, floor = vh - nav - 12 * k, key = { w: vw - 2 * edge, h: 88 * k }, line = 40 * k, shelf = floor - key.h - 12 * k - line;
+      const first = top + 88 * k, room = shelf - 30 * k - first, cy = first + room / 2, pack = Math.min(1.07 * vw, 1.5 * room);
+      // There is no big key while you pick a pack, so those three go further down.
+      const deal = room + key.h + 12 * k, down = ([x, y]) => ({ x: cx + x * vw, y: cy + y * room });
+      return { shape: 'tall', u: .56 * k, k: .56 * k, t: .52 * k, edge, right: edge, top, floor, key, line, shelf, cx, cy, pack, q: Math.min(vw / 460, deal / 600), picks: DOWN[3].map(([x, y]) => ({ x: cx + .65 * x * vw, y: first + deal * (.5 + .94 * y) })), lamp: top - 30 * k,
+        ubus: n => ({ d: Math.min(.3 * vw, .25 * room), z: 1.5, at: DOWN[n]?.map(down) ?? row(n, .8 * vw / (n - 1), cx, cy) }), card: { w: vw - 16 * k, x: cx, y: cy } };
+    }
+    const low = vh - top < 480;
+    if (low) {
+      const u = Math.max(base.u, .42), edge = Math.max(14, safe.side + 4), floor = vh - Math.max(12, safe.foot + 4), H = floor - top, side = clamp(150, .205 * vw, 230), pack = Math.min(1.42 * H, 1.1 * (vw - 2 * side)), cy = stacked(top, H, pack), mid = top + H / 2, key = clamp(58, .24 * H, 96), card = Math.min(1.5 * (H - 10), vw - 2 * side), line = Math.min(.1 * H, ((vw - card) / 2 - edge - 8) / 5.6);
+      return { shape: 'low', u, k: key / 155, t: H / 760, edge, right: edge, top, floor, key: { w: side - edge, h: key }, line, shelf: floor - line, cx, cy, pack, ...abreast3(vw - 2 * edge, H / 390, cx, mid + .04 * H), lamp: -20,
+        ubus: abreast(H, mid), card: { w: card, x: cx, y: mid } };
+    }
+    const u = Math.max(base.u, .56), edge = base.margin + 17 * u, floor = vh - 50 * u - safe.foot, H = floor - top, key = clamp(84, .18 * H, 170), room = H - key, pack = Math.min(1.105 * room, .62 * vw), cy = stacked(top, room, pack);
+    return { shape: 'wide', u, k: key / 155, t: u, edge, right: base.margin + 3 * u, top, floor, key: { w: 500 * key / 155, h: key }, line: 76 * u, shelf: floor - 76 * u, cx, cy, pack, ...abreast3(vw - 2 * edge, H / 576, cx, cy + .02 * H), lamp: -40 * u,
+      ubus: abreast(room, cy), card: { w: Math.min(.5 * vw, 1.5 * (room - 44 * u)), x: cx, y: top + room / 2 } };
+  }
+
+  // ---- What is lit, and what the camera is on. Each light is { id, on, size, alpha, color, glow }: `on` is 'packs', or a regular
+  // pack or an ubu by its number, as ['pack', i] or ['ubu', i, of how many], and `size` how wide the pool is next to a
+  // usual one. The page sees point p of the stage at p * z + (x, y). ----
+  let frame = null, lamps = [], shot = null, queued = 0, last = 0;
+  const cam = { x: 0, y: 0, z: 1 };
+  function spotOf({ on, size = 1, alpha = 1 }) {
+    if (on === 'packs') return { x: frame.cx, y: frame.cy, r: .89 * frame.pack * size, alpha };
+    const [kind, i, n] = on, at = kind === 'pack' ? { ...frame.picks[i], r: 300 * frame.q } : { ...frame.ubus(n).at[i], r: 1.9 * frame.ubus(n).d };
+    return { x: at.x, y: at.y, r: at.r * size, alpha };
+  }
+  function aim() {
+    if (!shot) return { x: 0, y: 0, z: 1 };
+    const { at, z } = frame.ubus(shot.count), p = at[shot.index], { card } = frame;
+    return { x: card.x - p.x * z, y: card.y - p.y * z, z };
+  }
+  function show() {
+    const { x, y, z } = cam, { cx, cy, u, lamp } = frame, home = z === 1 && !x && !y, scale = sharpness();
+    world.style.transform = home ? '' : `matrix(${z}, 0, 0, ${z}, ${x}, ${y})`;
+    // The ice moves with what stands on it. It turns around its own middle, which is the stage's.
+    ice.style.transform = home ? '' : `translate(${cx * z + x - cx}px, ${cy * z + y - cy}px) scale(${z})`;
+    const w = sheet.clientWidth, h = sheet.clientHeight, g = canvas.getContext('2d');
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); }
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    paintLights(g, { w, h, u, lamp }, lamps.map(({ now, color, glow }) => ({ x: now.x * z + x, y: now.y * z + y, r: now.r * z, alpha: now.alpha, color, glow })));
+  }
+  function step(time) {
+    queued = 0;
+    if (!frame) return;
+    const past = last ? clamp(1, time - last, 64) : 16, k = calm() ? 1 : 1 - Math.exp(-past / 95);
+    last = time;
+    let moving = false;
+    const follow = (has, goal) => {
+      for (const key in goal) {
+        const gap = goal[key] - has[key];
+        if (Math.abs(gap) > (key === 'alpha' || key === 'z' ? .003 : .4) && k < 1) { has[key] += gap * k; moving = true; } else has[key] = goal[key];
+      }
+    };
+    follow(cam, aim());
+    for (const lamp of lamps) follow(lamp.now, lamp.off ? { alpha: 0 } : spotOf(lamp));
+    lamps = lamps.filter(lamp => !lamp.off || lamp.now.alpha);
+    show();
+    if (moving) queued = requestAnimationFrame(step); else last = 0;
+  }
+  const wake = () => { if (!queued && frame) queued = requestAnimationFrame(step); };
+  // Everything goes straight to where it is going.
+  function cut() {
+    if (!frame) return;
+    cancelAnimationFrame(queued); queued = last = 0;
+    lamps = lamps.filter(lamp => !lamp.off);
+    for (const lamp of lamps) lamp.now = spotOf(lamp);
+    Object.assign(cam, aim());
+    show();
+  }
+  // Light these and nothing else. New lights come up where they are, or with `out` they come out of the one that was on.
+  function light(next, { out = false } = {}) {
+    const start = out && frame && lamps.find(lamp => !lamp.off)?.now, had = new Map(lamps.map(lamp => [lamp.id, lamp]));
+    for (const lamp of lamps) lamp.off = true;
+    for (const { id, on = 'packs', size, alpha, color, glow } of next) {
+      const lamp = had.get(id) ?? { id, now: null };
+      Object.assign(lamp, { on, size, alpha, color, glow, off: false });
+      if (frame) lamp.now ??= start ? { ...start } : { ...spotOf(lamp), alpha: 0 };
+      if (!had.has(id)) lamps.push(lamp);
+    }
+    if (calm()) cut(); else wake();
+  }
+  // Go close to ubu `index` of `count`, or with nothing back out to the whole stage.
+  function film(next = null, { now = false } = {}) {
+    shot = next;
+    if (now || calm()) cut(); else wake();
+  }
+
+  // Put what is on the stage in its place.
+  function stand() {
+    if (!frame) return;
+    const ubus = [...$('mint-ubus').children], { at, d } = frame.ubus(ubus.length || 1);
+    ubus.forEach((el, i) => set(el, { x: at[i].x, y: at[i].y, size: d }));
+    [...$('pack-choices').children].forEach((el, i) => set(el, { x: frame.picks[i].x, y: frame.picks[i].y }));
+  }
+  function after(f, moving) {
+    if (moving) return;
+    if (frame !== f) {
+      frame = f;
+      sheet.dataset.shape = f.shape;
+      set(sheet, { u: f.u, k: f.k, t: f.t, q: f.q, 'open-q': f.open, edge: f.edge, right: f.right, top: f.top, floor: f.floor, line: f.line, shelf: f.shelf, 'key-w': f.key.w, 'key-h': f.key.h, cx: f.cx, cy: f.cy, pack: f.pack, 'card-w': f.card.w, 'card-x': f.card.x, 'card-y': f.card.y });
+      for (const lamp of lamps) lamp.now ??= spotOf(lamp);
+      stand(); cut();
+    } else stand();
+  }
+  ububallPanels.add({ name: 'mint', watch: [sheet], shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], after,
+    place(page) {
+      // Close enough that the centre circle is bigger than the packs, and there is ice under the whole window however far
+      // the camera goes.
+      const f = place(page), s = Math.max(5.1 * f.pack / 786, page.vh / 300, page.vw / 520), close = { w: Math.max(44, 60 * f.u), h: Math.max(38, 52 * f.u) };
+      return { ...f, open: Math.min(1.25 * f.q, .96 * page.vw / 570), lip: 11 * f.u, foot: 0, close: { ...close, x: page.vw - f.right - close.w, y: f.top + (f.shape === 'wide' ? 26 * f.u : 8) },
+        rink: { x: f.cx - 440 * s, y: f.cy - 240 * s, w: 880 * s, h: 480 * s, corner: 100 * s, s, cy: f.cy } };
+    } });
+
+  return { paintLights, scamper, light, film, stand, get frame() { return frame; } };
+})();

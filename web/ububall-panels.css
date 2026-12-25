@@ -1,0 +1,113 @@
+/* Boards (docs/rink-stage.md, decision 25): the pieces cut around the rink on Home, the play menus, Team and Collection.
+   ububall-panels.js measures and paints the pieces, and leaves their places here as custom properties. `data-board` names the
+   board on show, and `data-boards` also has one that is still on its way out. (#b only outranks each page's older rules.) */
+@property --most { syntax: '<length>'; inherits: false; initial-value: 100000px; }
+@property --key-wall { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --key-round { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* Where something stands is its own business: when it moves, the browser has nothing to work out for what is inside it. */
+@property --ix { syntax: '*'; inherits: false; }
+@property --iy { syntax: '*'; inherits: false; }
+@property --ih { syntax: '*'; inherits: false; }
+@property --ir { syntax: '*'; inherits: false; }
+@property --wx { syntax: '*'; inherits: false; }
+@property --wy { syntax: '*'; inherits: false; }
+@property --wh { syntax: '*'; inherits: false; }
+.cut-face, .cut-ring { display: none; }
+
+:is(#b, body)[data-board] {
+  & .ball-page { position: static; display: block; width: auto; height: var(--board-h, 0); min-height: 0; margin: 0; padding: 0; }
+  /* The rink: the stage is one size, scaled around its middle to fit the ice on show. */
+  & .arena-layout {
+    position: absolute; z-index: 0; display: block; margin: 0; padding: 0; width: var(--stage-w); height: auto;
+    left: calc(var(--stage-x) - var(--stage-w) / 2);
+    top: calc(var(--stage-y) - var(--stage-w) * .3);
+    scale: var(--rink-scale, 1);
+  }
+  & .stadium { position: relative; display: block; width: 100%; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  & .stadium-stage-area { display: block; width: 100%; height: auto; min-height: 0; border: 0; background: none; box-shadow: none; container-type: normal; }
+  & .stadium:not(.portrait-mode) .stadium-stage-area { aspect-ratio: 1000 / 600; }
+  & .rink-stage { width: 100%; height: auto; aspect-ratio: 1000 / 600; margin: 0; }
+}
+
+/* Pieces. The clip is the whole key, so a pressed face sinks into its own wall and only the key takes clicks. */
+:is(#b, body)[data-boards] .cut {
+  position: absolute; z-index: 1; display: block; left: var(--x); top: var(--y); width: var(--w); height: var(--h); min-width: 0; max-width: none; min-height: 0; max-height: none;
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; clip-path: var(--outline); transition: none; overflow: visible;
+  font-synthesis: style; color: var(--piece-ink, #fff); opacity: 1; translate: none; transform: none; text-shadow: none; outline: none; text-align: left; isolation: isolate;
+  &::before, &::after { content: none; }
+  &[hidden], &[data-uncut] { display: none; }
+  & > .cut-face { display: block; }
+  &:is(:focus-visible, :has(.cut-cover:focus-visible)) > .cut-ring { display: block; }
+  &:disabled { cursor: default; }
+}
+:is(#b.b, body) .cut-key {
+  position: relative; min-height: 0; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; clip-path: var(--outline); color: #fff; text-shadow: none; outline: none; isolation: isolate;
+  display: grid; place-items: center; padding: 0 0 var(--depth); cursor: pointer; transition: none; translate: none;
+  &::before, &::after { content: none; }
+  &[hidden] { display: none; }
+  & > .cut-face { display: block; z-index: -1; }
+  &:is(:focus-visible, :has(> input:focus-visible)) > .cut-ring { display: block; }
+  &:is(:hover, [aria-expanded="true"]):not(:disabled) > .cut-face { filter: brightness(1.14); }
+  &:disabled { opacity: .45; cursor: default; }
+}
+/* The same face with nothing to press: what a row of keys stands on. */
+:is(#b.b, body) .cut-slab { position: relative; isolation: isolate; & > .cut-face { display: block; z-index: -1; } }
+.cut-face { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; pointer-events: none; }
+.cut-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: #fff; stroke-width: .5rem; pointer-events: none; }
+/* A button as big as the panel it is on. */
+:is(#b, body)[data-boards] .cut-cover {
+  appearance: none; cursor: pointer; position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; clip-path: none; transition: none;
+  &::before, &::after { content: none; }
+}
+/* Press: the face goes down, its foot stays put. */
+:is(#b.b, body) {
+  & :is(.cut:is(button, label, a), .cut:has(> .cut-cover), .cut-key) > * { transform: translateY(var(--sink, 0)); transition: transform .06s ease-out; }
+  & :is(.cut:is(button, label, a):active:not(:disabled), .cut:has(> .cut-cover:active), .cut-key:active:not(:disabled)) { --sink: calc(var(--depth) * .75); }
+}
+
+/* Lettering: white, outlined in black, and the whole outlined shape pushed down and to the right as one solid. The shadows
+   double up, so four hard copies fill the depth without a gap. */
+.block {
+  --ink: #0b0c10; --x: .065em; --y: .085em;
+  color: #fff; opacity: 1; font-family: var(--font-display); font-weight: 800; font-style: italic; font-synthesis: style; line-height: .95; letter-spacing: -.01em; text-transform: none; text-shadow: none; white-space: nowrap;
+  -webkit-text-stroke: .13em var(--ink); paint-order: stroke fill; stroke-linejoin: round;
+  filter: drop-shadow(calc(var(--x) / 15) calc(var(--y) / 15) 0 var(--ink)) drop-shadow(calc(var(--x) / 7.5) calc(var(--y) / 7.5) 0 var(--ink))
+    drop-shadow(calc(var(--x) / 3.75) calc(var(--y) / 3.75) 0 var(--ink)) drop-shadow(calc(var(--x) / 1.875) calc(var(--y) / 1.875) 0 var(--ink));
+}
+.block.sub { --x: .09em; --y: .12em; -webkit-text-stroke-width: .2em; line-height: 1.2; }
+.fit { width: max-content; max-width: none; white-space: nowrap; &[data-cut] { display: block !important; max-width: var(--cut); overflow: clip; overflow-clip-margin: .2em; text-overflow: ellipsis; } }
+[data-tight] > .spare { display: none; }
+/* Names lean with their panel's edge. Hover: they jump off it on a deeper block, and ububall-panels.js runs the dots. */
+.block { rotate: var(--lean, 0deg); transform-origin: 0 60%; }
+.cut .block { transition: transform .06s ease-out, translate .24s cubic-bezier(.3, 1.9, .5, 1), scale .24s cubic-bezier(.3, 1.9, .5, 1), filter .24s cubic-bezier(.3, 1.9, .5, 1); }
+.cut:is(button, a, label, :has(> .cut-cover)):is(:hover, :focus-visible, :has(:focus-visible)):not(:disabled) {
+  & > .block:not(.sub), & > .words > .block:not(.sub) { --x: .11em; --y: .145em; translate: -.03em -.05em; scale: 1.05; }
+  & > .block.sub, & > .words > .block.sub { translate: 0 .02em; }
+}
+
+/* What stands on a piece: a box across its face, or a column (ububall-panels.js, `seat`). */
+:is(#b, body)[data-boards] .cut > .words {
+  position: absolute; z-index: 1; left: var(--wx); top: var(--wy); width: var(--ww); height: var(--wh); min-width: 0; rotate: atan(var(--slope, 0));
+  &.stack { inset: 0; width: auto; height: auto; rotate: none; pointer-events: none; }
+  &.stack > * { position: absolute; left: var(--ix); top: var(--iy); width: var(--iw); box-sizing: border-box; margin: 0; pointer-events: auto; }
+  &.stack > .cut-key { height: calc(var(--key-h) + var(--ir)); }
+  &.stack > :not(.cut-key) { padding-top: var(--ir); }
+  &.stack > .grow { height: calc(var(--ih) + var(--ir)); }
+}
+.stack:not([data-tight]) > .compact, .stack[data-tight] > .roomy, .stack[data-tight="most"] > .extra { display: none !important; }
+/* The key that closes a board. */
+:is(#b, body)[data-boards] .board-close {
+  --piece: #363e51; position: fixed; z-index: 35; left: var(--close-x); top: var(--close-y); right: auto; bottom: auto; width: var(--close-w); height: var(--close-h); min-width: 0; min-height: 0;
+  & .icon { width: 45%; height: auto; }
+}
+
+/* Page changes: the pieces leave the page's flow and pass under the rink and the header. */
+:is(#b, body)[data-panels] {
+  & .cut { position: fixed; z-index: 29; transform-origin: 0 0; pointer-events: none; will-change: transform; }
+  & .arena-layout { z-index: 30; }
+  /* The rink is placed against the page, so the body can only clip its move by being its container. */
+  &[data-board] { position: relative; }
+  /* The next page's controls wait for the pieces to clear them. */
+  &[data-panels="out"] :is(main:not([data-screen="play"]), .team-column, .match-tools, .stadium-actions, .scoreboard):not(:has(.cut)) { animation: board-clear .52s ease-out; }
+}
+@keyframes board-clear { 0%, 45% { opacity: 0; } }

@@ -91,11 +91,10 @@ const ububallArcade = (() => {
       // or just opens a comparison, changes selection, etc.
       rosterPress = { event, impact };
     } else press(impact);
-    if (motion.matches || btn.matches('#pause-mute, #setting-motion, .t-cup-actions .t-tool')) return;
+    if (motion.matches || btn.matches('.cut-key, #setting-motion')) return;
     // Cabinet keys already travel inside a stationary socket.
     if (impact) return;
-    const replay = btn.closest('.replay-bar, #film-room, #viewer-finish');
-    animate(btn, [{ scale: 1 }, { scale: .95, offset: .3 }, { scale: 1.025, offset: .72 }, { scale: 1 }], replay ? 115 : 165);
+    animate(btn, [{ scale: 1 }, { scale: .95, offset: .3 }, { scale: 1.025, offset: .72 }, { scale: 1 }], 165);
   }, true);
   function press(impact) {
     cue(impact === 'medium' ? 'deep' : 'press');
@@ -149,9 +148,7 @@ const ububallArcade = (() => {
     cue(name);
     const panel = document.getElementById('tournament-panel');
     if (name === 'upset') {
-      for (const target of document.querySelectorAll('.t-flash, .t-draw-note')) {
-        animate(target, [{color:'#ffdf69',scale:1.055},{color:'#ffdf69',offset:.55},{scale:1}], 530);
-      }
+      animate(document.getElementById('t-note-words'), [{color:'#ffdf69',scale:1.055},{color:'#ffdf69',offset:.55},{scale:1}], 530);
     } else if (name === 'out') {
       animate(panel.querySelector('.t-out'), [{ opacity: .25, translate: '0 9px' }, { opacity: 1, translate: '0 0' }], 310);
     }
@@ -159,15 +156,15 @@ const ububallArcade = (() => {
   function stopCup() { song?.stop(); song = null; }
   function cup(models, entrance) {
     stopCup();
-    const hero = document.querySelector('.t-champion');
+    const hero = document.querySelector('.t-champion'), panel = document.getElementById('t-match');
     if (entrance) {
-      burst(hero, 39);
+      burst(panel, 39);
       animate(hero, [{ scale: .92, opacity: .25 }, { scale: 1.025, opacity: 1, offset: .72 }, { scale: 1 }], 350);
       hero?.querySelectorAll('.t-art').forEach((el, i) => animate(el, [{ translate: '0 12px', scale: .7 }, { translate: '0 -5px', scale: 1.09 }, { translate: '0 0', scale: 1 }], 300, 85 + i * 48));
       const beam = document.createElement('span');
-      if (hero && !motion.matches) {
+      if (panel && !motion.matches) {
         beam.className = 'cup-sweep';
-        hero.append(beam);
+        panel.append(beam);
         setTimeout(() => beam.remove(), 1000);
       }
     }

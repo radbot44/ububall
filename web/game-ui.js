@@ -304,7 +304,21 @@
   addEventListener('contextmenu', event => { if (swallow || tipTarget(event)) event.preventDefault(); }, true);
   for (const type of ['scroll', 'resize']) addEventListener(type, () => { if (tipFor) hideTip(); }, true);
 
-  root.gameUi = { ICONS: {}, icon, fillIcons, dropdown, place, confirm, ask, blocking, select, errorMessage, helpTooltip, scale: () => uiScale, updateScale };
+  // Whether the player gets around by keyboard: then focus moves on to what has just opened. With a mouse or a finger it
+  // stays where it is, and no key lights up.
+  let keyed = false;
+  addEventListener('keydown', event => { if (event.key === 'Tab' || document.activeElement?.matches(':focus-visible')) keyed = true; }, true);
+  addEventListener('pointerdown', () => { keyed = false; }, true);
+
+  // Escape, and Back on Android, goes one step back from a page that isn't a dialog. A dialog or menu in front of it closes first.
+  function onEscape(here, back) {
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !here() || document.querySelector('dialog:modal, :popover-open')) return;
+      event.preventDefault(); void back();
+    });
+  }
+
+  root.gameUi = { ICONS: {}, byKeys: () => keyed, onEscape, icon, fillIcons, dropdown, place, confirm, ask, blocking, select, errorMessage, helpTooltip, scale: () => uiScale, updateScale };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => fillIcons());
   else fillIcons();
 })(globalThis);

@@ -1,0 +1,211 @@
+/* The Ubu Mint (docs/rink-stage.md, decision 2): one page at centre ice, from close up. ububall-mint.js puts everything in its
+   place with custom properties. `--pack` is how wide a Bonus Pack's picture is and `--q` is one unit of a regular pack's.
+   `--t`, `--k` and `--u` are one pixel of the design of the big words, of the big key and of everything else. The page is
+   `wide`, `low` (a phone on its side) or `tall` (`data-shape`), and `data-show` is what is on it: `bonus` packs, a `pick` of
+   regular ones, one coming `open`, its `reveal`, the rest of it still to see (`half`), nothing (`bare`), or the way `in`. */
+:is(#b, body)[data-board="mint"] { overflow: hidden; }
+main[data-screen="mint"] { display: contents; transition: display .16s allow-discrete; &[hidden] { display: none; & > #mint-stage { opacity: 0; pointer-events: none; transition: opacity .16s; } } }
+#mint-stage {
+  position: fixed; z-index: 31; inset: 0; overflow: clip; color: #fff; font-family: var(--font-display); transition: opacity .36s; @starting-style { opacity: 0; }
+  touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  &:not([data-shape]) > * { visibility: hidden; }
+}
+#mint-lights { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#mint-world { position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none; & button { pointer-events: auto; } }
+
+/* ---- Packs. The button is as big as the wrapper, `--uw` by `--uh` units of its picture. The picture runs over its edges, and
+   while the pack opens it has room for the pieces that fly off. ---- */
+#mint-stage .candy-pack {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; aspect-ratio: auto; border-radius: calc(10 * var(--u)); opacity: 1; --hard: calc(8 * var(--u));
+  filter: drop-shadow(var(--hard) calc(1.5 * var(--hard)) 0 #0b0c10); transition: scale .24s cubic-bezier(.3, 1.9, .5, 1), rotate .3s;
+  &:not(:disabled):is(:hover, :focus-visible) { scale: 1.05; }
+  &:not(:disabled):active { scale: .98; }
+  &:focus-visible { outline: .1875rem solid #fff; outline-offset: .375rem; }
+}
+#mint-stage :is(.candy-pack, .pack-behind) > canvas {
+  position: absolute; pointer-events: none; max-width: none;
+  left: calc(-6000% / var(--uw)); top: calc(-6000% / var(--uh)); width: calc(100% + 12000% / var(--uw)); height: calc(100% + 12000% / var(--uh));
+}
+#mint-stage .is-opening > .candy-pack { filter: none; scale: 1; outline: none; }
+#mint-stage .is-opening > .candy-pack > canvas { left: calc(50% - 60000% / var(--uw)); top: calc(50% - 47600% / var(--uh)); width: calc(120000% / var(--uw)); height: calc(101900% / var(--uh)); }
+
+/* The Bonus Packs waiting, in a pile. */
+#bonus-pack {
+  --uw: 524; --uh: 264; position: absolute; left: var(--cx); top: var(--cy); width: calc(var(--pack) * 524 / 600); aspect-ratio: 524 / 264; translate: -50% -50%;
+  &[hidden] { display: none; }
+  & > .candy-pack { rotate: -3deg; }
+  & > .pack-behind {
+    position: absolute; inset: 0; scale: .865; filter: brightness(.42) drop-shadow(calc(8 * var(--u)) calc(12 * var(--u)) 0 #0b0c10); transition: translate .3s cubic-bezier(.3, 1.6, .5, 1), rotate .3s cubic-bezier(.3, 1.6, .5, 1), opacity .24s, scale .3s;
+    &:nth-of-type(1) { translate: -14% -17%; rotate: -13deg; }
+    &:nth-of-type(2) { translate: 15% -15%; rotate: 11deg; }
+  }
+  &:not([data-count="2"], [data-count="3"]) > .pack-behind, &[data-count="2"] > .pack-behind:nth-of-type(1) { opacity: 0; }
+  &:has(> .candy-pack:not(:disabled):hover) > .pack-behind { &:nth-of-type(1) { translate: -17% -19%; rotate: -15deg; } &:nth-of-type(2) { translate: 18% -17%; rotate: 13deg; } }
+  &.is-opening > .candy-pack { rotate: 0deg; }
+  &.is-opening > .pack-behind { opacity: 0; scale: .7; }
+}
+
+/* The three regular packs dealt out. The one you pick goes to the middle and the others leave the page. */
+#pack-choices { display: contents; &[hidden] { display: none; } }
+#mint-stage .pack-option {
+  --uw: 300; --uh: 300; position: absolute; left: var(--x); top: var(--y); width: calc(300 * var(--q)); aspect-ratio: 1; padding: 0; translate: -50% -50%; rotate: var(--tilt);
+  transition: left .42s cubic-bezier(.3, .8, .2, 1), top .42s cubic-bezier(.3, .8, .2, 1), width .5s cubic-bezier(.3, .8, .2, 1), translate .42s cubic-bezier(.4, 0, .8, .3), rotate .42s, scale .35s cubic-bezier(.2, .8, .2, 1), opacity .32s;
+  &[hidden] { display: none; }
+  &:nth-child(1) { --tilt: -7deg; } &:nth-child(2) { --tilt: 3deg; } &:nth-child(3) { --tilt: 8deg; }
+  & > .candy-pack { cursor: pointer; animation: pack-bob 2.6s ease-in-out var(--bob-delay, 0s) infinite alternate; &:disabled { cursor: default; } }
+  &.swiped-left { translate: calc(-50% - 70vw) -44%; rotate: -24deg; scale: .82; opacity: 0; pointer-events: none; }
+  &.swiped-right { translate: calc(-50% + 70vw) -44%; rotate: 24deg; scale: .82; opacity: 0; pointer-events: none; }
+  &.selected { left: var(--cx); top: var(--cy); rotate: 0deg; z-index: 3; & > .candy-pack { animation: none; } }
+  /* The camera is back far enough for all that comes out of it. */
+  &.is-opening { width: calc(300 * var(--open-q)); }
+  /* A charged one glows, more for each of its five stages. */
+  &.charged {
+    --glow: drop-shadow(0 0 calc((8 + var(--charge-stage, 1) * 5) * var(--u)) color-mix(in srgb, #0066ff calc(24% + var(--charge-stage, 1) * 14%), transparent));
+    & > .candy-pack { filter: drop-shadow(var(--hard) calc(1.5 * var(--hard)) 0 #0b0c10) var(--glow); }
+    &.is-opening > .candy-pack { filter: var(--glow); }
+  }
+}
+@keyframes pack-bob { from { translate: 0 0; rotate: -1.2deg; } to { translate: 0 -.5rem; rotate: 1.2deg; } }
+.pack-sparkle { position: absolute; inset: 0; pointer-events: none; display: none; .pack-option.special:not(.is-opening) > & { display: block; } }
+.pack-sparkle i {
+  position: absolute; display: inline-flex; font-style: normal; color: #fff4d6; filter: drop-shadow(0 0 .375rem #fff1ce) drop-shadow(0 0 .625rem #ffa3c7); animation: twinkle 1.8s ease-in-out infinite;
+  & .icon { width: 1em; height: 1em; }
+  &:nth-child(1) { top: 4%; left: 6%; font-size: calc(38 * var(--q)); }
+  &:nth-child(2) { top: 20%; right: 2%; font-size: calc(29 * var(--q)); animation-delay: .6s; }
+  &:nth-child(3) { bottom: 12%; left: 10%; font-size: calc(24 * var(--q)); animation-delay: 1.2s; }
+}
+
+/* ---- The ubus that came out: black shapes until they are revealed. The one whose card is up is under it. ---- */
+#mint-ubus { display: contents; &[hidden] { display: none; } }
+.mint-ubu {
+  position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; width: var(--size); aspect-ratio: 1; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: none; box-shadow: none; cursor: pointer; transition: opacity .24s, scale .28s cubic-bezier(.2, .8, .2, 1), filter .3s;
+  .is-emerging & { pointer-events: none; }
+  &:is(:hover, :active, :focus-visible) { background: none; }
+  &:hover:not(:disabled, .is-active) { scale: 1.07; }
+  &:disabled { opacity: 1; cursor: default; }
+  &.is-active { opacity: 0; scale: .72; pointer-events: none; }
+}
+.mint-ubu-svg { display: block; width: 100%; height: 100%; .mint-ubu.is-silhouetted > & { opacity: 0; } .mint-ubu.is-revealed > & { filter: drop-shadow(calc(.035 * var(--size)) calc(.055 * var(--size)) 0 #0b0c10); } }
+.mint-ubu.is-silhouetted {
+  &, &:is(:hover, :active, :focus-visible) {
+    background: #0b0e15; box-shadow: inset 0 calc(.008 * var(--size)) calc(.012 * var(--size)) rgb(255 240 214 / .42), inset 0 0 0 .0625rem rgb(255 240 214 / .2), calc(.035 * var(--size)) calc(.055 * var(--size)) 0 #05060a;
+  }
+  &.is-charged { box-shadow: inset 0 .0625rem .125rem rgb(186 228 255 / .72), inset 0 0 0 .125rem rgb(0 102 255 / .68), 0 0 calc(.1 * var(--size)) rgb(0 102 255 / .62), calc(.035 * var(--size)) calc(.055 * var(--size)) 0 #05060a; animation: silhouette-charge-pulse 1.65s ease-in-out infinite alternate; }
+  &.is-material { box-shadow: inset 0 .0625rem .125rem rgb(255 247 222 / .78), inset 0 0 0 .125rem rgb(255 214 138 / .58), 0 0 calc(.1 * var(--size)) rgb(255 196 120 / .48), calc(.035 * var(--size)) calc(.055 * var(--size)) 0 #05060a; animation: silhouette-material-pulse 2.1s ease-in-out infinite alternate; }
+  &.is-charged.is-material { box-shadow: inset 0 .0625rem .125rem rgb(230 245 255 / .85), inset 0 0 0 .125rem rgb(102 184 255 / .72), 0 0 calc(.1 * var(--size)) rgb(0 102 255 / .62), 0 0 calc(.17 * var(--size)) rgb(255 204 128 / .48), calc(.035 * var(--size)) calc(.055 * var(--size)) 0 #05060a; }
+}
+@keyframes silhouette-charge-pulse { from { filter: drop-shadow(0 0 .1875rem rgb(0 102 255 / .35)); } to { filter: drop-shadow(0 0 .5rem rgb(77 163 255 / .82)); } }
+@keyframes silhouette-material-pulse { from { filter: drop-shadow(0 0 .1875rem rgb(255 214 148 / .28)); } to { filter: drop-shadow(0 0 .45rem rgb(255 186 212 / .68)); } }
+.ubu-charge-fx, .ubu-material-fx { position: absolute; inset: -34%; pointer-events: none; display: none; .mint-ubu.is-silhouetted > & { display: block; } }
+.ubu-material-fx i {
+  position: absolute; display: inline-flex; font-style: normal; color: #fff4d6; filter: drop-shadow(0 0 .25rem #fff1ce) drop-shadow(0 0 .45rem #ffa3c7); animation: twinkle 1.75s ease-in-out infinite;
+  & .icon { width: 1em; height: 1em; }
+  &:nth-child(1) { top: 8%; right: 8%; font-size: max(.75rem, .15 * var(--size)); }
+  &:nth-child(2) { bottom: 12%; left: 6%; font-size: max(.625rem, .12 * var(--size)); animation-delay: .58s; }
+  &:nth-child(3) { top: 22%; left: 10%; font-size: max(.5625rem, .1 * var(--size)); animation-delay: 1.15s; }
+}
+
+/* ---- The words: how many there are at the top left, and when the next one comes at the top right. ---- */
+.mint-title { position: absolute; left: calc(var(--edge) + 8 * var(--t)); top: calc(var(--top) + 40 * var(--t)); pointer-events: none; }
+#pack-title {
+  display: flex; align-items: baseline; gap: calc(16 * var(--t)); margin: 0; font-size: calc(62 * var(--t)); rotate: -4deg; transform-origin: 0 100%;
+  & > .block { font-size: 1em; }
+  & > b { font-size: calc(150 * var(--t)) !important; line-height: .84; &:empty { display: none; & + span { font-size: calc(100 * var(--t)); } } }
+}
+#pack-subtitle { margin: calc(26 * var(--t)) 0 0 calc(4 * var(--t)); color: #c6cddb; font: italic 800 max(.875rem, calc(28 * var(--t)))/1.2 var(--font-display); &:empty { display: none; } }
+#daily-next { position: absolute; right: var(--right); top: calc(var(--top) + 56 * var(--t)); margin: 0; color: #c6cddb; font: italic 800 max(.875rem, calc(29 * var(--t)))/1.2 var(--font-display); font-variant-numeric: tabular-nums; text-align: right; & b { font-weight: 800; } }
+#status {
+  position: absolute; left: 50%; bottom: calc(100% - var(--floor) + var(--key-h) + 22 * var(--u)); translate: -50% 0; z-index: 4; width: max-content; max-width: min(34rem, calc(100% - 2 * var(--edge))); box-sizing: border-box; margin: 0; padding: .5rem .875rem; border-radius: .625rem;
+  background: #101217ed; color: var(--text); font: 700 max(.9375rem, calc(22 * var(--u)))/1.35 var(--font-display); text-align: center; text-wrap: balance; &:empty { display: none; }
+}
+
+/* ---- The keys. The big one is where it always is, and does whatever comes next. ---- */
+:is(#b.b, #mint-stage) > #mint {
+  --piece: #ff9954; --key-wall: calc(15 * var(--k)); --key-round: calc(18 * var(--k)); --key-impact: medium; --slope: -.02; --lean: -1.15deg; position: absolute; left: calc(var(--cx) - var(--key-w) / 2); top: calc(var(--floor) - var(--key-h)); width: var(--key-w); height: var(--key-h);
+  & > .block { --most: calc(var(--key-w) - 60 * var(--k)); font-size: calc(112 * var(--k) * var(--fit, 1)); }
+}
+#edition-actions { position: absolute; right: var(--right); bottom: calc(100% - var(--floor)); display: flex; gap: calc(12 * var(--u)); &[hidden] { display: none; } }
+:is(#b.b, #mint-stage) :is(#edition-actions > .cut-key, #signed-out-panel .plain) { --piece: #222630; height: max(2.5rem, calc(66 * var(--u))); padding-inline: max(.875rem, calc(20 * var(--u))); color: #fff; font: 800 max(.9375rem, calc(26 * var(--u)))/1 var(--font-display); white-space: nowrap; text-decoration: none; }
+#edition-admin > .icon { display: none; }
+:is(#b.b, #mint-stage) > #reveal-fav {
+  --piece: #363e51; position: absolute; left: calc(var(--cx) + var(--key-w) / 2 + 16 * var(--u)); top: calc(var(--floor) - .72 * var(--key-h)); width: calc(.8 * var(--key-h)); height: calc(.72 * var(--key-h));
+  & .icon { width: 48%; height: auto; } &[aria-pressed="true"] { --piece: #ff6f91; }
+}
+/* The ubus of the pack that is open, or of the last one. */
+#pack-strip {
+  position: absolute; left: var(--edge); top: var(--shelf); height: var(--line); display: flex; align-items: center; &[hidden] { display: none; }
+  & > h2 { position: absolute; left: 0; bottom: calc(100% + 10 * var(--u)); margin: 0; color: #8f9ab1; font: 800 max(.8125rem, calc(25 * var(--u)))/1 var(--font-display); white-space: nowrap; }
+}
+#pack-faces { display: flex; gap: calc(.15 * var(--line)); }
+.pack-face {
+  position: relative; flex: none; width: var(--line); height: var(--line); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: #0b0e15; box-shadow: 0 0 0 calc(5 * var(--u)) #0b0c10, calc(3 * var(--u)) calc(5 * var(--u)) 0 calc(5 * var(--u)) #0b0c10; transition: scale .2s cubic-bezier(.3, 1.9, .5, 1);
+  & > * { display: block; width: 100%; height: 100%; }
+  &:is(:hover, :active, :focus-visible):not(:disabled) { background: #0b0e15; scale: 1.12; }
+  &:focus-visible { outline: .1875rem solid #fff; outline-offset: .3125rem; }
+  &:disabled { opacity: 1; }
+  &:empty { box-shadow: inset 0 0 0 .125rem #4a546c, 0 0 0 calc(5 * var(--u)) #0b0c10; }
+  &[aria-current="true"] { box-shadow: 0 0 0 calc(5 * var(--u)) #fff8ea, calc(3 * var(--u)) calc(5 * var(--u)) 0 calc(5 * var(--u)) #0b0c10; }
+}
+
+/* ---- One ubu's card, with the camera on it. ---- */
+#mint-reveal { display: contents; &[hidden] { display: none; } }
+#mint-stage .card-stage { position: absolute; z-index: 2; left: calc(var(--card-x) - var(--card-w) / 2); top: calc(var(--card-y) - var(--card-w) / 3); width: var(--card-w); margin: 0; transition: opacity .16s, scale .18s; &.panning { opacity: 0; scale: .93; pointer-events: none; } }
+:is(#b.b, #mint-reveal) > :is(#prev-ubu, #next-ubu) { --piece: #363e51; --side: calc(76 * var(--u)); z-index: 3; position: absolute; top: calc(var(--card-y) - .63 * var(--side)); width: var(--side); height: calc(1.26 * var(--side)); & .icon { width: 58%; height: auto; } &:disabled { opacity: 0; visibility: hidden; } }
+:is(#b.b, #mint-reveal) > #prev-ubu { left: calc(var(--card-x) - var(--card-w) / 2 - 24 * var(--u) - var(--side)); }
+:is(#b.b, #mint-reveal) > #next-ubu { left: calc(var(--card-x) + var(--card-w) / 2 + 24 * var(--u)); }
+
+/* ---- What shows when. ---- */
+#mint-stage > :is(.mint-title, #daily-next, #pack-strip, #edition-actions) { transition: opacity .2s, visibility .2s; }
+#mint-stage[data-show="open"] > :is(.mint-title, #daily-next, #pack-strip, #edition-actions),
+#mint-stage[data-show="reveal"] > :is(#daily-next, #edition-actions),
+#mint-stage[data-show="half"] > :is(#daily-next, #pack-strip),
+#mint-stage[data-show="wait"] > :not(#mint-lights) { opacity: 0; visibility: hidden; }
+#mint-stage[data-show="reveal"] > #pack-strip > h2 { display: none; }
+/* Signed out: the way in is where Open would be, and the terms are under it. */
+#mint-stage > #signed-out-panel {
+  display: contents; &[hidden] { display: none; }
+  & > #signed-out-message:empty { display: none; }
+  & > #signed-out-message { position: absolute; left: 50%; bottom: calc(100% - var(--floor) + var(--key-h) + 30 * var(--u)); translate: -50% 0; width: max-content; max-width: calc(100% - 2 * var(--edge)); margin: 0; font: italic 800 max(1rem, calc(29 * var(--u)))/1.2 var(--font-display); text-align: center; text-wrap: balance; }
+  & > .availability-actions { display: contents; }
+  & .cut-key.plain { position: absolute; right: var(--right); bottom: calc(100% - var(--floor)); }
+  & > .legal-consent { position: absolute; left: 50%; top: calc(var(--floor) + 12 * var(--u)); translate: -50% 0; width: max-content; max-width: calc(100% - 2 * var(--edge)); margin: 0; color: #8f9ab1; font-size: max(.75rem, calc(16 * var(--u))); text-align: center; text-wrap: balance; }
+}
+:is(#b.b, #mint-stage) #signed-out-signin {
+  --piece: #ff9954; --key-wall: calc(15 * var(--k)); --key-round: calc(18 * var(--k)); --key-impact: medium; --slope: -.02; --lean: -1.15deg; position: absolute; left: calc(var(--cx) - var(--key-w) / 2); top: calc(var(--floor) - var(--key-h)); width: var(--key-w); height: var(--key-h); text-decoration: none;
+  & > .block { --most: calc(var(--key-w) - 60 * var(--k)); font-size: calc(104 * var(--k) * var(--fit, 1)); }
+}
+
+/* ---- A phone on its side: the big key is in the corner under your thumb, and the rest goes down the two sides. ---- */
+#mint-stage[data-shape="low"] {
+  & > :is(#mint, #signed-out-panel > .availability-actions > #signed-out-signin), & #signed-out-signin { left: auto; right: var(--right); }
+  & > #edition-actions { bottom: calc(100% - var(--floor) + var(--key-h) + .625rem); flex-direction: column; align-items: end; }
+  &:has(> #mint[hidden]) > #edition-actions { bottom: calc(100% - var(--floor)); }
+  & > #daily-next { top: calc(var(--top) + 18 * var(--t)); & b { display: block; } }
+  & > #reveal-fav { left: auto; right: var(--right); top: calc(var(--floor) - var(--key-h) - 2.75rem - 8 * var(--u)); width: 3.25rem; height: 2.75rem; }
+  & > #mint-reveal > :is(#prev-ubu, #next-ubu) { --side: 2.375rem; }
+  & > #status { bottom: calc(100% - var(--floor)); }
+  & > #signed-out-panel { & > #signed-out-message { left: auto; right: var(--right); translate: 0 0; max-width: 10rem; text-align: right; } & > .legal-consent { left: var(--edge); top: auto; bottom: calc(100% - var(--floor)); translate: 0 0; max-width: 9rem; text-align: left; } & .cut-key.plain { bottom: auto; top: calc(var(--top) + 18 * var(--t)); } }
+}
+
+/* ---- An upright phone: the big key runs across the foot, with one row over it. ---- */
+#mint-stage[data-shape="tall"] {
+  & > #edition-actions { bottom: auto; top: var(--shelf); height: var(--line); align-items: center; & > #edition-admin { width: 2.5rem; padding: 0; & > span { display: none; } & > .icon { display: block; width: 1.25rem; height: auto; } } }
+  &:has(> #mint[hidden]) > :is(#pack-strip, #edition-actions) { top: calc(var(--floor) - var(--line)); }
+  & > #daily-next { top: calc(var(--top) + 126 * var(--t)); & b { display: block; } }
+  /* In a reveal the row is the whole pack, between its arrows. */
+  &[data-show="reveal"] > #pack-strip { left: var(--edge); right: var(--right); justify-content: center; }
+  & > #mint-reveal > :is(#prev-ubu, #next-ubu) { --side: 2.75rem; top: var(--shelf); height: var(--line); }
+  & > #mint-reveal > #prev-ubu { left: var(--edge); } & > #mint-reveal > #next-ubu { left: auto; right: var(--right); }
+  &[data-show="reveal"] > #mint { width: calc(var(--key-w) - var(--key-h) - 8 * var(--u)); }
+  /* The other ubus are only in the way of a card this wide, so they show while the camera goes past them. */
+  &:has(#card-stage:not(.panning) > *) .mint-ubu { opacity: 0; visibility: hidden; transition: opacity .24s, visibility .24s; }
+  & > #reveal-fav { left: auto; right: var(--right); top: calc(var(--floor) - var(--key-h)); width: var(--key-h); height: var(--key-h); }
+  & > #signed-out-panel { & > #signed-out-message { bottom: calc(100% - var(--shelf) + 4 * var(--u)); } & .cut-key.plain { bottom: auto; top: var(--shelf); } & > .legal-consent { left: var(--edge); top: var(--shelf); translate: 0 0; max-width: 52%; text-align: left; } }
+}
+/* Nothing to open: why, and when there will be, under the light. */
+:is(#b, #mint-stage)[data-show="bare"] {
+  & > #status { bottom: auto; top: calc(var(--cy) - 40 * var(--u)); padding: 0; background: none; font: italic 800 max(1.25rem, calc(44 * var(--u)))/1.2 var(--font-display); translate: -50% -100%; }
+  & > #daily-next { right: auto; left: 50%; top: calc(var(--cy) + 10 * var(--u)); translate: -50% 0; width: max-content; text-align: center; font-size: max(1rem, calc(34 * var(--u))); & b { display: block; margin-top: .1em; font-size: 3.4em; line-height: 1; } }
+}
+@media (prefers-reduced-motion: reduce) { .pack-sparkle i, .ubu-material-fx i { opacity: 1; } }

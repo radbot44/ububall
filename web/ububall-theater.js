@@ -113,7 +113,7 @@
     const ububallReplay = deps.ububallReplay ?? act.ububallReplay ?? root.ububallReplay;
     const getMp4 = deps.getMp4 ?? act.getMp4 ?? (() => (typeof ububallMP4 !== 'undefined' ? ububallMP4 : (env?.ububallMP4 ?? window?.ububallMP4)));
     const gameUi = deps.gameUi !== undefined ? deps.gameUi : (act.gameUi ?? root.gameUi);
-    const replayFileName = deps.replayFileName ?? act.replayFileName ?? root.ububallStats?.replayFileName;
+    const replayFileName = deps.replayFileName ?? act.replayFileName ?? root.ububallReplays?.fileName;
 
     const presGlobal = window?.ububallPresentation ?? root.ububallPresentation ?? (typeof require === 'function' ? (() => { try { return require('./ububall-presentation.js'); } catch { return null; } })() : null);
     const GOAL_CALL_SECONDS = deps.GOAL_CALL_SECONDS ?? pres?.GOAL_CALL_SECONDS ?? presGlobal?.GOAL_CALL_SECONDS ?? 2.4;
@@ -278,7 +278,7 @@
     }
 
     // `exporting` makes an isolated session: its own bodies, effects, clock, audio and canvases, never the live
-    // rink's. Video exports and the results boards' moment player each run on one.
+    // rink's. Video exports and every recordedRink run on one.
     function createReplaySession(replay, { file = null, speed = 1, paused = false, anonymous = false, exporting = false, clock = null, audio = null, field = null } = {}) {
       const fieldView = getFieldView();
       const physics = ububallMatch.physics(P, replay.rules);
@@ -434,23 +434,30 @@
     }
 
     function updateReplayBar() {
-      const th = getTheater() || currentReplay();
-      if (!th) return;
-      const at = th.starts[th.index] + th.tick, seek = $('replay-seek'), play = $('replay-play');
-      seek.max = th.total;
-      if (!th.viewer?.scrubbing && !seek.matches?.(':active')) seek.value = at;
-      th.viewer?.update(at);
-      $('replay-time').textContent = `${formatClock(at)} / ${formatClock(th.total)}`;
-      play.classList.toggle('paused', th.paused);
-      play.setAttribute('aria-label', th.paused ? 'Play' : 'Pause');
+      const th = getTheater();
+      th?.viewer?.update(th.starts[th.index] + th.tick);
+    }
+
+    const turnAt = (at, th) => Math.max(0, th.starts.findLastIndex(start => start <= at));
+    // Where everyone was at `at`, from the positions sampled when the recording was read (`trails`). No turn is played to get there,
+    // so the rink keeps up with a film being pulled through. A seek follows once it stops.
+    function glimpse(at, trails, th = currentReplay()) {
+      return withPlaybackContext(th, () => {
+        const k = turnAt(at, th), { samples, startTick } = trails[k], stride = 2 * (th.layout.ball + 1);
+        if (th.glimpsed !== k || th.index !== k || th.tick) { stopFanfare(); clearEffects(); loadReplayTurn(k, false, th); th.glimpsed = k; }
+        const from = Math.max(0, Math.min(samples.length - stride, Math.round((at - startTick) / 8) * stride));
+        th.sim.forEach((body, i) => { if (2 * i < stride) Object.assign(body, { x: samples[from + 2 * i], y: samples[from + 2 * i + 1], vx: 0, vy: 0 }); });
+        syncReplay(th);
+        if (!th.exporting) { syncShownScores?.(getScores()); sync(); }
+        draw();
+      });
     }
 
     function seekReplay(at, th = currentReplay(), turnIndex = null) {
       return withPlaybackContext(th, () => {
         const turns = th.replay.turns;
         at = Math.max(0, Math.min(th.total, Math.round(at)));
-        let k = turnIndex ?? 0;
-        if (turnIndex === null) while (k + 1 < turns.length && th.starts[k + 1] <= at) k++;
+        const k = turnIndex ?? turnAt(at, th);
         const target = Math.min(at - th.starts[k], turns[k].ticks), span = Math.min(target, Math.round(SEEK_EFFECTS / P.DT));
         stopFanfare(); clearEffects();
         loadReplayTurn(k, false, th);
@@ -483,7 +490,7 @@
         if (!th.exporting) {
           // A seek can land on the exact final goal without going through endReplayTurn.
           const last = turns[k];
-          if (!th.live && k === turns.length - 1 && th.tick === last.ticks && last.goal) {
+          if (k === turns.length - 1 && th.tick === last.ticks && last.goal) {
             th.scores[last.goal.team ^ th.seat]++;
             th.called = true;
           }
@@ -534,10 +541,7 @@
         }
         return false;
       }
-      // A live match waits here for its next turn to sim, and once it has none left, is over.
-      if (th.live && th.index + 1 >= th.replay.turns.length && !th.replay.done) { th.steps = 0; return false; }
       if (th.index + 1 >= th.replay.turns.length) {
-        if (th.live && !th.ended) { th.ended = true; setTimeout(() => th.onLiveEnd?.(), 0); }
         stopFanfare();
         if (typeof quench === 'function') quench();
         th.paused = true; th.steps = 0;
@@ -616,10 +620,6 @@
     function advanceReplay(delta, th = currentReplay()) {
       delta = Math.min(1 / 15, Math.max(0, delta));
       return withPlaybackContext(th, () => {
-        if (th.live) {
-          if (th.starts.length !== th.replay.turns.length) Object.assign(th, ububallReplay.timeline(th.replay));
-          if (th.skipping && th.replay.done) { th.skipping = false; skipLive(th); }
-        }
         if (!th.paused && clockNow() >= th.holdUntil && clockNow() >= replayHitStop(th)) {
           runPlaybackTicks(th, delta, th.speed, 240, () => replayHitStop(th), () => {
             // A stop inside a turn, or at its end once any goal there has been called and celebrated.
@@ -645,21 +645,8 @@
       });
     }
 
-    // A live match's end: the last few seconds, with the winning goal and the winner called. Until it has
-    // simmed to the end, it skips there when it does.
-    function skipLive(th = getTheater()) {
-      if (!th?.live || th.ended) return;
-      if (!th.replay.done) { th.skipping = true; return; }
-      Object.assign(th, ububallReplay.timeline(th.replay));
-      const last = th.replay.turns.length - 1;
-      th.paused = false;
-      seekReplay(Math.max(th.starts[last], th.total - 3 / P.DT), th);
-    }
-
-    // `live`: a match still simming (web/ububall-tournament-ui.js) whose replay grows a turn at a time and
-    // sets `done` (and `final`) when it ends. It opens at the turn it has reached, has no scrubbing, and
-    // calls `onEnd` when it has played out.
-    function watchReplay(replay, file, { live = false, onEnd = null } = {}) {
+    // `back` is the way out: what it is called, and `go`.
+    function watchReplay(replay, file, { back = null } = {}) {
       saveRecording(); stopDemo(); closeSummary(); endGoalReplay(); stopFanfare(); gameAudio()?.stop?.();
       bumpCpuGeneration(); videoLogo();
       const fieldView = getFieldView();
@@ -682,19 +669,11 @@
       fieldView.bodies = kickoff(true);
       const session = createReplaySession(replay, { file, speed: Number($('replay-speed').value), anonymous: Boolean(replay.anonymous) });
       session.bodies = fieldView.bodies;
-      if (live) Object.assign(session, { live: true, onLiveEnd: onEnd, paused: false, speed: 1 });
-      // A live match keeps only Skip and Back (web/ububall.css).
-      document.body.toggleAttribute('data-live-watch', live);
-      $('replay-exit').textContent = live ? 'Back to bracket' : 'Exit replay';
+      session.back = back || { name: 'Exit replay', go: act.leaveReplay };
+      $('replay-exit').ariaLabel = $('replay-exit').dataset.tip = session.back.name;
       setTheater(session);
       onWatchReplayLoaded?.({ stats: nextStats });
       buildTeam();
-      if (live) {
-        say(`Live · ${names[0]} vs ${names[1]}`);
-        $('replay-marks').replaceChildren();
-        enterMatch('replay'); seekReplay(session.starts.at(-1), session);
-        return;
-      }
       say(`Replay · ${names[0]} vs ${names[1]} · ${new Date(replay.recorded).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`);
       enterMatch('replay');
       session.viewer = act.openViewer?.(session);
@@ -705,8 +684,6 @@
       if (!getTheater()) return false;
       if ($('replay-rules-dialog')?.open) $('replay-rules-dialog').close();
       setTheater(null);
-      document.body.removeAttribute('data-live-watch');
-      $('replay-exit').textContent = 'Exit replay';
       if (toMatch && getShot() === 'replay') {
         setShot('match');
       }
@@ -1189,46 +1166,67 @@
       status.textContent = `${status.textContent.startsWith('This browser') ? status.textContent + ' ' : ''}Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB).`;
     }
 
-    // The rink of the results boards and the game log: the recorded match itself, resimulated and drawn by the
-    // game's presenter on its own canvas, silently. One player serves every moment of a replay.
-    // `onChange(playing)` reports each start and stop, and `onEnd` a moment that has played out. `options` can
-    // change at any time through set(): `speed`, and `trails` ({ ball, ubus }) in place of the viewer's guides.
-    const MOMENT_TAIL = 0.6;
-    function createMomentPlayer(replay, { onChange = null, onEnd = null, ...options } = {}) {
-      const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
-      canvas.className = 'moment-rink';
+    // A recorded match on a canvas of its own: resimulated and drawn by the game's presenter, silently. The newspaper plays
+    // its moments, and the wall of replays and the film strip are stills of it.
+    const MOMENT_TAIL = .6, CALL_UP = .4;
+    function recordedRink(replay) {
       const session = createReplaySession(replay, { exporting: true, paused: true, clock: 0, audio: silentAudio });
-      const { frame, left, right, top, bottom, goals } = session.rink;
-      const side = Math.max(...goals.map(goal => goal.depth)) + 8, edge = 8;
+      const { frame, left, right, top, bottom, goals } = session.rink, side = Math.max(...goals.map(goal => goal.depth)) + 8, edge = 8;
       const crop = { x: left - side, y: top - edge, w: right - left + 2 * side, h: bottom - top + 2 * edge };
-      let moment = null, playing = false, finished = false, raf = 0, last = 0, ready = false, disposed = false;
-
-      function paint() {
-        const k = canvas.width / crop.w;
-        g.clearRect(0, 0, canvas.width, canvas.height);
-        paintField(g, (frame.x - crop.x) * k, (frame.y - crop.y) * k, frame.w * k, frame.h * k, session);
-        // `involved`: the ubus a play is about.
-        for (const i of moment?.involved || []) {
-          const b = session.bodies[i];
-          if (!b || b.carded) continue;
-          g.beginPath();
-          g.arc((b.x - crop.x) * k, (b.y - crop.y) * k, (b.radius + 7) * k, 0, Math.PI * 2);
-          g.strokeStyle = '#fff';
-          g.lineWidth = 3 * k;
-          g.stroke();
+      const canvas = document.createElement('canvas'), g = canvas.getContext('2d'), end = k => session.starts[k] + replay.turns[k].ticks;
+      return {
+        session, crop, canvas, end,
+        ready: Promise.resolve(ensureEntrySprites?.(session.entries)).catch(() => {}),
+        // In pixels across. False when it already was.
+        size(width) {
+          if (session.field && width === canvas.width) return false;
+          const k = width / crop.w;
+          canvas.width = width; canvas.height = Math.round(crop.h * k);
+          session.field = { width: Math.round(frame.w * k), height: Math.round(frame.h * k) };
+          return true;
+        },
+        // `involved`: the ubus a play is about, ringed.
+        paint(involved = []) {
+          const k = canvas.width / crop.w;
+          g.clearRect(0, 0, canvas.width, canvas.height);
+          paintField(g, (frame.x - crop.x) * k, (frame.y - crop.y) * k, frame.w * k, frame.h * k, session);
+          for (const i of involved) {
+            const b = session.bodies[i];
+            if (!b || b.carded) continue;
+            g.beginPath(); g.arc((b.x - crop.x) * k, (b.y - crop.y) * k, (b.radius + 7) * k, 0, Math.PI * 2);
+            g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.stroke();
+          }
+        },
+        // As a photo of it would be: a goal has just gone in, and its call is up unless it would be in the way.
+        pose(turnIndex, tick, goal, call = true) {
+          session.holdUntil = 0;
+          if (!goal) { seekReplay(tick, session, turnIndex); return; }
+          seekReplay(Math.max(session.starts[turnIndex], end(turnIndex) - 3), session, turnIndex);
+          session.stopAt = end(turnIndex);
+          session.paused = false;
+          for (let t = 0; t < CALL_UP; t += 1 / 30) advanceIsolated(session, 1 / 30, session.clock + 1000 / 30);
+          session.paused = true;
+          if (call) return;
+          session.fx.goalCall = null;
+          withPlaybackContext(session, () => draw());
         }
-      }
+      };
+    }
+
+    // Plays a recording's moments, one player for all of them. `onChange(playing)` reports each start and stop. `options` can
+    // change at any time through set(): `speed`, and `trails` ({ ball, ubus }) in place of the viewer's guides.
+    function createMomentPlayer(replay, { onChange = null, ...options } = {}) {
+      const rink = recordedRink(replay), { session, crop, canvas } = rink;
+      canvas.className = 'moment-rink';
+      let moment = null, playing = false, finished = false, raf = 0, last = 0, ready = false, disposed = false;
+      const paint = () => rink.paint(moment?.involved);
+
       function redraw() {
         withPlaybackContext(session, () => draw());
         paint();
       }
       function resize() {
-        const density = Math.min(2, window.devicePixelRatio || 1);
-        const width = Math.round((canvas.clientWidth || 640) * density), k = width / crop.w;
-        if (session.field && width === canvas.width) return;
-        canvas.width = width; canvas.height = Math.round(crop.h * k);
-        session.field = { width: Math.round(frame.w * k), height: Math.round(frame.h * k) };
-        if (ready && moment) redraw();
+        if (rink.size(Math.round((canvas.clientWidth || 640) * Math.min(2, window.devicePixelRatio || 1))) && ready && moment) redraw();
       }
       function halt() {
         window.cancelAnimationFrame(raf);
@@ -1252,9 +1250,9 @@
         }
         finished = true;
         halt();
-        onEnd?.();
       }
-      function seek(at, turnIndex) {
+      // The turns before this one are replayed first when they leave trails.
+      function retrace(turnIndex) {
         session.stopAt = null;
         session.holdUntil = 0;
         session.trails = options.trails && { ...options.trails, first: moment.first };
@@ -1262,7 +1260,10 @@
           loadReplayTurn(k, false, session);
           while (session.tick < replay.turns[k].ticks) stepReplay(false, session);
         }
-        seekReplay(at, session, turnIndex);
+      }
+      function still() {
+        retrace(moment.turnIndex);
+        rink.pose(moment.turnIndex, moment.tick, moment.goal);
         paint();
       }
       function play() {
@@ -1272,36 +1273,33 @@
         if (ready) start();
       }
       function start() {
-        if (finished) seek(moment.start, moment.first);
+        if (finished) { retrace(moment.first); seekReplay(moment.start, session, moment.first); }
         finished = false;
-        const end = session.starts[moment.turnIndex] + replay.turns[moment.turnIndex].ticks;
+        const end = rink.end(moment.turnIndex);
         session.stopAt = moment.goal ? end : Math.min(end, moment.tick + Math.round(MOMENT_TAIL / P.DT));
         session.paused = false;
         raf = window.requestAnimationFrame(step);
       }
-      // Waits at the moment itself; play() runs up to it from `start` in turn `first`.
-      function show(next) {
+      // Waits at the moment itself, or plays up to it from `start` in turn `first`.
+      function show(next, run = false) {
         halt();
         moment = next;
         finished = true;
-        if (ready) seek(moment.tick, moment.turnIndex);
+        if (run) play(); else if (ready) still();
       }
       resize();
       const observer = new window.ResizeObserver(resize);
       observer.observe(canvas);
-      void Promise.resolve(ensureEntrySprites?.(session.entries)).catch(() => {}).then(() => {
+      void rink.ready.then(() => {
         if (disposed) return;
         ready = true;
         if (!moment) return;
-        if (playing) start();
-        else seek(moment.tick, moment.turnIndex);
+        if (playing) start(); else still();
       });
       return {
-        canvas,
+        canvas, crop, show, play,
         aspect: crop.w / crop.h,
         state: () => ({ playing, finished }),
-        crop,
-        show, play,
         set(changes) {
           Object.assign(options, changes);
           if (!changes.trails || !session.trails || !session.guide) return;
@@ -1321,7 +1319,20 @@
       };
     }
 
-    // A moment can be exported from the results board without leaving the match.
+    // Stills of a recording, each on a canvas that the next one draws over. `take(k)` is the rink as turn k ends, and `call` is whether
+    // a goal's call is in it. `glance(at, trails)` is a quick one of any moment, without its effects.
+    function createPhotographer(replay, width) {
+      const rink = recordedRink(replay);
+      rink.size(width);
+      return {
+        crop: rink.crop, ready: rink.ready, session: rink.session, size: rink.size,
+        take(k, call = true) { rink.pose(k, rink.end(k), Boolean(replay.turns[k].goal), call); rink.paint(); return rink.canvas; },
+        glance(at, trails) { glimpse(at, trails, rink.session); rink.paint(); return rink.canvas; },
+        dispose: () => disposeIsolated(rink.session)
+      };
+    }
+
+    // A moment can be exported from the newspaper without leaving the match.
     let momentSource = null;
     function exportRange(range) {
       const th = momentSource || getTheater(), last = th.replay.turns.length - 1;
@@ -1458,6 +1469,22 @@
         roundTurns: next.roundTurns, progress: { clock: next.clock, overtime: next.overtime } };
     }
 
+    // Playing on from a turn, as either side or as both: from the replay on screen, the newspaper or the wall. `onward` picks
+    // up a match that was never finished. `begin` puts the replay on the rink first, when it isn't there yet.
+    function askTakeOver({ replay = getTheater()?.replay, index = getTheater()?.index, onward = false, begin = null }) {
+      let next = null;
+      if (onward) try { next = continuation(replay); } catch { /* The last turn it has will do. */ }
+      const turn = next || replay.turns[index], names = replay.seat ? [1, 0] : [0, 1];
+      $('take-title').textContent = next ? 'Keep playing' : 'Play from here';
+      $('take-turn').textContent = `Turn ${turn.turn}  ·  ${names.map(side => turn.scores[side]).join('–')}`;
+      $('take-choices').querySelectorAll('button').forEach((button, side) => { button.onclick = async () => {
+        $('take-dialog').close();
+        if (!begin || await begin() !== false) playFromHere(side === 2 ? 'hotseat' : side, index, next);
+      }; });
+      $('take-dialog').showModal();
+      root.ububallPanels.furnish($('take-dialog'), 1);
+    }
+
     function playFromHere(side = 0, index = null, next = null) {
       const hotseat = side === 'hotseat';
       if (hotseat) side = 0;
@@ -1581,16 +1608,8 @@
         if (th.paused) { stopFanfare(); if (typeof quench === 'function') quench(); }
         updateReplayBar();
       };
-      $('replay-prev').onclick = () => {
-        const th = getTheater();
-        if (th && !th.live) th.viewer?.step(-1);
-      };
-      $('replay-next').onclick = () => {
-        const th = getTheater();
-        if (th && !th.live) th.viewer?.step(1);
-      };
       gameUi?.select?.($('replay-speed'));
-      if ($('replay-more')) gameUi?.dropdown?.($('replay-more'), $('replay-options'), { align: 'end' });
+      gameUi?.dropdown?.($('replay-more'), $('replay-options'), { align: 'end' });
       $('replay-speed').onchange = event => { if (getTheater()) getTheater().speed = Number(event.target.value); };
 
       $('export-private').onchange = event => {
@@ -1651,11 +1670,7 @@
       $('share-close').onclick = () => $('share-dialog').close();
       $('export-close').onclick = () => { if (isExporting()) cancelExport(); else $('export-dialog').close(); };
       $('export-dialog').addEventListener?.('cancel', event => { if (isExporting()) { event.preventDefault(); cancelExport(); } });
-      const takeMenu = $('replay-take-over-menu');
-      const takeOver = side => { if (takeMenu?.matches?.(':popover-open')) try { takeMenu.hidePopover(); } catch {} playFromHere(side); };
-      $('replay-take-saffron').onclick = () => takeOver(0);
-      $('replay-take-amethyst').onclick = () => takeOver(1);
-      $('replay-take-hotseat').onclick = () => takeOver('hotseat');
+      $('take-cancel').onclick = () => $('take-dialog').close();
     }
 
     return {
@@ -1666,17 +1681,17 @@
       cancelExport,
       replayEntry,
       createReplaySession,
-      createMomentPlayer,
+      createMomentPlayer, createPhotographer,
       withPlaybackContext,
       updateReplayFouls,
       loadReplayTurn,
       stepReplay,
       seekReplay,
+      glimpse,
       endReplayTurn,
       advanceReplay,
       updateReplayBar,
       watchReplay,
-      skipLive,
       clearReplayViewer,
       endReplay,
       composeFrame,
@@ -1688,7 +1703,7 @@
       exportVideo,
       drawShareCard,
       openShare,
-      playFromHere, continuation,
+      playFromHere, askTakeOver,
       bindEvents
     };
   }

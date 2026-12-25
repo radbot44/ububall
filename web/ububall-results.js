@@ -1,126 +1,101 @@
 'use strict';
-// The board belongs to the completed match. Replay analysis and moment playback
-// only read the recording, never the active rink or online simulation.
+/* The result: a poster of the winners, printed in their colour (docs/rink-stage.md, decision 26). It belongs to the finished
+   match and only reads it. The box score and every play are in the newspaper (ububall-paper.js). */
 const ububallResults = (() => {
-  const teams = ['Saffron', 'Amethyst'];
-  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const GLOW = ['#fff3b0', '#ecc9ff'];
+  const el = (tag, className, ...children) => {
+    const node = Object.assign(document.createElement(tag), { className });
+    node.append(...children.filter(child => child || child === 0));
+    return node;
+  };
+  // A key's words have an element of their own: the face it is painted with is in there too.
+  const label = (key, text) => { key.querySelector('.block').textContent = text; };
 
-  function honours(t, mvp) {
-    if (mvp == null) return [];
-    const facts = [['goals', 'goal'], ['assists', 'assist'], ['saves', 'save'], ['checks', 'check']];
-    const line = facts.filter(([key]) => t[key]?.[mvp]).map(([key, unit]) => plural(t[key][mvp], unit));
-    const stars = [{ i: mvp, title: 'MVP', detail: line.join(' · ') || 'Top shot ' + Math.round(t.topSpeed[mvp]) }];
-    // Each extra award goes to a unique leader, with at most one award per ubu.
-    const awards = [
-      ['saves', 'Brick wall', 2, n => plural(n, 'save')],
-      ['goals', 'Sharpshooter', 2, (n, i) => n + ' of ' + Math.max(n, t.shots?.[i] || 0) + ' shots scored'],
-      ['assists', 'Playmaker', 2, n => plural(n, 'assist')],
-      ['checks', 'Enforcer', 3, n => plural(n, 'check')],
-      ['topSpeed', 'Cannon', 840, n => 'Top shot ' + Math.round(n)]
-    ];
-    for (const [key, title, min, format] of awards) {
-      const values = t[key] || [], high = Math.max(...values), i = values.indexOf(high);
-      if (high < min || i !== values.lastIndexOf(high) || stars.some(star => star.i === i)) continue;
-      stars.push({ i, title, detail: format(high, i) });
-      if (stars.length === 3) break;
+  function create({ $, state, viewTally, sideName, sideWins, updateRematch, statsController, replayStore, tournaments, getThemeColors, watchFinishedMatch, actions }) {
+    const { plural, matchMvp, awards, lineup, facts, ending } = ububallAnalysis;
+    const dialog = $('match-summary'), sheet = $('summary-sheet'), pin = $('summary-pin');
+    // `poster` is the match on it, still there while it leaves, and `previous` a room's last one, for a look back from the lobby.
+    let poster = null, previous = null;
+
+    // ---- The sheet: the winner's colour with the rink's lines in it, and a light behind whoever stands in front. After a
+    // draw, each side has the ground nearer its own ubu. ----
+    function standing(ubu) {
+      let x = ubu.offsetWidth / 2, y = x;
+      for (let at = ubu; at && at !== dialog; at = at.offsetParent) { x += at.offsetLeft; y += at.offsetTop; }
+      return { x, y, r: ubu.offsetWidth / 2 };
     }
-    return stars;
-  }
-
-  function shownScores(replay, scores) {
-    return replay.seat ? [scores[1], scores[0]] : [...scores];
-  }
-
-  function keyPlays(replay, stats, winner) {
-    const events = stats.events.filter(e => e.type === 'Goal' || e.type === 'Save' || (e.type === 'Shot' && e.outcome === 'Post'));
-    const plays = events.map(e => {
-      const scores = shownScores(replay, replay.turns[e.turnIndex].scores);
-      let title = e.label || e.type;
-      if (e.type === 'Goal') {
-        scores[e.team]++;
-        title = scores[0] === scores[1] ? 'Equalizer' : scores[0] + scores[1] === 1 ? 'Opening goal' : 'Goal';
-        if (e.actor == null) title = 'Own goal';
-      } else if (e.type === 'Shot') title = 'Off the post';
-      return { e, title, scores };
-    });
-    // Reaching the target ends the match immediately. At a time or turn cap
-    // the deciding goal is the one beyond the other side's final total.
-    if (winner != null) {
-      const ending = replay.turns.at(-1);
-      const decisive = ending.goal && ending.goal.team === (winner ^ replay.seat) ? ending : null;
-      const winnerPlay = plays.find(({ e }) => e.type === 'Goal' && e.team === winner &&
-        (decisive ? e.turnIndex === replay.turns.length - 1 : e.score === replay.final?.scores[(1 - winner) ^ replay.seat] + 1));
-      if (winnerPlay) winnerPlay.title = 'Winning goal';
-    }
-    const end = replay.turns.at(-1);
-    if (!end.goal && !plays.some(p => p.e.turnIndex === replay.turns.length - 1)) {
-      plays.push({ title: 'Final play', scores: shownScores(replay, end.scores), e: { turn: end.turn, turnIndex: replay.turns.length - 1,
-        actor: null, team: null, tick: stats.trails.at(-1).endTick } });
-    }
-    return plays.reverse();
-  }
-
-  function create({ $, node, gameUi, state, viewTally, sideName, sideWins, updateRematch,
-    statsController, replayStore, theaterController, tournaments, watchFinishedMatch, archive = false }) {
-    const dialog = $(archive ? 'replays-dialog' : 'match-summary'), content = $(archive ? 'library-content' : 'summary-content'), pin = $('summary-pin');
-    const tabs = archive ? [...dialog.querySelectorAll('nav button')] : [$('summary-stars'), $('summary-stats'), $('summary-moments')];
-    const analysis = statsController.getStatsClient();
-    const el = (tag, className, ...children) => node(tag, { className }, ...children);
-    const button = (label, onclick, icon, className = '') => {
-      const b = node('button', { type: 'button', className, onclick });
-      if (icon) b.append(gameUi.icon(icon));
-      if (label) b.append(label);
-      return b;
+    const lit = () => [...dialog.querySelectorAll('.poster-ubu')].slice(0, poster.winner == null ? 2 : 1).map(standing);
+    sheet.look = () => [poster.winner, ...lit().flatMap(at => [at.x, at.y, at.r].map(Math.round))].join();
+    sheet.print = (g, w, h, u) => {
+      const { home, away } = getThemeColors(), { winner } = poster, lights = lit(), [a, b = a] = lights, k = Math.max(w / 1910, h / 991), size = Math.max(1.76 * u, 1);
+      const far = (x, y) => Math.min(...lights.map(at => Math.hypot(x - at.x, (y - at.y) * 1.1) / at.r));
+      // The line halfway between the two, and everything past it.
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = (b.x - a.x) / n, ny = (b.y - a.y) / n, big = w + h;
+      const half = side => { const d = side ? big : -big, p = (s, t) => `${mid.x - ny * s + nx * t} ${mid.y + nx * s + ny * t}`; return new Path2D(`M${p(-big, 0)}L${p(big, 0)}L${p(big, d)}L${p(-big, d)}Z`); };
+      g.fillStyle = winner ? away : home; g.fillRect(0, 0, w, h);
+      if (winner == null) { g.fillStyle = away; g.fill(half(1)); }
+      g.save(); g.translate(w / 2, h * .43); g.scale(k, k);
+      g.strokeStyle = '#00000012'; g.lineWidth = 16; g.beginPath(); g.roundRect(-1125, -614, 2250, 1227, 256); g.moveTo(0, -444); g.lineTo(0, 576); g.moveTo(182, 0); g.arc(0, 0, 182, 0, 7); g.stroke();
+      g.restore();
+      ububallMould.tones(g, w, h, size, '#00000024', (x, y) => far(x, y) / 3 - .06);
+      for (const side of winner == null ? [0, 1] : [winner]) {
+        g.save();
+        if (winner == null) g.clip(half(side));
+        ububallMould.tones(g, w, h, size, GLOW[side], (x, y) => .9 * (1 - Math.abs(far(x, y) - 1.35) / .58));
+        g.restore();
+      }
     };
-    const name = i => board.entries[i].model.parts.fullName;
-    const face = (i, size = 128) => ubuRender.spriteImg(board.entries[i].model, 'result-face', size);
-    const team = i => i < board.counts[0] ? 0 : 1;
-    let previous = null;
-    const tools = dialog.querySelector('.result-tools');
-    let board = null, sequenceTimer = 0;
 
-    function stop() {
-      clearTimeout(sequenceTimer);
-      sequenceTimer = 0;
-      board?.player?.pause();
+    // ---- Who is on it: the winners' best three, the match's best in front. Press one for its numbers and plays. ----
+    function ubu(i, place) {
+      const { entries, counts, t, won } = poster, { model } = entries[i], title = won.get(i), name = model.parts.fullName;
+      const chips = [title, ...(place || !title && !Math.max(t.goals[i], t.assists[i], t.saves[i], t.checks?.[i] || 0) ? [] : facts(t, i).slice(0, title ? 2 : 1))].filter(Boolean);
+      const button = el('button', 'poster-ubu', ubuRender.spriteImg(model, '', place ? 384 : 640), el('span', 'block fit', name));
+      button.type = 'button';
+      button.dataset.team = i < counts[0] ? 0 : 1;
+      button.dataset.place = place;
+      button.style.setProperty('--i', place);
+      if (chips.length) button.append(el('span', 'poster-chips', ...chips.map((text, n) => {
+        const chip = el('b', 'cut-slab', el('span', 'fit', text));
+        chip.style.setProperty('--i', n);
+        return chip;
+      })));
+      button.onclick = () => paper({ actor: i });
+      return button;
     }
-    function close() {
-      stop();
-      if (board?.player) {
-        board.player.dispose();
-        board.player = null;
-      }
-      tools.replaceChildren();
-      content.dataset.view = 'note';
-      if (board?.pending) analysis?.cancel();
-      if (archive) {
-        content.replaceChildren();
-        board = null;
-        return;
-      }
-      if ($('print-dialog').open) $('print-dialog').close();
-      $('summary-share').onclick = null;
-      pin.onclick = null;
-      if ($('stats-dialog').open) $('stats-dialog').close();
-      if (dialog.open) dialog.close();
-      content.replaceChildren();
-      board = null;
+    function print() {
+      const { winner, scores, counts, names, forfeit, t, flags, turns, title } = poster;
+      dialog.dataset.team = winner ?? 'draw';
+      $('summary-title').textContent = [forfeit ? 'Forfeit' : 'Final', poster.s && !poster.s.room ? names.join(' vs ') : counts.join('v'), plural(turns, 'turn')].join('  ·  ');
+      const cut = title.lastIndexOf(' ');
+      $('summary-winner').ariaLabel = title;
+      $('summary-winner').replaceChildren(...(cut < 0 ? [title] : [title.slice(0, cut), title.slice(cut + 1)]).map((line, i) => {
+        const word = el('span', 'block fit', line);
+        word.style.setProperty('--i', i);
+        return word;
+      }));
+      dialog.querySelectorAll('#summary-score > b[data-team]').forEach((digit, side) => { digit.textContent = scores[side]; digit.toggleAttribute('data-won', winner === side); });
+      $('summary-honours').replaceChildren(...flags.map((flag, i) => {
+        const chip = el('b', 'cut-slab', el('span', 'fit', flag));
+        chip.style.setProperty('--i', i);
+        return chip;
+      }));
+      const team = winner == null ? [0, 1].filter(side => counts[side]).map(side => lineup(t, side, counts)[0]) : lineup(t, winner, counts).slice(0, 3);
+      $('summary-stars').replaceChildren(...team.map(ubu));
+      $('summary-stars').dataset.count = team.length;
     }
-    dialog.addEventListener('close', () => { if (!dialog.open && board) close(); });
 
+    // ---- What came of it ----
     function series(s, winner) {
       if (s?.series) {
         const [a, b] = s.series;
         if (a + b < 2) return '';
         const front = a > b ? 0 : 1;
-        return (a === b ? 'Series tied' : front === s.seat ? 'You lead' : sideName(front) + ' leads') +
-          ' ' + Math.max(a, b) + '–' + Math.min(a, b);
+        return (a === b ? 'Series tied' : front === s.seat ? 'You lead' : sideName(front) + ' leads') + ' ' + Math.max(a, b) + '–' + Math.min(a, b);
       }
       const id = s ? state.online.matchId : null;
       let run = state.resultsSeries;
-      if (!run || run.id !== id || (s && s.gameNumber !== run.game + 1 && s.gameNumber !== run.game)) {
-        run = state.resultsSeries = { id, wins: [0, 0], games: 0 };
-      }
+      if (!run || run.id !== id || (s && s.gameNumber !== run.game + 1 && s.gameNumber !== run.game)) run = state.resultsSeries = { id, wins: [0, 0], games: 0 };
       const key = s ? (s.gameNumber ?? 0) : state.tally;
       if (run.game !== key) {
         run.game = key;
@@ -128,525 +103,135 @@ const ububallResults = (() => {
         if (winner != null) run.wins[winner]++;
       }
       if (run.games < 2) return '';
-      const [a, b] = run.wins;
-      const leader = sideName(a > b ? 0 : 1);
-      return (a === b ? 'Series tied' : leader === 'You' ? 'You lead' : leader + ' leads') +
-        ' ' + Math.max(a, b) + '–' + Math.min(a, b);
+      const [a, b] = run.wins, leader = sideName(a > b ? 0 : 1);
+      return (a === b ? 'Series tied' : leader === 'You' ? 'You lead' : leader + ' leads') + ' ' + Math.max(a, b) + '–' + Math.min(a, b);
     }
-
-    function open(tab = 0, index = 0, actor = null) {
-      if (state.demo || dialog.open) return;
-      const s = state.online?.active ? state.online.state : null;
-      const tm = !s && state.tournamentMatch, rules = state.fieldView.rules;
-      const { tally: t, scores } = viewTally();
-      const winner = s ? s.winner ?? null : scores[0] === scores[1] ? null : Number(scores[1] > scores[0]);
-      const forfeit = s && s.game.phase !== 'over';
-      const replay = s?.spectator || forfeit ? null : state.lastCompletedReplay;
-      const counts = ububallMatch.rosterLayout(rules).counts;
-      const mvp = forfeit ? null : ububallStats.matchMvp({ ...t, topShot: t.topSpeed });
-      const stars = honours(t, mvp);
-      const model = board = { replay, entries: state.fieldView.entries, counts, stars, t, mvp, winner, forfeit, tab, index, actor, plays: [], pending: Boolean(replay), s };
-      const turns = s ? Math.max(0, s.game.turn - 1) : state.turn;
-      const flags = [];
-      if (forfeit) flags.push(winner == null ? 'Both sides disconnected' :
-        sideName(1 - winner) + (s.left[1 - winner] ? ' left · Forfeit' : ' disconnected · Forfeit'));
-      else {
-        const overtime = s ? s.game.overtime : state.matchOvertime;
-        if (overtime === 'sudden-death') flags.push('Sudden death');
-        else if (overtime === 'margin') flags.push('Overtime');
-        if (winner != null) {
-          const h = ububallMatch.honours(t, scores, winner);
-          if (h.comeback) flags.push('Comeback from 3 down!');
-          if (h.shutout) flags.push('Shutout!');
-        }
-        if (ububallMatch.victoryActive(rules)) {
-          const clock = s ? s.game.clock : state.matchTicks;
-          if (rules.settings.victory.time != null && clock >= rules.settings.victory.time) flags.push('Time limit');
-          else if (rules.settings.victory.turns != null && turns >= rules.settings.victory.turns) flags.push('Turn limit');
-        }
-      }
+    function flagsFor({ s, tm, winner, forfeit, t, scores, turns, rules }) {
+      if (forfeit) return [winner == null ? 'Both sides left' : sideName(1 - winner) + (s.left[1 - winner] ? ' left' : ' disconnected')];
+      const flags = ending({ rules, scores, winner, turns, deficit: winner == null ? 0 : t.deficit[winner], clock: s ? s.game.clock : state.matchTicks, overtime: s ? s.game.overtime : state.matchOvertime });
       if (tm && winner != null) {
         const bracket = tournaments.active();
-        flags.unshift(!bracket ? sideName(winner) + ' advances' : tm.at.round + 1 === bracket.rounds.length ? 'Tournament champion' :
-          'Advances to the ' + tournaments.roundName(bracket, tm.at.round + 1).toLowerCase());
-      } else if (!tm && !s?.spectator) flags.push(series(s, winner));
-      const share = () => ububallShare.match(model, scores, turns);
-      previous = s?.room && !s.spectator ? { model, share, id: state.online.matchId } : null;
-      $('summary-share').onclick = share;
+        flags.unshift(!bracket ? 'Advances' : tm.at.round + 1 === bracket.rounds.length ? 'Champion' : 'On to the ' + tournaments.roundName(bracket, tm.at.round + 1).toLowerCase());
+      } else if (!tm && !s?.spectator) flags.unshift(series(s, winner));
+      return flags.filter(Boolean).slice(0, 3);
+    }
+    function open() {
+      if (state.demo || dialog.open) return;
+      if ($('stats-dialog').open) $('stats-dialog').close();
+      const s = state.online?.active ? state.online.state : null, tm = !s && state.tournamentMatch, rules = state.fieldView.rules;
+      const { tally: t, scores } = viewTally(), counts = ububallMatch.rosterLayout(rules).counts;
+      const winner = s ? s.winner ?? null : scores[0] === scores[1] ? null : Number(scores[1] > scores[0]);
+      const forfeit = Boolean(s && s.game.phase !== 'over'), turns = s ? Math.max(0, s.game.turn - 1) : state.turn;
+      const mvp = forfeit ? null : matchMvp(t);
+      poster = { s, tm, rules, t, counts, winner, forfeit, turns, mvp, scores: [...scores], names: [0, 1].map(sideName), entries: state.fieldView.entries,
+        won: awards(t, mvp), replay: s?.spectator || forfeit ? null : state.lastCompletedReplay,
+        title: winner === null ? 'Draw' : s && !s.spectator && winner === s.seat ? 'You win!' : sideWins(winner) };
+      poster.flags = flagsFor(poster);
+      poster.share = () => ububallShare.match({ entries: poster.entries, counts, winner, t, forfeit }, poster.scores, turns);
+      previous = s?.room && !s.spectator ? { poster, id: state.online.matchId } : null;
+      const mine = winner != null && !forfeit && (s ? !s.spectator && winner === s.seat : sideName(winner) === 'You');
+      offerSignin(!tm && mine);
+      show();
+      if (!tm && winner != null && !forfeit && !s?.spectator && (!s || winner === s.seat)) ububallArcade.win(dialog, t);
+    }
+    function show(last = false) {
+      const { s, tm, replay } = poster, rematch = $('summary-rematch');
       dialog.removeAttribute('data-online');
-      $('next-match').hidden = true;
-      $('summary-leave').hidden = false;
-      $('summary-title').textContent = ['Final', counts.join('v'), plural(turns, 'turn')].join('   /   ');
-      $('summary-winner').textContent = winner === null ? 'Draw' : s && !s.spectator && winner === s.seat ? 'You win!' : sideWins(winner);
-      $('summary-honours').textContent = flags.filter(Boolean).join('   ·   ');
-      dialog.classList.toggle('forfeit', Boolean(forfeit));
-      dialog.classList.toggle('no-celebration', Boolean(forfeit || winner === null));
-      for (const side of dialog.querySelectorAll('.result-side')) {
-        const n = Number(side.dataset.team), label = sideName(n);
-        side.querySelector('strong').textContent = scores[n];
-        side.querySelector('b').textContent = teams[n];
-        side.querySelector('small').textContent = label === teams[n] ? '' : label;
-      }
+      print();
       window.ubuAvatar?.results(s && !s.spectator ? s.room || s : null);
+      $('summary-replay').hidden = !replay || Boolean(s) || last;
       $('summary-play-again').hidden = Boolean(s || tm);
       $('summary-bracket').hidden = !tm;
-      $('summary-leave').textContent = s ? 'Leave match' : 'Home';
-      $('summary-rematch-status').textContent = '';
-      const rematch = $('summary-rematch');
+      $('summary-leave').hidden = last;
+      $('next-match').hidden = true;
+      label($('summary-leave'), s ? 'Leave' : 'Home');
+      $('summary-rematch-status').replaceChildren();
       rematch.disabled = false;
       rematch.hidden = Boolean(tm);
-      rematch.replaceChildren(gameUi.icon('rotate-clockwise'), 'Rematch');
-      if (s) updateRematch(s);
-      tabs[0].textContent = stars.length >= 3 ? 'Three stars' : stars.length > 1 ? 'Stars' : 'Summary';
-      tabs[2].hidden = !replay;
+      label(rematch, last ? 'Back to room' : 'Rematch');
+      if (last) dialog.dataset.online = 'last'; else if (s) updateRematch(s);
       pin.hidden = true;
-      if (replay && !tm) void setupPin(model);
-      offerSignin(!tm && winner != null && !forfeit && (s ? !s.spectator && winner === s.seat : sideName(winner) === 'You'));
-      render();
+      if (replay && !tm) void setupPin(poster);
       dialog.showModal();
-      if (!tm && winner != null && !forfeit && !s?.spectator && (!s || winner === s.seat)) {
-        ububallArcade.win(dialog.querySelector('.result-board'), t);
-      }
+      ububallScreens.dress(dialog);
       $('summary-winner').focus({ preventScroll: true });
-      if (replay) void analyse(model);
+      // The newspaper reads the recording ahead of being asked for.
+      if (replay) void statsController.read(replay).catch(() => {});
+    }
+    function close() {
+      if ($('print-dialog').open) $('print-dialog').close();
+      if ($('stats-dialog').open) $('stats-dialog').close();
+      if (dialog.open) dialog.close();
     }
 
-    // Library previews own their entries. Never replace the live rink to browse a saved game.
+    // ---- Its keys ----
+    function paper(options) { statsController.openMatchStats('game', { ...options, match: poster, watch: poster.replay && !poster.s ? watch : null }); }
+    // The replay comes back here, and to the newspaper when it was opened from there.
+    function watch(seek = null) {
+      watchFinishedMatch(poster.replay, () => { open(); if (seek) paper(); }, seek);
+    }
+    async function setupPin(match) {
+      try {
+        const id = await state.lastSaved, entry = id && poster === match && await replayStore.get(id);
+        if (!entry || poster !== match) return;
+        const mark = () => { pin.setAttribute('aria-pressed', String(entry.pinned)); pin.ariaLabel = pin.dataset.tip = entry.pinned ? 'Unpin replay' : 'Pin replay'; };
+        pin.hidden = pin.disabled = false;
+        mark();
+        pin.onclick = async () => {
+          pin.disabled = true;
+          try { await replayStore.put({ ...entry, pinned: !entry.pinned }); entry.pinned = !entry.pinned; if (poster === match) mark(); }
+          catch { if (poster === match) pin.dataset.tip = 'Could not pin'; }
+          finally { if (poster === match) pin.disabled = false; }
+        };
+      } catch { /* Not saved on this device. Watching it still works. */ }
+    }
     // A guest's first win on this device offers sign-in once, for the signup Bonus Pack.
-    const signinKey = 'ububall-win-signin';
+    const signinKey = 'ububall-win-signin', signin = $('summary-signin');
     function offerSignin(won) {
-      const strip = $('summary-signin');
-      strip.hidden = true;
+      signin.hidden = true;
       if (!won || window.getUbuSession?.()?.owner || $('login')?.hidden !== false) return;
       try {
         if (localStorage.getItem(signinKey)) return;
         localStorage.setItem(signinKey, 'seen');
       } catch { return; }
-      strip.hidden = false;
+      signin.hidden = false;
     }
-    if (!archive) {
-      $('summary-signin-close').onclick = () => { $('summary-signin').hidden = true; $('summary-winner').focus({ preventScroll: true }); };
-      $('summary-signin-btn').onclick = event => window.openDiscordLogin?.(event);
-      window.addEventListener('ubu:session', event => { if (event.detail?.owner) $('summary-signin').hidden = true; });
-    }
+    $('summary-signin-close').onclick = () => { signin.hidden = true; $('summary-winner').focus({ preventScroll: true }); };
+    $('summary-signin-btn').onclick = event => window.openDiscordLogin?.(event);
+    window.addEventListener('ubu:session', event => { if (event.detail?.owner) signin.hidden = true; });
 
-    function preview(replay, options) {
+    dialog.addEventListener('cancel', event => event.preventDefault());
+    $('summary-replay').onclick = () => watch();
+    $('summary-stats').onclick = () => paper();
+    $('summary-share').onclick = () => poster.share();
+    $('summary-play-again').onclick = () => { close(); actions.openSetup(); };
+    $('summary-rematch').onclick = () => {
+      if (state.online?.active) { ububallLive.again(state.online); return; }
       close();
-      const layout = ububallMatch.rosterLayout(replay.rules);
-      const counts = shownScores(replay, layout.counts);
-      const entries = ububallPlayback.onlineOrder(replay.ubus, replay.seat, layout)
-        .map((u, i) => theaterController.replayEntry(u, i, replay.anonymous, counts[0]));
-      const winner = replay.final?.winner == null ? null : replay.final.winner ^ replay.seat;
-      const short = replay.clip || !replay.final;
-      const model = board = { replay, counts, entries, winner, options, plays: [], stars: [], pending: true,
-        tab: options.tab ?? (short ? 2 : 0), index: options.index ?? 0, person: options.person };
-      tabs[0].hidden = short;
-      tabs[0].textContent = 'Three stars';
-      render();
-      void analyse(model);
-    }
+      actions.rematch();
+    };
+    $('find-another').onclick = async () => {
+      $('next-options').close();
+      const { online } = state;
+      if (online?.active && await online.leave()) { close(); actions.exitMatchMode(); online.findAnother(); }
+    };
+    $('summary-leave').onclick = async () => {
+      const { online } = state;
+      if (online?.active && !await online.leave()) return;
+      close();
+      actions.exitMatchMode();
+      void actions.dropEntries();
+    };
 
-    function position() {
-      return board && { tab: board.tab, index: board.index, person: board.person, actor: board.actor,
-        expanded: [...content.querySelectorAll('button.result-line')].flatMap((b, i) => b.getAttribute('aria-expanded') === 'true' ? [i] : []),
-        scroll: content.scrollTop, boxScroll: content.querySelector('.result-box')?.scrollTop,
-        listScroll: content.querySelector('.moment-list')?.scrollTop };
-    }
-
-    function mvpPhoto(model) {
-      if (model.mvp == null) return null;
-      const { replay, mvp } = model;
-      const order = ububallPlayback.onlineOrder(replay.ubus, replay.seat, ububallMatch.rosterLayout(replay.rules));
-      const { dna, edition } = order[mvp];
-      return { dna, edition, team: team(mvp), anonymous: replay.anonymous };
-    }
-
-    async function setupPin(model) {
-      try {
-        const id = await state.lastSaved;
-        if (!id || board !== model) return;
-        const entry = await replayStore.get(id);
-        if (!entry || board !== model) return;
-        if (model.mvp != null && !entry.mvp) {
-          entry.mvp = mvpPhoto(model);
-          void replayStore.rememberMvp(entry).catch(() => {});
-        }
-        function label() {
-          pin.setAttribute('aria-pressed', String(entry.pinned));
-          pin.replaceChildren(gameUi.icon('pin'), entry.pinned ? 'Pinned' : 'Pin replay');
-        }
-        pin.hidden = pin.disabled = false;
-        label();
-        pin.onclick = async () => {
-          pin.disabled = true;
-          try {
-            await replayStore.put({ ...entry, pinned: !entry.pinned });
-            entry.pinned = !entry.pinned;
-            if (model === board) label();
-          } catch {
-            if (model === board) pin.textContent = 'Pin failed';
-          } finally { if (model === board) pin.disabled = false; }
-        };
-      } catch { /* Session-only replay. Watching it still works. */ }
-    }
-
-    async function analyse(model) {
-      try {
-        const data = model.options?.stats || (analysis ? await analysis.compute(model.replay) : ububallReplay.stats(model.replay));
-        if (model !== board) return;
-        model.stats = model.options?.stats || statsController.transformReplayStats(data, model.replay.seat, model.replay.rules);
-        if (archive) {
-          model.t = { ...model.stats, topSpeed: model.stats.topShot };
-          model.mvp = tabs[0].hidden ? null : ububallStats.matchMvp(model.stats);
-          model.stars = honours(model.t, model.mvp);
-          tabs[0].textContent = model.stars.length === 3 ? 'Three stars' : model.stars.length > 1 ? 'Stars' : 'Summary';
-          model.options.ready(model.stats, mvpPhoto(model));
-        }
-        model.plays = model.all = keyPlays(model.replay, model.stats, model.winner);
-        if ((model.options?.actor ?? model.actor) != null) filterPlays(model.options?.actor ?? model.actor);
-        if (model.options?.turn != null && model.plays.length) {
-          const distance = p => Math.abs(p.e.turnIndex - model.options.turn);
-          model.index = model.plays.reduce((a, p, i) => distance(p) < distance(model.plays[a]) ? i : a, 0);
-        }
-      } catch (error) {
-        if (model !== board || error.cancelled) return;
-        model.failed = true;
-      }
-      model.pending = false;
-      if (archive || model.person != null) {
-        render();
-        const opts = model.options;
-        if (opts?.expanded) {
-          const rows = content.querySelectorAll('button.result-line');
-          for (const i of opts.expanded) rows[i]?.click();
-        }
-        if (opts?.scroll != null) content.scrollTop = opts.scroll;
-        if (opts?.boxScroll) content.querySelector('.result-box')?.scrollTo(0, opts.boxScroll);
-        if (opts?.listScroll != null) content.querySelector('.moment-list')?.scrollTo(0, opts.listScroll);
-      } else if (model.tab === 0) renderTools();
-      else render();
-    }
-
-    function watch() {
-      const { replay, tab, index } = board;
-      const actor = board.actor;
-      watchFinishedMatch(replay, () => open(tab, index, actor));
-    }
-    function log() {
-      board.pause?.();
-      if (archive) statsController.archiveLog(board);
-      else {
-        const { replay, tab, index, actor } = board;
-        const seek = replay && !state.online?.active ? event => {
-          $('stats-dialog').close();
-          watchFinishedMatch(replay, () => open(tab, index, actor));
-          if (state.theater) {
-            state.theater.paused = true;
-            theaterController.seekReplay(event.tick, state.theater, event.turnIndex);
-          }
-        } : null;
-        statsController.openMatchStats('game', 'log', board.stats, seek);
-      }
-    }
-    function select(tab, index = 0) {
-      board.tab = tab;
-      board.index = index;
-      render();
-    }
-    function reset(tab) {
-      if (!board) return;
-      board.person = board.actor = null;
-      board.sequence = false;
-      if (board.all) board.plays = board.all;
-      select(tab);
-    }
-    tabs.forEach((b, i) => { b.onclick = () => reset(i); });
-
-    function render() {
-      stop();
-      const { tab, plays, pending } = board;
-      const reading = archive && (pending || board.failed);
-      dialog.dataset.tab = tab;
-      // Each view names its own layout and the one part of it that scrolls (web/ububall-results.css).
-      content.dataset.view = reading ? 'note' : board.person != null ? 'person'
-        : tab === 0 ? board.stars.length ? 'stars' : 'note' : pending ? 'note'
-        : tab === 1 ? 'box' : plays.length ? 'moments' : 'note';
-      tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(i === tab)));
-      content.replaceChildren();
-      content.scrollTop = 0;
-      if (reading) content.append(el('p', 'result-note', pending ? 'Reading replay…' : 'Could not read match stats.'));
-      else if (board.person != null) renderPerson();
-      else if (tab === 0) renderStars();
-      else if (pending) content.append(el('p', 'result-note', 'Reading the replay…'));
-      else if (tab === 1) renderBox();
-      else if (plays.length) renderMoments();
-      else content.append(el('p', 'result-note', board.failed ? 'Could not read highlights.' : 'No goals, saves or shots off the post.'));
-      renderTools();
-    }
-
-    // The view's actions stay in their own row below it, never inside what scrolls.
-    function renderTools() {
-      const { tab, plays, replay, s, pending } = board;
-      tools.replaceChildren();
-      if (board.person != null || (archive && (pending || board.failed))) return;
-      if (!tab) highlightButton();
-      if (tab === 2 && plays.length) {
-        if (board.actor != null) tools.append(button(name(board.actor), () => showPerson(board.actor), 'chevron-left', 'quiet'));
-        if (!s) {
-          tools.append(button('Play from here', () => take(plays[board.index].e.turnIndex), 'player-play', 'primary'));
-          tools.append(button('Save clip', saveClip, 'plus', 'quiet'));
-          tools.append(button('Export', board.exportClip, 'share', 'quiet'));
-        }
-      }
-      if (tab && replay && !pending) tools.append(button('Game log', log, 'chart-bar', 'quiet'));
-      if (!archive && replay && !s) {
-        const full = button('Full replay', watch, 'player-play', 'quiet');
-        full.id = 'summary-replay';
-        tools.append(full);
-      }
-    }
-
-    function highlightButton() {
-      const { plays } = board;
-      if (!plays.length) return;
-      const i = Math.max(0, plays.findIndex(p => p.title === 'Winning goal'));
-      const pick = plays[i];
-      tools.append(button(pick.title + ' · T' + pick.e.turn, () => select(2, i), 'player-play', 'result-highlight'));
-      if (pick.e.type !== 'Goal' || $('replay-export-video').hidden) return;
-      tools.append(button('Save video', () => theaterController.openExport('video', playClip(pick)), 'movie', 'quiet'));
-    }
-    function playClip({ e, title }) {
-      const { replay, stats } = board, { first } = ububallAnalysis.leadIn(replay, stats.trails, e);
-      return ububallReplay.clip(replay, first, e.turnIndex, title + ' · Turn ' + e.turn);
-    }
-
-    function renderStars() {
-      const { stars, forfeit } = board;
-      if (!stars.length) {
-        if (!forfeit) content.append(el('p', 'result-note', 'No MVP this match'));
-        return;
-      }
-      const podium = el('div', 'result-podium');
-      podium.dataset.count = stars.length;
-      for (const { i, title, detail } of stars) {
-        const label = el('span', 'result-award', title);
-        if (title === 'MVP') label.prepend(gameUi.icon('trophy'));
-        const card = button('', () => showPerson(i), null, 'result-star');
-        card.append(label, face(i, 256), el('b', '', name(i)), el('span', 'result-detail', detail));
-        card.dataset.team = team(i);
-        if (title === 'MVP') {
-          card.classList.add('result-mvp');
-          if (!archive) card.id = 'summary-mvp';
-        }
-        podium.append(card);
-      }
-      content.append(podium);
-    }
-
-    function showPerson(i) {
-      board.personFrom = board.actor != null ? board.personFrom ?? 0 : board.tab;
-      board.person = i;
-      board.sequence = false;
-      render();
-    }
-    function playerPlays(i) {
-      const { stats, replay, all } = board;
-      const plays = all.filter(p => p.e.actor === i);
-      for (const e of stats.events) {
-        if (e.actor !== i) continue;
-        const assist = e.type === 'Assist';
-        if (!assist && e.type !== 'Check' && !(e.type === 'Shot' && e.outcome === 'Saved')) continue;
-        const scores = shownScores(replay, replay.turns[e.turnIndex].scores);
-        if (assist) scores[team(i)]++;
-        plays.push({ e, title: assist ? 'Assist' : e.type === 'Check' ? 'Check' : 'Shot saved', scores });
-      }
-      return plays.sort((a, b) => b.e.tick - a.e.tick);
-    }
-    function filterPlays(i) {
-      board.actor = i;
-      board.plays = playerPlays(i);
-    }
-    function renderPerson() {
-      const { person: i, stars, stats, t, pending } = board;
-      const tab = board.personFrom ?? board.tab;
-      const data = stats || t;
-      const header = el('div', 'performance-head', face(i, 192),
-        el('div', '', el('span', 'result-award', stars.find(s => s.i === i)?.title || teams[team(i)]), el('b', '', name(i))),
-        button(tab === 1 ? 'Box score' : 'Back', () => reset(tab), 'chevron-left', 'quiet'));
-      header.dataset.team = team(i);
-      const fields = [['Goals', 'goals'], ['Assists', 'assists'], ['Saves', 'saves'], ['Checks', 'checks'],
-        ['Shots', 'shots'], ['Top shot', stats ? 'topShot' : 'topSpeed'], ['Touches', 'touches'], ['Passes', 'passes'],
-        ['Big saves', 'bigSaves'], ['Fouls', 'cards'], ['Rink lengths', 'skated']];
-      const metrics = el('div', 'performance-stats');
-      for (const [label, key] of fields) {
-        if (!data[key]) continue;
-        const v = data[key][i];
-        metrics.append(el('span', '', el('b', '', key === 'skated' ? (v / (stats.rink.right - stats.rink.left)).toFixed(1) : Math.round(v)), label));
-      }
-      if (stats) {
-        const rate = stats.shots[i] ? Math.round(100 * stats.goals[i] / stats.shots[i]) + '%' : '–';
-        metrics.append(el('span', '', el('b', '', rate), 'Scoring %'));
-      }
-      content.append(header, metrics);
-      if (pending) { content.append(el('p', 'result-note', 'Reading plays…')); return; }
-      if (!stats) return;
-      const plays = playerPlays(i);
-      if (!plays.length) { content.append(el('p', 'result-note', 'No key plays for this ubu.')); return; }
-      const play = (index, sequence = false) => {
-        board.person = null;
-        board.actor = i;
-        board.plays = plays;
-        board.sequence = sequence;
-        select(2, index);
-      };
-      const list = el('div', 'moment-list performance-plays');
-      plays.forEach(({ e, title, scores }, index) => {
-        const b = button('', () => play(index));
-        b.dataset.team = team(i);
-        b.append(el('small', '', 'T' + e.turn), el('b', '', title), el('strong', '', scores.join(' – ')), gameUi.icon('player-play'));
-        list.append(b);
-      });
-      content.append(el('div', 'performance-bar', el('b', '', 'Key plays · ' + plays.length),
-        button('Watch all plays', () => play(plays.length - 1, true), 'player-play', 'quiet')), list);
-    }
-
-    async function saveClip(event) {
-      const btn = event.currentTarget;
-      btn.disabled = true;
-      try {
-        const clip = board.clip();
-        await statsController.saveClip(clip);
-        btn.textContent = 'Clip saved';
-      } catch {
-        btn.textContent = 'Save failed · Retry';
-        btn.disabled = false;
-      }
-    }
-
-    function take(index, resume = false) {
-      if (!board || board.s) return;
-      board.pause?.();
-      const { replay, options } = board;
-      const dlg = $('take-dialog');
-      let next;
-      if (resume) {
-        try { next = theaterController.continuation(replay); } catch { /* offer last known position */ }
-      }
-      const t = next || replay.turns[index];
-      $('take-title').textContent = next ? 'Continue playing' : resume ? 'Retry last recorded turn' : 'Play from here';
-      $('take-turn').textContent = 'Start of turn ' + t.turn + '  ·  ' + shownScores(replay, t.scores).join(' – ');
-      $('take-choices').replaceChildren(...['As Saffron', 'As Amethyst', 'Hot-seat'].map((label, side) => {
-        const b = button(label, async () => {
-          dlg.close();
-          if (options) {
-            if (!await options.prepare()) return;
-          } else theaterController.watchReplay(replay, null);
-          theaterController.playFromHere(side === 2 ? 'hotseat' : side, index, next);
-        });
-        if (side < 2) b.dataset.team = side;
-        return b;
-      }));
-      $('take-cancel').onclick = () => dlg.close();
-      dlg.showModal();
-    }
-
-    function renderBox() {
-      board.sort ||= {};
-      content.append(ububallAnalysis.boxScore(board, gameUi, showPerson));
-    }
-
-    // The recorded match plays up to the chosen event on its own rink, even across Pulse turns, starting no
-    // earlier than its kickoff.
-    function momentPlayer() {
-      const model = board;
-      return model.player ||= theaterController.createMomentPlayer(model.replay, {
-        onChange: () => { if (model === board) model.showPlaying?.(); },
-        onEnd() {
-          if (model !== board || !model.sequence) return;
-          if (model.index > 0) sequenceTimer = setTimeout(() => select(2, model.index - 1), 550);
-          else model.sequence = false;
-        }
-      });
-    }
-    function renderMoments() {
-      const { replay, plays, index, stats } = board;
-      const { e, title } = plays[index];
-      const { first, start } = ububallAnalysis.leadIn(replay, stats.trails, e);
-      const player = momentPlayer();
-      const play = button('', () => {
-        board.sequence = false;
-        clearTimeout(sequenceTimer);
-        player.toggle();
-      });
-      board.showPlaying = () => {
-        const { playing, finished } = player.state();
-        play.replaceChildren(gameUi.icon(playing ? 'player-pause' : 'player-play'), playing ? 'Pause' : finished ? 'Replay' : 'Play');
-      };
-      board.pause = () => {
-        board.sequence = false;
-        stop();
-      };
-      const controls = el('div', 'moment-controls');
-      for (const dir of [-1, 1]) {
-        const prev = dir < 0;
-        const b = button('', () => {
-          board.sequence = false;
-          select(2, (index + dir + plays.length) % plays.length);
-          content.querySelectorAll('.moment-controls button')[prev ? 0 : 2].focus({ preventScroll: true });
-        }, prev ? 'chevron-left' : 'chevron-right');
-        b.ariaLabel = prev ? 'Previous moment' : 'Next moment';
-        b.hidden = plays.length === 1;
-        controls.append(b);
-        if (prev) controls.append(play);
-      }
-      const list = el('div', 'moment-list');
-      plays.forEach(({ e: event, title: label, scores }, i) => {
-        const item = button('', () => {
-          board.sequence = false;
-          if (i === index) { stop(); player.show(moment); player.play(); }
-          else {
-            select(2, i);
-            content.querySelector('.moment-list [aria-pressed=true]').focus({ preventScroll: true });
-          }
-        });
-        if (event.team != null) item.dataset.team = event.team;
-        item.setAttribute('aria-pressed', String(i === index));
-        item.append(el('small', '', 'T' + event.turn), el('span', '', el('b', '', label),
-          el('small', '', event.team == null ? 'Full time' : event.actor == null ? teams[event.team] : name(event.actor))), el('strong', '', scores.join(' – ')));
-        list.append(item);
-      });
-      const view = el('div', 'moment-view', el('div', 'moment-stage', player.canvas), controls);
-      view.style.setProperty('--aspect', player.aspect);
-      content.append(el('div', 'result-moments', view, list));
-      const chosen = list.children[index];
-      list.scrollTop = chosen.offsetTop - (list.clientHeight - chosen.clientHeight) / 2;
-      board.clip = () => playClip(plays[index]);
-      board.exportClip = () => {
-        board.pause();
-        theaterController.openExport($('replay-export-video').hidden ? 'replay' : 'video', board.clip());
-      };
-      const moment = { first, start, turnIndex: e.turnIndex, tick: e.tick, goal: e.type === 'Goal' };
-      player.show(moment);
-      board.showPlaying();
-      if (board.sequence || !state.reducedMotion.matches) player.play();
-    }
-    function hasLast() {
-      return Boolean(previous && previous.id === state.online?.matchId &&
-        state.online?.state?.gameNumber === (previous.model.s.gameNumber || 0) + 1);
-    }
+    // A room keeps its last game to look at from the lobby.
+    const hasLast = () => Boolean(previous && previous.id === state.online?.matchId && state.online?.state?.gameNumber === (previous.poster.s.gameNumber || 0) + 1);
     function last() {
       if (!hasLast() || dialog.open) return;
-      board = previous.model;
-      dialog.dataset.online = 'last';
-      $('summary-share').onclick = previous.share;
-      $('summary-rematch-status').textContent = '';
-      $('summary-leave').hidden = true;
-      $('summary-rematch').textContent = 'Back to room';
-      if (board.replay) void setupPin(board);
-      render(); dialog.showModal();
-      if (board.pending) void analyse(board);
+      poster = previous.poster;
+      signin.hidden = true;
+      show(true);
     }
-    return { open, close, preview, position, take, hasLast, last };
+    return { open, close, hasLast, last };
   }
-  return { create, keyPlays };
+  return { create, label };
 })();

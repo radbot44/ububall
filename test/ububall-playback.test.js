@@ -733,6 +733,7 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
   const prevLocalStorage = globalThis.localStorage;
   const prevDocument = globalThis.document;
   const prevResizeObserver = globalThis.ResizeObserver;
+  const prevComputedStyle = globalThis.getComputedStyle;
   const prevRAF = globalThis.requestAnimationFrame;
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -742,6 +743,7 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
     createElementNS: (ns, tag) => Object.assign(makeStubEl(), { namespaceURI: ns, tag })
   };
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.getComputedStyle = () => ({ borderTopLeftRadius: '80px' });
   globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
 
   try {
@@ -783,7 +785,7 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
     const ui = ububallTournamentUi.create({
       $,
       node,
-      gameUi: { icon: () => makeStubEl(), dropdown() {}, confirm: async () => true, ask: async () => null },
+      gameUi: { icon: () => makeStubEl(), onEscape() {}, dropdown() {}, confirm: async () => true, ask: async () => null },
       T: ububallTournament,
       store: memStore,
       R: ububallReplay,
@@ -792,7 +794,6 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
       makeWorker: makeTournamentWorker,
       maxWorkers: 2,
       hooks: {
-        ice: () => ({ left: 0.05, top: 0.05, width: 0.9, height: 0.9, rx: 0.1, ry: 0.1 }),
         sprite: () => makeStubEl(),
         teamSize: () => 1,
         teamSizeChanged() {},
@@ -825,7 +826,7 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
 
     // Advance all 3 rounds (4 QF -> 2 SF -> 1 Final = 7 matches) using only the 2 pooled workers!
     for (let round = 0; round < 3; round++) {
-      const playRoundBtn = findButton($('tournament-panel'), 'Play the round');
+      const playRoundBtn = [0, 1, 2, 3].map(i => $('t-act-' + i)).find(el => !el.hidden && el.ariaLabel === 'Play the round');
       assert.ok(playRoundBtn, `expected 'Play the round' button on round ${round}`);
       await playRoundBtn.onclick();
       const deadline = Date.now() + 8000;
@@ -863,6 +864,7 @@ test('two-CPU rink games plan both teams in parallel, and Tournament Real-mode p
     globalThis.localStorage = prevLocalStorage;
     globalThis.document = prevDocument;
     globalThis.ResizeObserver = prevResizeObserver;
+    globalThis.getComputedStyle = prevComputedStyle;
     globalThis.requestAnimationFrame = prevRAF;
   }
 });
@@ -918,6 +920,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
   const prevLocalStorage = globalThis.localStorage;
   const prevDocument = globalThis.document;
   const prevResizeObserver = globalThis.ResizeObserver;
+  const prevComputedStyle = globalThis.getComputedStyle;
   const prevRAF = globalThis.requestAnimationFrame;
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -928,6 +931,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     createElementNS: (ns, tag) => Object.assign(makeStubEl(), { namespaceURI: ns, tag })
   };
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.getComputedStyle = () => ({ borderTopLeftRadius: '80px' });
   globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
 
   let ui = null, rinkClient = null;
@@ -940,7 +944,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     const board = ububallBoard.create({
       $: board$,
       node,
-      gameUi: { icon: () => makeStubEl(), dropdown() {} },
+      gameUi: { icon: () => makeStubEl(), onEscape() {}, dropdown() {} },
       Rules: ububallRules,
       hooks: {
         mode: () => 'standard',
@@ -948,13 +952,12 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
         sprite: () => makeStubEl(),
         entry: () => ({ model: dummyModel }),
         cpuEntry: () => ({ model: dummyModel }),
-        teamPicker: () => makeStubEl(),
+        teamKeys: () => [makeStubEl()],
         mateEntry: () => null,
         canAdd: () => true,
         roomRules() {},
         roomSide() {},
         roomRemove() {},
-        superOf: () => null,
         levels: () => [{ value: 'medium', label: 'Medium' }],
         brawns: () => [{ value: 'random', label: 'Random' }],
         brawnChanged() {},
@@ -1038,7 +1041,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     ui = ububallTournamentUi.create({
       $,
       node,
-      gameUi: { icon: () => makeStubEl(), dropdown(_btn, _pop, opts) { _btn._preparePop = opts?.prepare; }, confirm: async () => true, ask: async () => null },
+      gameUi: { icon: () => makeStubEl(), onEscape() {}, dropdown(_btn, _pop, opts) { _btn._preparePop = opts?.prepare; }, confirm: async () => true, ask: async () => null },
       T: ububallTournament,
       store: memStore,
       R: ububallReplay,
@@ -1047,7 +1050,6 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
       makeWorker: makeFastWorker,
       maxWorkers: 2,
       hooks: {
-        ice: () => ({ left: 0.05, top: 0.05, width: 0.9, height: 0.9, rx: 0.1, ry: 0.1 }),
         sprite: () => makeStubEl(),
         teamSize: () => 1,
         teamSizeChanged() {},
@@ -1267,6 +1269,7 @@ test('watched tournament CPU matches and all-CPU board matches run on the regula
     globalThis.localStorage = prevLocalStorage;
     globalThis.document = prevDocument;
     globalThis.ResizeObserver = prevResizeObserver;
+    globalThis.getComputedStyle = prevComputedStyle;
     globalThis.requestAnimationFrame = prevRAF;
   }
 });
@@ -1348,6 +1351,7 @@ test('Tournament Watch live vs From start: offers both options once background t
   const prevLocalStorage = globalThis.localStorage;
   const prevDocument = globalThis.document;
   const prevResizeObserver = globalThis.ResizeObserver;
+  const prevComputedStyle = globalThis.getComputedStyle;
   const prevRAF = globalThis.requestAnimationFrame;
 
   const storageMap = new Map();
@@ -1364,6 +1368,7 @@ test('Tournament Watch live vs From start: offers both options once background t
     createElementNS: (_ns, tag) => makeStubEl(tag)
   };
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  globalThis.getComputedStyle = () => ({ borderTopLeftRadius: '80px' });
   globalThis.requestAnimationFrame = cb => setTimeout(cb, 0);
 
   let ui = null, rinkClient = null;
@@ -1431,6 +1436,7 @@ test('Tournament Watch live vs From start: offers both options once background t
       node,
       gameUi: {
         icon: () => makeStubEl(),
+        onEscape() {},
         dropdown(_btn, popEl, opts) {
           _btn._openPop = () => {
             opts?.prepare?.();
@@ -1448,7 +1454,6 @@ test('Tournament Watch live vs From start: offers both options once background t
       makeWorker: () => makePacedWorker(8),
       maxWorkers: 2,
       hooks: {
-        ice: () => ({ left: 0.05, top: 0.05, width: 0.9, height: 0.9, rx: 0.1, ry: 0.1 }),
         sprite: () => makeStubEl(),
         teamSize: () => 1,
         teamSizeChanged() {},
@@ -1764,6 +1769,7 @@ test('Tournament Watch live vs From start: offers both options once background t
     globalThis.localStorage = prevLocalStorage;
     globalThis.document = prevDocument;
     globalThis.ResizeObserver = prevResizeObserver;
+    globalThis.getComputedStyle = prevComputedStyle;
     globalThis.requestAnimationFrame = prevRAF;
   }
 });

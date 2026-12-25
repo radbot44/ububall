@@ -1,18 +1,17 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
-  const packShop = () => $('pack-title')?.closest('.pack-shop');
-  const rinkStageEl = () => document.querySelector('.rink-stage');
+  // The Mint's page. ububall-mint.js knows where everything on it stands, and runs its lights and its camera.
+  const stage = $('mint-stage'), mint = ububallMint;
   const motionOff = () => document.documentElement.hasAttribute('data-reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const waitMs = ms => motionOff() || ms <= 0 ? Promise.resolve() : new Promise(resolve => setTimeout(resolve, ms));
   const onMintShot = () => document.body?.dataset?.shot === 'mint';
-  const onCollectionShot = () => document.body?.dataset?.shot === 'collection';
 
   let config = { ready: false }, session = null, current = null, busy = false, picking = false;
-  let packScene = null, offer = null, pendingSignupOpen = false, fadeNextChoices = false;
-  let outOfPacks = false, dealFailed = false, collectionFailed = false;
-  let pack = null, packKey = '', pendingKey = '', revealIndex = 0, revealOpen = false, revealSeq = 0, choiceSeq = 0, lastSwipeAt = -1e9;
-  const choiceExitCleanups = new Set();
+  // `opening` is the wrapper coming off, `leaving` a finished pack's ubus running off, and `retry` what to do about whatever failed.
+  let offer = null, opening = null, leaving = false, retry = null;
+  let outOfPacks = false, collectionFailed = false;
+  let pack = null, packKey = '', pendingKey = '', revealIndex = 0, revealOpen = false, revealSeq = 0, cardAt = 0, lastSwipeAt = -1e9;
   let coinLandTimer = 0;
   const clearCoinTimer = () => { if (coinLandTimer) { clearTimeout(coinLandTimer); coinLandTimer = 0; } };
 
@@ -32,7 +31,6 @@
     const c = packChargeOf(option);
     return c > 0 ? blendHex(bg, VOLT_HEX, Math.min(1, .24 + c * .152)) : bg;
   }
-  const packSpotRadius = (option, base = 14.5) => base + packChargeOf(option) * .68;
   function isChargedItem(item) {
     if (!item) return false;
     const res = item.ability || (window.ability && item.model ? ability.scoreAbility(item.model) : null);
@@ -63,311 +61,177 @@
     return wrap;
   }
 
-  // Stage lighting over the rink interior (60..940, 60..540 on the 1000x600 rink -> inset 10% 6%).
-  // Spotlights cut soft pools out of the dark wash so the real ice and markings glow beneath each pack or ubu.
-  const mintLights = (() => {
-    const canvas = $('mint-lights');
-    const ctx = canvas?.getContext?.('2d') || null;
-    let active = [], frame = 0, lastAt = 0;
-    const hexRgb = hex => {
-      if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return [255, 236, 210];
-      return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-    };
-    function paint(now) {
-      frame = 0;
-      if (!ctx || !canvas) return;
-      const dt = lastAt ? Math.min(64, Math.max(1, now - lastAt)) : 16;
-      lastAt = now;
-      const k = motionOff() ? 1 : 1 - Math.exp(-dt / 95);
-      let moving = false;
-      for (const s of active) {
-        for (const prop of ['x', 'y', 'r', 'alpha']) {
-          const diff = s.to[prop] - s[prop];
-          if (Math.abs(diff) > .003) { s[prop] += diff * k; moving = true; }
-          else s[prop] = s.to[prop];
-        }
-      }
-      active = active.filter(s => s.alpha > .004 || s.to.alpha > 0);
-      const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
-      const w = Math.round((canvas.clientWidth || 880) * dpr), h = Math.round((canvas.clientHeight || 480) * dpr);
-      if (w && h) {
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-        ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(6, 9, 15, 0.84)';
-        ctx.fillRect(0, 0, w, h);
-        ctx.globalCompositeOperation = 'destination-out';
-        for (const s of active) {
-          if (s.alpha <= .005) continue;
-          const lx = ((s.x - 6) / 88) * w, ly = ((s.y - 10) / 80) * h, lr = Math.max(4, (s.r / 88) * w);
-          const cut = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
-          cut.addColorStop(0, `rgba(0, 0, 0, ${(0.95 * s.alpha).toFixed(3)})`);
-          cut.addColorStop(0.5, `rgba(0, 0, 0, ${(0.64 * s.alpha).toFixed(3)})`);
-          cut.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          ctx.fillStyle = cut;
-          ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2); ctx.fill();
-        }
-        ctx.globalCompositeOperation = 'source-over';
-        for (const s of active) {
-          if (s.alpha <= .005) continue;
-          const lx = ((s.x - 6) / 88) * w, ly = ((s.y - 10) / 80) * h, lr = Math.max(4, (s.r / 88) * w);
-          const [r, g, b] = hexRgb(s.color);
-          // Feathered overhead spotlight haze above the pool on the ice (no hard polygon edges).
-          ctx.save();
-          ctx.translate(lx, ly - lr * .55);
-          ctx.scale(.68, 1.45);
-          const beam = ctx.createRadialGradient(0, -lr * .35, 0, 0, 0, lr * 1.15);
-          beam.addColorStop(0, `rgba(255, 244, 224, ${(0.11 * s.alpha).toFixed(3)})`);
-          beam.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(0.06 * s.alpha).toFixed(3)})`);
-          beam.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-          ctx.fillStyle = beam;
-          ctx.beginPath(); ctx.arc(0, 0, lr * 1.15, 0, Math.PI * 2); ctx.fill();
-          ctx.restore();
-          const pool = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
-          pool.addColorStop(0, `rgba(255, 244, 224, ${(0.20 * s.alpha).toFixed(3)})`);
-          pool.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(0.14 * s.alpha).toFixed(3)})`);
-          pool.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-          ctx.fillStyle = pool;
-          ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      if (moving) requestPaint();
-      else lastAt = 0;
-    }
-    function requestPaint() {
-      if (!frame && ctx) frame = requestAnimationFrame(paint);
-    }
-    if (canvas && typeof ResizeObserver === 'function') new ResizeObserver(requestPaint).observe(canvas);
-    return {
-      setSpots(targets, { immediate = false, seedFrom = null } = {}) {
-        const snap = immediate || motionOff();
-        const byId = new Map(active.map(s => [s.id, s]));
-        for (const s of active) s.to = { ...s.to, alpha: 0 };
-        for (const t of targets) {
-          const goal = { x: t.x, y: t.y ?? 50, r: t.r ?? 14, alpha: t.alpha ?? 1 };
-          let s = byId.get(t.id);
-          if (s) {
-            s.color = t.color || s.color;
-            s.to = goal;
-            if (snap) Object.assign(s, goal);
-          } else {
-            const start = snap ? goal : seedFrom ? { x: seedFrom.x, y: seedFrom.y ?? 50, r: seedFrom.r ?? goal.r, alpha: seedFrom.alpha ?? 0.85 } : { ...goal, alpha: 0 };
-            s = { id: t.id, ...start, color: t.color || '#ffecd2', to: goal };
-            active.push(s);
-          }
-        }
-        if (snap) paint(performance.now());
-        else requestPaint();
-      },
-      getSpots: () => active.map(s => ({ id: s.id, x: s.to.x, y: s.to.y, r: s.to.r, alpha: s.to.alpha, color: s.color })),
-      repaint: () => paint(performance.now())
-    };
-  })();
+  // ---- What is lit. Every pack has a light over it, and so does every ubu that comes out of one. ----
+  const lightChoices = () => mint.light(offer.choices.map((option, i) => ({ id: 'pack-' + i, on: ['pack', i], size: 1 + .05 * packChargeOf(option), color: packSpotColor(option) })));
+  // The open pack's ubus, or with `active` the one whose card is up and the others beside it. `out` ones come out of the pack's light.
+  const lightUbus = (active = -1, out = false) => mint.light(pack.items.map((item, i) => ({
+    id: 'ubu-' + i, on: ['ubu', i, pack.items.length], size: i === active ? 1.35 : 1, alpha: active < 0 || i === active ? 1 : .8,
+    color: i < pack.seen || i === active ? item.model.attributes.background.hex : silhouetteSpotColor(item)
+  })), { out });
 
-  // Positions (% of rink width) and camera zoom for 3-ubu signup/Bonus Packs vs 5-ubu regular packs.
-  // Keeping x_0 * zoom >= 50 ensures the zoomed rink canvas always fills 100% of .rink-stage.
-  const ubuPositions = count => Array.from({ length: count }, (_, i) => 50 + (i - (count - 1) / 2) * (count <= 3 ? 19 : 14.5));
-  const ubuZoom = count => count <= 3 ? 1.85 : 2.4;
-  function setMintCamera(index, count, { immediate = false } = {}) {
-    const stage = rinkStageEl();
-    if (!stage) return;
-    const xs = ubuPositions(count), x = xs[index] ?? 50, z = ubuZoom(count);
-    const panX = (50 - x) * z;
-    if (immediate || motionOff()) stage.classList.add('mint-camera-cut');
-    else stage.classList.remove('mint-camera-cut');
-    stage.classList.add('mint-zoomed');
-    stage.style.setProperty('--mint-zoom', String(z));
-    stage.style.setProperty('--mint-pan-x', `${panX.toFixed(3)}%`);
-    stage.style.setProperty('--mint-pan-y', '0%');
-    if (immediate || motionOff()) requestAnimationFrame(() => stage.classList.remove('mint-camera-cut'));
-  }
-  function resetMintCamera({ immediate = false } = {}) {
-    const stage = rinkStageEl();
-    if (!stage) return;
-    if (immediate || motionOff()) stage.classList.add('mint-camera-cut');
-    else stage.classList.remove('mint-camera-cut');
-    stage.classList.remove('mint-zoomed');
-    stage.style.setProperty('--mint-zoom', '1');
-    stage.style.setProperty('--mint-pan-x', '0%');
-    stage.style.setProperty('--mint-pan-y', '0%');
-    if (immediate || motionOff()) requestAnimationFrame(() => stage.classList.remove('mint-camera-cut'));
-  }
-
-  if ($('mint-world')) $('mint-world').hidden = false;
-  if ($('collection-world')) $('collection-world').hidden = false;
-
-  const choiceViews = Array.from({ length: 3 }, (_, i) => {
-    const card = document.createElement('article'); card.className = 'pack-option';
-    card.dataset.slot = String(i);
-    card.style.setProperty('--pack-x', `${25 + i * 25}%`);
-    const button = document.createElement('button'); button.className = 'candy-pack'; button.disabled = true;
-    button.setAttribute('aria-label', `Choose pack ${i + 1}`);
-    const canvas = document.createElement('canvas'); canvas.setAttribute('aria-hidden', 'true'); button.append(canvas);
-    const sparkle = document.createElement('span'); sparkle.className = 'pack-sparkle'; sparkle.setAttribute('aria-hidden', 'true');
-    for (let s = 0; s < 3; s++) {
-      const slot = document.createElement('i');
-      slot.append(gameUi.icon('sparkles'));
-      sparkle.append(slot);
-    }
-    card.style.setProperty('--bob-delay', `${-i * .7}s`);
-    card.append(button, sparkle); $('pack-choices').append(card);
+  // ---- The packs. ----
+  function sceneOf(button, across, name) {
+    const canvas = button.querySelector('canvas');
     let scene = null;
-    try { scene = createPackScene(canvas); } catch { canvas.hidden = true; button.textContent = `Pack ${i + 1}`; }
-    button.addEventListener('click', () => {
-      // A tap-to-open wrapper takes taps on the chosen pack; otherwise a click picks the pack.
-      if (!scene?.tap()) { selectPack(i); return; }
-      if (!scene.awaitingTap()) {
-        button.disabled = true;
-        $('pack-hint').textContent = '';
-        $('pack-title').textContent = 'Opening pack…';
-      }
-    });
-    return { card, button, scene };
+    try { scene = createPackScene(canvas, { across }); } catch {}
+    if (!scene) { canvas.hidden = true; button.append(name); }
+    return scene;
+  }
+  // The Bonus Packs that wait are a pile under one light, and the one on top is the next to open. They are all one color.
+  const BONUS_UNITS = 524, PACK_UNITS = 300;
+  let bonusColor;
+  const dressBonus = scene => { if (scene) bonusColor = scene.setStarter('Bonus Pack', bonusColor); return scene; };
+  const bonusPack = (() => {
+    const host = $('bonus-pack'), button = host.querySelector('button'), scene = dressBonus(sceneOf(button, BONUS_UNITS, 'Bonus Pack'));
+    for (let i = 0; i < 2; i++) {
+      const behind = Object.assign(document.createElement('div'), { className: 'pack-behind' });
+      behind.setAttribute('aria-hidden', 'true');
+      behind.append(document.createElement('canvas'));
+      host.insertBefore(behind, button);
+      dressBonus(createPackScene(behind.firstChild, { across: BONUS_UNITS }));
+    }
+    button.addEventListener('click', () => { if (session?.owner) void openBonus(); else $('signed-out-signin').click(); });
+    return { host, button, scene };
+  })();
+  // Home has the signup one on its team's piece until it is opened.
+  dressBonus(sceneOf($('home-pack').querySelector('button'), undefined, 'Bonus Pack'));
+  const choiceViews = Array.from({ length: 3 }, (_, i) => {
+    const host = Object.assign(document.createElement('article'), { className: 'pack-option' }), button = Object.assign(document.createElement('button'), { type: 'button', className: 'candy-pack', disabled: true });
+    button.setAttribute('aria-label', `Choose pack ${i + 1}`);
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    button.append(canvas);
+    host.style.setProperty('--bob-delay', `${-i * .7}s`);
+    host.append(button, makeMaterialSparkles('pack-sparkle'));
+    $('pack-choices').append(host);
+    const view = { host, button, scene: sceneOf(button, PACK_UNITS, `Pack ${i + 1}`) };
+    button.addEventListener('click', () => { if (opening === view) knock(); else void selectPack(i); });
+    return view;
   });
+  // Some wrappers open by being tapped, on the pack or on the big key.
+  function knock() {
+    if (opening?.scene?.tap() && !opening.scene.awaitingTap()) syncMintStage();
+  }
   // Sounds need a page gesture first; packs dealt on page load, or while another screen is up, stay silent.
   const sound = (kind, name, opts) => { if (navigator.userActivation?.hasBeenActive && onMintShot()) window.ubuAudio?.[kind]?.(name, opts); };
-  // Bonus Packs (signup, tour and daily) share one horizontal wrapper and open on the Mint stage. The Mint's
-  // pack opens whichever kind is next when it is tapped; the home screen's is always the signup pack.
-  function starterPack(id, kind, label, bindClick = true) {
-    const kindOf = typeof kind === 'function' ? kind : () => kind;
-    const host = $(id);
-    if (!host) return null;
-    const button = host.querySelector('button'), canvas = button.querySelector('canvas');
-    let scene = null;
-    try { scene = createPackScene(canvas); scene.setStarter(label); } catch { canvas.hidden = true; button.textContent = label; }
-    const view = { host, button, scene };
-    if (bindClick) button.addEventListener('click', () => { const now = kindOf(); if (now) void openStarter(now, view); });
-    return view;
+
+  // Take the wrapper off, then bring its ubus out onto the stage.
+  async function unwrap(view) {
+    const { host, button, scene } = view;
+    host.classList.add('is-opening');
+    const done = scene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
+    if (scene?.awaitingTap()) button.setAttribute('aria-label', 'Crack it');
+    syncMintStage();
+    await done;
+    if (opening !== view) return; // Signed out meanwhile.
+    const from = motionOff() ? null : scene?.ubusOut(pack.items.length);
+    revealIndex = 0;
+    status('');
+    busy = false; opening = null;
+    const revealed = onMintShot() ? beginStageReveal({ fresh: true, from }) : syncMintStage();
+    host.classList.remove('is-opening');
+    scene?.reset();
+    await revealed;
   }
-  async function openStarter(kind, view) {
-    if (busy || !view) return;
-    if (pack) { revealIndex = Math.max(0, pack.seen - 1); void beginStageReveal({ freshlyOpened: false }); return; }
-    busy = true; view.button.disabled = true; updatePackButton();
-    $('pack-choices').hidden = true;
-    if (kind === 'signup') $('bonus-pack').hidden = true;
-    else if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
-    view.host.hidden = false;
-    $('pack-title').textContent = 'Your Bonus Pack';
-    $('pack-subtitle').textContent = '';
-    mintLights.setSpots([{ id: 'starter', x: 50, y: 50, r: 19, alpha: 1, color: '#ffecd2' }]);
-    let persisted = false;
+  async function openBonus() {
+    const kind = ubuStarter.bonus();
+    if (busy || pack || !kind) return;
+    busy = true; opening = bonusPack;
+    syncMintStage();
+    let claimed = false;
     try {
-      const data = await ubuStarter.claim(kind);
-      pack = await readPack(data.certificates);
-      persisted = true;
+      pack = await readPack((await ubuStarter.claim(kind)).certificates);
+      claimed = true;
       try { savePack(); } catch {}
-      await view.scene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
-      const emergeFrom = capturePackEmergence(view.scene, view.button.querySelector('canvas'), pack.items.length);
-      view.host.hidden = true;
-      revealIndex = 0;
-      status('');
-      busy = false;
-      if (onMintShot()) await beginStageReveal({ freshlyOpened: true, emergeFrom });
-      else syncMintStage();
+      await unwrap(bonusPack);
     } catch (error) {
-      if (!persisted) pack = null;
-      if (await gameUi.confirm({ title: 'Could not open your pack', message: error.message, confirmLabel: 'Retry' })) {
-        busy = false; view.button.disabled = false;
-        return openStarter(kind, view);
-      }
-      view.host.hidden = kind === 'signup';
+      if (!claimed) pack = null;
+      busy = false; opening = null;
+      bonusPack.host.classList.remove('is-opening');
       syncMintStage();
-    } finally {
-      busy = false; view.button.disabled = false; view.scene?.reset(); updatePackButton();
+      if (await gameUi.confirm({ title: 'Could not open your pack', message: error.message, confirmLabel: 'Retry' })) return openBonus();
     }
     void ubuStarter.refresh().catch(() => {});
   }
-  // Syncs the Mint stage headings, packs and spotlights when not actively unwrapping or revealing.
-  function syncDaily() {
-    syncMintStage();
-  }
-  const bonusSubtitle = {
-    signup: 'For signing up. Tap it to crack it open!',
-    tour: 'For finishing the tour. Tap it to crack it open!',
-    daily: 'Today’s pack. Tap it to crack it open!'
-  };
+
+  // ---- The page. This puts on it whatever there is to see now and gives the big key its next job. Opening a pack and going
+  // through its ubus run their own lights and camera. ----
+  const BONUS_FOR = { signup: 'For signing up.', tour: 'For finishing the tour.', daily: 'Today’s pack.' };
+  let act = null;
   function syncMintStage() {
-    packShop()?.classList.toggle('settled', Boolean(ubuStarter.known || pack || !session?.owner));
-    updateEditionButtons();
-    if (!sessionChecked) return;
-    if (!session?.owner) {
-      $('bonus-pack').hidden = true;
-      if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
-      $('pack-choices').hidden = true;
-      $('mint-ubus').hidden = true;
-      $('mint-reveal').hidden = true;
-      if (onMintShot()) {
-        $('pack-title').textContent = 'Ubu Mint';
-        $('pack-subtitle').textContent = "You're not signed in.";
-        mintLights.setSpots([{ id: 'center', x: 50, y: 50, r: 22, alpha: 0.9, color: '#ffecd2' }]);
-      }
-      return;
+    if (linkedReady && linkedCode && packKey && !pack && !busy && !revealOpen && session?.owner && location.pathname === '/mint') queueMicrotask(openLinkedCode);
+    const owner = Boolean(session?.owner), bonus = owner ? ubuStarter.waiting() : [], card = revealOpen && $('card-stage').firstElementChild, was = stage.dataset.show;
+    const deals = ubuStarter.status && (offer || !retry && !outOfPacks && config.ready && (config.lifetimeLimit || localStorage.getItem(pendingKey)));
+    const show = !sessionChecked ? retry ? 'bare' : 'wait' : !owner ? 'in' : card ? 'reveal' : opening || leaving || revealOpen ? 'open' : pack ? 'half' : !ubuStarter.known ? 'wait' : bonus.length ? 'bonus' : deals ? 'pick' : 'bare';
+    const again = show === 'bare' && (retry || owner && config.ready && !ubuStarter.status && (() => ubuStarter.refresh().then(() => status(''), error => status(error.message))));
+    stage.dataset.show = show;
+
+    $('bonus-pack').hidden = opening !== bonusPack && show !== 'bonus' && show !== 'in';
+    if (show === 'bonus') $('bonus-pack').dataset.count = Math.min(3, bonus.length); else if (show === 'in') $('bonus-pack').dataset.count = 1;
+    bonusPack.button.disabled = busy || show === 'in' && !config.login;
+    bonusPack.button.setAttribute('aria-label', show === 'in' ? 'Sign in with Discord' : 'Open your Bonus Pack');
+    $('pack-choices').hidden = !(show === 'pick' && offer || choiceViews.includes(opening));
+    for (const view of choiceViews) view.button.disabled = show === 'pick' ? busy || !offer : !(opening === view && view.scene?.awaitingTap());
+    $('mint-ubus').hidden = !(show === 'half' || show === 'reveal' || leaving || revealOpen);
+    $('mint-reveal').hidden = $('pause-reveal').hidden = $('reveal-fav').hidden = show !== 'reveal';
+
+    const [number, words] = show === 'bonus' ? [bonus.length, bonus.length === 1 ? 'pack' : 'packs'] : show === 'pick' ? ['', 'Pick a pack'] : show === 'reveal' ? [revealIndex + 1, 'of ' + pack.items.length] : show === 'half' ? [pack.items.length - pack.seen, 'left'] : ['', 'Ubu Mint'];
+    // What is on its way out keeps its words.
+    if (show !== 'open' && show !== 'wait') {
+      $('pack-title').firstElementChild.textContent = number; $('pack-title').lastElementChild.textContent = words;
+      $('pack-subtitle').textContent = show === 'bonus' ? BONUS_FOR[bonus[0]] : '';
     }
-    if (pendingSignupOpen) {
-      $('bonus-pack').hidden = true;
-      $('pack-choices').hidden = true;
-      $('mint-ubus').hidden = true;
-      $('mint-reveal').hidden = true;
-      if ($('signup-stage-pack')) $('signup-stage-pack').hidden = false;
-      $('pack-title').textContent = 'Your Bonus Pack';
-      $('pack-subtitle').textContent = bonusSubtitle.signup;
-      mintLights.setSpots([{ id: 'starter', x: 50, y: 50, r: 19, alpha: 1, color: '#ffecd2' }]);
-      return;
-    }
-    if (busy || revealOpen) return;
-    if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
-    if (pack) {
-      $('bonus-pack').hidden = true;
-      $('pack-choices').hidden = true;
-      renderStageUbus();
-      const xs = ubuPositions(pack.items.length);
-      mintLights.setSpots(pack.items.map((item, i) => ({
-        id: 'ubu-' + i, x: xs[i], y: 50, r: 9.5, alpha: i < pack.seen ? 0.95 : 0.84,
-        color: i < pack.seen ? item.model.attributes.background.hex : silhouetteSpotColor(item)
-      })));
-      $('pack-title').textContent = 'Unfinished pack';
-      $('pack-subtitle').textContent = `${pack.seen} of ${pack.items.length} revealed · Continue below or tap an ubu`;
-      updatePackButton();
-      return;
-    }
-    $('mint-ubus').hidden = true;
-    $('mint-reveal').hidden = true;
-    resetMintCamera({ immediate: true });
-    const bonus = ubuStarter.bonus();
-    $('bonus-pack').hidden = !bonus;
-    if (bonus) {
-      $('pack-choices').hidden = true;
-      $('pack-title').textContent = 'Your Bonus Pack';
-      $('pack-subtitle').textContent = bonusSubtitle[bonus];
-      status('', true);
-      mintLights.setSpots([{ id: 'starter', x: 50, y: 50, r: 19, alpha: 1, color: '#ffecd2' }]);
-      if (fadeNextChoices && !motionOff()) {
-        fadeNextChoices = false;
-        $('bonus-pack').animate([{ opacity: 0, scale: .9 }, { opacity: 1, scale: 1 }], { duration: 380, easing: 'ease-out' });
-      }
-      return;
-    }
-    if (ubuStarter.status && offer) {
-      $('pack-choices').hidden = false;
-      $('pack-title').textContent = 'Choose your pack';
-      $('pack-subtitle').textContent = 'Pick a pack to crack open!';
-      mintLights.setSpots(offer.choices.map((opt, i) => ({
-        id: 'pack-' + i, x: 25 + i * 25, y: 50, r: packSpotRadius(opt, 14.5), alpha: 1, color: packSpotColor(opt)
-      })));
-      return;
-    }
-    if (ubuStarter.status && config.ready && (config.lifetimeLimit || (pendingKey && localStorage.getItem(pendingKey))) && !outOfPacks && !dealFailed) {
-      $('pack-title').textContent = 'Choose your pack';
-      $('pack-subtitle').textContent = '';
-      mintLights.setSpots([{ id: 'center', x: 50, y: 50, r: 16, alpha: 0.35, color: '#ffecd2' }]);
-      void loadChoices();
-      return;
-    }
-    $('pack-choices').hidden = true;
-    $('pack-title').textContent = 'Ubu Mint';
-    $('pack-subtitle').textContent = '';
-    mintLights.setSpots([{ id: 'center', x: 50, y: 50, r: 18, alpha: 0.45, color: '#ffecd2' }]);
+    const label = show === 'bonus' ? ['Open', openBonus] : show === 'open' && opening?.scene?.awaitingTap() ? ['Crack it', knock] : show === 'half' ? ['Continue', resumePack] : again ? ['Try again', again]
+      : show === 'reveal' ? revealIndex < pack.items.length - 1 ? ['Next', () => navigatePack(1)] : ['Done', finishPack] : null;
+    act = label?.[1] ?? null;
+    if (label) $('mint').querySelector('.block').textContent = label[0];
+    $('mint').hidden = !label;
+    $('edition-actions').hidden = !owner || !packKey || Boolean(pack);
+    $('edition-admin').hidden = !session?.admin || window.ubuPlatform?.isNative;
+    if (show === 'bare' && sessionChecked && !$('status').textContent) status(outOfPacks ? "You've opened every pack you can. Enjoy your ubus!" : !config.ready ? 'Minting closed' : config.lifetimeLimit ? '' : 'No packs are available for this account.', true);
+    else if (was === 'bare' && show !== 'bare') status('', true);
+    syncFaces(show);
+
+    if (show === 'half') { renderStageUbus(); lightUbus(); }
+    else if (show === 'pick' && offer) lightChoices();
+    else if (show !== 'open' && show !== 'reveal') mint.light([{ id: 'packs', alpha: show === 'bonus' || show === 'in' ? 1 : .45 }]);
+    if (show !== 'open' && show !== 'reveal') mint.film();
+    if (show === 'bonus' && was === 'open' && !motionOff()) $('bonus-pack').animate([{ opacity: 0, scale: .9 }, { opacity: 1, scale: 1 }], { duration: 380, easing: 'ease-out' });
+    // The keyboard goes on to what comes next when what it was on goes away.
+    if (was !== 'wait' && gameUi.byKeys() && onMintShot() && (document.activeElement === document.body || stage.contains(document.activeElement) && !document.activeElement.checkVisibility({ visibilityProperty: true })))
+      (label ? $('mint') : choiceViews.find(view => !view.button.disabled)?.button)?.focus();
+    if (show === 'pick' && !offer && !busy) void loadChoices();
   }
-  let viewerView = 'ubu';
+  $('mint').addEventListener('click', () => { void act?.(); });
+
+  // The row of faces: the pack that is open, black until you have seen each one, or else the last one you opened.
+  const lastPack = () => {
+    const minted = ubuList.items().filter(item => item.certificate && item.model), newest = Math.max(...minted.map(item => item.issuedAt || 0));
+    return minted.filter(item => item.issuedAt === newest).sort((a, b) => a.serial.localeCompare(b.serial)).slice(0, 5);
+  };
+  function syncFaces(show = stage.dataset.show) {
+    const open = show === 'reveal';
+    if (show === 'open' || show === 'half') return; // It is out of sight.
+    const items = open ? pack.items : session?.owner ? lastPack() : [], serialOf = item => item.serial ?? item.result.certificate.serial, host = $('pack-faces'), key = items.map(serialOf).join();
+    $('pack-strip').hidden = !items.length;
+    if (host.dataset.pack !== key) {
+      host.dataset.pack = key;
+      host.replaceChildren(...items.map((item, i) => {
+        const face = Object.assign(document.createElement('button'), { type: 'button', className: 'pack-face' });
+        face.addEventListener('click', () => { if (revealOpen) void goToRevealIndex(i); else window.showUbuViewer(serialOf(item)); });
+        return face;
+      }));
+    }
+    [...host.children].forEach((face, i) => {
+      const { model } = items[i], seen = !open || i < pack.seen;
+      if (seen && !face.firstElementChild) face.append(ubuRender.spriteImg(model, '', 128));
+      face.disabled = open && i > pack.seen;
+      face.setAttribute('aria-label', seen ? `Show ${model.parts.fullName}` : `Reveal ubu ${i + 1}`);
+      if (open && i === revealIndex) face.setAttribute('aria-current', 'true'); else face.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('ubu-list:change', () => syncFaces());
+
   const FAV_STORAGE_KEY = 'ubumint:favorites';
   const isFavorite = serial => ubuList.get(serial)?.favorite === true;
   function toggleFavorite(serial) {
@@ -375,7 +239,7 @@
   }
   // Reveal and viewer hearts follow the shared list; its tiles update themselves.
   function syncFavoriteButtons() {
-    for (const btn of document.querySelectorAll('.card-heart[data-serial]')) {
+    for (const btn of document.querySelectorAll(':is(.card-heart, #reveal-fav)[data-serial]')) {
       const favorite = isFavorite(btn.dataset.serial);
       btn.classList.toggle('is-favorite', favorite);
       btn.setAttribute('aria-pressed', String(favorite));
@@ -391,22 +255,21 @@
   function syncAvatarChoice() {
     const item = current?.serial && ubuList.get(current.serial);
     const owned = session?.owner && item?.certificate && item.certificate === current.text;
-    $('viewer-avatar').hidden = !owned;
+    $('use-avatar').hidden = !owned;
     if (!owned) return;
     const selected = ubuAvatar.serial === item.serial;
     const button = $('use-avatar');
     button.disabled = ubuAvatar.saving;
-    button.classList.toggle('primary', !selected);
-    button.classList.toggle('quiet', selected);
-    button.textContent = selected ? 'Remove avatar' : 'Use as avatar';
-    $('avatar-note').textContent = selected ? 'Your current Ububall avatar' :
-      'Other players will see this avatar in Ububall.';
+    button.firstElementChild.textContent = selected ? 'Remove ' : 'Use as ';
+    button.setAttribute('aria-label', button.textContent);
+    button.setAttribute('aria-pressed', String(selected));
+    button.dataset.tip = selected ? 'Your current avatar' : 'Other players see your avatar';
   }
   $('use-avatar').onclick = async () => {
     const item = current;
-    if (!item?.serial || $('viewer-avatar').hidden) return;
+    if (!item?.serial) return;
     try { await ubuAvatar.set(ubuAvatar.serial === item.serial ? null : item.serial); }
-    catch (error) { if (current === item) $('avatar-note').textContent = error.message; }
+    catch (error) { void gameUi.confirm({ title: 'Could not change your avatar', message: error.message, confirmLabel: 'OK', cancelLabel: null }); }
   };
   window.addEventListener('ubu:avatar', syncAvatarChoice);
   window.addEventListener('ubu-list:change', syncAvatarChoice);
@@ -436,20 +299,6 @@
       return { text, result, model, edition, artwork, rarity: rarity.scoreRarity(model), ability: window.ability ? ability.scoreAbility(model) : null };
     }));
     return { items, seen };
-  }
-  // The shop deals packs by itself; the one button only continues an unrevealed pack or retries.
-  function updateEditionButtons() {
-    if (linkedReady && linkedCode && packKey && !pack && !busy && !revealOpen && session?.owner && location.pathname === '/mint') {
-      queueMicrotask(openLinkedCode);
-    }
-    $('edition-actions').hidden = !session?.owner || !packKey || busy || revealOpen || !!pack || pendingSignupOpen;
-    $('edition-admin').hidden = !session?.admin || window.ubuPlatform?.isNative;
-  }
-  function updatePackButton() {
-    updateEditionButtons();
-    $('mint').textContent = pack ? 'Continue pack' : 'Try again';
-    $('mint').hidden = busy || revealOpen || !(pack || dealFailed);
-    for (const view of choiceViews) view.button.disabled = busy || revealOpen || !offer || Boolean(pack);
   }
   // Short dances a clicked ubu performs, picked at random.
   // Every pose uses the same transform functions, so rotations interpolate by angle (a full
@@ -868,210 +717,115 @@
     card.append(top, ...(serialEl ? [serialEl] : []), badge, art, nameStack, side, ...(abilityEl ? [abilityEl] : []), rarityEl, supers);
     return card;
   }
-  function capturePackEmergence(scene, packCanvas, count) {
-    if (motionOff() || !scene?.getSilhouetteTokens || !packCanvas) return null;
-    const stage = rinkStageEl();
-    if (!stage) return null;
-    const stageRect = stage.getBoundingClientRect();
-    const custom = packCanvas.id === 'redeem-print';
-    const packRect = (custom ? packCanvas : packCanvas.parentElement || packCanvas).getBoundingClientRect();
-    if (!(stageRect.width > 0) || !(packRect.width > 0)) return null;
-    const tokens = scene.getSilhouetteTokens(count);
-    const xs = ubuPositions(count);
-    const endDiam = stageRect.width * ((count <= 3 ? 6.4 : 5.2) / 100);
-    const unit = packRect.width / 600;
-    return tokens.map((tok, i) => {
-      const startX = packRect.left + packRect.width * 0.5 + tok.x * unit;
-      const startY = packRect.top + packRect.height * (custom ? .5 : .46) + tok.y * unit;
-      const endX = stageRect.left + stageRect.width * (xs[i] / 100);
-      const endY = stageRect.top + stageRect.height * 0.5;
-      return {
-        dxPx: startX - endX,
-        dyPx: startY - endY,
-        scale: endDiam > 0 ? (tok.diameter * unit) / endDiam : 2
-      };
-    });
-  }
-
+  // ---- The open pack's ubus on the stage, and going through their cards one by one. ----
   function renderStageUbus() {
-    const host = $('mint-ubus');
-    if (!host || !pack) return;
-    const count = pack.items.length, xs = ubuPositions(count);
-    host.style.setProperty('--ubu-size', count <= 3 ? '6.4%' : '5.2%');
-    if (host.childElementCount !== count || host.dataset.packId !== (pack.items[0]?.result.certificate?.serial || '')) {
-      host.dataset.packId = pack.items[0]?.result.certificate?.serial || '';
+    const host = $('mint-ubus'), count = pack.items.length, id = pack.items[0].result.certificate.serial;
+    if (host.childElementCount !== count || host.dataset.packId !== id) {
+      host.dataset.packId = id;
       host.replaceChildren(...pack.items.map((item, i) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'mint-ubu';
-        btn.dataset.index = String(i);
-        btn.style.setProperty('--ubu-x', `${xs[i]}%`);
-        // Match the pack reveal fan's centre-on-top z-order during emergence.
+        // The middle ones come out of the wrapper in front, as they are drawn in it.
         btn.style.zIndex = String(10 - Math.abs(i * 2 - (count - 1)));
         const charged = isChargedItem(item), material = isMaterialItem(item);
         btn.classList.toggle('is-charged', charged);
         btn.classList.toggle('is-material', material);
         btn.append(ubuRender(item.model, 'mint-ubu-svg'));
         if (charged) btn.append(createPackScene.makeElectricArcs('ubu-charge-fx'));
-        if (material) btn.append(makeMaterialSparkles('ubu-material-fx', 3));
+        if (material) btn.append(makeMaterialSparkles('ubu-material-fx'));
         btn.addEventListener('click', () => {
           if (busy) return;
-          if (!revealOpen) {
-            revealIndex = i <= pack.seen ? i : pack.seen;
-            void beginStageReveal({ freshlyOpened: false });
-          } else if (i !== revealIndex && i <= pack.seen) {
-            void goToRevealIndex(i);
-          }
+          if (!revealOpen) { revealIndex = Math.min(i, pack.seen); void beginStageReveal(); }
+          else if (i !== revealIndex) void goToRevealIndex(i);
         });
         return btn;
       }));
+      mint.stand();
     }
-    syncStageUbuStates(revealOpen ? revealIndex : -1);
-    host.hidden = false;
+    syncStageUbus(revealOpen ? revealIndex : -1);
   }
-
-  function syncStageUbuStates(activeIdx = -1) {
-    const host = $('mint-ubus');
-    if (!host || !pack) return;
-    [...host.children].forEach((el, i) => {
+  function syncStageUbus(active = -1) {
+    [...$('mint-ubus').children].forEach((el, i) => {
       const seen = i < pack.seen;
-      const active = i === activeIdx;
       el.classList.toggle('is-silhouetted', !seen);
       el.classList.toggle('is-revealed', seen);
-      el.classList.toggle('is-active', active);
-      el.disabled = busy || (revealOpen && i > pack.seen);
+      el.classList.toggle('is-active', i === active);
+      el.disabled = busy || revealOpen && i > pack.seen;
       el.setAttribute('aria-label', seen ? `Show ${pack.items[i].model.parts.fullName}` : `Reveal ubu ${i + 1}`);
     });
   }
 
-  function updateRevealLights(activeIdx) {
-    if (!pack) return;
-    const xs = ubuPositions(pack.items.length);
-    mintLights.setSpots(pack.items.map((item, i) => ({
-      id: 'ubu-' + i,
-      x: xs[i],
-      y: 50,
-      r: i === activeIdx ? 12.5 : 8.5,
-      alpha: i === activeIdx ? 1 : 0.82,
-      color: i < pack.seen || i === activeIdx ? item.model.attributes.background.hex : silhouetteSpotColor(item)
-    })));
-  }
-
   function mountRevealCard(index) {
-    if (!pack) return;
-    const previousSeen = pack.seen;
-    const newlyRevealed = index >= previousSeen;
-    if (newlyRevealed) {
+    const previousSeen = pack.seen, firstOpen = index >= previousSeen, item = pack.items[index], { serial } = item.result.certificate;
+    if (firstOpen) {
       pack.seen = index + 1;
       try { savePack(); } catch (error) { pack.seen = previousSeen; throw error; }
     }
-    const item = pack.items[index];
-    const last = index === pack.items.length - 1;
     $('reveal-progress').textContent = `${index + 1} / ${pack.items.length}`;
-    // Add the revealed ubu to the collection first so heart buttons recognize ownership immediately.
+    // It is in the collection first, so the hearts know it is yours.
     showMintedItem(item);
     display(item.text, item.result, false);
-    syncStageUbuStates(index);
-    updateRevealLights(index);
+    syncStageUbus(index);
+    lightUbus(index);
     const cardStage = $('card-stage');
     cardStage.classList.remove('panning');
-    cardStage.replaceChildren(tradingCard(item, { firstOpen: newlyRevealed, playSound: onMintShot(),
-      inspect: () => display(item.text, item.result, true) }));
-    const fav = $('reveal-fav');
-    const serialNum = item.result.certificate?.serial || '';
-    if (fav) {
-      fav.dataset.serial = serialNum;
-      fav.hidden = !(serialNum && ubuList.get(serialNum));
-      fav.setAttribute('aria-label', serialNum ? `Favorite ${ubuList.serialLabel(serialNum)}` : 'Favorite');
-      syncFavoriteButtons();
-    }
-    $('reveal-dots').replaceChildren(...pack.items.map((_, i) => {
-      const dot = document.createElement('span');
-      dot.className = i === index ? 'current' : i < pack.seen ? 'seen' : '';
-      return dot;
-    }));
+    cardStage.replaceChildren(tradingCard(item, { firstOpen, playSound: onMintShot(), inspect: () => display(item.text, item.result, true) }));
+    cardAt = performance.now();
+    $('reveal-fav').dataset.serial = serial;
+    $('reveal-fav').setAttribute('aria-label', `Favorite ${ubuList.serialLabel(serial)}`);
+    syncFavoriteButtons();
     $('prev-ubu').disabled = index === 0;
-    $('next-ubu').disabled = last;
-    $('finish-pack').hidden = pack.seen < pack.items.length;
-    $('mint-reveal').hidden = false;
-    $('pack-title').textContent = 'Pack reveal';
-    $('pack-subtitle').textContent = pack.seen >= pack.items.length
-      ? 'All revealed · Click Done when ready'
-      : `Ubu ${index + 1} of ${pack.items.length}`;
-    updatePackButton();
+    $('next-ubu').disabled = index === pack.items.length - 1;
+    syncMintStage();
   }
-
-  async function beginStageReveal({ freshlyOpened = false, emergeFrom = null } = {}) {
-    if (!pack) return;
+  // Go to the card of the ubu at revealIndex, once `delay` has let the camera get there.
+  async function showCard(delay) {
+    const seq = ++revealSeq, current = () => seq === revealSeq && pack && revealOpen;
+    mint.film({ index: revealIndex, count: pack.items.length });
+    lightUbus(revealIndex);
+    await waitMs(delay);
+    if (!current()) return;
+    try { mountRevealCard(revealIndex); } catch (error) { status(`Could not save your place: ${error.message}`, true); }
+  }
+  // `fresh` ubus have just come out of their wrapper, from the places in `from`.
+  async function beginStageReveal({ fresh = false, from = null } = {}) {
     const seq = ++revealSeq;
     revealOpen = true;
-    $('pack-choices').hidden = true;
-    $('bonus-pack').hidden = true;
-    if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
-    updatePackButton();
     renderStageUbus();
-    syncStageUbuStates(-1);
-    const count = pack.items.length, xs = ubuPositions(count);
-    if (freshlyOpened) {
-      $('pack-title').textContent = 'Pack opened!';
-      $('pack-subtitle').textContent = '';
-      $('mint-ubus').classList.add('is-emerging');
-      mintLights.setSpots(
-        pack.items.map((item, i) => ({ id: 'ubu-' + i, x: xs[i], y: 50, r: 9.5, alpha: 0.92, color: silhouetteSpotColor(item) })),
-        { seedFrom: { x: 50, y: 50, r: 14, alpha: 1 } }
-      );
-      if (!motionOff()) {
-        const stageW = rinkStageEl()?.getBoundingClientRect().width || 0;
-        [...$('mint-ubus').children].forEach((el, i) => {
-          const from = emergeFrom?.[i];
-          const fallbackDx = stageW * ((50 - xs[i]) / 100);
-          const startTranslate = from
-            ? `calc(-50% + ${from.dxPx.toFixed(1)}px) calc(-50% + ${from.dyPx.toFixed(1)}px)`
-            : `calc(-50% + ${fallbackDx.toFixed(1)}px) -50%`;
-          const startScale = from ? from.scale : 2.1;
-          el.animate?.([
-            { translate: startTranslate, scale: startScale, opacity: 1 },
-            { translate: '-50% -50%', scale: 1, opacity: 1 }
-          ], { duration: 540, easing: 'cubic-bezier(.22, .85, .25, 1)', fill: 'backwards' });
-        });
+    syncStageUbus();
+    syncMintStage();
+    if (fresh) {
+      const host = $('mint-ubus');
+      lightUbus(-1, true);
+      if (from && mint.frame) {
+        const { at, d } = mint.frame.ubus(from.length);
+        host.classList.add('is-emerging');
+        [...host.children].forEach((el, i) => el.animate([
+          { translate: `calc(-50% + ${from[i].x - at[i].x}px) calc(-50% + ${from[i].y - at[i].y}px)`, scale: from[i].size / d }, { translate: '-50% -50%', scale: 1 }
+        ], { duration: 540, easing: 'cubic-bezier(.22, .85, .25, 1)', fill: 'backwards' }));
       }
-      try {
-        await waitMs(640);
-      } finally {
-        $('mint-ubus').classList.remove('is-emerging');
-      }
+      await waitMs(640);
+      host.classList.remove('is-emerging');
       if (seq !== revealSeq || !pack || !revealOpen) return;
     }
-    setMintCamera(revealIndex, count);
-    updateRevealLights(revealIndex);
-    await waitMs(freshlyOpened ? 340 : 260);
-    if (seq !== revealSeq || !pack || !revealOpen) return;
-    try {
-      mountRevealCard(revealIndex);
-    } catch (error) {
-      $('reveal-progress').textContent = `Could not save your place: ${error.message}`;
-    }
+    await showCard(fresh ? 340 : 260);
   }
-
+  // Pick up a pack you left part way through.
+  function resumePack() {
+    if (busy || !pack) return;
+    revealIndex = Math.max(0, pack.seen - 1);
+    void beginStageReveal();
+  }
   async function goToRevealIndex(target) {
     if (!pack || !revealOpen || target < 0 || target >= pack.items.length || target > pack.seen) return;
-    const seq = ++revealSeq;
     window.ubuAudio?.stop();
-    const unseenTarget = target >= pack.seen;
     revealIndex = target;
-    // Restore the previous ubu onto the ice so it slides off to the side while the camera pans.
-    syncStageUbuStates(-1);
+    // The last ubu is back on the ice, and slides off to the side as the camera goes.
+    syncStageUbus();
     $('card-stage').classList.add('panning');
-    setMintCamera(target, pack.items.length);
-    updateRevealLights(target);
-    await waitMs(unseenTarget ? 240 : 140);
-    if (seq !== revealSeq || !pack || !revealOpen) return;
-    try {
-      mountRevealCard(target);
-      if (document.activeElement?.disabled) (target === 0 ? $('next-ubu') : $('prev-ubu')).focus();
-    } catch (error) {
-      $('reveal-progress').textContent = `Could not save your place: ${error.message}`;
-    }
+    await showCard(target >= pack.seen ? 240 : 140);
+    if (document.activeElement?.disabled) (target === 0 ? $('next-ubu') : $('prev-ubu')).focus();
   }
 
   function navigatePack(direction) {
@@ -1092,14 +846,14 @@
   });
 
   // Touch swipe controls across the reveal stage and trading card on mobile/tablet devices.
-  const swipeArea = document.querySelector('.stadium-stage-area');
+  const swipeArea = stage;
   let activeSwipe = null;
-  swipeArea?.addEventListener('pointerdown', event => {
+  swipeArea.addEventListener('pointerdown', event => {
     if (!revealOpen || !onMintShot() || event.pointerType === 'mouse' || !event.isPrimary) return;
     if (event.target?.closest?.('button')) return;
     activeSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
   });
-  swipeArea?.addEventListener('pointermove', event => {
+  swipeArea.addEventListener('pointermove', event => {
     if (!activeSwipe || event.pointerId !== activeSwipe.id) return;
     const dx = event.clientX - activeSwipe.x, dy = event.clientY - activeSwipe.y;
     if (!activeSwipe.dragging && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -1122,354 +876,115 @@
       navigatePack(dx < 0 ? 1 : -1);
     }
   };
-  swipeArea?.addEventListener('pointerup', event => finishSwipe(event, false));
-  swipeArea?.addEventListener('pointercancel', event => finishSwipe(event, true));
+  swipeArea.addEventListener('pointerup', event => finishSwipe(event, false));
+  swipeArea.addEventListener('pointercancel', event => finishSwipe(event, true));
 
-  function clearFinishedPackState() {
-    localStorage.removeItem(packKey);
-    pack = null;
-    offer = null;
-    $('pack-choices').hidden = true;
-    packScene?.reset();
-    status('');
-  }
-
-  async function finishPackWithScamper() {
-    if (!pack || pack.seen < pack.items.length || busy) return false;
+  // Put the open pack's card away.
+  function dropCard() {
     ++revealSeq;
     revealOpen = false;
-    busy = true;
     window.ubuAudio?.stop();
-    $('mint-reveal').hidden = true;
     $('card-stage').replaceChildren();
-    syncStageUbuStates(-1);
-    const count = pack.items.length, xs = ubuPositions(count);
-    $('pack-title').textContent = 'Ubus collected!';
-    $('pack-subtitle').textContent = '';
-    resetMintCamera();
-    mintLights.setSpots(pack.items.map((item, i) => ({
-      id: 'ubu-' + i, x: xs[i], y: 50, r: 10, alpha: 0.9, color: item.model.attributes.background.hex
-    })));
-    await waitMs(430);
-    sound('playPack', 'scamper', { count });
-    mintLights.setSpots([{ id: 'center', x: 50, y: 50, r: 16, alpha: 0.32, color: '#ffecd2' }]);
-    if (!motionOff()) {
-      [...$('mint-ubus').children].forEach((el, i) => {
-        const slot = i - (count - 1) / 2;
-        const dx = slot * 22 + (i % 2 ? -14 : 14);
-        const dy = (i % 2 ? -1 : 1) * (38 + Math.abs(slot) * 6);
-        const spin = (i % 2 ? 1 : -1) * 28;
-        el.animate?.([
-          { translate: '-50% -50%', rotate: '0deg', scale: 1, opacity: 1 },
-          { translate: '-50% -68%', rotate: `${-spin * .35}deg`, scale: 1.12, opacity: 1, offset: .2 },
-          { translate: `calc(-50% + ${dx}cqw) calc(-50% + ${dy}cqw)`, rotate: `${spin}deg`, scale: .62, opacity: 0 }
-        ], { duration: 480, delay: i * 45, easing: 'cubic-bezier(.3, .1, .7, 1)', fill: 'forwards' });
-      });
-    }
-    await waitMs(520);
-    $('mint-ubus').hidden = true;
+  }
+  function forgetPack() {
+    localStorage.removeItem(packKey);
+    pack = offer = null;
     $('mint-ubus').replaceChildren();
     delete $('mint-ubus').dataset.packId;
-    try {
-      clearFinishedPackState();
-      fadeNextChoices = true;
-    } catch (error) {
-      busy = false;
-      updatePackButton();
-      status(error.message);
-      return false;
-    }
-    busy = false;
-    updatePackButton();
-    syncMintStage();
-    return true;
+    status('');
   }
-
+  // All of them seen: they run off to your collection, and the next packs come out.
+  async function finishPack() {
+    if (!pack || pack.seen < pack.items.length || busy || performance.now() - cardAt < 350) return;
+    const count = pack.items.length;
+    busy = leaving = true;
+    dropCard();
+    syncStageUbus();
+    syncMintStage();
+    mint.film();
+    lightUbus();
+    await waitMs(430);
+    sound('playPack', 'scamper', { count });
+    mint.light([{ id: 'packs', alpha: .45 }]);
+    if (!motionOff() && onMintShot()) mint.scamper([...$('mint-ubus').children], { w: stage.clientWidth, h: stage.clientHeight });
+    await waitMs(520);
+    busy = leaving = false;
+    try { forgetPack(); } catch (error) { status(error.message); }
+    syncMintStage();
+  }
+  // Leaving the page puts it all away at once.
   function closeRevealImmediate() {
-    ++revealSeq;
+    mint.film(null, { now: true });
     if (!revealOpen) return;
-    revealOpen = false;
-    window.ubuAudio?.stop();
-    $('mint-reveal').hidden = true;
-    $('card-stage').replaceChildren();
-    if (pack && pack.seen >= pack.items.length) {
-      try { clearFinishedPackState(); } catch {}
-      $('mint-ubus').hidden = true;
-      $('mint-ubus').replaceChildren();
-      delete $('mint-ubus').dataset.packId;
-    }
-    resetMintCamera({ immediate: true });
-    updatePackButton();
-  }
-
-  $('finish-pack').addEventListener('click', () => {
-    void finishPackWithScamper();
-  });
-  $('pause-reveal').addEventListener('click', () => {
-    if (pack && pack.seen >= pack.items.length) {
-      void finishPackWithScamper();
-      return;
-    }
-    ++revealSeq;
-    revealOpen = false;
-    window.ubuAudio?.stop();
-    $('mint-reveal').hidden = true;
-    $('card-stage').replaceChildren();
-    resetMintCamera();
+    dropCard();
+    if (pack && pack.seen >= pack.items.length) try { forgetPack(); } catch {}
     syncMintStage();
-    if (!$('mint').hidden && !$('mint').closest('[hidden]')) $('mint').focus();
+  }
+  $('pause-reveal').addEventListener('click', () => {
+    if (pack && pack.seen >= pack.items.length) { void finishPack(); return; }
+    dropCard();
+    syncMintStage();
   });
   // Collection shares this status line except for pack-only messages.
   const status = (text, packOnly = false) => {
     $('status').textContent = text;
     if (!packOnly) collectionStatus(text);
   };
-  function collectionStatus(note) {
-    $('collection-status').textContent = note;
-    $('collection-status').hidden = !note;
+  function collectionStatus(note) { $('collection-status').textContent = note; }
+  // The Collection board by what there is to show: one main key, the shelf's tools when there are ubus to look through,
+  // and the views of the one on the ice. `shelf` is why the shelf is empty, if it is.
+  let shelf = 'loading';
+  function syncCollection() {
+    const mine = Boolean(session?.owner), out = sessionChecked && !mine, bare = mine && shelf === 'empty', nothing = out || collectionFailed || bare;
+    const main = collectionFailed || out && !config.login ? 'collection-retry' : out ? 'collection-signin' : bare ? 'collection-packs' : 'play-with-ubus';
+    for (const id of ['collection-retry', 'collection-signin', 'collection-packs', 'play-with-ubus']) $(id).hidden = id !== main;
+    $('collection-packs').querySelector('.block').textContent = ubuStarter.bonus() ? 'Open your Bonus Pack' : 'Open packs';
+    $('collection-tools').hidden = !mine || bare || collectionFailed && !ubuList.items().length;
+    $('ubus').hidden = out;
+    for (const tab of iceTabs) { tab.hidden = nothing && !picked; tab.disabled = !picked; }
+    $('collection-open').hidden = $('collection-empty').hidden = !iceTabs[0].hidden;
+    if (onIce()) closeUp.hidden = !picked;
   }
-  function collectionRecovery({ packs = false, retry = false, importFile = false } = {}) {
-    $('collection-recovery').hidden = !(packs || retry || importFile);
-    $('collection-packs').hidden = !packs;
-    $('collection-retry').hidden = !retry;
-    const recImport = $('recovery-import-wrap');
-    if (recImport) recImport.hidden = !importFile;
-  }
-  function collectionPacksLabel() {
-    $('collection-packs').textContent = ubuStarter.bonus() ? 'Open your Bonus Pack' : 'Open packs';
-  }
-  $('mint-retry').onclick = () => { void bootMint(); };
-  $('collection-retry').onclick = () => { void collection({ refresh: true }); };
-  let collectionViewerOpen = false, collectionViewerFromList = false, collectionViewerClosing = false;
-  let scatteredAnims = [], viewerPanelAnim = null;
-  function cancelViewerPanelAnim() {
-    if (viewerPanelAnim) { try { viewerPanelAnim.cancel(); } catch {} viewerPanelAnim = null; }
-  }
-  function cancelScatterAnims() {
-    for (const anim of scatteredAnims) {
-      try { anim.cancel(); } catch {}
-    }
-    scatteredAnims = [];
-  }
-  function updateCollectionViewerOffset() {
-    const world = $('collection-world');
-    if (!world) return;
-    const dock = $('collection-dock');
-    const dockBottom = dock && dock.offsetHeight ? Math.max(0, dock.getBoundingClientRect().bottom) : 0;
-    world.style?.setProperty?.('--collection-viewer-top', `${Math.max(12, Math.round(dockBottom + 10))}px`);
-  }
-  function syncCollectionViewerNav() {
-    const prevBtn = $('viewer-prev'), nextBtn = $('viewer-next');
-    if (!prevBtn || !nextBtn) return;
-    if (!collectionViewerOpen || !collectionViewerFromList || !current?.serial) {
-      prevBtn.hidden = true;
-      nextBtn.hidden = true;
-      return;
-    }
-    const items = collectionList?.shownItems?.() || [];
-    const idx = items.findIndex(item => item.serial === current.serial);
-    const showNav = items.length > 1 && idx >= 0;
-    prevBtn.hidden = !showNav;
-    nextBtn.hidden = !showNav;
-    prevBtn.disabled = idx <= 0;
-    nextBtn.disabled = idx < 0 || idx >= items.length - 1;
-  }
-  function scatterGridTiles(originRect, activeTile) {
-    const grid = $('ubus');
-    if (!grid) return;
-    cancelScatterAnims();
-    grid.classList.add('is-scattered');
-    if (motionOff()) return;
-    const stageRect = rinkStageEl()?.getBoundingClientRect() || { left: 0, top: 0, width: 800, height: 800 };
-    const vh = typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 800;
-    const ox = originRect && originRect.width > 0 ? originRect.left + originRect.width / 2 : stageRect.left + stageRect.width / 2;
-    const oy = originRect && originRect.height > 0 ? originRect.top + originRect.height / 2 : Math.min(vh * 0.5, stageRect.top + stageRect.height * 0.35);
-    for (const tile of grid.children || []) {
-      if (!tile?.classList?.contains?.('ubu-tile')) continue;
-      if (tile === activeTile) {
-        const hold = tile.animate?.([{ opacity: 0 }, { opacity: 0 }], { duration: 400, fill: 'forwards' });
-        if (hold) scatteredAnims.push(hold);
-        continue;
-      }
-      const r = tile.getBoundingClientRect?.();
-      if (!r || !r.width || r.bottom < -220 || r.top > vh + 220) continue;
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      let vx = cx - ox, vy = cy - oy;
-      const dist = Math.hypot(vx, vy) || 1;
-      const push = 240 + Math.min(220, dist * 0.45);
-      vx = (vx / dist) * push;
-      vy = (vy / dist) * push * 0.78;
-      const spin = (vx >= 0 ? 1 : -1) * (10 + (Math.round(Math.abs(cx + cy)) % 12));
-      const delay = Math.min(90, Math.round(dist * 0.08));
-      const anim = tile.animate?.([
-        { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
-        { transform: `translate(${vx.toFixed(1)}px, ${vy.toFixed(1)}px) rotate(${spin}deg) scale(.68)`, opacity: 0 }
-      ], { duration: 360, delay, easing: 'cubic-bezier(.25, .1, .35, 1)', fill: 'forwards' });
-      if (anim) scatteredAnims.push(anim);
-    }
-  }
-  function gatherGridTiles(activeTile) {
-    const grid = $('ubus');
-    if (!grid) return;
-    cancelScatterAnims();
-    grid.classList.remove('is-scattered');
-    if (motionOff()) return;
-    const vh = typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 800;
-    const stageRect = rinkStageEl()?.getBoundingClientRect() || { left: 0, top: 0, width: 800, height: 800 };
-    const ar = activeTile?.getBoundingClientRect?.();
-    const ox = ar && ar.width > 0 ? ar.left + ar.width / 2 : stageRect.left + stageRect.width / 2;
-    const oy = ar && ar.height > 0 ? ar.top + ar.height / 2 : vh * 0.45;
-    for (const tile of grid.children || []) {
-      if (!tile?.classList?.contains?.('ubu-tile') || tile === activeTile) continue;
-      const r = tile.getBoundingClientRect?.();
-      if (!r || !r.width || r.bottom < -180 || r.top > vh + 180) continue;
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      let vx = cx - ox, vy = cy - oy;
-      const dist = Math.hypot(vx, vy) || 1;
-      const push = 160 + Math.min(160, dist * 0.32);
-      vx = (vx / dist) * push;
-      vy = (vy / dist) * push * 0.72;
-      const spin = (vx >= 0 ? 1 : -1) * 10;
-      tile.animate?.([
-        { transform: `translate(${vx.toFixed(1)}px, ${vy.toFixed(1)}px) rotate(${spin}deg) scale(.78)`, opacity: 0 },
-        { transform: 'none', opacity: 1 }
-      ], { duration: 320, easing: 'cubic-bezier(.2, .85, .25, 1)' });
-    }
-  }
-  function mountViewerDialog(onIce) {
-    const viewer = $('viewer');
-    if (!viewer) return;
-    if (onIce && $('collection-viewer-host')) {
-      if (viewer.parentElement !== $('collection-viewer-host')) $('collection-viewer-host').append(viewer);
-      viewer.classList.add('on-ice');
-    } else {
-      if (viewer.parentElement && viewer.parentElement !== document.body) document.body.append(viewer);
-      viewer.classList.remove('on-ice');
-    }
-  }
-  function openCollectionStageViewer({ fromList = false, sourceSerial = null } = {}) {
-    const viewer = $('viewer'), stageSlot = $('collection-viewer-stage');
-    if (!viewer || !stageSlot) {
-      if (viewer && !viewer.open) viewer.showModal();
-      return;
-    }
-    const wasAlreadyOpen = collectionViewerOpen;
-    const activeTile = sourceSerial
-      ? ([...($('ubus')?.children || [])].find(el => el?.dataset?.serial === sourceSerial) || null)
-      : null;
-    const artNode = activeTile?.querySelector?.('.ubu-tile-art') || activeTile;
-    const fromRect = !wasAlreadyOpen && artNode?.getBoundingClientRect ? artNode.getBoundingClientRect() : null;
+  $('collection-retry').onclick = () => { void (sessionChecked ? collection({ refresh: true }) : bootMint()); };
 
-    collectionViewerOpen = true;
-    collectionViewerFromList = fromList;
-    collectionViewerClosing = false;
-    updateCollectionViewerOffset();
-    stageSlot.style?.setProperty?.('--ubu-accent', current?.model?.attributes?.background?.hex || '#ff9954');
-    stageSlot.hidden = false;
-    $('collection-world')?.classList.add('viewer-open');
-    if ($('signed-out-panel') && !$('signed-out-panel').hidden) $('signed-out-panel').classList.add('viewer-behind');
-
-    if (!wasAlreadyOpen) scatterGridTiles(fromRect, activeTile);
-    if (viewer.open && !viewer.classList.contains('on-ice')) viewer.close();
-    mountViewerDialog(true);
-    if (!viewer.open) {
-      if (typeof viewer.show === 'function') viewer.show();
-      else viewer.open = true;
-    }
-    syncCollectionViewerNav();
-
-    if (!wasAlreadyOpen && !motionOff() && fromRect && fromRect.width > 0 && viewer.getBoundingClientRect) {
-      const toRect = viewer.getBoundingClientRect();
-      if (toRect.width > 0 && toRect.height > 0) {
-        const dx = (fromRect.left + fromRect.width / 2) - (toRect.left + toRect.width / 2);
-        const dy = (fromRect.top + fromRect.height / 2) - (toRect.top + toRect.height / 2);
-        const sx = Math.max(0.14, Math.min(1, fromRect.width / toRect.width));
-        const sy = Math.max(0.14, Math.min(1, fromRect.height / toRect.height));
-        cancelViewerPanelAnim();
-        viewerPanelAnim = viewer.animate?.([
-          { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, borderRadius: '3rem', opacity: 0.45 },
-          { transform: 'none', borderRadius: '1.5rem', opacity: 1 }
-        ], { duration: 400, easing: 'cubic-bezier(.2, .88, .24, 1)' }) || null;
-      }
-    }
+  // ---- An ubu up close: its card, stats, token and sound. Collection has it on the ice, beside the shelf it was picked
+  // from. Anywhere else it opens in a dialog. ----
+  const viewer = $('viewer'), closeUp = $('viewer-display'), iceTabs = [...document.querySelectorAll('.shelf-tabs [data-view]')];
+  const VIEWS = { card: 'viewer-card-stage', ubu: 'viewer-stats-stage', token: 'viewer-token-stage', sound: 'viewer-sound-stage' };
+  const onCollection = () => !document.querySelector('main[data-screen="collection"]').hidden, onIce = () => closeUp.parentElement === $('collection-world');
+  // Each keeps the view it was left on.
+  const leftOn = { ice: 'card', dialog: 'ubu' };
+  const viewNow = () => leftOn[onIce() ? 'ice' : 'dialog'];
+  // What is on the ice: a serial, or the text of a file that isn't in your collection.
+  let picked = null;
+  function placeCloseUp(ice) {
+    const host = ice ? $('collection-world') : viewer.querySelector('.viewer-body');
+    if (closeUp.parentElement !== host) host.append(closeUp);
+    for (const [view, id] of Object.entries(VIEWS)) $(id).setAttribute('aria-labelledby', (ice ? 'ice-' : 'view-') + view);
+    closeUp.hidden = false;
   }
-  function cleanupCollectionViewerDom() {
-    cancelViewerPanelAnim();
-    collectionViewerOpen = false;
-    collectionViewerFromList = false;
-    collectionViewerClosing = false;
-    cancelScatterAnims();
-    $('ubus')?.classList.remove('is-scattered');
-    $('collection-world')?.classList.remove('viewer-open');
-    if ($('collection-viewer-stage')) $('collection-viewer-stage').hidden = true;
-    if ($('signed-out-panel')) $('signed-out-panel').classList.remove('viewer-behind');
-    syncCollectionViewerNav();
+  // The ice always has one of your ubus on it: the last one picked, or else the first on the shelf.
+  function fillIce() {
+    if (!onCollection() || viewer.open) return;
+    const isOn = onIce() && picked && (current?.serial ?? current?.text) === picked, item = ubuList.get(picked) ?? (isOn ? null : collectionList.shownItems().find(item => item.certificate));
+    if (!isOn && item?.certificate) display(item.certificate, item.result, true);
+    syncCollection();
   }
-  async function closeCollectionViewer({ immediate = false } = {}) {
-    const viewer = $('viewer');
-    if (!collectionViewerOpen) {
-      if (viewer?.open) viewer.close();
-      return;
-    }
-    if (collectionViewerClosing && !immediate) return;
-    collectionViewerClosing = true;
+  function clearIce() {
     clearCoinTimer();
     window.ubuAudio?.stop();
-
-    const targetSerial = collectionViewerFromList ? current?.serial : null;
-    const targetTile = targetSerial ? (collectionList?.ensureVisible?.(targetSerial) || [...($('ubus')?.children || [])].find(el => el?.dataset?.serial === targetSerial) || null) : null;
-    if (!immediate && !motionOff() && viewer?.open) {
-      if (targetTile?.scrollIntoView && targetTile.getBoundingClientRect) {
-        const tr = targetTile.getBoundingClientRect();
-        const vh = typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 800;
-        if (tr.bottom < 80 || tr.top > vh - 60) {
-          try { targetTile.scrollIntoView({ block: 'nearest' }); } catch {}
-        }
-      }
-      const vr = viewer.getBoundingClientRect?.();
-      const artNode = targetTile?.querySelector?.('.ubu-tile-art') || targetTile;
-      const tr = artNode?.getBoundingClientRect?.();
-      gatherGridTiles(targetTile);
-      cancelViewerPanelAnim();
-      if (vr && vr.width > 0 && tr && tr.width > 0) {
-        const dx = (tr.left + tr.width / 2) - (vr.left + vr.width / 2);
-        const dy = (tr.top + tr.height / 2) - (vr.top + vr.height / 2);
-        const sx = Math.max(0.14, Math.min(1, tr.width / vr.width));
-        const sy = Math.max(0.14, Math.min(1, tr.height / vr.height));
-        viewerPanelAnim = viewer.animate?.([
-          { transform: 'none', opacity: 1 },
-          { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, opacity: 0 }
-        ], { duration: 250, easing: 'cubic-bezier(.35, 0, .25, 1)', fill: 'forwards' }) || null;
-      } else {
-        viewerPanelAnim = viewer.animate?.([{ opacity: 1, scale: 1 }, { opacity: 0, scale: .92 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }) || null;
-      }
-      await waitMs(250);
-      if (!collectionViewerOpen || !onCollectionShot()) {
-        cleanupCollectionViewerDom();
-        if (viewer?.open) viewer.close();
-        return;
-      }
-    }
-    cleanupCollectionViewerDom();
-    if (viewer?.open) viewer.close();
-    if (onCollectionShot()) targetTile?.querySelector?.('.ubu-tile-main')?.focus?.();
+    // A file that isn't yours is gone once you leave.
+    if (picked && !ubuList.get(picked)) picked = null;
   }
-  function stepCollectionViewer(dir) {
-    if (!collectionViewerOpen || !collectionViewerFromList || !current?.serial) return;
-    const items = collectionList?.shownItems?.() || [];
-    const idx = items.findIndex(item => item.serial === current.serial);
-    const next = items[idx + dir];
+  // The next ubu on the shelf is dealt onto the ice from that side.
+  function deal(dir = 1) {
+    if (!motionOff()) closeUp.animate([{ translate: `${dir * 2.5}rem 0`, rotate: `${dir * 2}deg`, opacity: 0 }, { translate: '0 0', rotate: '0deg', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2, .85, .25, 1)' });
+  }
+  function stepIce(dir) {
+    const items = collectionList.shownItems(), next = items[items.findIndex(item => item.serial === picked) + dir];
     if (!next?.certificate) return;
-    collectionList?.ensureVisible?.(next.serial);
-    display(next.certificate, next.result, false);
-    $('collection-viewer-stage')?.style?.setProperty?.('--ubu-accent', current?.model?.attributes?.background?.hex || '#ff9954');
-    syncCollectionViewerNav();
-    if (!motionOff()) {
-      $('viewer-display')?.animate?.([
-        { translate: `${dir * 20}px 0`, opacity: 0.45 },
-        { translate: '0 0', opacity: 1 }
-      ], { duration: 190, easing: 'cubic-bezier(.2, .85, .25, 1)' });
-    }
+    display(next.certificate, next.result, true, dir);
+    collectionList.ensureVisible(next.serial)?.scrollIntoView({ block: 'nearest' });
   }
 
   async function inspect(text) { return ubuFile.read(text, { resolveKey: ubuList.trustedKey }); }
@@ -1483,7 +998,7 @@
       await ubuList.load({ refresh: true });
       if (current !== previous) return;
       display(previous.text, previous.result);
-      if (collectionViewerOpen) setViewerView(viewerView);
+      if (onIce()) setViewerView(viewNow());
     } catch (error) {
       if (current === previous) $('art-version').textContent = error.message;
     } finally { $('art-choice').disabled = false; }
@@ -1496,9 +1011,9 @@
     $('ubunym').textContent = current.model.parts.fullName;
     window.ubuAudio?.stop();
     renderViewerVoice(current.model.voice);
-    setViewerView(viewerView);
+    setViewerView(viewNow());
   };
-  function display(text, result, openModal = false, { fromCollectionList = false, sourceSerial = null } = {}) {
+  function display(text, result, open = false, dir = 1) {
     clearCoinTimer();
     const owned = result.certificate && ubuList.get(result.certificate.serial);
     const model = owned?.certificate === text && owned.model?.edition ? owned.model : ubu.decode(ubu.fromCode(result.dna));
@@ -1553,22 +1068,20 @@
     $('download').hidden = false;
     window.ubuAudio?.stop();
     renderViewerVoice(model.voice);
+    if (open) {
+      // Collection's own dialog is only a closer look at what is on the ice.
+      const ice = onCollection() && !viewer.open;
+      if (onCollection()) { picked = serial ?? text; collectionList.refreshRoles(); }
+      placeCloseUp(ice);
+      if (ice) { syncCollection(); deal(dir); }
+      else if (!viewer.open) viewer.showModal();
+    }
     // Pack navigation also updates current, but only the visible stage needs a card.
-    if (openModal || $('viewer').open) setViewerView(viewerView);
+    if (open || viewer.open) setViewerView(viewNow());
 
     syncAvatarChoice();
     $('viewer-fav').hidden = true;
     syncFavoriteButtons();
-
-    if (openModal) {
-      if (onCollectionShot()) {
-        openCollectionStageViewer({ fromList: fromCollectionList, sourceSerial: sourceSerial || serial });
-      } else {
-        if (collectionViewerOpen) cleanupCollectionViewerDom();
-        mountViewerDialog(false);
-        if (!$('viewer').open) $('viewer').showModal();
-      }
-    }
   }
 
   function renderViewerStats(model) {
@@ -1625,36 +1138,24 @@
   function setViewerView(view) {
     if (!current) return;
     clearCoinTimer();
-    viewerView = view;
-    for (const tab of document.querySelectorAll('.viewer-tabs [role="tab"]')) {
-      const selected = tab.dataset.view === view;
+    window.ubuAudio?.stop();
+    leftOn[onIce() ? 'ice' : 'dialog'] = view;
+    for (const tab of document.querySelectorAll('[role="tab"][data-view]')) {
+      const selected = tab.dataset.view === viewNow() && tab.matches('.cut') === onIce();
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
-      const panel = $(tab.getAttribute('aria-controls'));
-      if (!panel) continue;
-      panel.hidden = !selected;
-      if (selected) {
-        if (view === 'card') {
-          panel.replaceChildren(tradingCard(current));
-        } else if (view === 'token') {
-          panel.replaceChildren(tokenCoin(current.model));
-        } else if (view === 'ubu') {
-          $('preview').replaceChildren(ubuRender(current.model));
-          renderViewerStats(current.model);
-        } else if (view === 'sound') {
-          window.ubuAudio?.stop();
-        }
-      } else {
-        if (tab.dataset.view === 'card' || tab.dataset.view === 'token') {
-          panel.replaceChildren();
-        }
-        if (tab.dataset.view === 'sound') {
-          window.ubuAudio?.stop();
-          viewerNoteChips.forEach(chip => chip.classList.remove('is-playing-note'));
-          $('viewer-voice-tone')?.classList.remove('is-active');
-          $('viewer-voice-fanfare')?.classList.remove('is-active');
-        }
-      }
+    }
+    for (const [name, id] of Object.entries(VIEWS)) $(id).hidden = name !== view;
+    $(VIEWS.card).replaceChildren(...(view === 'card' ? [tradingCard(current)] : []));
+    $(VIEWS.token).replaceChildren(...(view === 'token' ? [tokenCoin(current.model)] : []));
+    if (view === 'ubu') {
+      $('preview').replaceChildren(ubuRender(current.model));
+      renderViewerStats(current.model);
+    }
+    if (view !== 'sound') {
+      viewerNoteChips.forEach(chip => chip.classList.remove('is-playing-note'));
+      $('viewer-voice-tone').classList.remove('is-active');
+      $('viewer-voice-fanfare').classList.remove('is-active');
     }
   }
   // Rim tones for the token's edge, matching each grade's enamel metal (satin nickel otherwise).
@@ -1674,7 +1175,7 @@
     tilt.append(coin);
     const note = document.createElement('p'), flipButton = document.createElement('button'), result = document.createElement('p');
     note.className = 'token-note'; note.textContent = "If it's heads, you live... if it's tails, you die...";
-    flipButton.type = 'button'; flipButton.className = 'token-flip'; flipButton.textContent = 'Flip';
+    flipButton.type = 'button'; flipButton.className = 'button quiet token-flip'; flipButton.textContent = 'Flip';
     result.className = 'token-result'; result.setAttribute('aria-live', 'polite');
     let side = 0, flipping = false;
     const flip = () => {
@@ -1693,7 +1194,7 @@
       clearCoinTimer();
       coinLandTimer = setTimeout(() => {
         coinLandTimer = 0;
-        if (coin.isConnected && $('viewer')?.open) window.ubuAudio?.playCoin('land');
+        if (coin.checkVisibility()) window.ubuAudio?.playCoin('land');
       }, duration * .82);
       toss.onfinish = () => {
         side = land; coin.style.transform = `rotateX(${land * 180}deg)`; toss.cancel();
@@ -1706,48 +1207,35 @@
     view.append(tilt, note, flipButton, result);
     return view;
   }
-  const viewTabs = [...document.querySelectorAll('.viewer-tabs [role="tab"]')];
-  for (const [index, tab] of viewTabs.entries()) {
+  for (const tabs of [iceTabs, [...document.querySelectorAll('.viewer-tabs [data-view]')]]) for (const [index, tab] of tabs.entries()) {
     tab.addEventListener('click', () => setViewerView(tab.dataset.view));
     tab.addEventListener('keydown', event => {
       let next;
-      if (event.key === 'ArrowRight') next = (index + 1) % viewTabs.length;
-      else if (event.key === 'ArrowLeft') next = (index + viewTabs.length - 1) % viewTabs.length;
+      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
       else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = viewTabs.length - 1;
+      else if (event.key === 'End') next = tabs.length - 1;
       else return;
       event.preventDefault();
-      setViewerView(viewTabs[next].dataset.view);
-      viewTabs[next].focus();
+      setViewerView(tabs[next].dataset.view);
+      tabs[next].focus();
     });
   }
 
-  $('close-viewer').addEventListener('click', () => {
-    if (collectionViewerOpen) void closeCollectionViewer();
-    else $('viewer').close();
+  $('close-viewer').addEventListener('click', () => viewer.close());
+  viewer.addEventListener('click', event => { if (event.target === viewer) viewer.close(); });
+  // Small windows have a small rink, so what is on it can be looked at in the dialog too.
+  $('viewer-larger').addEventListener('click', () => {
+    leftOn.dialog = leftOn.ice;
+    placeCloseUp(false);
+    viewer.showModal();
+    setViewerView(leftOn.dialog);
   });
-  $('viewer').addEventListener('click', event => {
-    if (event.target === $('viewer') && !collectionViewerOpen) $('viewer').close();
-  });
-  $('collection-viewer-stage')?.addEventListener('click', event => {
-    if (!collectionViewerOpen) return;
-    if (event.target?.closest?.('#viewer, .collection-viewer-arrow')) return;
-    void closeCollectionViewer();
-  });
-  $('viewer-prev')?.addEventListener('click', () => stepCollectionViewer(-1));
-  $('viewer-next')?.addEventListener('click', () => stepCollectionViewer(1));
   addEventListener('keydown', event => {
-    if (!collectionViewerOpen || !onCollectionShot() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (document.querySelector('dialog:modal, :popover-open')) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      void closeCollectionViewer();
-      return;
-    }
-    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !document.activeElement?.closest?.('.viewer-tabs, input, textarea, select')) {
-      event.preventDefault();
-      stepCollectionViewer(event.key === 'ArrowLeft' ? -1 : 1);
-    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || !picked || !onCollection() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (document.querySelector('dialog:modal, :popover-open') || document.activeElement?.closest?.('[role="tab"], input, textarea, select')) return;
+    event.preventDefault();
+    stepIce(event.key === 'ArrowLeft' ? -1 : 1);
   });
   $('viewer-fav').addEventListener('click', () => {
     if (current?.serial) void toggleFavorite(current.serial);
@@ -1852,13 +1340,11 @@
     });
   });
 
-  $('viewer')?.addEventListener('close', () => {
+  viewer.addEventListener('close', () => {
     clearCoinTimer();
     window.ubuAudio?.stop();
-    viewerNoteChips.forEach(chip => chip.classList.remove('is-playing-note'));
-    $('viewer-voice-tone')?.classList.remove('is-active');
-    $('viewer-voice-fanfare')?.classList.remove('is-active');
-    if (collectionViewerOpen && !collectionViewerClosing) cleanupCollectionViewerDom();
+    if (onCollection() && picked) { placeCloseUp(true); setViewerView(viewNow()); }
+    fillIce();
   });
 
   async function api(path, options) {
@@ -1872,39 +1358,28 @@
 
   // A pack's ubus join the collection as they are revealed; nothing redraws while a pick is in flight.
   const choosing = () => picking;
-  const collectionHidden = () => Boolean(document.querySelector('main[data-screen="collection"]')?.hidden);
   const collectionList = ubuList.mount({
-    surface: 'collection', toolbarHost: $('collection-toolbar'), grid: $('ubus'),
-    status: $('collection-status'),
-    inspect: item => { display(item.certificate, item.result, true, { fromCollectionList: true, sourceSerial: item.serial }); status(''); },
-    onToolbarChange: () => { if (collectionViewerOpen) void closeCollectionViewer({ immediate: true }); },
-    hidden: item => unseen(item.serial), paused: () => choosing() || collectionHidden(),
+    surface: 'collection', toolbarHost: $('collection-toolbar'), grid: $('ubus'), scrollRoot: $('collection-scroll'), status: $('collection-status'),
+    inspect: item => { display(item.certificate, item.result, true); status(''); },
+    describe: item => ({ on: item.serial === picked, badge: item.serial === ubuAvatar.serial ? 'Avatar' : '' }),
+    hidden: item => unseen(item.serial), paused: () => choosing() || !onCollection(),
     onEmpty: reason => {
-      if (session?.owner) {
-        if (reason === 'empty') {
-          if (collectionFailed) collectionRecovery({ retry: true, importFile: true });
-          else collectionRecovery({ packs: true });
-        } else {
-          collectionRecovery();
+      shelf = reason;
+      if (reason && !(reason === 'empty' && collectionFailed)) {
+        const note = Object.assign(document.createElement('p'), { className: 'shelf-empty', textContent: reason === 'filtered' ? 'No ubus match. ' : reason === 'loading' ? 'Loading your ubus…' : 'No ubus yet.' });
+        if (reason === 'filtered') {
+          const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Clear filters' });
+          clear.onclick = () => collectionList.clearFilters();
+          note.append(clear);
         }
+        $('ubus').replaceChildren(note);
       }
-      // With no ubus there is nothing to search or play with; the recovery button opens packs instead.
-      const bare = reason === 'empty' && !collectionFailed;
-      $('collection-toolbar').hidden = $('play-with-ubus').hidden = $('import-wrap').hidden = bare;
-      $('collection-ice').toggleAttribute('data-bare', bare);
-      if (bare) collectionPacksLabel();
-      if (!reason || (reason === 'empty' && collectionFailed)) return;
-      const note = document.createElement('p');
-      note.textContent = reason === 'filtered' ? 'No ubus match. ' : reason === 'loading' ? 'Loading your ubus…' : 'No ubus yet.';
-      if (reason === 'filtered') {
-        const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Clear filters' });
-        clear.onclick = () => collectionList.clearFilters();
-        note.append(clear);
-      }
-      $('ubus').replaceChildren(note);
+      syncCollection();
     }
   });
-  window.addEventListener('ubu:screen', event => { if (event.detail === 'collection') collectionList.render(); });
+  window.addEventListener('ubu-list:change', fillIce);
+  window.addEventListener('ubu:avatar', () => collectionList.refreshRoles());
+  window.addEventListener('ubu:screen', event => { if (event.detail === 'collection') { collectionList.render(); fillIce(); } });
   window.showUbuViewer = serial => {
     const item = ubuList.get(serial);
     if (item?.certificate) display(item.certificate, item.result, true);
@@ -1918,24 +1393,27 @@
       serial, edition: item.edition, artwork: item.artwork, certificate: item.text, result: item.result, model: item.model,
       ability: item.ability || (window.ability ? ability.scoreAbility(item.model) : null), rarity: item.rarity, issuedAt: item.result.certificate.issuedAt, favorite: old?.favorite || false
     });
-    $('collection').hidden = false;
+  }
+
+  function collectionDown() {
+    collectionFailed = true;
+    collectionList.render(); // Nothing is loading any more.
+    syncCollection();
   }
 
   async function collection({ refresh = false } = {}) {
     if (choosing()) return;
-    if (session?.owner) $('collection').hidden = false;
     try {
       await ubuList.load({ refresh });
       collectionFailed = false;
       collectionStatus('');
-      collectionRecovery();
-      collectionList.render();
-      $('collection').hidden = false;
     } catch (error) {
       collectionFailed = true;
       collectionStatus('Could not load collection: ' + error.message);
-      collectionRecovery({ retry: true, importFile: true });
     }
+    collectionList.render();
+    fillIce();
+    syncCollection();
   }
 
   async function openImportedUbuBytes(bytes) {
@@ -1981,80 +1459,28 @@
     const link = document.createElement('a'); link.href = url; link.download = filename;
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function cancelChoiceExitWatchers() {
-    ++choiceSeq;
-    for (const stop of choiceExitCleanups) stop();
-    choiceExitCleanups.clear();
-  }
   function resetChoiceCards() {
-    cancelChoiceExitWatchers();
     for (const view of choiceViews) {
-      view.card.hidden = false;
-      view.card.classList.remove('selected', 'swiped-left', 'swiped-right');
+      view.host.classList.remove('selected', 'swiped-left', 'swiped-right', 'is-opening');
+      view.scene?.reset();
     }
   }
-  function hideExitedChoice(view, seq) {
-    if (motionOff()) {
-      view.card.hidden = true;
-      return;
-    }
-    let timer = 0;
-    const stop = () => {
-      if (timer) { clearTimeout(timer); timer = 0; }
-      view.card.removeEventListener('transitionend', onTransitionDone);
-      view.card.removeEventListener('transitioncancel', onTransitionDone);
-      choiceExitCleanups.delete(stop);
-    };
-    const finish = () => {
-      stop();
-      if (seq !== choiceSeq || view.card.classList.contains('selected')) return;
-      view.card.hidden = true;
-    };
-    const onTransitionDone = event => {
-      if (event.target === view.card && event.propertyName === 'opacity') finish();
-    };
-    choiceExitCleanups.add(stop);
-    view.card.addEventListener('transitionend', onTransitionDone);
-    view.card.addEventListener('transitioncancel', onTransitionDone);
-    timer = setTimeout(finish, 440);
-  }
-  // Packs sit under individual spotlights on the dark ice; after finishing a pack, new packs fade in.
   function showChoices(data) {
-    offer = data;
-    $('pack-choices').hidden = false;
-    $('pack-choices').classList.remove('choosing');
+    offer = data; busy = false;
     resetChoiceCards();
-    $('pack-title').textContent = 'Choose your pack';
-    $('pack-subtitle').textContent = 'Pick a pack to crack open!';
-    const still = motionOff();
-    const fadeIn = fadeNextChoices;
-    fadeNextChoices = false;
-    mintLights.setSpots(data.choices.map((option, i) => ({
-      id: 'pack-' + i, x: 25 + i * 25, y: 50, r: packSpotRadius(option, 14.5), alpha: 1, color: packSpotColor(option)
-    })));
-    choiceViews.forEach((view, i) => {
-      const option = data.choices[i], charge = packChargeOf(option);
-      view.scene?.setHints(option.type, option.hints, charge);
-      const hasSpecial = option.hints.some(h => h.textured);
-      view.card.classList.toggle('special', hasSpecial);
-      view.card.classList.toggle('charged', charge > 0);
-      if (charge > 0) view.card.dataset.charge = String(charge);
-      else delete view.card.dataset.charge;
-      view.card.style.setProperty('--pack-glow', packSpotColor(option));
-      view.card.style.setProperty('--charge-stage', String(charge));
-      const description = `Pack ${i + 1}: backgrounds ${option.hints.map(h => h.background).join(', ')}${hasSpecial ? '; special finish in pack' : '; matte finishes'}${charge > 0 ? `; charged stage ${charge} of 5` : ''}`;
-      view.button.setAttribute('aria-label', description);
-      if (!still) {
-        view.card.animate?.(fadeIn ? [
-          { opacity: 0, scale: .88 },
-          { opacity: 1, scale: 1 }
-        ] : [
-          { transform: `translateY(-2.75rem) rotate(${(i - 1) * 10}deg) scale(.78)`, opacity: 0 },
-          { transform: 'translateY(.25rem) rotate(0deg) scale(1.03)', opacity: 1, offset: .7 },
-          { transform: 'none', opacity: 1 }
-        ], { duration: fadeIn ? 420 : 500, delay: i * 95, easing: fadeIn ? 'ease-out' : 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' });
-      }
+    choiceViews.forEach(({ host, button, scene }, i) => {
+      const option = data.choices[i], charge = packChargeOf(option), special = option.hints.some(h => h.textured);
+      scene?.setHints(option.type, option.hints, charge);
+      host.classList.toggle('special', special);
+      host.classList.toggle('charged', charge > 0);
+      host.style.setProperty('--charge-stage', String(charge));
+      button.setAttribute('aria-label', `Pack ${i + 1}: backgrounds ${option.hints.map(h => h.background).join(', ')}${special ? '; special finish in pack' : '; matte finishes'}${charge > 0 ? `; charged stage ${charge} of 5` : ''}`);
     });
+    syncMintStage();
+    // Dealt from above, one after the other.
+    if (!motionOff()) choiceViews.forEach(({ host }, i) => host.animate([
+      { transform: `translateY(-40vh) rotate(${(i - 1) * 14}deg)`, opacity: 0 }, { transform: 'translateY(.375rem) scale(1.03)', opacity: 1, offset: .72 }, { transform: 'none', opacity: 1 }
+    ], { duration: 520, delay: i * 95, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' }));
     sound('playPack', 'deal');
   }
   async function acceptPack(data) {
@@ -2063,126 +1489,74 @@
     localStorage.removeItem(pendingKey); localStorage.removeItem(pendingKey + ':choice');
     offer = null;
   }
-  async function loadChoices() {
-    if (busy || !session?.owner || pack || !ubuStarter.status || ubuStarter.bonus()) return;
-    busy = true; dealFailed = false; updatePackButton();
-    try {
-      let request = localStorage.getItem(pendingKey);
-      if (!request) { request = (typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : (() => {
+  const requestId = () => {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
     const b = crypto.getRandomValues(new Uint8Array(16));
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-  })()); localStorage.setItem(pendingKey, request); }
+  };
+  async function loadChoices() {
+    if (busy || !session?.owner || pack || !ubuStarter.status || ubuStarter.bonus()) return;
+    busy = true; retry = null; syncMintStage();
+    try {
+      const request = localStorage.getItem(pendingKey) || requestId();
+      localStorage.setItem(pendingKey, request);
       let savedChoice = null;
       try { savedChoice = JSON.parse(localStorage.getItem(pendingKey + ':choice') || 'null'); } catch {}
       status('');
       const data = await api('/api/packs', post({ request }));
-      if (data.completed) {
-        await acceptPack(await api('/api/mint', post({ request: data.request })));
-        $('pack-choices').hidden = true;
-        status('Your pack is ready.');
-      } else if (savedChoice?.request === data.request && typeof savedChoice.choice === 'string' &&
+      if (data.completed) await acceptPack(await api('/api/mint', post({ request: data.request })));
+      else if (savedChoice?.request === data.request && typeof savedChoice.choice === 'string' &&
           data.choices?.some(c => c.choice === savedChoice.choice)) {
         await acceptPack(await api('/api/mint', post({ request: data.request, choice: savedChoice.choice })));
-        $('pack-choices').hidden = true;
-        status('Your pack is ready.');
       } else {
         localStorage.setItem(pendingKey, data.request);
         localStorage.removeItem(pendingKey + ':choice');
         showChoices(data);
       }
-      $('mint-recovery').hidden = true;
       collectionList.render();
     } catch (error) {
       outOfPacks = error.message === 'Lifetime mint limit reached.';
-      if (outOfPacks && pendingKey) {
+      if (outOfPacks) {
         localStorage.removeItem(pendingKey);
         localStorage.removeItem(pendingKey + ':choice');
+      } else {
+        retry = loadChoices;
+        status(error.message);
       }
-      dealFailed = !outOfPacks;
-      status(outOfPacks ? "You've opened every pack you can. Enjoy your ubus!" : error.message, outOfPacks);
-    } finally {
-      busy = false;
-      updatePackButton();
-      if (!offer) syncMintStage();
     }
+    busy = false;
+    if (!offer) syncMintStage();
   }
   async function selectPack(index) {
     if (busy || revealOpen || pack || !offer) return;
-    const option = offer.choices[index], selection = { request: offer.request, choice: option.choice };
-    busy = true; picking = true; updatePackButton();
-    // Swipe the unchosen packs off the rink while the chosen pack and its spotlight glide to centre ice.
-    cancelChoiceExitWatchers();
-    const seq = choiceSeq;
-    choiceViews.forEach((view, i) => {
-      if (i === index) {
-        view.card.hidden = false;
-        view.card.classList.add('selected');
-      } else {
-        view.card.classList.add(i < index ? 'swiped-left' : 'swiped-right');
-        hideExitedChoice(view, seq);
-      }
-    });
-    const charge = packChargeOf(option);
-    mintLights.setSpots([{ id: 'pack-' + index, x: 50, y: 50, r: packSpotRadius(option, 19), alpha: 1, color: packSpotColor(option) }]);
-    $('pack-title').textContent = 'Opening pack…';
-    $('pack-subtitle').textContent = '';
+    const option = offer.choices[index], view = choiceViews[index], selection = { request: offer.request, choice: option.choice }, charge = packChargeOf(option);
+    busy = picking = true; opening = view;
+    // The others leave the page, and the picked one and its light go to the middle.
+    choiceViews.forEach(({ host }, i) => host.classList.add(i === index ? 'selected' : i < index ? 'swiped-left' : 'swiped-right'));
+    mint.light([{ id: 'pack-' + index, on: 'packs', size: 1 + .05 * charge, color: packSpotColor(option) }]);
+    syncMintStage();
     sound('playPack', 'pick');
-    let opened = false;
     try {
       localStorage.setItem(pendingKey + ':choice', JSON.stringify(selection));
       const [data] = await Promise.all([api('/api/mint', post(selection)), waitMs(420)]);
       await acceptPack(data);
       picking = false;
-      packScene = choiceViews[index].scene;
-      $('pack-choices').classList.add('choosing');
-      if (charge) mintLights.setSpots([]);
-      const opening = packScene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
-      if (packScene?.awaitingTap()) {
-        const button = choiceViews[index].button;
-        button.disabled = false; button.setAttribute('aria-label', 'Tap to crack it open'); button.focus();
-        $('pack-title').textContent = 'Tap to crack it!';
-        $('pack-hint').textContent = 'Tap to crack it!';
-      }
-      await opening;
-      var emergeFrom = capturePackEmergence(packScene, choiceViews[index].button.querySelector('canvas'), pack.items.length);
-      $('pack-choices').hidden = true;
-      $('pack-choices').classList.remove('choosing');
-      resetChoiceCards();
-      revealIndex = 0;
-      status('');
-      opened = true;
+      // The lamps go out for a charged one, which lights the ice by itself.
+      if (charge) mint.light([{ id: 'charge', on: 'packs', size: .7 + .06 * charge, alpha: .5 + .07 * charge, color: VOLT_HEX, glow: true }]);
+      await unwrap(view);
     } catch (error) {
-      // Refresh authoritative state after an ambiguous selection; never submit a
-      // second choice automatically. A committed selection is recovered by request.
-      offer = null; $('pack-choices').hidden = true;
-      $('pack-choices').classList.remove('choosing');
-      resetChoiceCards();
+      // Ask what became of it, and never send a second choice by itself. One that went through is found by its request.
+      offer = opening = null;
       status(error.message + ' Try again to recover your pack.');
-    } finally {
-      picking = false;
-      busy = false;
-      $('pack-hint').textContent = '';
-      packScene?.reset();
-      updatePackButton();
-      collectionList.render();
     }
-    if (opened && pack) {
-      if (onMintShot()) await beginStageReveal({ freshlyOpened: true, emergeFrom });
-      else syncMintStage();
-    } else if (!opened) {
-      syncMintStage();
-    }
+    busy = picking = false;
+    resetChoiceCards();
+    syncMintStage();
+    collectionList.render();
   }
-  $('mint').addEventListener('click', async () => {
-    if (busy || !session?.owner) return;
-    if (pack) {
-      revealIndex = Math.max(0, pack.seen - 1);
-      await beginStageReveal({ freshlyOpened: false });
-    } else await loadChoices();
-  });
 
   let sessionChecked = false;
   function renderSignedOut() {
@@ -2191,47 +1565,32 @@
     const screen = path === '/mint' ? 'mint' : path === '/collection' ? 'collection' : null;
     panel.hidden = !sessionChecked || Boolean(session?.owner) || !screen;
     if (panel.hidden) return;
-    const host = screen === 'mint' ? $('mint-world') : ($('collection-ice') || $('collection-world'));
-    if (host && panel.parentElement !== host) host.append(panel);
-    const title = screen === 'mint' ? 'Ubu Mint' : 'Collection';
-    $('signed-out-title').textContent = title;
-    $('signed-out-title').hidden = screen === 'mint';
-    $('signed-out-message').textContent = (screen === 'mint' ? '' : "You're not signed in. ") + (config.login
-      ? `Sign in with Discord to access ${title}.` : 'Sign-in is unavailable here.');
-    const signIn = $('signed-out-signin');
-    signIn.hidden = !config.login;
-    signIn.href = '/auth/discord?return=' + encodeURIComponent(path);
-    signIn.onclick = config.login ? event => window.openDiscordLogin(event) : null;
+    // On Collection the board has the sign-in key.
+    const minting = screen === 'mint', host = minting ? stage : $('collection-scroll');
+    if (panel.parentElement !== host) host.append(panel);
+    $('signed-out-message').textContent = !config.login ? 'Sign-in is unavailable here.' : minting ? '' : 'Sign in with Discord to see your ubus.';
+    $('signed-out-signin').hidden = !config.login || !minting;
+    for (const id of ['signed-out-signin', 'collection-signin']) {
+      $(id).href = '/auth/discord?return=' + encodeURIComponent(path);
+      $(id).onclick = config.login ? event => window.openDiscordLogin(event) : null;
+    }
   }
   window.addEventListener('ubu:before-screen', event => {
     if (event.detail !== 'mint') closeRevealImmediate();
-    if (event.detail !== 'collection' && collectionViewerOpen) void closeCollectionViewer({ immediate: true });
+    if (event.detail !== 'collection') clearIce();
   });
   window.addEventListener('ubu:screen', event => {
     renderSignedOut();
     if (event.detail !== 'mint') closeRevealImmediate();
     else syncMintStage();
-    if (event.detail !== 'collection' && collectionViewerOpen) void closeCollectionViewer({ immediate: true });
   });
 
-  starterPack('bonus-pack', () => ubuStarter.bonus(), 'Bonus Pack');
-  const signupStageView = starterPack('signup-stage-pack', 'signup', 'Bonus Pack');
-  const homeSignupView = starterPack('home-pack', 'signup', 'Bonus Pack', false);
-  homeSignupView?.button.addEventListener('click', async () => {
-    if (busy) return;
-    pendingSignupOpen = true;
-    if (location.pathname !== '/mint') {
-      const moved = window.navigateUbuScreen ? await window.navigateUbuScreen('/mint') : false;
-      if (!moved) { pendingSignupOpen = false; return; }
-    } else {
-      syncMintStage();
-    }
-    await (window.ubuStageReady?.() ?? Promise.resolve());
-    if (!pendingSignupOpen || location.pathname !== '/mint') return;
-    pendingSignupOpen = false;
-    await openStarter('signup', signupStageView);
+  $('home-pack').querySelector('button').addEventListener('click', async () => {
+    if (busy || !await window.navigateUbuScreen('/mint')) return;
+    await window.ubuStageReady();
+    if (location.pathname === '/mint') void openBonus();
   });
-  window.addEventListener('ubu:starter', () => { collectionPacksLabel(); if (sessionChecked) syncDaily(); });
+  window.addEventListener('ubu:starter', () => { syncCollection(); if (sessionChecked) syncMintStage(); });
 
   const redeemDialog = $('redeem-dialog'), codeInput = $('redeem-input'), submitCode = $('redeem-submit');
   let linkedReady = false;
@@ -2246,13 +1605,6 @@
     codeInput.value = linkedCode; linkedCode = null;
     $('redeem-form').requestSubmit();
   }
-  const tapPack = () => {
-    if (printed?.tap() && !printed.awaitingTap()) {
-      submitCode.disabled = true;
-      $('redeem-note').textContent = 'Opening…';
-    }
-  };
-  printCanvas.onclick = tapPack;
   $('redeem-code').onclick = () => {
     if (busy || pack || !session?.owner) return;
     preview = null;
@@ -2271,18 +1623,16 @@
   redeemDialog.oncancel = e => { if (submitCode.disabled) e.preventDefault(); };
   $('redeem-form').onsubmit = async event => {
     event.preventDefault();
-    if (printed?.awaitingTap()) { tapPack(); return; }
     if (busy || pack || !session?.owner || submitCode.disabled) return;
     $('redeem-collection').hidden = true;
-    const gen = sessionGeneration, opening = Boolean(preview);
+    const gen = sessionGeneration, opens = Boolean(preview), wrapped = preview?.wrapped;
     submitCode.disabled = $('redeem-close').disabled = codeInput.readOnly = true;
-    $('redeem-note').textContent = opening ? 'Opening…' : 'Checking…';
+    $('redeem-note').textContent = opens ? 'Opening…' : 'Checking…';
     busy = true;
-    updatePackButton();
     try {
-      const result = await api('/api/redeem', post({ code: codeInput.value, open: opening, version: preview?.version }));
+      const result = await api('/api/redeem', post({ code: codeInput.value, open: opens, version: preview?.version }));
       if (gen !== sessionGeneration) return;
-      if (!opening) {
+      if (!opens) {
         preview = result;
         $('redeem-title').textContent = result.name;
         codeInput.hidden = true;
@@ -2296,6 +1646,7 @@
             printCanvas.hidden = false;
             printed ||= createPackScene(printCanvas);
             printed.setPrint(prepared, result.count);
+            preview.wrapped = prepared;
             wrapper.hidden = true;
           } catch { printCanvas.hidden = true; }
         }
@@ -2311,73 +1662,58 @@
         if (gen !== sessionGeneration) return;
         pack = opened;
         try { savePack(); } catch (error) { pack = null; throw error; }
-        let emergeFrom;
-        if (!printCanvas.hidden && printed && redeemDialog.open) {
-          const done = printed.play(pack.items.length,pack.items.map(item=>item.model),{silhouette:true});
-          if (printed.awaitingTap()) {
-            $('redeem-note').textContent = 'Tap the egg three times to hatch it.';
-            submitCode.disabled = false;
-            submitCode.textContent = 'Crack egg';
-          }
-          await done;
-          if (gen !== sessionGeneration || !pack) return;
-          emergeFrom = capturePackEmergence(printed,printCanvas,pack.items.length);
-        }
         redeemDialog.close();
-        status('');
-        revealIndex = 0;
-        busy = false;
-        if (onMintShot()) await beginStageReveal({ freshlyOpened: true, emergeFrom });
-        else syncMintStage();
       }
     } catch (error) {
       $('redeem-note').textContent = error.message;
       $('redeem-collection').hidden = !error.message.includes('already opened');
-      if (opening && !pack) {
+      if (opens && !pack) {
         preview = null; submitCode.textContent = 'Check code'; codeInput.hidden = false;
         printCanvas.hidden = $('redeem-wrapper').hidden = true;
       }
-      if (opening) void collection({ refresh: true });
+      if (opens) void collection({ refresh: true });
     } finally {
       submitCode.disabled = $('redeem-close').disabled = codeInput.readOnly = false;
-      if (gen === sessionGeneration) { busy = false; updatePackButton(); }
+      if (gen === sessionGeneration) { busy = false; if (!opens || !pack) syncMintStage(); }
     }
+    if (opens && pack && gen === sessionGeneration) await openSpecial(wrapped);
   };
+  // It opens on the stage like any other, in the wrapper that was made for it. Packs that were dealt are dealt again after it.
+  async function openSpecial(wrapped) {
+    status('');
+    offer = null; revealIndex = 0;
+    if (!wrapped) { if (onMintShot()) await beginStageReveal({ fresh: true, from: null }); else syncMintStage(); return; }
+    const view = opening = wrapped.d.shape === 'starter' ? bonusPack : choiceViews[1], { host, scene } = view;
+    busy = true;
+    choiceViews.forEach((other, i) => other.host.classList.add(other === view ? 'selected' : i ? 'swiped-right' : 'swiped-left'));
+    host.classList.remove('special', 'charged');
+    if (view === bonusPack) host.dataset.count = 1;
+    scene?.setPrint(wrapped, pack.items.length);
+    mint.light([{ id: 'packs' }]);
+    syncMintStage();
+    if (!motionOff()) await host.animate([{ opacity: 0, scale: .5 }, { opacity: 1, scale: 1 }], { duration: 420, easing: 'cubic-bezier(.2, 1.3, .4, 1)' }).finished.catch(() => {});
+    await unwrap(view);
+    if (view === bonusPack) dressBonus(scene);
+    resetChoiceCards();
+  }
   function resetAccountState() {
     redeemDialog.close();
     clearCoinTimer();
-    window.ubuAudio?.stop();
-    closeRevealImmediate();
-    packScene?.reset();
-    resetChoiceCards();
-    for (const view of choiceViews) view.scene?.reset();
-    packScene = null;
-    pack = null;
-    offer = null;
-    current = null;
-    packKey = '';
-    pendingKey = '';
+    dropCard();
+    pack = offer = opening = retry = current = picked = null;
+    leaving = outOfPacks = collectionFailed = picking = busy = false;
+    packKey = pendingKey = '';
     revealIndex = 0;
-    pendingSignupOpen = false;
-    fadeNextChoices = false;
-    outOfPacks = false;
-    dealFailed = false;
-    collectionFailed = false;
-    picking = false;
-    busy = false;
-    $('pack-choices').hidden = true;
-    $('bonus-pack').hidden = true;
-    if ($('signup-stage-pack')) $('signup-stage-pack').hidden = true;
-    $('mint-ubus').hidden = true;
+    shelf = 'loading';
+    resetChoiceCards();
+    bonusPack.host.classList.remove('is-opening');
+    bonusPack.scene?.reset();
     $('mint-ubus').replaceChildren();
     delete $('mint-ubus').dataset.packId;
-    $('collection').hidden = true;
-    $('mint-recovery').hidden = true;
-    $('pack-hint').textContent = '';
-    resetMintCamera({ immediate: true });
+    mint.film(null, { now: true });
     status('');
-    collectionRecovery();
-    updatePackButton();
+    syncCollection();
+    syncMintStage();
   }
 
   let sessionGeneration = 0;
@@ -2386,12 +1722,12 @@
     const prevOwner = session?.owner || null;
     const nextOwner = s?.owner || null;
     // The first check after loading must not close a .ubu file already opened.
-    if (prevOwner && prevOwner !== nextOwner && $('viewer')?.open) $('viewer').close();
+    if (prevOwner && prevOwner !== nextOwner && viewer.open) viewer.close();
     if (prevOwner !== nextOwner || !nextOwner) resetAccountState();
     session = s?.owner ? s : null;
     sessionChecked = true;
     renderSignedOut();
-    $('mint-retry').hidden = true;
+    syncCollection();
     if (session?.owner) {
       pendingKey = `ubumint:pending:${config.mint}:${session.owner}`;
       packKey = `ubumint:reveal:${config.mint}:${session.owner}`;
@@ -2414,23 +1750,19 @@
         pack = null;
       }
       if (gen !== sessionGeneration) return;
-      updatePackButton();
-      packShop()?.classList.toggle('settled', Boolean(pack));
+      syncMintStage();
       if (linkedCode && pack) status('Finish your current pack to continue with the redemption link.');
-      const canOpen = pack || (config.ready && (config.lifetimeLimit || localStorage.getItem(pendingKey)));
-      if (!(linkedCode && pack)) status(canOpen ? '' : config.ready ? 'No packs are available for this account.' : 'Minting closed', true);
-      $('mint-recovery').hidden = Boolean(canOpen);
       if (config.ready) {
         try { await migrateBrowserFavorites(); } catch (error) { if (gen === sessionGeneration) status('Could not migrate browser favorites: ' + error.message); }
         if (gen !== sessionGeneration) return;
-        await ubuStarter.refresh().catch(error => { if (gen === sessionGeneration) { status(error.message); packShop()?.classList.add('settled'); } });
+        await ubuStarter.refresh().catch(error => { if (gen === sessionGeneration) status(error.message); });
         if (gen !== sessionGeneration) return;
         syncMintStage();
         await collection();
       } else {
         syncMintStage();
         collectionStatus('The collection is unavailable right now.');
-        collectionRecovery({ importFile: true });
+        collectionDown();
       }
     } else {
       syncMintStage();
@@ -2449,7 +1781,7 @@
   });
 
   async function bootMint() {
-    $('mint-recovery').hidden = $('mint-retry').hidden = true;
+    retry = null;
     try {
       config = await ubuList.config();
       let initialSession = window.getUbuSession?.() || null;
@@ -2462,9 +1794,10 @@
       linkedReady = true;
       openLinkedCode();
     } catch {
-      status('Could not connect to the mint. Try again.');
-      $('mint-recovery').hidden = $('mint-retry').hidden = false;
-      collectionRecovery({ retry: true, importFile: true });
+      status('Could not connect to the mint.');
+      retry = bootMint;
+      collectionDown();
+      syncMintStage();
     }
   }
   void bootMint();

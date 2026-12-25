@@ -4,17 +4,12 @@
    key reveals the actual panel behind it, even over a team gradient. */
 body[data-shot] :is(button, .button):is(
   .cabinet, .primary:not(#login, [data-range]), .game-dialog-danger, .game-dialog-random,
-  .icon-button[id$="-close"], .team-sheet-close, #pause-mute, #close-viewer,
-  .game-dialog-actions > button, .activity-friend-actions > button, .lobby-actions > *,
-  .team-sheet-foot > button, .shot-buttons > button, .tour-card-actions > button,
-  .stadium-tool-btn, .replay-controls > button:not(.game-select), .film-tools > button,
-  #library-actions > button, #library-filter, #stats-seek, #stats-slow, .ubu-filters-toggle,
-  .t-actions > button, .t-pop-watch, .t-tool, .result-tools > button, .moment-controls > button,
-  .summary-actions > button, .export-actions > button, .print-board footer button,
-  .account-dialog-actions > button, .collection-actions > *, .availability-actions > *,
-  .button:not(.site-header *, .site-nav *), #viewer-finish button, #stadium-super-btn:enabled,
-  .board-edit, #custom-open, #custom-edit, #size-less, #size-more, #team-expand, #team-less, #team-plus
-) {
+  .icon-button[id$="-close"], #close-viewer,
+  .game-dialog-actions > button, .activity-friend-actions > button,
+  .t-actions > button, .t-pop-watch, .t-tool, .export-actions > button, .print-board footer button,
+  .account-dialog-actions > button, .availability-actions > *,
+  .button:not(.site-header *, .site-nav *)
+):not(:where([data-boards] :is(.cut, .cut *), .cut-key)) {
   --key-depth: .3125rem;
   --key-impact: light;
   --key-drop: 0rem;
@@ -24,7 +19,7 @@ body[data-shot] :is(button, .button):is(
   --key-print: var(--print-slate);
   --key-shade: 50%;
   --key-time: 115ms;
-  &:not(.team-sheet-close) { position: relative; }
+  position: relative;
   isolation: isolate;
   border: 0;
   border-radius: .6875rem;
@@ -53,26 +48,12 @@ body[data-shot] :is(button, .button):is(
       0 var(--key-side) color-mix(in srgb, var(--key-face), #080a18 var(--key-shade));
     transition: inset var(--key-time) ease-out, box-shadow var(--key-time) ease-out, filter 100ms;
   }
-  &:is(.primary, #replay-take-over, #film-take) {
+  &.primary {
     --key-face: var(--key-color, #ff9b50);
     --key-print: var(--print);
     color: var(--key-ink, #361b08);
   }
-  &:is(.stadium-tool-btn, .replay-controls button, .film-tools button, #pause-mute,
-       #stats-slow, #library-filter, .ubu-filters-toggle):is([aria-pressed=true], [aria-expanded=true], .is-active) {
-    --key-face: #573623;
-    color: #ffbd85;
-  }
-  &:is(#custom-open, #custom-edit, #room-invite) {
-    color: #8af4d5;
-    &:is([aria-pressed=true], #custom-edit) { --key-face: #185041; }
-  }
-  &#stadium-super-btn {
-    --key-face: var(--hud-pink); --key-print: var(--print);
-    color: #320d19;
-    &.armed { --key-face: #722d46; color: #ffd1df; }
-  }
-  &:is(.game-dialog-danger, .timeout-danger, #online-forfeit) {
+  &:is(.game-dialog-danger, #online-forfeit) {
     --key-face: #532d3a;
     color: #ffb5c5;
   }
@@ -82,18 +63,13 @@ body[data-shot] :is(button, .button):is(
     color: #2c2006;
   }
   .home-team[data-side="1"] &#new-match { --key-face: #ce95fc; color: #270d37; }
-  &:is(#sheet-start, #sheet-next, #start-match, #room-ready, #pause-resume, #launch,
-       #online-practice, #online-friends, #online-rematch, #activity-match-join, #handoff-ready,
-       #summary-rematch, #summary-bracket, #finish-again, .t-actions .primary, .result-tools .primary,
-       #library-actions .primary, #film-take, #play-with-ubus) {
+  &:is(#online-practice, #online-friends, #online-rematch, #activity-match-join,
+       .t-actions .primary) {
     --key-depth: .4375rem;
     --key-impact: medium;
     border-radius: .8125rem;
   }
-  &:is(.icon-button, .shot-buttons button, .stadium-tool-btn, .t-tool, .board-edit, #pause-mute, #team-expand,
-       #team-less, #team-plus, #size-less, #size-more, #team-undo, #team-more, #team-random,
-       #stats-seek, #stats-slow, .ubu-filters-toggle,
-       #team-move, #team-compare, #summary-share, #summary-pin, #stats-prev, #stats-next) {
+  &:is(.icon-button, .t-tool) {
     --key-depth: .25rem;
     --key-pad: 0rem;
     --key-print: none;
@@ -130,17 +106,7 @@ body[data-shot] :is(button, .button):is(
 .print-stage { display: grid; place-items: center; background: #0f1017; border-radius: .875rem; height: min(32rem, max(10rem, 100dvh - 16rem), 99vw); overflow: hidden; }
 #print-preview { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
 #print-status { font: 700 .8125rem var(--font-display); text-align: center; color: var(--muted); }
-.print-board .icon, #summary-share .icon { width: 1rem; height: 1rem; flex: none; }
-#summary-share { font-size: .8125rem; padding: .375rem .625rem; gap: .375rem; flex: none; }
-#summary-title { flex: 1; text-align: center; }
-#pause-menu .setting-slider label { min-width: 4.3rem; }
-.t-cup-actions { grid-column: 1/-1; }
-.t-cup-actions button:not(.t-tool) { flex: 1; font-size: .875rem; padding-inline: .25rem; gap: .375rem; }
-.t-cup-actions .t-tool { flex: none; }
-@container (max-width: 640px) {
-  #summary-share { width: 2.5rem; padding: .25rem; }
-  #summary-share span { display: none; }
-}
+.print-board .icon { width: 1rem; height: 1rem; flex: none; }
 @media (max-width: 420px) {
   .print-board { gap: .5rem; padding: .75rem; }
   .print-board :is(nav,footer) button { font-size: .8125rem; padding-inline: .25rem; }
@@ -150,32 +116,16 @@ body[data-shot] :is(button, .button):is(
   .print-board { grid-template-columns: minmax(0,1fr) clamp(16rem,35vw,22rem); padding: .75rem; align-items: center; gap: .5rem; }
   .print-stage { grid-area: 1/1/5/2; height: calc(100dvh - 3rem); }
   .print-board :is(nav,footer) button { font-size: .8125rem; padding-inline: .25rem; }
-  .result-top #summary-title { flex: 0 0 100%; }
-  .result-top #summary-share { padding-inline: .375rem; min-height: 2rem; }
-  .result-top #summary-share span { display: none; }
-  .t-champion > strong { grid-column: 1/-1; }
-  .tournament-panel[data-mode="victory"] .t-champion .t-card-team .t-art { max-width: 1.875rem; }
-  .tournament-panel[data-mode="victory"] .t-win { min-height: 2.25rem; padding-block: .125rem; }
-  .tournament-panel[data-mode="victory"] .t-run { gap: .125rem; }
-  .t-cup-actions button:not(.t-tool) { font-size: .8125rem; }
-  .t-cup-actions button:not(.t-tool) .icon { display: none; }
-}
-@media (max-width: 360px) {
-  .t-cup-actions button:not(.t-tool) .icon { display: none; }
 }
 /* Overlay effects are clipped to their own surface and never receive input. */
-.result-board, .t-champion { position: relative; }
 .arcade-spray, .cup-sweep { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; z-index: 3; }
 .arcade-spray i { position: absolute; top: 0; width: .34rem; height: .66rem; opacity: 0; }
 .cup-sweep::before { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg,transparent 38%,#ffe4764a 48%,transparent 58%); animation: cup-sweep .56s .21s both; }
 @keyframes cup-sweep { from { translate: -100% 0; } to { translate: 100% 0; } }
 @keyframes arcade-in { from { translate: 0 .5rem; opacity: .55; } }
-@keyframes faceoff-in { from { translate: var(--arrival, -1.125rem) 0; opacity: .45; } }
 @media (prefers-reduced-motion:no-preference) {
   html:not([data-reduced]) {
-    & :is(.print-board, #pause-menu[open] [data-section]:not([hidden]), .team-sheet.open .team-step, #replays-dialog[open] > :first-child) { animation: arcade-in .18s ease-out; }
-    & .team-sheet.open .board-col { animation: faceoff-in .22s ease-out; }
-    & .team-sheet.open .board-col:last-child { --arrival: 1.125rem; }
+    & .print-board { animation: arcade-in .18s ease-out; }
   }
 }
 html[data-reduced] *, html[data-reduced] *::before, html[data-reduced] *::after {

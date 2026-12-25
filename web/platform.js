@@ -424,9 +424,9 @@
       void window.navigateUbuScreen?.('/');
       return;
     }
-    // 5. In match, replay theater, or setup sheet on Play screen -> synthesize bubbling Escape on document once
-    const shot = document.body?.dataset?.shot || 'home';
-    if (shot !== 'home') {
+    // 5. Anywhere on the Play screen but Home itself -> synthesize bubbling Escape on document once
+    const { shot = 'home', board = 'home' } = document.body.dataset;
+    if (shot !== 'home' || board !== 'home' || document.body.classList.contains('tour-stop')) {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       return;
     }
