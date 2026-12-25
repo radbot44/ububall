@@ -429,11 +429,12 @@ class MatchRoom {
     }
     this.planPauseEnd();
   }
-  // The clock runs while everyone is connected, or once every absent player has spent their pause budget.
+  // The clock runs while everyone is connected, or once every absent player has spent their pause budget. With nobody
+  // left it stays stopped, so the match sleeps until someone is back or it expires.
   clockRuns() {
     const s = this.state, used = s.pauseUsed || [];
     if (s.team) return true; // A room's clock never pauses: a teammate takes over, or the side forfeits.
-    return s.connected.every((on, i) => on || (used[i] ?? 0) >= PAUSE_BUDGET_MS);
+    return s.connected.some(Boolean) && s.connected.every((on, i) => on || (used[i] ?? 0) >= PAUSE_BUDGET_MS);
   }
   // Bills paused time to each absent player.
   chargePause(now) {
@@ -447,7 +448,7 @@ class MatchRoom {
   planPauseEnd() {
     const s = this.state, used = s.pauseUsed || [];
     const left = s.connected.flatMap((on, i) => on ? [] : [PAUSE_BUDGET_MS - (used[i] ?? 0)]);
-    s.pauseEnds = s.pausedAt != null && left.length ? s.pausedAt + Math.max(0, Math.min(...left)) : null;
+    s.pauseEnds = s.pausedAt != null && s.connected.some(Boolean) ? s.pausedAt + Math.max(0, ...left) : null;
   }
   resumeClock(now) {
     const s = this.state;

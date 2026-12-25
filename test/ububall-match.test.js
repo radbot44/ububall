@@ -109,6 +109,22 @@ test('private drafts, turn locking, disconnect pause and latest-draft Blitz expi
   assert.throws(() => room.submit('host', 1, moves, true, 53001));
 });
 
+test('a 1v1 with nobody in it stops its clock and schedules nothing until someone is back', () => {
+  const room = new MatchRoom('host', 'blitz', true); room.join('guest', true);
+  room.readyPair([null, null]);
+  room.connect('host', 0); room.connect('guest', 0); room.advance(0);
+  const asleep = () => assert.deepEqual([room.state.phase, room.state.deadline, room.state.pauseEnds], ['plan', null, null]);
+  // One leaves after the other, with different pauses left.
+  room.disconnect('guest', 1000); room.disconnect('host', 11000); asleep();
+  room.advance(500000); asleep(); assert.equal(room.state.turn, 1);
+  // The clock takes over for whoever returns, as the other has no pause left, and stops again when they give up too.
+  room.connect('host', 600000); assert.equal(room.state.deadline, 604000);
+  room.disconnect('host', 601000); asleep(); assert.equal(room.state.remaining, 3000);
+  // The same goes for leaving while a turn plays.
+  room.connect('host', 700000); room.advance(703000); assert.equal(room.state.phase, 'resolving');
+  room.disconnect('host', 703100); room.advance(room.state.playUntil); asleep();
+});
+
 test('Blitz disconnect pause budget is capped at 60s per player per game', () => {
   const room = new MatchRoom('host', 'blitz', true); room.join('guest', true);
   room.readyPair([null, null]);
