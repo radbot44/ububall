@@ -3,7 +3,7 @@
 .wall {
   --side: calc(46 * var(--u)); --gap: calc(26 * var(--u)); --cols: 4; --shape: .69;
   container: wall / size;
-  &[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  &[open] { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
   & > .screen-print { --piece: #0d0f15; }
 }
 @container wall (min-aspect-ratio: 21/10) { #replays-list, .wall-head { --cols: 5; } }
@@ -63,7 +63,7 @@
 }
 .tile-name {
   flex: 1; min-width: 0; display: grid; margin-left: calc(12 * var(--u) * var(--big)); white-space: nowrap;
-  .tile[data-first] & { display: flex; align-items: baseline; gap: calc(12 * var(--u) * var(--big)); }
+  .tile[data-first] & { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: calc(12 * var(--u) * var(--big)); }
   & > span { flex: none; max-width: 100%; padding-right: .1em; font: italic 800 max(.9375rem, calc(27 * var(--u) * var(--big)))/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; }
   & > small { flex: 0 1 auto; min-width: 0; color: #aeb7c9; font: 700 max(.75rem, calc(19 * var(--u) * var(--big)))/1.2 var(--font-display); overflow: hidden; text-overflow: ellipsis; & > span + span::before { content: ' \00b7  '; white-space: pre; } }
 }

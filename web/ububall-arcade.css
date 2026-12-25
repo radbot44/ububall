@@ -3,10 +3,10 @@
    as the face descends. Only the face casts the colored side, so a pressed
    key reveals the actual panel behind it, even over a team gradient. */
 body[data-shot] :is(button, .button):is(
-  .cabinet, .primary:not(#login, [data-range]), .game-dialog-danger, .game-dialog-random,
+  .cabinet, .primary:not(#login), .game-dialog-danger, .game-dialog-random,
   .icon-button[id$="-close"], #close-viewer,
   .game-dialog-actions > button, .activity-friend-actions > button,
-  .t-actions > button, .t-pop-watch, .t-tool, .export-actions > button, .print-board footer button,
+  .t-actions > button, .t-pop-watch, .t-tool, .export-options > button, .export-actions > button, .print-board footer button,
   .account-dialog-actions > button, .availability-actions > *,
   .button:not(.site-header *, .site-nav *)
 ):not(:where([data-boards] :is(.cut, .cut *), .cut-key)) {
@@ -53,6 +53,7 @@ body[data-shot] :is(button, .button):is(
     --key-print: var(--print);
     color: var(--key-ink, #361b08);
   }
+  .export-options > & { --key-pad: .5rem; }
   &:is(.game-dialog-danger, #online-forfeit) {
     --key-face: #532d3a;
     color: #ffb5c5;

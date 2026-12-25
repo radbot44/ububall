@@ -5,7 +5,7 @@
   --foot: max(3.875rem, calc(124 * var(--u))); --slope: -.022; --rise: calc(.022 * var(--w));
   container: poster / size; background: var(--team-home);
   &[data-team="1"] { background: var(--team-away); }
-  &[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  &[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
   & > #summary-sheet { height: 100%; }
 }
 .poster-space { grid-row: 2; position: relative; container: art / size; min-height: 0; margin: var(--safe-top) var(--safe-right) 0 var(--safe-left); }
@@ -47,7 +47,7 @@
 #summary-stars { position: relative; flex: none; width: calc(1148 * var(--u)); height: 100%; }
 .poster-ubu {
   --x: 584; --y: 384; --r: 296; --name: 122; --wide: 500; --ring: calc(.055 * var(--r) * var(--u)); --line: calc(6 * var(--u)); --deep: calc((8 + .075 * var(--r)) * var(--u));
-  position: absolute; z-index: 1; left: calc((var(--x) - var(--r)) * var(--u)); top: calc((var(--y) - var(--r)) * var(--u)); width: calc(2 * var(--r) * var(--u)); height: calc(2 * var(--r) * var(--u)); padding: 0; border: 0; border-radius: 50%;
+  position: absolute; z-index: 1; left: calc((var(--x) - var(--r)) * var(--u) + var(--aside, 0px)); top: calc((var(--y) - var(--r)) * var(--u)); width: calc(2 * var(--r) * var(--u)); height: calc(2 * var(--r) * var(--u)); padding: 0; border: 0; border-radius: 50%;
   background: #0b0c10; color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent;
   box-shadow: 0 0 0 var(--ring) #fff, 0 0 0 calc(var(--ring) + var(--line)) #0b0c10,
     calc(.2 * var(--deep)) calc(.24 * var(--deep)) 0 calc(var(--ring) + var(--line)) #0b0c10, calc(.4 * var(--deep)) calc(.48 * var(--deep)) 0 calc(var(--ring) + var(--line)) #0b0c10,
@@ -130,18 +130,25 @@
 /* An upright one: the verdict over the score over the faces. */
 @container art (max-aspect-ratio: 1) {
   .poster-art { --u: min(100cqw / 696, 100cqh / 1170); display: block; padding: 0; }
-  #summary-title { left: calc(50cqw - 312 * var(--u)); right: auto; top: calc(34 * var(--u)); }
-  .poster-words { position: absolute; left: calc(50cqw - 318 * var(--u)); top: calc(94 * var(--u)); width: calc(640 * var(--u)); margin: 0; gap: calc(22 * var(--u)) calc(30 * var(--u)); }
+  #summary-title { left: calc(50cqw - 312 * var(--u)); right: auto; top: calc(26 * var(--u)); }
+  /* The verdict climbs, so it starts clear of the line over it. */
+  .poster-words { position: absolute; left: calc(50cqw - 318 * var(--u)); top: calc(62 * var(--u) + 1.2 * max(.8125rem, 28 * var(--u))); width: calc(640 * var(--u)); margin: 0; gap: calc(22 * var(--u)) calc(30 * var(--u)); }
   #summary-winner > .block { --size: 226; --most: calc(590 * var(--u)); }
   #summary-score { margin-left: calc(14 * var(--u)); & > .block { font-size: calc(150 * var(--u)); } & > i.block { font-size: calc(100 * var(--u)); } }
   .summary-avatars > span { width: calc(84 * var(--u)); height: calc(84 * var(--u)); }
   #summary-honours { gap: calc(4 * var(--u)); & > .cut-slab { padding-block: calc(5 * var(--u)) calc(5 * var(--u) + var(--depth, 0px)); &:nth-child(n + 3) { display: none; } } & span { --most: calc(230 * var(--u)); } }
-  #summary-stars { position: absolute; left: calc(50cqw - 348 * var(--u)); bottom: 0; width: calc(696 * var(--u)); height: calc(560 * var(--u)); }
-  .poster-ubu { --x: 372; --y: 252; --r: 190; --name: 92; --wide: 324; &[data-place="1"] { --x: 116; --y: 398; --r: 84; } &[data-place="2"] { --x: 592; --y: 412; --r: 74; } &:not([data-place="0"]) { --name: 40; --wide: 164; } }
-  .poster-chips { left: auto; right: calc(-70 * var(--u)); top: calc(-34 * var(--u)); justify-items: end; & > .cut-slab { margin: 0 calc(34 * var(--u) * (1 - var(--i))) 0 0; } & span { --size: 36; --most: initial; } .poster-ubu:not([data-place="0"]) > & { right: calc(20 * var(--u)); & span { --size: 26; } } .poster-ubu[data-place="2"] > & { left: auto; right: calc(-10 * var(--u)); } }
+  /* Short of height there is width to spare. The ubus at the sides stand further out in it, and so have more room for their names. */
+  #summary-stars { --out: calc(.5 * max(0px, 50cqw - 348 * var(--u))); position: absolute; left: calc(50cqw - 348 * var(--u)); bottom: 0; width: calc(696 * var(--u)); height: calc(560 * var(--u)); }
+  .poster-ubu {
+    --x: 356; --y: 248; --r: 184; --name: 92; --wide: 312;
+    /* The foot climbs to the right, and the names keep clear of it. */
+    &[data-place="1"] { --x: 110; --y: 392; --r: 84; --under: 46%; --aside: calc(-1 * var(--out)); } &[data-place="2"] { --x: 604; --y: 388; --r: 76; --under: 52%; --aside: var(--out); }
+    &:not([data-place="0"]) { --name: 40; --wide: 166; & > .block { --most: calc(var(--wide) * var(--u) + 1.4 * var(--out)); } }
+  }
+  .poster-chips { left: auto; right: calc(-70 * var(--u)); top: calc(-34 * var(--u)); justify-items: end; & > .cut-slab { margin: 0 calc(34 * var(--u) * (1 - var(--i))) 0 0; } & span { --size: 36; --most: initial; } .poster-ubu:not([data-place="0"]) > & { & span { --size: 26; } } .poster-ubu[data-place="1"] > & { left: calc(-12 * var(--u)); right: auto; justify-items: start; } .poster-ubu[data-place="2"] > & { left: auto; right: calc(-10 * var(--u)); } }
   [data-count="1"] > .poster-ubu { --x: 352; --y: 258; --r: 198; }
-  [data-count="2"] > .poster-ubu { --x: 300; &[data-place="1"] { --x: 578; --y: 398; --r: 90; } }
-  [data-team="draw"] .poster-ubu.poster-ubu { --x: 188; --y: 270; --r: 146; --name: 62; --wide: 300; &[data-place="1"] { --x: 516; --y: 240; } & > .poster-chips { inset: auto auto calc(100% - 26 * var(--u)) 0; justify-items: start; } }
+  [data-count="2"] > .poster-ubu { --x: 300; &[data-place="1"] { --x: 578; --y: 398; --r: 90; --aside: var(--out); & > .poster-chips { left: auto; right: calc(-10 * var(--u)); justify-items: end; } } }
+  [data-team="draw"] .poster-ubu.poster-ubu { --aside: 0px; --x: 188; --y: 270; --r: 146; --name: 62; --wide: 300; &[data-place="1"] { --x: 516; --y: 240; } & > .poster-chips { inset: auto auto calc(100% - 26 * var(--u)) 0; justify-items: start; } }
 }
 /* An upright page: the main key is as wide as the foot, over the rest. */
 @container poster (max-aspect-ratio: 1) {

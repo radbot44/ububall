@@ -11,7 +11,7 @@
   position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; box-sizing: border-box; height: calc(62 * var(--m)); padding-bottom: var(--wall); border-radius: calc(13 * var(--m)); overflow: hidden;
   box-shadow: inset 0 calc(-1 * var(--wall)) rgb(8 10 24 / .42), inset calc(-2 * var(--m)) calc(-12 * var(--m)) calc(5 * var(--m)) calc(-2 * var(--m)) rgb(8 10 24 / .34), inset calc(1.5 * var(--m)) calc(2.5 * var(--m)) calc(3 * var(--m)) calc(-1 * var(--m)) rgb(255 255 255 / .42);
   font-size: calc(25 * var(--m)); font-weight: 800; line-height: 1; letter-spacing: .03em; text-transform: uppercase;
-  & > span:not(.bug-score) { flex: 1; min-width: 0; padding: .2em calc(14 * var(--m)); overflow: hidden; font-size: calc(1em * var(--fit, 1)); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+  & > span:not(.bug-score) { flex: 1; min-width: 0; padding: .2em calc(14 * var(--m)); overflow: hidden; font-size: calc(1em * var(--fit, 1)); text-align: center; white-space: nowrap; &.short { text-overflow: ellipsis; } &.two { padding-block: 0; line-height: 1; text-wrap: balance; white-space: normal; } }
 }
 body.online-match .bug-team { letter-spacing: 0; text-transform: none; }
 .bug-home { background: var(--print) var(--team-home); color: #1d1600; }

@@ -10,7 +10,8 @@
   let config = { ready: false }, session = null, current = null, busy = false, picking = false;
   // `opening` is the wrapper coming off, `leaving` a finished pack's ubus running off, and `retry` what to do about whatever failed.
   let offer = null, opening = null, leaving = false, retry = null;
-  let outOfPacks = false, collectionFailed = false;
+  // Why there is no collection to show, if that failed.
+  let outOfPacks = false, collectionFailed = '';
   let pack = null, packKey = '', pendingKey = '', revealIndex = 0, revealOpen = false, revealSeq = 0, cardAt = 0, lastSwipeAt = -1e9;
   let coinLandTimer = 0;
   const clearCoinTimer = () => { if (coinLandTimer) { clearTimeout(coinLandTimer); coinLandTimer = 0; } };
@@ -935,11 +936,11 @@
   // and the views of the one on the ice. `shelf` is why the shelf is empty, if it is.
   let shelf = 'loading';
   function syncCollection() {
-    const mine = Boolean(session?.owner), out = sessionChecked && !mine, bare = mine && shelf === 'empty', nothing = out || collectionFailed || bare;
+    const mine = Boolean(session?.owner), out = sessionChecked && !mine, bare = mine && shelf === 'empty', nothing = Boolean(out || collectionFailed || bare);
     const main = collectionFailed || out && !config.login ? 'collection-retry' : out ? 'collection-signin' : bare ? 'collection-packs' : 'play-with-ubus';
     for (const id of ['collection-retry', 'collection-signin', 'collection-packs', 'play-with-ubus']) $(id).hidden = id !== main;
     $('collection-packs').querySelector('.block').textContent = ubuStarter.bonus() ? 'Open your Bonus Pack' : 'Open packs';
-    $('collection-tools').hidden = !mine || bare || collectionFailed && !ubuList.items().length;
+    $('collection-tools').hidden = !mine || bare || Boolean(collectionFailed) && !ubuList.items().length;
     $('ubus').hidden = out;
     for (const tab of iceTabs) { tab.hidden = nothing && !picked; tab.disabled = !picked; }
     $('collection-open').hidden = $('collection-empty').hidden = !iceTabs[0].hidden;
@@ -1365,8 +1366,8 @@
     hidden: item => unseen(item.serial), paused: () => choosing() || !onCollection(),
     onEmpty: reason => {
       shelf = reason;
-      if (reason && !(reason === 'empty' && collectionFailed)) {
-        const note = Object.assign(document.createElement('p'), { className: 'shelf-empty', textContent: reason === 'filtered' ? 'No ubus match. ' : reason === 'loading' ? 'Loading your ubus…' : 'No ubus yet.' });
+      if (reason) {
+        const note = Object.assign(document.createElement('p'), { className: 'shelf-empty', textContent: reason === 'filtered' ? 'No ubus match. ' : collectionFailed || (reason === 'empty' ? 'No ubus yet.' : 'Loading your ubus…') });
         if (reason === 'filtered') {
           const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'Clear filters' });
           clear.onclick = () => collectionList.clearFilters();
@@ -1395,23 +1396,23 @@
     });
   }
 
-  function collectionDown() {
-    collectionFailed = true;
+  function collectionDown(why) {
+    collectionFailed = why;
+    collectionStatus(ubuList.items().length ? why : ''); // With nothing on the shelf, it is said there.
     collectionList.render(); // Nothing is loading any more.
     syncCollection();
   }
 
   async function collection({ refresh = false } = {}) {
     if (choosing()) return;
+    collectionFailed = '';
+    collectionStatus('');
     try {
       await ubuList.load({ refresh });
-      collectionFailed = false;
-      collectionStatus('');
+      collectionList.render();
     } catch (error) {
-      collectionFailed = true;
-      collectionStatus('Could not load collection: ' + error.message);
+      collectionDown('Could not load your ubus: ' + error.message);
     }
-    collectionList.render();
     fillIce();
     syncCollection();
   }
@@ -1701,7 +1702,8 @@
     clearCoinTimer();
     dropCard();
     pack = offer = opening = retry = current = picked = null;
-    leaving = outOfPacks = collectionFailed = picking = busy = false;
+    leaving = outOfPacks = picking = busy = false;
+    collectionFailed = '';
     packKey = pendingKey = '';
     revealIndex = 0;
     shelf = 'loading';
@@ -1761,16 +1763,18 @@
         await collection();
       } else {
         syncMintStage();
-        collectionStatus('The collection is unavailable right now.');
-        collectionDown();
+        collectionDown('The collection is unavailable right now.');
       }
     } else {
       syncMintStage();
     }
   }
 
+  // Who is here means nothing before the mint has said what it is. bootMint looks for itself then.
+  let booted = false;
   window.addEventListener('ubu:session', event => {
     const next = event.detail;
+    if (!booted) return;
     if (next?.owner && (!session?.owner || session.owner !== next.owner)) {
       void handleSession(next).catch(error => status(error.message));
     } else if (next?.owner) {
@@ -1790,15 +1794,17 @@
       } else if (config.login && !initialSession) {
         initialSession = await (window.checkUbuSession ? window.checkUbuSession(false) : api('/api/session'));
       }
+      booted = true;
       await handleSession(initialSession);
       linkedReady = true;
       openLinkedCode();
     } catch {
       status('Could not connect to the mint.');
       retry = bootMint;
-      collectionDown();
+      collectionDown('Could not connect to the mint.');
       syncMintStage();
     }
   }
+  collectionList.render();
   void bootMint();
 })();

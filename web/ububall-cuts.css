@@ -98,14 +98,24 @@
     & > .block { display: block; font-size: calc(var(--who) * var(--u) * var(--fit, 1)); transform-origin: 0 100%; }
     & .sub { font-size: max(1rem, 38 * var(--u)); transform-origin: 50% 50%; }
   }
-  & .t-entries { display: grid; grid-auto-rows: max-content; align-content: start; gap: calc(10 * var(--u)); overflow: clip auto; scrollbar-width: none; }
+  /* The rows of these lists are all as big as lets the longest name in. */
+  & :is(.t-entries, .t-games, .t-recaps) { overflow: clip auto; scrollbar-width: none; }
+  & .t-rows { display: grid; gap: calc(6 * var(--u)); min-width: 100%; box-sizing: border-box; font: italic 800 calc(max(.9375rem, 24 * var(--u)) * var(--fit, 1))/1.1 var(--font-display); &[data-cut] { display: grid !important; overflow: visible; } }
   & .t-entry {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(6 * var(--u)) .375rem; width: 100%; min-height: 0; padding: calc(8 * var(--u)); border: 0; border-radius: calc(12 * var(--u)); background: none; box-shadow: none; color: #fff; text-align: left;
     &:hover { background: #ffffff14; }
     /* Its ubus overlap to fit, however many there are. */
     & .t-ubus { grid-column: 1 / -1; contain: inline-size; display: flex; justify-content: flex-start; max-width: none; padding-right: calc(14 * var(--u)); & .t-art { flex: 0 1 calc(82 * var(--u)); width: auto; min-width: 0; height: calc(82 * var(--u)); margin-right: calc(-14 * var(--u)); object-fit: contain; } &:has(> :nth-child(4)) .t-art { height: calc(58 * var(--u)); } &:has(> :nth-child(6)) .t-art { height: calc(40 * var(--u)); } }
-    & .t-entry-text { display: grid; min-width: 0; }
-    & strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font: italic 800 max(1rem, 28 * var(--u))/1.15 var(--font-display); }
+    & .t-entry-text { display: contents; }
+    /* One of several has a line for its name. */
+    .t-rows > & { padding: calc(3 * var(--u)) calc(8 * var(--u)); & .t-ubus .t-art { height: calc(58 * var(--u)); } & strong { display: block; font-size: 1em; } }
+    /* In a menu it is a row like the others there. */
+    .board-menu & {
+      grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 0 .5rem; min-height: 3.25rem; padding: 0 .625rem; border-radius: .5rem;
+      & .t-ubus { grid-area: 1 / 1; contain: none; padding-right: .375rem; & .t-art { flex: 0 1 2rem !important; height: 2rem !important; margin-right: -.375rem; } }
+      & .t-entry-text { display: grid; } & strong { display: block; font: 700 .9375rem/1.25 var(--font-display); text-overflow: ellipsis; white-space: nowrap; } & small { font: 600 .8125rem/1.25 var(--font-display); }
+    }
+    & strong { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font: italic 800 max(1rem, 28 * var(--u))/1.15 var(--font-display); }
     & small { color: #c6cddb; font: 700 max(.75rem, 19 * var(--u))/1.2 var(--font-display); }
     & .icon { width: 1rem; height: 1rem; color: #c6cddb; }
   }
@@ -122,23 +132,26 @@
     & > .t-score { font-size: calc(110 * var(--u) * var(--small, 1)); &:empty { display: none; } }
     &.t-lost > :not(.t-score) { opacity: .6; }
   }
-  /* Short of room, their ubus and goals are smaller. Shorter still, each is only its name, on one line. */
+  /* Short of room, their ubus and goals are smaller. Shorter still, so is the panel's title, and each team is only its name, on one line. */
   & .stack[data-tight] { --small: .66; }
-  & .stack[data-tight="most"] .t-versus > .t-side { & > strong { -webkit-line-clamp: 1; } & > small { display: none; } }
+  & :is(#t-match, #t-round) .stack[data-tight="most"] { --who: 72; }
+  & .stack[data-tight="most"] { & .t-versus > .t-side { & > strong { -webkit-line-clamp: 1; } & > small { display: none; } } & .t-closest { display: none; } }
   & .t-vs { justify-self: start; font-size: max(1.125rem, 46 * var(--u)); }
   /* A lineup overlaps to fit, however many are in it. */
   & .t-side .t-ubus { contain: inline-size; display: flex; justify-content: flex-start; max-width: none; padding-right: calc(16 * var(--u)); & .t-art { flex: 0 1 calc(112 * var(--u) * var(--small, 1)); width: auto; min-width: 0; height: calc(112 * var(--u) * var(--small, 1)); margin-right: calc(-16 * var(--u)); object-fit: contain; } &:has(> :nth-child(4)) .t-art { height: calc(66 * var(--u) * var(--small, 1)); } &:has(> :nth-child(6)) .t-art { height: calc(44 * var(--u) * var(--small, 1)); } }
-  & .t-champion { & .t-ubus { grid-column: 1 / -1; & .t-art { flex-basis: calc(130 * var(--u)); height: calc(130 * var(--u)); } } & > strong { font-size: max(1.125rem, 38 * var(--u)); } }
-  & .t-recaps { display: grid; align-content: start; gap: calc(16 * var(--u)); overflow: clip auto; scrollbar-width: none; }
-  & .t-games { container-type: inline-size; display: grid; grid-auto-rows: max-content; align-content: start; gap: calc(6 * var(--u)); overflow: clip auto; scrollbar-width: none; }
-  /* As big as lets most names fit the width of the column. */
+  & .t-champion { & .t-ubus { grid-column: 1 / -1; & .t-art { flex-basis: calc(130 * var(--u) * var(--small, 1)); height: calc(130 * var(--u) * var(--small, 1)); } } & > strong { font-size: max(1.125rem, 38 * var(--u)); } }
+  & .t-recaps { display: grid; align-content: start; gap: calc(16 * var(--u)); }
+  & .t-games { container-type: inline-size; }
   & .t-pair {
-    display: grid; gap: calc(3 * var(--u)); width: 100%; min-height: 0; padding: calc(7 * var(--u)) calc(9 * var(--u)); border: 0; border-radius: calc(12 * var(--u)); background: none; box-shadow: none; color: #fff; text-align: left; font: italic 800 clamp(.8125rem, .088 * var(--iw), 24 * var(--u))/1.1 var(--font-display);
+    display: grid; gap: calc(3 * var(--u)); width: 100%; min-height: 0; padding: calc(7 * var(--u)) calc(9 * var(--u)); border: 0; border-radius: calc(12 * var(--u)); background: none; box-shadow: none; color: #fff; text-align: left; font: inherit;
     &:hover { background: #ffffff14; }
     &[aria-pressed="true"] { background: #1a1f2b; }
     &[data-kind="human"] .t-club { color: var(--primary); }
     & > small { color: #c6cddb; font: 700 max(.6875rem, 18 * var(--u))/1.2 var(--font-display); }
   }
+  /* A win on the way to the cup, over whom it was. Short of room, only that and the score. */
+  & .t-won { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: .5em; & > .t-club { grid-column: 1 / -1; } }
+  & .stack[data-tight] .t-won { grid-template-columns: minmax(0, 1fr) auto; margin-block: calc(-2.5 * var(--u)); & > small { display: none; } & > .t-club { grid-area: 1 / 1; } & > .t-score { grid-area: 1 / 2; } }
   & .t-club { display: flex; align-items: center; gap: .33em; min-width: 0; & .t-art { flex: none; width: 1.5em; height: 1.5em; } & > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } &.t-lost { opacity: .5; } }
   /* In a narrow column the names matter more than the faces beside them. */
   @container (max-width: 8.4rem) { & .t-games .t-art { display: none; } }
@@ -270,7 +283,7 @@
     & > .words:where([data-tight]) { flex-direction: row; gap: calc(24 * var(--u)); }
     & :where([data-tight]) #team-name, & :where([data-tight]) .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(.75 * var(--ww) - var(--keys) * (max(2.125rem, 58 * var(--u)) + 12 * var(--u))); }
   }
-  & #team-size { --piece: #222630; & .cut-key.plain { --piece: #363e51; } & .team-count { display: grid; justify-items: center; & strong { font-size: max(1.75rem, 82 * var(--u)); } & .sub { font-size: max(.875rem, 25 * var(--u)); } } }
+  & #team-size { --piece: #222630; & > .words { gap: calc(4 * var(--u)); } & .cut-key.plain { --piece: #363e51; } & .team-count { display: grid; justify-items: center; translate: -.25rem; & strong { font-size: max(1.75rem, 82 * var(--u)); } & .sub { font-size: max(.875rem, 25 * var(--u)); } } }
   & #lobby-panel {
     & > .words { gap: calc(14 * var(--u)); }
     & #lobby-players { display: flex; align-items: center; gap: calc(14 * var(--u)); min-width: 0; font: italic 800 max(1rem, 30 * var(--u)) var(--font-display); & > .block { flex: none; font-size: max(1.5rem, 62 * var(--u)); } }
@@ -302,10 +315,12 @@
   & .ubu-query-note { margin-top: .375rem; color: var(--secondary); }
   & .shelf-list { overflow: hidden auto; padding-bottom: calc(84 * var(--u)); overscroll-behavior: contain; @media (hover: none) { scrollbar-width: none; &::-webkit-scrollbar { display: none; } } }
   & .shelf-empty:empty { display: none; }
-  & .shelf-empty { grid-column: 1 / -1; margin: 0; padding: calc(60 * var(--u)) 0; color: #dfe4ee; font: italic 800 max(1.0625rem, 34 * var(--u))/1.25 var(--font-display); text-align: center; text-wrap: balance; & .block { display: block; font-size: max(1.5rem, 64 * var(--u)); white-space: normal; } & p { margin: calc(18 * var(--u)) 0 0; } & button { min-height: 2.25rem; margin-left: .5rem; padding: .25rem .75rem; } }
-  & :is(.shelf-signin, #signed-out-panel) { display: grid; justify-items: center; gap: calc(22 * var(--u)); width: auto; margin: 0; padding: calc(56 * var(--u)) 0; background: none; box-shadow: none; text-align: center;
+  /* With nothing to list, why is said in the middle. */
+  & :is(.ubu-grid, #roster-yours):has(> .shelf-empty:not(:empty)):not([hidden]), & .shelf-list > .shelf-empty:not([hidden], :empty) { display: grid; align-content: center; box-sizing: border-box; min-height: 100%; }
+  & .shelf-empty { grid-column: 1 / -1; margin: 0; padding: calc(20 * var(--u)) 0; color: #dfe4ee; font: italic 800 max(1.0625rem, 34 * var(--u))/1.25 var(--font-display); text-align: center; text-wrap: balance; & .block { display: block; font-size: max(1.5rem, 64 * var(--u)); white-space: normal; } & p { margin: calc(18 * var(--u)) 0 0; } & button { min-height: 2.25rem; margin-left: .5rem; padding: .25rem .75rem; } }
+  & :is(.shelf-signin, #signed-out-panel) { display: grid; align-content: center; justify-items: center; gap: calc(22 * var(--u)); box-sizing: border-box; width: auto; min-height: 100%; margin: 0; padding: calc(20 * var(--u)) 0; background: none; box-shadow: none; text-align: center;
     & p:not(.legal-consent) { margin: 0; color: #fff; font: italic 800 max(1.125rem, 38 * var(--u))/1.2 var(--font-display); text-wrap: balance; }
-    & a[href="/"] { display: none; }
+    & .availability-actions { display: none; }
     & .legal-consent { margin: 0; color: #c6cddb; font-size: max(.8125rem, 19 * var(--u)); }
     & .cut-key { --piece: #ff9954; --key-lean: .1; width: auto; height: max(2.75rem, calc(76 * var(--u))); padding-inline: calc(40 * var(--u)); & .block { --most: 30rem; font-size: max(1.125rem, 38 * var(--u)); } }
   }
@@ -363,12 +378,12 @@
   }
   & .bench-add { display: flex; align-items: center; justify-content: center; gap: .5em; min-height: calc(100 * var(--t)); padding: 0 1rem calc(7 * var(--t)); font: italic 800 max(1rem, 27 * var(--t)) var(--font-display); & .icon { width: 1.1em; height: 1.1em; } }
 
-  /* The row under a sideways phone's ice is one line high. */
+  /* The row under a sideways phone's ice is low: the name is over its keys, and the count has no word with it. */
   @media (orientation: landscape) and (max-height: 600px) {
     & #team-bar {
-      & > .words { gap: .25rem; } & .team-now, & .team-keys { gap: 0; } & #team-note { display: none; }
-      & #team-name, & .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--ww) - var(--keys) * 1.875rem); }
-      & .cut-key.plain { width: 1.875rem; height: 2rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
+      & > .words, & > .words:where([data-tight]) { flex-flow: wrap; align-content: center; gap: 0; } & .team-now, & .team-keys { display: contents; } & #team-note { display: none; }
+      & #team-name { flex: 1 0 100%; text-align: center; font-size: calc(1.0625rem * var(--fit, 1)); } & #team-name, & .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--ww) - .5rem); }
+      & .cut-key.plain { width: 2.375rem; height: 1.875rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
     }
     & #team-size { & > .words { gap: .25rem; } & .team-count .sub { display: none; } & .cut-key { width: 1.875rem; } }
     & #lobby-players > .block { display: none; }
@@ -379,9 +394,9 @@
   @media (orientation: portrait) {
     --t: min(calc(1.34 * var(--u)), 1.1px);
     & .ubu-grid { grid-template-columns: repeat(auto-fill, minmax(calc(138 * var(--t)), 1fr)); }
-    /* On a phone, the count is over its two keys. */
-    @media (width < 40rem) { & #team-size > .words { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; gap: calc(10 * var(--u)); & .team-count { grid-area: 1 / 1 / 2 / -1; display: flex; align-items: baseline; gap: .35em; & strong { font-size: max(1.375rem, 50 * var(--u)); } } } }
-    & .shelf-tab { --slope: 0 !important; & strong { --most: calc(var(--ww) - 12 * var(--u)); font-size: calc(max(1.0625rem, 34 * var(--u)) * var(--fit, 1)); } }
+    & #team-size .team-count strong { font-size: max(1.625rem, 48 * var(--u)); }
+    @media (width < 40rem) { & #team-size .team-count .sub { display: none; } }
+    & .shelf-tab { --slope: 0 !important; & strong { --most: calc(var(--ww) - 22 * var(--u)); font-size: calc(max(1.0625rem, 34 * var(--u)) * var(--fit, 1)); } }
     & #team-bar {
       --slope: 0; --piece: #222630;
       & > .words { flex-direction: row; justify-content: flex-start; gap: .25rem; padding-left: .625rem; box-sizing: border-box; }
@@ -443,7 +458,7 @@
 .board-menu small { color: var(--muted); }
 .board-menu .icon { flex: none; width: 1rem; height: 1rem; color: var(--primary); }
 .board-menu .is-on { color: var(--primary); background: #493328; }
-.board-menu-heading { color: var(--muted); padding: .5rem; font: 700 .875rem var(--font-display); }
+.board-menu-heading { color: var(--muted); padding: .5rem .625rem; font: 700 .875rem var(--font-display); }
 .board-art, .board-art-empty { flex: none; width: 2rem; height: 2rem; }
 .board-level { display: grid; grid-template-columns: 2.75rem 1fr 2.75rem; align-items: center; gap: .25rem; margin: .25rem; font-family: var(--font-display); font-weight: 700; font-size: .875rem; text-align: center; & button { justify-content: center; min-height: 2.75rem; min-width: 2.75rem; padding: .25rem; } }
 .board-level-name { grid-column: 1 / -1; color: var(--muted); font-size: .8125rem; text-align: center; }

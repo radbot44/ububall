@@ -73,13 +73,14 @@ globalThis.ububallPanels = (() => {
     // The near end's goal sits just inside the board's edge.
     return halved({ ...f, T: y0 - 3, B: f.bottom, x0, x1: x0 + across, y1: y0 + across * RINK.h / RINK.w }, side, { u, across, x: x0 + across / 2, y: y0, deep: 74 * u }, rinks);
   }
-  // Upright screens: the rink across the top, and the pieces between it and the bottom of the window. `k` is one pixel
-  // of the 390 wide design. Short windows narrow the board, then scroll. A board that needs `least` for its pieces takes it
-  // from the ice instead, and they fill in the space beside it.
+  // Upright screens: the rink across the top, and the pieces between it and the bottom of the window. P is so many pixels of
+  // the 390 wide design. Short windows narrow the board, then scroll. A board that needs `least` for its pieces takes it from
+  // the ice instead, and they fill in the space beside it. On a tablet they are first made flatter than they were drawn: `k`
+  // is one pixel of the design going down.
   function tall({ vw, bar, vh, nav, safe }, { most = 620, least } = {}, rinks) {
-    const floorY = vh - (nav || safe.foot + 6), k = Math.min(vw / 390, Math.max(.8, (floorY - bar) / 540)), P = n => n * k, mid = vw / 2, X = n => mid + P(n - 195);
-    const full = P(342) * RINK.h / RINK.w, height = least ? clamp(P(104), floorY - bar - 8 - P(least), full) : full, across = height * RINK.w / RINK.h;
-    const room = clamp(P(340), floorY - bar - 8 - height, P(most)), u = .56 * k * clamp(.72, room / P(505), 1), gap = 14 * u;
+    const floorY = vh - (nav || safe.foot + 6), wide = Math.min(vw / 390, Math.max(.8, (floorY - bar) / 540)), P = n => n * wide, mid = vw / 2, X = n => mid + P(n - 195);
+    const all = floorY - bar - 8, full = P(342) * RINK.h / RINK.w, k = least ? Math.min(wide, Math.max(1, (all - full) / least)) : wide, height = least ? clamp(P(104), all - k * least, full) : full, across = height * RINK.w / RINK.h;
+    const room = clamp(340 * k, all - height, P(most)), u = .56 * k * clamp(.72, room / (505 * k), 1), gap = 14 * u;
     const x0 = mid - across / 2, y0 = bar + Math.max(4, (floorY - bar - 4 - height - room) / 2), y1 = y0 + height, D = y1 + room;
     const beside = x0 - X(8) - gap - across * Math.max(...SIZES.map(size => size.goals[0].depth / size.w)) > P(26);
     const o = opening({ u, across, x: mid, y: y0, deep: Math.min(70 * u, P(191.5) - across / 2), ...(!beside && { narrow: 1 }) }, rinks);
@@ -356,13 +357,15 @@ globalThis.ububallPanels = (() => {
   // (`words`: two parts of the face where it is measured, down its middle). `.words.stack` is a column instead, for panels
   // that are wider in some places than others. Each thing in it is as wide as the face is beside it. They stand from
   // the top down, or up from the bottom from the first `.low` one on. The last one before those can be a `.grow`, a list as
-  // tall as the room that is left, --ih, which scrolls. A `.fill` one takes all of that room, whatever is in it. Without
-  // room for them all, the stack is marked `data-tight`, which swaps `.roomy` things for `.compact` ones. If that isn't
-  // enough it is `most` tight, and the `.extra` ones, which are somewhere else too, go as well. A box too short for the lines
-  // in it is marked `data-tight` too, so its styles can put them side by side.
+  // tall as the room that is left, --ih, which scrolls. It has to show two of its rows, or all of them if it is `.whole`. A
+  // `.fill` one takes all of that room, whatever is in it. Without room for them all, the stack is marked `data-tight`, which
+  // swaps `.roomy` things for `.compact` ones. If that isn't enough it is `most` tight, and the `.extra` ones, which are
+  // somewhere else too, go as well. A box too short for the lines in it is marked `data-tight` too, so its styles can put them
+  // side by side.
   // Words marked `.fit` shrink until they are no wider than their --most, after dropping any `.spare` ones. Ones that would
-  // get too small to read end in "…" instead. A `.cut-key` is a small key shaped by its own box, whose long edges rise by
-  // --slope. Big ones set their own --key-wall and --key-round.
+  // get too small to read end in "…" instead. A list's rows can be one `.fit` together, all as big as lets the longest in.
+  // A `.cut-key` is a small key shaped by its own box, whose long edges rise by --slope. Big ones set their own --key-wall
+  // and --key-round.
   // All of it is laid out on the piece as it usually is (its `room`), so another rink leaves it where it was. Only when the
   // rink on show runs into something is that piece's laid out again, on what the two have in common. ----
   const hostsOf = b => [...new Set(Object.values(b.made).map(piece => piece.host).concat(b.also?.() ?? []))].filter(el => el?.isConnected);
@@ -389,8 +392,9 @@ globalThis.ububallPanels = (() => {
   // Each thing's own height, before its lean adds to it: first at a guess of its width, then at the one it got.
   function measureStacks(stacks, u, guess) {
     const fills = el => el.classList.contains('fill');
+    const least = el => { const { length, 0: first, 1: second } = (el.querySelector(':scope > .fit') ?? el).children; return length > 2 && !el.classList.contains('whole') ? second.offsetTop + second.offsetHeight - first.offsetTop : el.offsetHeight; };
     for (const { el: box, room } of stacks) for (const el of box.children) if (!fills(el)) set(el, { ...(guess && { iw: Math.max(0, room.w * .58 - 44 * u) }), ir: 0, ih: 'auto' });
-    for (const stack of stacks) stack.items = [...stack.el.children].filter(el => fills(el) ? !el.hidden : el.offsetHeight).map(el => ({ el, tall: fills(el) ? Infinity : el.offsetHeight, wide: parseFloat(el.style.getPropertyValue('--iw')), slope: slopeOf(el), grow: el.classList.contains('grow'), fill: fills(el) }));
+    for (const stack of stacks) stack.items = [...stack.el.children].filter(el => fills(el) ? !el.hidden : el.offsetHeight).map(el => ({ el, tall: fills(el) ? Infinity : el.offsetHeight, wide: parseFloat(el.style.getPropertyValue('--iw')), slope: slopeOf(el), fill: fills(el), ...(el.classList.contains('grow') && { grow: true, least: least(el) }) }));
   }
   // Find everything in a column its place. True when there was room.
   function stand({ items, room: cut }, { u, k }) {
@@ -421,8 +425,8 @@ globalThis.ububallPanels = (() => {
       let room;
       if (item.grow) {
         // A list is as wide as the narrowest part of the panel beside it, so it may do better a little lower.
-        // One that runs on under a slanted foot is as wide as the panel is above it.
-        const want = item.fill ? Infinity : item.want ??= item.tall, least = Math.min(want, 150 * u), edge = item.fill ? Math.min(...[16 * u, widest - 16 * u].map(x => Math.max(...down(face, x)))) : Infinity;
+        // One that runs on under a slanted foot is as wide as the panel is above its round corners.
+        const want = item.fill ? Infinity : item.want ??= item.tall, least = item.fill ? 150 * u : item.least, edge = item.fill ? Math.min(...[16 * u, widest - 16 * u].map(x => Math.max(...down(face, x)))) - 14 * u : Infinity;
         const spotAt = at => { const tall = Math.max(0, Math.min(want, left(item, at))); return { at, tall, room: span(face, at, Math.max(at, Math.min(at + tall, edge))) }; };
         let best = spotAt(y);
         if (best.tall < least) fits = false;
@@ -436,8 +440,10 @@ globalThis.ububallPanels = (() => {
       put(item, y, room);
       last = item;
     }
+    // What a list that runs on is headed by starts where its rows do.
+    if (last?.fill) for (const item of items.slice(0, split)) { const in_ = last.x - item.x; if (in_ > 0) { item.x += in_; item.w = Math.max(0, item.w - in_); } }
     if (!last) return !below || below.top > 0;
-    if (!below) return last.foot + last.slope * last.x < cut.h - cut.depth;
+    if (!below) return fits && last.foot + last.slope * last.x < cut.h - cut.depth;
     const start = Math.min(last.x, below.x), end = Math.max(last.x + last.w, below.x + below.w);
     return fits && [start, end].every(x => last.foot + last.slope * x <= below.top + below.slope * x + 1);
   }
@@ -571,6 +577,10 @@ globalThis.ububallPanels = (() => {
     for (const tight of ['', 'most']) {
       if (!full.length) break;
       for (const stack of full) stack.el.setAttribute('data-tight', tight);
+      // What a list says can be shorter now.
+      const theirs = columns.filter(({ el }) => full.some(stack => stack.el.contains(el)));
+      whole(theirs);
+      for (const word of theirs) word.wide = 0;
       full = settle(full);
     }
     for (const word of columns) word.most = Math.min(word.most, mostOf(word.el));
@@ -840,8 +850,10 @@ globalThis.ububallPanels = (() => {
   document.fonts?.ready.then(refresh);
   document.fonts?.addEventListener('loadingdone', refresh);
   readPage();
-  addEventListener('DOMContentLoaded', () => { ready = true; settle(); });
+  // The first cut waits until every board is here, or for just Home on a first visit (ububall-first.js).
+  const start = () => { ready = true; settle(); };
+  addEventListener('DOMContentLoaded', start);
 
-  return { add, shown, settle, refresh, layout, windowFrame, closeKey, turn, showRink, printKey, furnish, dotsOn, inkOf, sharpness, set, rinkSizes, span, H, V, wide, upright, still, clamp,
+  return { add, start, shown, settle, refresh, layout, windowFrame, closeKey, turn, showRink, printKey, furnish, dotsOn, inkOf, sharpness, set, rinkSizes, span, H, V, wide, upright, still, clamp,
     get zoom() { return board ? zoom : 1; }, get board() { return board; }, get ice() { return ice; } };
 })();

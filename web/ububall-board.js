@@ -301,7 +301,7 @@
       const small = panelKey('seats', null, seats.length ? seats.length + (seats.length === 1 ? ' player' : ' players') : 'Nobody yet', null, 'compact');
       small.append(gameUi.icon('chevron-down'));
       const low = on ? hooks.teamKeys(side) : [panelKey('invite', 'share', hooks.inviteLabel(), hooks.invite, 'wing-invite')];
-      return [node('div', { className: 'wing-who' }, block(teamNames[side])), node('div', { className: 'wing-seats grow roomy' }, ...rows),
+      return [node('div', { className: 'wing-who' }, block(teamNames[side])), node('div', { className: 'wing-seats fades grow roomy' }, ...rows),
         dropdown(small, () => [heading(teamNames[side]), ...seatRows(side).rows]), ...lowest(...low)];
     }
     // A 1v1 online only chooses its rules here, between the two people in it.

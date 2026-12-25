@@ -71,7 +71,7 @@ const ububallPaper = (() => {
         return [bar, ...order(side).map(i => {
           const label = press('paper-name', () => pick(view.actor === i ? null : i), name(i)), won = story.won?.get(i);
           pressed(label, view.actor === i);
-          const who = el('span', 'paper-ubu', face(i), label, won && el('small', '', won)), row = el('div', 'paper-row', who, ...COLUMNS.map(([key]) => {
+          const who = el('span', 'paper-ubu', face(i), el('span', 'paper-who fit', label, won && el('small', '', won))), row = el('div', 'paper-row', who, ...COLUMNS.map(([key]) => {
             const n = t[key]?.[i] || 0, cell = el('span', n ? '' : 'none', n);
             cell.role = 'cell';
             return cell;
@@ -256,7 +256,9 @@ const ububallPaper = (() => {
       table(); totals(); front(); log();
       const own = strip.filter(p => p.e.type === 'Goal'), next = actor == null ? opening() : own.find(p => p.title === 'Winning goal') || own.at(-1) || strip.at(-1);
       if (next && next !== chosen) choose(next); else mark();
-      $('stats-rows').querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      const row = $('stats-rows').querySelector('[aria-pressed="true"]');
+      row?.focus({ preventScroll: true });
+      row?.closest('.paper-row').scrollIntoView({ block: 'nearest' });
     }
     // It opens on the play it was left on, or on the goal that won it.
     const opening = () => every.concat(plays).find(p => eventKey(p.e) === view.key) || plays.find(p => p.title === 'Winning goal') || plays.find(p => p.e.type === 'Goal') || plays[0] || every[0] || null;

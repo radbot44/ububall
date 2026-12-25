@@ -54,7 +54,9 @@
   color-scheme: dark;
   color: var(--text); background: var(--background);
 }
-html { font-size: 16px; }
+/* 1rem is 16px. On a big window it grows with the boards, to 20 of the design's pixels (1910 x 991, or 696 x 1250 upright), so
+   menus, dialogs and plain pages keep the size they have beside them. */
+html { font-size: max(16px, 20 * min(100vw / 1910, 100svh / 991)); @media (orientation: portrait) { font-size: max(16px, 20 * min(100vw / 696, 100svh / 1250)); } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -255,7 +257,7 @@ a { color: inherit; text-decoration: none; }
    ububall-home.js sets the sizes; pages without it use the same proportions. */
 @media (min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) {
   html:not(.discord-activity) .site-header {
-    --u: calc(100vw / 1910);
+    --u: min(100vw / 1910, 100svh / 991);
     width: calc(100% - 2 * var(--home-margin, 2.25vw)); margin: 0 auto; padding: var(--nav-y, .4375rem) 0 0; gap: 0;
     height: var(--home-head, 4.75rem); align-items: start; grid-template-columns: minmax(0, 1fr) var(--nav-w, 46.5vw) minmax(0, 1fr);
     & .site-brand { min-height: 0; }
@@ -263,9 +265,9 @@ a { color: inherit; text-decoration: none; }
     & .site-nav { width: 100%; gap: clamp(.4375rem, .58vw, .75rem); }
     & .site-nav :is(a, button) { flex: 1 1 0; padding-inline: .25rem; }
     & :is(.site-nav a, #login, #identity, button) { --wall: var(--nav-wall, .375rem); min-height: calc(var(--nav-h, 2.9375rem) + var(--wall)); }
-    & .site-nav :is(a, button) { gap: .4em; font-size: clamp(.9375rem, 1.15vw, 1.5rem); }
+    & .site-nav :is(a, button) { gap: .4em; font-size: max(.9375rem, 22 * var(--u)); }
     & .site-nav svg { width: 1.15em; height: 1.15em; }
-    & :is(#login, #identity) { min-width: clamp(11.5rem, 13.7vw, 16.5rem); margin-right: .375rem; padding-inline: 1rem; font-size: clamp(.8125rem, 1vw, 1.25rem); }
+    & :is(#login, #identity) { min-width: max(11.5rem, 262 * var(--u)); margin-right: .375rem; padding-inline: 1rem; font-size: max(.8125rem, 19 * var(--u)); }
   }
 }
 
@@ -401,8 +403,20 @@ button:disabled { opacity: .4; cursor: default; }
 .icon-button svg { width: 1.5rem; height: 1.5rem; fill: currentColor; fill-rule: evenodd; stroke: none; }
 h1 { font-size: 1.625rem; letter-spacing: normal; margin: 0; }
 h2 { font-size: 1.125rem; margin: 0; }
-/* Nothing shows until the page knows its screen, so a load never flashes the wrong one. */
-html.booting body { visibility: hidden; }
+/* Until the page knows its screen only the header shows, so a load never flashes the wrong one. When that is Home, its panels
+   and ice show too (ububall-first.js). After a second a ring says it is still loading: around centre ice, or on an empty page. */
+html.booting {
+  cursor: progress;
+  & body { visibility: hidden; }
+  & .site-header, &.first :is(#lobby-menu .cut, #home-team, .first-ice) { visibility: visible; }
+  &:not(.first)::after, &.first .rink-wrap::after {
+    content: ''; position: fixed; inset: 0; margin: auto; width: 3rem; height: 3rem; box-sizing: border-box; border: .375rem solid color-mix(in srgb, var(--primary) 25%, transparent); border-top-color: var(--primary); border-radius: 50%;
+    visibility: visible; animation: booting-turn .9s linear infinite, booting-late .2s 1.2s both;
+  }
+  &.first .rink-wrap::after { position: absolute; width: var(--centre-circle); height: auto; aspect-ratio: 1; }
+}
+@keyframes booting-turn { to { rotate: 360deg; } }
+@keyframes booting-late { from { opacity: 0; } }
 /* Canvas foil and film peel together as a continuous sheet. */
 .candy-pack {
   position: relative; display: block; width: min(37.5rem, 100%); aspect-ratio: 1.65;
@@ -849,11 +863,12 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 /* With nothing to look at, a place for one. */
 .collection-world > .empty-spot { --art: 24cqw; position: absolute; left: 28%; top: 50%; translate: -50% -50%; cursor: pointer; &:hover { border-color: #fff; background: #262b37; } }
 .collection-world > .viewer-display {
-  position: absolute; inset: 11.5% 52.5% 11.5% 8.5%; width: auto; justify-content: center; container: close-up / inline-size; text-align: center;
-  & > :is(.viewer-stats-stage, .viewer-token-stage, .viewer-sound-stage) { margin: 0; padding: 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
-  & > .viewer-card-stage { width: 92%; margin: 0; }
-  & > .viewer-token-stage { overflow: visible; }
-  & .token-tilt { width: 62cqw; }
+  position: absolute; inset: 11.5% 52.5% 11.5% 8.5%; width: auto; justify-content: center; container: close-up / size; text-align: center;
+  /* Every view gets the same room, so the keys under it stay where they are. */
+  & > :is(.viewer-stats-stage, .viewer-card-stage, .viewer-token-stage, .viewer-sound-stage) { --room: min(92cqw, 100cqh - 5cqw - max(2.25rem, 9cqw)); flex: none; align-content: safe center; justify-content: safe center; height: var(--room); min-height: 0; margin: 0; padding: 0; }
+  & > :is(.viewer-stats-stage, .viewer-sound-stage) { overflow: hidden auto; scrollbar-width: none; }
+  & > .viewer-card-stage { width: 92%; }
+  & .token-tilt { width: min(62cqw, var(--room) - 5.5rem); }
   & .viewer-keys { gap: 2cqw; padding-top: 5cqw; & .button { min-height: max(2.25rem, 9cqw); padding-inline: max(.625rem, 3.6cqw); font-size: max(.875rem, 4cqw); } }
   & .viewer-hero { display: grid; grid-template-columns: 19cqw minmax(0, 1fr); align-items: center; column-gap: 4cqw; text-align: left; & > * { grid-column: 2; margin: 0; } & > #preview { grid-area: 1 / 1 / span 5; align-self: center; min-height: 0; & .oomark { width: 100%; height: auto; } } }
   & .viewer-hero :is(#ubunym) { font-size: max(1rem, 5.4cqw); line-height: 1.1; }
@@ -862,7 +877,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   & .viewer-stat-group { gap: 1cqw; padding: 2.4cqw 3cqw; border: 0; background: #101217d9; & h4 { font-size: max(.6875rem, 2.6cqw); letter-spacing: .06em; } }
   & .viewer-stat-row { & span { width: 5.2em; } & span, & b { font: 700 max(.6875rem, 2.9cqw)/1.35 var(--font-display); } & .viewer-stat-track { height: max(.375rem, 1.5cqw); } }
   & .viewer-voice { max-width: none; margin: 0; padding: 4cqw 3cqw; gap: 3cqw; border: 0; background: #101217d9; }
-  & .voice-play-btn { flex: 1; justify-content: center; min-height: max(2.75rem, 12cqw); font-size: max(.9375rem, 4.4cqw); & svg { width: 1.2em; height: 1.2em; } }
+  & .voice-play-btn { flex: 1 1 0; justify-content: center; min-width: 0; min-height: max(2.75rem, 12cqw); padding-inline: .25rem; font-size: max(.9375rem, 4.4cqw); & svg { width: 1.2em; height: 1.2em; } }
   & .viewer-voice-info { gap: 2.4cqw; }
   & .voice-tag { font-size: max(.6875rem, 2.5cqw); }
   & .fanfare-notes-strip { gap: .7cqw; }
@@ -874,14 +889,21 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   .collection-world > .viewer-display {
     & .viewer-stats { gap: .375rem 1rem; }
     & .viewer-stat-group { gap: 0; padding: 0; background: none; & h4 { display: none; } }
-    & .viewer-stat-row { gap: .25rem; & .viewer-stat-track, & em { display: none; } & span { flex: 1; width: auto; } & b { width: auto; color: var(--stat-color); font-weight: 800; } }
+    & .viewer-stat-row { gap: .25rem; & .viewer-stat-track, & em { display: none; } & :is(span, b) { font-size: max(.6875rem, 4.6cqw); } & span { flex: 1; width: auto; } & b { width: auto; color: var(--stat-color); font-weight: 800; } }
+    & .fanfare-note-chip { border: 0; font-size: max(.625rem, 3.8cqw); letter-spacing: -.03em; }
     & .viewer-hero > :is(#details, #authenticity, #edition-details), & :is(.voice-tags, .token-note, .viewer-keys .longer) { display: none; }
     & .viewer-keys .longer + span { text-transform: capitalize; }
     & .viewer-keys [aria-pressed="true"] { color: var(--secondary); }
   }
 }
+@media (orientation: portrait) and (width < 22rem) { .collection-world > .viewer-display { right: 49%; } }
 @container close-up (width < 12rem) {
-  .collection-world > .viewer-display > .viewer-keys { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: .1875rem; margin-inline: -.25rem; & > .button { justify-content: center; padding-inline: .375rem; font-size: .8125rem; } }
+  .collection-world > .viewer-display {
+    & > .viewer-keys { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: .1875rem; & > .button { justify-content: center; padding-inline: .375rem; font-size: .8125rem; } }
+    & .viewer-stats { grid-template-columns: 1fr; gap: 0; }
+    & :is(.voice-play-btn svg, .viewer-voice-info, .token-flip) { display: none; }
+    & .token-tilt { width: min(62cqw, var(--room) - 2.5rem); }
+  }
 }
 @media (min-width: 56rem) and (orientation: landscape) and (not ((pointer: coarse) and (max-height: 600px))) { #viewer-larger { display: none; } }
 @media (max-width: 47.99rem) {
@@ -1319,6 +1341,16 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) { .viewer-card-stage { width: min(45rem, 100%, calc((100dvh - 13.75rem) * 1.5)); } .viewer-toolbar { margin-bottom: .75rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* A list fades out at whichever end has more of it, over --fade. Below a heading that stays put, --fade-above is 0. It follows the
+   scrolling and nothing moves, so less motion keeps it. */
+@property --more-above { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --more-below { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes more-above { from { --more-above: 0px; } to { --more-above: var(--fade-above, var(--fade, 1.5rem)); } }
+@keyframes more-below { from { --more-below: var(--fade, 1.5rem); } to { --more-below: 0px; } }
+@supports (animation-timeline: scroll()) {
+  :is(.fades, .fades-x) { mask-image: linear-gradient(var(--fade-to, 180deg), #0000, #000 var(--more-above) calc(100% - var(--more-below)), #0000); animation: more-above 1ms linear both, more-below 1ms linear both !important; animation-timeline: scroll(self) !important; animation-range: 0 var(--fade, 1.5rem), calc(100% - var(--fade, 1.5rem)) 100% !important; }
+  .fades-x { --fade-to: 90deg; animation-timeline: scroll(self inline) !important; }
+}
 
 /* Grade colours, for grade text and for ubu tiles (data-tile-grade), which take their colour from it.
    The U and UBU foil inks and glows are shared by cards and tiles; UBU's foil is S's gold with UBU's
@@ -1355,6 +1387,8 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .account-legal-links { display: flex; align-items: center; gap: .5rem; margin: -.5rem 0 1.125rem; font-size: .78125rem; color: var(--muted); }
 .account-dialog-actions { flex-wrap: wrap; }
 #account-delete { margin-right: auto; font-size: .8125rem; padding: .5rem .875rem .6875rem; min-height: 2.25rem; }
+/* Too narrow for one row: the everyday two share it, and what is final is under them. */
+@media (width < 26rem) { .account-dialog-actions:has(#account-delete) { display: grid; grid-template-columns: 1fr 1fr; & #account-delete { grid-area: 2 / 1 / auto / -1; justify-self: center; margin: .25rem 0 0; } } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .legal-dialog {
   width: min(48rem, calc(100% - 1.5rem));

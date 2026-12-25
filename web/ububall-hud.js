@@ -39,16 +39,28 @@ globalThis.ububallHud = (() => {
     const keys = parts.flatMap(part => [...part.querySelectorAll('.cut-key')]);
     const names = [$('home-label'), $('opponent-label')];
     let looks = '';
+    // A long name gets smaller, or takes two lines where that leaves it bigger, before it is cut short.
+    function fitName(el) {
+      const range = document.createRange(), pad = 2 * parseFloat(getComputedStyle(el).paddingLeft), wide = el.clientWidth - pad - 1, high = el.parentElement.clientHeight - parseFloat(getComputedStyle(el.parentElement).paddingBottom);
+      range.selectNodeContents(el);
+      const lines = () => [...range.getClientRects()], set = (fit, two = false, short = false) => { el.style.setProperty('--fit', fit.toFixed(3)); el.classList.toggle('two', two); el.classList.toggle('short', short); };
+      set(1);
+      const one = Math.min(1, wide / Math.max(1, ...lines().map(row => row.width)));
+      let two = 0;
+      if (one < .8 && /\S\s+\S/.test(el.textContent)) for (const fit of [.9, .85, .8, .75, .7, .65, .6]) {
+        set(fit, true);
+        const rows = lines();
+        if (rows.length <= 2 && Math.max(...rows.map(row => row.width)) <= wide && rows.length * rows[0].height <= high * 1.12) { two = fit; break; }
+      }
+      set(Math.max(two, one, .62), two > one, Math.max(two, one) < .62);
+    }
     function dress(again = false) {
       const how = stadium.dataset.bar;
       if (!how || body.dataset.over) return;
       const now = keys.map(el => [el.hidden, el.disabled, el.ariaPressed, el.textContent].join()).join('|') + names.map(el => el.textContent);
       if (!again && now === looks) return;
       looks = now;
-      // A long name gets smaller before it is cut short.
-      for (const el of names) el.style.setProperty('--fit', 1);
-      const fits = names.map(el => { const pad = 2 * parseFloat(getComputedStyle(el).paddingLeft); return Math.max(.68, Math.min(1, (el.clientWidth - pad - 1) / Math.max(1, el.scrollWidth - pad))); });
-      names.forEach((el, i) => el.style.setProperty('--fit', fits[i].toFixed(3)));
+      for (const el of names) fitName(el);
       const u = how === 'row' ? unit : unit * .56;
       for (const part of parts) furnish(part, u);
     }

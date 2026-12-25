@@ -35,7 +35,7 @@
 
 .bp-panel { grid-area: panel; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: calc(16 * var(--u)); }
 /* Its scrollbar runs in the margin, so the rows line up with the keys under them. */
-#rules-list { --bar: .5rem; flex: 1 1 auto; min-height: 0; margin: 0 calc(-14 * var(--u) - var(--bar)) 0 calc(-14 * var(--u)); padding: calc(6 * var(--u)) 0 1.25rem; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; outline: none; mask-image: linear-gradient(#000 calc(100% - 1.25rem), #0000); @media (pointer: coarse) { --bar: 0px; scrollbar-width: none; &::-webkit-scrollbar { display: none; } } }
+#rules-list { --bar: .5rem; flex: 1 1 auto; min-height: 0; margin: 0 calc(-14 * var(--u) - var(--bar)) 0 calc(-14 * var(--u)); padding: calc(6 * var(--u)) 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; outline: none; @media (pointer: coarse) { --bar: 0px; scrollbar-width: none; &::-webkit-scrollbar { display: none; } } }
 .bp-keys { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: calc(12 * var(--u)); & > .cut-key { height: max(2.5rem, 60 * var(--u)); padding-inline: .5rem; & > .fit { --most: calc(192 * var(--u)); } } }
 :is(#b.b, #blueprint) #rules-done { --piece: #ff9954; --key-wall: max(.375rem, 13 * var(--u)); --key-round: calc(15 * var(--u)); --key-impact: medium; flex: none; width: 100%; height: max(3.25rem, 116 * var(--u)); & > .block { font-size: max(1.75rem, 78 * var(--u)); } }
 
@@ -64,7 +64,7 @@
 .rule-off { margin-right: calc(12 * var(--u)); color: var(--quiet); font: 700 max(1rem, 28 * var(--u))/1 var(--font-display); &[hidden] { display: none; } }
 :is(#b.b, #blueprint) .rule-step { flex: none; width: max(2.5rem, 50 * var(--u)); height: max(2.5rem, 58 * var(--u)); touch-action: manipulation; user-select: none; & .icon { width: 42%; height: auto; } &:disabled { opacity: .5; } }
 .rule-picks { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); min-width: 0; }
-:is(#b.b, .rule-picks) > .cut-key { flex: 1 0 auto; min-width: 0; height: max(2.5rem, 58 * var(--u)); padding-inline: max(.25rem, 9 * var(--u)); }
+:is(#b.b, .rule-picks) > .cut-key { flex: 1 0 auto; min-width: 0; height: max(2.5rem, 58 * var(--u)); padding-inline: max(.25rem, 9 * var(--u)); font-size: max(.875rem, 22.5 * var(--u)); }
 .rule-switch { --type: max(.9375rem, 23 * var(--u)); flex: none; display: grid; min-height: 0; margin-left: .5rem; padding: .25rem 0; border: 0; background: none; box-shadow: none; &:hover { background: none; } &:focus-visible { outline: .1875rem solid #fff; outline-offset: .125rem; } }
 .rule > .rule-name:has(+ .rule-switch) > .rule-title { cursor: pointer; }
 #rules-list .game-slider { width: 100%; }
@@ -101,6 +101,11 @@ body[data-blueprint] .token-plate { display: none; }
   :is(#b.b, #blueprint) #rules-done { height: max(3.25rem, 92 * var(--u)); & > .block { font-size: max(1.75rem, 60 * var(--u)); } }
 }
 @media (orientation: portrait) { .bp-keys > .cut-key > .fit { --most: calc((100vw - 3rem) / 4 - .5rem) !important; } }
+/* Upright, the tabs are two rows of four where there is the height for it. How many changes one has is in its corner. */
+@media (orientation: portrait) and (min-height: 40rem) {
+  #rules-tabs { display: grid; grid-template-columns: repeat(4, auto); margin-inline: 0; padding-inline: 0; overflow: visible; & > .cut-key { position: relative; padding-inline: .25rem; } }
+  .rule-count { position: absolute; top: .3em; right: .45em; margin: 0; font-size: .7em; }
+}
 /* Sideways, Done is up beside the tabs, and the rows have the height. */
 @media (orientation: landscape) and (max-height: 600px) {
   #rules-tabs { margin-right: calc(var(--done) + .5rem); padding-right: 0; }

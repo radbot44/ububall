@@ -7,6 +7,7 @@
   const PRESENTATION_KEYS = new Set(['playerIndex', 'name', 'voice', '_lastHitSound', '_lastWallSound']);
   const { startPresentedTurn } = typeof module === 'object' && module.exports
     ? require('./ububall-presentation.js') : root.ububallPresentation;
+  const { sameRink, lerpRink } = typeof module === 'object' && module.exports ? require('./ububall-rink.js') : root.ububallRink;
   // Match rulesets (shared/ububall-rules.js), loaded before this script in the page.
   const getRules = () => (typeof module === 'object' && module.exports ? require('../shared/ububall-rules.js') : root.ububallRules);
   // The physics of a match's rules, built on any physics instance `base`; `base` itself without rules.
@@ -832,13 +833,6 @@
     };
   }
 
-  function presFallback() {
-    if (root.ububallPresentation) return root.ububallPresentation;
-    if (typeof require === 'function') {
-      try { return require('./ububall-presentation.js'); } catch { return null; }
-    }
-    return null;
-  }
 
   function makeLookup(deps = {}) {
     const state = wrapSessionState(deps.state ?? deps.session ?? deps);
@@ -1647,12 +1641,13 @@
       cancelTeammatePreplan();
       if (state.online?.active) { state.cpuClient?.cancel?.(); return; }
       const L = layoutOf(state.fieldView.rules);
-      const worldCpu = ububallCPU.forRules ? ububallCPU.forRules(state.fieldView.rules) : ububallCPU;
+      const worldCpu = ububallCPU?.forRules ? ububallCPU.forRules(state.fieldView.rules) : ububallCPU;
       const cpus = cpuPlayers();
       const restored = Array.isArray(initialPlans) && initialPlans.length === L.skaters;
       for (const { team, indices } of cpus) {
         const start = team ? L.counts[0] : 0;
         const baseline = restored ? null
+          : !worldCpu ? ububallMatch.idlePlans(L.counts[team], team)
           : team === 1 ? worldCpu.cpuPlans(state.simBodies, () => .5, state.scores)
           : worldCpu.legacy({ bodies: state.simBodies, scores: state.scores, rules: state.fieldView.rules }, team, () => .5);
         for (const i of indices) state.plans[i] = restored ? initialPlans[i] : baseline[i - start];
@@ -3764,10 +3759,10 @@
 
     function startRinkMorph(fromRink, toRink, durationMs, finalOverride) {
       stopRinkMorph();
-      const fv = state.fieldView, presMod = deps.ububallPresentation ?? state.ububallPresentation ?? presFallback();
+      const fv = state.fieldView;
       const raf = getRaf();
       state.pendingRinkOverride = finalOverride;
-      if (!fv || !fromRink || !toRink || !presMod?.lerpRink || typeof raf !== 'function') {
+      if (!fv || !fromRink || !toRink || typeof raf !== 'function') {
         if (fv) fv.rinkOverride = finalOverride;
         return;
       }
@@ -3777,7 +3772,7 @@
         if (!state.cameraMove) { state.rinkMorphRaf = 0; return; }
         const p = Math.min(1, Math.max(0, (ts - t0) / Math.max(1, durationMs)));
         const eased = cubicBezier(0.3, 0.8, 0.2, 1, p);
-        fv.rinkOverride = p >= 1 ? finalOverride : presMod.lerpRink(fromRink, toRink, eased);
+        fv.rinkOverride = p >= 1 ? finalOverride : lerpRink(fromRink, toRink, eased);
         fn('draw')();
         if (p < 1 && state.cameraMove) state.rinkMorphRaf = raf(step);
         else state.rinkMorphRaf = 0;
@@ -3832,14 +3827,13 @@
     function moveCamera(change, nextShot) {
       const rs = getRinkStage(), st = getStadium(), fv = state.fieldView;
       const pres = deps.presenter ?? state.presenter;
-      const presMod = deps.ububallPresentation ?? state.ububallPresentation ?? presFallback();
       const fromRink = pres?.shownRink?.() ?? null;
       const targetOverride = fn('targetRinkFor')(nextShot) ?? null;
       const from = rs.getBoundingClientRect(), stood = Boolean(fv?.portrait);
       if (state.cameraMove || state.rinkMorphRaf) cancelActiveCamera();
       change();
       const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
-      const morphNeeded = Boolean(fromRink && toRink && presMod?.sameRink && presMod?.lerpRink && !presMod.sameRink(fromRink, toRink));
+      const morphNeeded = Boolean(fromRink && toRink && !sameRink(fromRink, toRink));
       const moves = Boolean(rs.animate) && !getReducedMotion()?.matches && !getDoc()?.hidden && from.width > 0;
       if (fv) fv.rinkOverride = moves && morphNeeded ? fromRink : targetOverride;
       state.layoutDirty = true;

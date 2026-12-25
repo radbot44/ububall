@@ -98,8 +98,9 @@
       const { panelKey, block, lowest, dropdown, heading } = hooks.board, rows = () => setup.entries.map(entryRow), several = setup.entries.length > 1;
       const small = panelKey('teams', null, several ? setup.entries.length + ' teams' : setup.entries[0]?.name ?? 'Teams', null, 'compact');
       small.append(gameUi.icon('chevron-down'));
+      const list = several ? [node('div', { className: 't-rows fit' }, ...rows())] : rows();
       const low = [...(setup.entries.length < setup.size ? [panelKey('add', null, 'Add a team', addEntry)] : []), panelKey('trophies', 'trophy', 'Trophies', () => openTrophies(), 't-trophies extra')];
-      return [node('div', { className: 'wing-who' }, block(several ? 'Your teams' : 'Your team')), node('div', { className: 't-entries grow roomy' }, ...rows()), dropdown(small, () => [heading('Your teams'), ...rows()]), ...lowest(...low)];
+      return [node('div', { className: 'wing-who' }, block(several ? 'Your teams' : 'Your team')), node('div', { className: 't-entries fades grow roomy' }, ...list), dropdown(small, () => [heading('Your teams'), ...rows()]), ...lowest(...low)];
     }
     function renderSetup() {
       const field = $('tournament-field').querySelector('.words'), teams = $('tournament-teams').querySelector('.words'), top = teams.querySelector('.t-entries')?.scrollTop || 0;
@@ -973,20 +974,24 @@
       const closest = games.reduce((a, b) => Math.abs(a.goals - a.against) <= Math.abs(b.goals - b.against) ? a : b);
       const score = games.reduce((n, g) => n + g.goals, 0);
       return node('div', { className: 't-side t-recap' }, lineup(t.teams[team].team, 'medium'), node('strong', { textContent: t.teams[team].name }),
-        caption(T.placement(t, team)), caption(`${wins}W ${games.length - wins}L · ${score} goals`), caption(`Closest · ${closest.goals}–${closest.against} vs ${t.teams[closest.opponent].name}`));
+        caption(T.placement(t, team)), caption(`${wins}W ${games.length - wins}L · ${score} goals`), node('small', { className: 't-closest', textContent: `Closest · ${closest.goals}–${closest.against} vs ${t.teams[closest.opponent].name}` }));
     }
-    const eliminated = t => [node('div', { className: 't-head' }, block('You’re out')), node('div', { className: 't-recaps t-out grow' }, ...mine(t).sort((a, b) => historyOf(t, b).length - historyOf(t, a).length).map(i => recap(t, i)))];
+    const eliminated = t => [node('div', { className: 't-head' }, block('You’re out')), node('div', { className: 't-recaps t-out fades grow whole' }, ...mine(t).sort((a, b) => historyOf(t, b).length - historyOf(t, a).length).map(i => recap(t, i)))];
     function champion(t) {
       const info = t.teams[t.champion], final = historyOf(t, t.champion).at(-1);
       return [node('div', { className: 't-head' }, block('Champion'), plain('music', 'Play team fanfare', () => hooks.celebrate(info.team.map(modelOf), false))),
         node('div', { className: 't-side t-champion' }, lineup(info.team, 'large'), node('strong', { textContent: info.name }), caption(`${final.goals}–${final.against} vs ${t.teams[final.opponent].name}`)),
-        ...(mine(t).some(i => i !== t.champion) ? [node('div', { className: 't-recaps grow' }, ...mine(t).filter(i => i !== t.champion).map(i => recap(t, i)))] : [])];
+        ...(mine(t).some(i => i !== t.champion) ? [node('div', { className: 't-recaps fades grow whole' }, ...mine(t).filter(i => i !== t.champion).map(i => recap(t, i)))] : [])];
     }
+    const club = (team, name, ...more) => node('span', { className: 't-club' }, hooks.sprite(modelOf(team[0]), 48), node('span', { textContent: name }), ...more);
     // The champion's way through the draw, or a round of it.
     function winningRun(t) {
-      return [node('div', { className: 'wing-who' }, block('The run')), node('div', { className: 't-games grow' }, ...historyOf(t, t.champion).map(g => node('button', { type: 'button', className: 't-pair', ariaLabel: `${roundName(t, g.round)} · ${g.goals}–${g.against} vs ${t.teams[g.opponent].name}`,
-        onclick: () => g.replay != null ? openReplay(g.replay) : select(g) }, caption(roundName(t, g.round)), node('span', { className: 't-club' }, hooks.sprite(modelOf(t.teams[g.opponent].team[0]), 48),
-          node('span', { textContent: t.teams[g.opponent].name }), node('b', { className: 't-score', textContent: `${g.goals}–${g.against}` }))))),
+      const rows = historyOf(t, t.champion).map(g => {
+        const { name, team } = t.teams[g.opponent], score = `${g.goals}–${g.against}`;
+        return node('button', { type: 'button', className: 't-pair t-won', ariaLabel: `${roundName(t, g.round)} · ${score} vs ${name}`, onclick: () => g.replay != null ? openReplay(g.replay) : select(g) },
+          caption(roundName(t, g.round)), node('b', { className: 't-score', textContent: score }), club(team, name));
+      });
+      return [node('div', { className: 'wing-who' }, block('The run')), node('div', { className: 't-games fades grow whole' }, node('div', { className: 't-rows fit' }, ...rows)),
       small(null, 'All rounds', () => select(address(t.rounds.length - 1, 0)), 'low')];
     }
     function matchRow(t, at, selected) {
@@ -995,7 +1000,9 @@
         ...m.teams.map((id, side) => {
           const goals = node('b', { className: 't-score', textContent: (res?.scores ?? scores)?.[side] ?? '' });
           goals.dataset.side = side; goals.dataset.quiet = '';
-          return node('span', { className: 't-club' + (res && res.winner !== side ? ' t-lost' : '') }, hooks.sprite(modelOf(t.teams[id].team[0]), 48), node('span', { textContent: t.teams[id].name }), goals);
+          const row = club(t.teams[id].team, t.teams[id].name, goals);
+          row.classList.toggle('t-lost', !!res && res.winner !== side);
+          return row;
         }));
       row.ariaLabel = `${t.teams[m.teams[0]].name} vs ${t.teams[m.teams[1]].name} · ` + (res ? res.scores.join('–') + (res.replay != null ? ' · Replay' : '') : human && !job ? 'Your match' : number ? 'Live' : job ? 'Waiting to sim' : 'Not played');
       row.dataset.kind = res ? 'result' : human && !job ? 'human' : 'cpu';
@@ -1009,7 +1016,7 @@
         node('div', { className: 'wing-steps' }, plain('chevron-left', 'Previous round', () => browse(round - 1), round === 0),
           node('small', { className: 'block sub', textContent: `${games.filter(m => m.result).length} of ${games.length}` }),
           plain('chevron-right', 'Next round', () => browse(round + 1), round >= (T.currentRound(t) ?? t.rounds.length - 1))),
-        node('div', { className: 't-games grow' }, ...games.map((m, i) => matchRow(t, address(round, i), selected?.index === i)))];
+        node('div', { className: 't-games fades grow' }, node('div', { className: 't-rows fit' }, ...games.map((m, i) => matchRow(t, address(round, i), selected?.index === i))))];
     }
     function updateLive(job) {
       if (!current || watching || hooks.atBracket && !hooks.atBracket()) return;

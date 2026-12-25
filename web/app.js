@@ -43,11 +43,9 @@
   function loadMintScripts() {
     return Promise.all(['pack-design.js', 'pack-print.js', 'pack-scene.js', 'site.js'].map(loadScript));
   }
-  function loadMp4Script() {
-    return loadScript('mp4.js');
-  }
   window.loadMintScripts = loadMintScripts;
-  window.loadMp4Script = loadMp4Script;
+  window.loadMp4Script = () => loadScript('mp4.js');
+  window.loadQrScript = () => loadScript('qr-code.js');
   window.setUbuScreenGuard = fn => { guard = typeof fn === 'function' ? fn : null; };
   window.setUbuScreenTransition = fn => { screenTransition = typeof fn === 'function' ? fn : (_, apply) => apply(); };
 
@@ -149,5 +147,8 @@
   window.showUbuScreen = show;
   show();
   document.documentElement.classList.remove('booting');
+  ububallFirst.done();
+  // The CPU thinks in its own worker. The page's copy only stands in for one that fails, so it comes after everything else.
+  addEventListener('load', () => { loadScript('ububall-cpu.js').catch(() => {}); });
   window.ubuPlatform?.markAppReady?.();
 })();

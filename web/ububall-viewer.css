@@ -12,6 +12,8 @@ body[data-shot="replay"] {
   & .team-column { display: none; }
   & .stadium:not([data-bar="stack"]) :is(#b.b, .match-tools) > #replay-export-open { display: grid; }
   & .stadium[data-bar="stack"] > .stadium-actions { margin-top: calc(17 * var(--m)); /* the tag stands clear of the goal */ }
+  /* On two lines the way out has the corner, and the numbers have Pause's. */
+  & .stadium[data-bar="stack"] > .scoreboard { & #match-stats { grid-area: pause; justify-self: start; } & #replay-exit { grid-area: stats; justify-self: end; } }
   & .arena-layout { grid-template-columns: minmax(0, 1fr); padding: 0; }
   & .arena-layout > .stadium { grid-column: 1; grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; & > :is(.scoreboard, .stadium-stage-area, .stadium-actions) { grid-column: 1; } }
 }
@@ -60,7 +62,6 @@ body[data-shot="replay"] {
   & #replay-bar { flex-wrap: wrap; gap: calc(8 * var(--m)); padding: calc(17 * var(--m)) calc(8 * var(--m)) max(calc(8 * var(--m)), var(--safe-bottom, 0px)); }
   & #film { --high: 48; order: -1; flex: 1 0 100%; margin: 0 calc(-8 * var(--m)) calc(13 * var(--m)); }
   & .film-tag { min-width: calc(48 * var(--m)); padding: calc(4 * var(--m)) calc(8 * var(--m)) calc(7 * var(--m)); border-radius: calc(6 * var(--m)); font-size: calc(15 * var(--m)); }
-  & .scoreboard { & #match-stats { grid-area: pause; justify-self: start; } & #replay-exit { grid-area: stats; justify-self: end; } }
 }
 :is(#b.b, .stadium[data-bar="stack"]) #replay-bar > .cut-key { width: calc(58 * var(--m)); height: calc(50 * var(--m)); font: 800 calc(16 * var(--m))/1 var(--font-display); & > .icon { width: calc(22 * var(--m)); height: calc(22 * var(--m)); } }
 :is(#b.b, .stadium[data-bar="stack"]) #replay-bar > #replay-play { flex: 1; width: auto; & > .block { --most: calc(120 * var(--m)); font-size: calc(29 * var(--m) * var(--fit, 1)); } & > .icon { width: calc(24 * var(--m)); height: calc(24 * var(--m)); } }
@@ -93,11 +94,15 @@ body[data-viewer-idle] {
   & .icon { flex: none; width: 1.125rem; height: 1.125rem; color: var(--muted); }
   & button:not(:has(.icon)) { padding-left: 2.375rem; }
   & [aria-pressed] > .icon { color: var(--primary); } & [aria-pressed="false"] > .icon { visibility: hidden; }
-  & > div { display: grid; grid-template-columns: 1fr 1fr; gap: .125rem; & > button { justify-content: center; } }
+  /* Two that belong together: their words start and end where the rows' do. */
+  & > div { display: grid; grid-template-columns: 1fr 1fr; gap: .125rem; & > button:last-child { justify-content: flex-end; padding: .25rem .625rem .25rem .875rem; } }
 }
 
+/* A window too low for one column of them gets two. */
+@media (max-height: 36rem) { #replay-options:popover-open { grid-template-columns: 1fr 1fr; & > div { grid-column: 1 / -1; } } }
+
 /* ---- Whose side to take when playing on from a recording ---- */
-#take-dialog[open] { width: min(34rem, calc(100% - 1.5rem)); display: grid; justify-items: center; gap: .25rem; & > h2 { margin: 0; font-size: 2.25rem; } }
+#take-dialog[open] { width: min(34rem, calc(100% - 1.5rem)); display: grid; justify-items: center; gap: .25rem; & > h2 { margin: 0; font-size: 2.25rem; } & > #take-cancel { margin-top: .875rem; } }
 #take-turn { margin: 0 0 1rem; color: var(--muted); font: 700 1.0625rem var(--font-display); }
 #take-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; width: 100%; }
 :is(#b.b, #take-choices) > .cut-key { --piece: #363e51; --key-wall: .5625rem; --key-round: .875rem; --key-impact: medium; width: 100%; height: 5.25rem; &[data-team="0"] { --piece: var(--team-home); } &[data-team="1"] { --piece: var(--team-away); } & > .block { --most: 8.5rem; font-size: calc(1.875rem * var(--fit, 1)); } }

@@ -15,6 +15,7 @@
 .cut-face, .cut-ring { display: none; }
 
 :is(#b, body)[data-board] {
+  overflow-y: clip; /* the page is as long as its board, whatever sticks out of a piece unseen */
   & .ball-page { position: static; display: block; width: auto; height: var(--board-h, 0); min-height: 0; margin: 0; padding: 0; }
   /* The rink: the stage is one size, scaled around its middle to fit the ice on show. */
   & .arena-layout {
@@ -62,7 +63,7 @@
 /* Press: the face goes down, its foot stays put. */
 :is(#b.b, body) {
   & :is(.cut:is(button, label, a), .cut:has(> .cut-cover), .cut-key) > * { transform: translateY(var(--sink, 0)); transition: transform .06s ease-out; }
-  & :is(.cut:is(button, label, a):active:not(:disabled), .cut:has(> .cut-cover:active), .cut-key:active:not(:disabled)) { --sink: calc(var(--depth) * .75); }
+  & :is(.cut:is(button, label, a):active:not(:disabled), .cut:has(> .cut-cover:active), .cut-key:active:not(:disabled), .is-waiting) { --sink: calc(var(--depth) * .75); }
 }
 
 /* Lettering: white, outlined in black, and the whole outlined shape pushed down and to the right as one solid. The shadows

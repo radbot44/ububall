@@ -194,6 +194,14 @@ Working now:
     - **The tour** is a map and speech bubbles (decision 15), and **Ubu Mint** a lit stage (decision 2).
     - The result, the box score, the wall and the title card hide the rink. That is allowed when the page has a better picture to show, and never while there is something to aim.
 
+27. **First view** (2026-12-24). A visitor sees Home before the game has arrived. The header shows with the styles, then
+    `web/ububall-first.js` cuts Home's panels and paints the ice of the rink Home will have, from nine small scripts at
+    the head of `web/index.html`'s list. A key pressed early stays down and is pressed again when the game is ready. After a
+    second a ring around centre ice says it is still loading. Pages that open on anything but Home show the header and the
+    ring until they know what they are (`html.booting`, `web/site.css`). What isn't needed to show Home or start a match
+    comes later: the page's copy of the CPU once everything else is in, and Mint, video and QR code scripts on first use
+    (`web/app.js`). On a simulated slow phone (1.6 Mbps, CPU 4x slower) Home went from 8.1 s to 2.7 s.
+
 ## Current implementation
 
 - `web/app.js` shows one of three `<main data-screen>` blocks by path. The rink is outside them, in the

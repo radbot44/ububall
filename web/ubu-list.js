@@ -227,7 +227,7 @@
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const items = new Map(), keys = new Map(), favVersions = new Map(), touchedSerials = new Set();
-  let configRequest = null, loading = null, loaded = false, generation = 0, accountEpoch = 0, favSeq = 0, owner;
+  let configRequest = null, loading = null, loaded = false, failed = false, generation = 0, accountEpoch = 0, favSeq = 0, owner;
   const changing = new Set();
   async function request(path, options) {
     const f = root.ubuPlatform?.fetch || fetch;
@@ -260,7 +260,7 @@
     touchedSerials.clear();
     changing.clear();
     loading = null;
-    loaded = false;
+    loaded = failed = false;
     changed();
   }
   // Another account's ubus never linger; the first session report only records the owner.
@@ -302,6 +302,7 @@
     if (loaded && !refresh) return Promise.resolve();
     const run = ++generation;
     const epoch = accountEpoch;
+    failed = false;
     loading = (async () => {
       // Only entries present at the start can be stale; ubus added meanwhile (a new pack) stay.
       const before = new Set(items.keys());
@@ -335,6 +336,9 @@
           changed();
         } while (after);
         loaded = true;
+      } catch (error) {
+        failed ||= run === generation;
+        throw error;
       } finally { if (run === generation) loading = null; }
     })();
     return loading;
@@ -767,7 +771,7 @@
       } else {
         grid.replaceChildren(...visible.map(entry => entry.wrap));
       }
-      if (!allView.length) onEmpty?.(all.length ? 'filtered' : loading ? 'loading' : 'empty');
+      if (!allView.length) onEmpty?.(all.length ? 'filtered' : loaded ? 'empty' : failed ? 'failed' : 'loading');
       else onEmpty?.(null);
     }
     function ensureVisible(serial) {

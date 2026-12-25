@@ -7,7 +7,7 @@
 #challenge-clock { font-variant-numeric: tabular-nums; color: var(--primary); }
 #invite-sheet[open] { display: grid; justify-items: center; width: min(24rem,94vw); gap: 1rem; }
 #invite-sheet .online-heading { width: 100%; margin: 0; grid-column: 1/-1; }
-#invite-code { width: min(12rem,50vw,36dvh); border-radius: .625rem; }
+#invite-code { width: min(12rem,50vw,36dvh); aspect-ratio: 1; border-radius: .625rem; background: white; }
 .invite-links { display: grid; width: 100%; min-width: 0; gap: .5rem; }
 .invite-links input { min-width: 0; width: 100%; padding: .625rem; background: var(--background); border: 1px solid var(--border); color: var(--text); border-radius: .5rem; }
 .invite-links label, #invite-feedback { font-size: .875rem; text-align: center; color: var(--muted); }

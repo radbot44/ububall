@@ -101,12 +101,12 @@ body[data-over]:not(.tabletop) .sheet::backdrop { background: none; }
 
 /* How to play: what each control does, one to a row. */
 .guide-row {
-  display: grid; grid-template-columns: calc(var(--type) * 2) minmax(0, 1fr); gap: 0 max(.75rem, calc(22 * var(--u))); align-items: start; padding: max(.75rem, calc(20 * var(--u))) 0; border-bottom: .125rem solid #2a303d;
-  color: #c4cbd9; font: 500 max(.9375rem, calc(22 * var(--u)))/1.4 var(--font-body);
+  display: grid; grid-template-columns: calc(var(--type) * 2) minmax(0, 1fr); gap: 0 max(.75rem, calc(22 * var(--u))); align-items: start; padding: max(.625rem, calc(11 * var(--u))) 0; border-bottom: .125rem solid #2a303d;
+  color: #c4cbd9; font: 500 max(.9375rem, calc(20.5 * var(--u)))/1.35 var(--font-body);
   & .icon { width: calc(var(--type) * 1.7); height: calc(var(--type) * 1.7); margin-top: .1em; color: var(--primary); }
   & strong { display: block; color: #fff; font: 700 var(--type)/1.25 var(--font-display); }
 }
-:is(#b.b, .screen) .sheet-main { --piece: #ff9954; --key-impact: medium; --key-wall: max(.4375rem, calc(10 * var(--u))); width: 100%; min-height: max(3.5rem, calc(92 * var(--u))); margin-top: max(1rem, calc(30 * var(--u))); & .block { font-size: max(1.5rem, calc(48 * var(--u))); } }
+:is(#b.b, .screen) .sheet-main { --piece: #ff9954; --key-impact: medium; --key-wall: max(.4375rem, calc(10 * var(--u))); width: 100%; min-height: max(3.5rem, calc(84 * var(--u))); margin-top: max(1rem, calc(22 * var(--u))); & .block { font-size: max(1.5rem, calc(48 * var(--u))); } }
 
 /* Passing the screen: a title card in the next planner's colour. The score and the pause key stay on top of it. */
 .pass {

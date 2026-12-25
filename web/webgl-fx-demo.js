@@ -12,9 +12,9 @@
     createEffectsState,
     createMaterialEmitters,
     heatColor,
-    drawRinkSurface,
     drawBallFace
   } = Pres;
+  const { drawRinkSurface, STANDARD_SHOWN } = ububallRink;
 
   const GLINT_MATERIALS = new Set([
     'starfield', 'holographic', 'quartz', 'opalescent', 'kintsugi', 'lava', 'frosted', 'iridescent', 'crystalline', 'metallic', 'circuitry'
@@ -1638,7 +1638,7 @@ void main() {
       const ctx = rinkCanvas.getContext('2d');
       ctx.setTransform(w / 1000, 0, 0, h / 600, 0, 0);
       ctx.clearRect(0, 0, 1000, 600);
-      drawRinkSurface(ctx, Pres.STANDARD_SHOWN, colors, rinkLogo);
+      drawRinkSurface(ctx, STANDARD_SHOWN, colors, rinkLogo);
       rinkCacheKey = rKey;
     }
 

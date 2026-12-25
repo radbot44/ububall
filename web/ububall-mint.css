@@ -137,9 +137,9 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
   position: absolute; left: var(--edge); top: var(--shelf); height: var(--line); display: flex; align-items: center; &[hidden] { display: none; }
   & > h2 { position: absolute; left: 0; bottom: calc(100% + 10 * var(--u)); margin: 0; color: #8f9ab1; font: 800 max(.8125rem, calc(25 * var(--u)))/1 var(--font-display); white-space: nowrap; }
 }
-#pack-faces { display: flex; gap: calc(.15 * var(--line)); }
+#pack-faces { --face: var(--line); display: flex; gap: calc(.15 * var(--face)); }
 .pack-face {
-  position: relative; flex: none; width: var(--line); height: var(--line); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: #0b0e15; box-shadow: 0 0 0 calc(5 * var(--u)) #0b0c10, calc(3 * var(--u)) calc(5 * var(--u)) 0 calc(5 * var(--u)) #0b0c10; transition: scale .2s cubic-bezier(.3, 1.9, .5, 1);
+  position: relative; flex: none; width: var(--face); height: var(--face); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: #0b0e15; box-shadow: 0 0 0 calc(5 * var(--u)) #0b0c10, calc(3 * var(--u)) calc(5 * var(--u)) 0 calc(5 * var(--u)) #0b0c10; transition: scale .2s cubic-bezier(.3, 1.9, .5, 1);
   & > * { display: block; width: 100%; height: 100%; }
   &:is(:hover, :active, :focus-visible):not(:disabled) { background: #0b0e15; scale: 1.12; }
   &:focus-visible { outline: .1875rem solid #fff; outline-offset: .3125rem; }
@@ -192,6 +192,8 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
 #mint-stage[data-shape="tall"] {
   & > #edition-actions { bottom: auto; top: var(--shelf); height: var(--line); align-items: center; & > #edition-admin { width: 2.5rem; padding: 0; & > span { display: none; } & > .icon { display: block; width: 1.25rem; height: auto; } } }
   &:has(> #mint[hidden]) > :is(#pack-strip, #edition-actions) { top: calc(var(--floor) - var(--line)); }
+  /* The last pack leaves the other end of its row to the key there. */
+  &:not([data-show="reveal"]) #pack-faces { --face: min(var(--line), (100vw - 2 * var(--edge) - 8.75rem) / 5.6); }
   & > #daily-next { top: calc(var(--top) + 126 * var(--t)); & b { display: block; } }
   /* In a reveal the row is the whole pack, between its arrows. */
   &[data-show="reveal"] > #pack-strip { left: var(--edge); right: var(--right); justify-content: center; }

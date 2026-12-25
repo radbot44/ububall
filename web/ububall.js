@@ -59,7 +59,7 @@
   liveField.field = null;
   const clockNow = () => state.videoClock ?? state.activePlayback?.clock ?? performance.now();
   const cpuClient = createCPUClient();
-  const VALID_CPU_LEVELS = typeof ububallCPU === 'object' && ububallCPU?.LEVELS ? Object.keys(ububallCPU.LEVELS) : ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
+  const VALID_CPU_LEVELS = ['easy', 'medium', 'hard', 'insane', 'god', 'ballistic'];
   // Counts demo games, so a demo turn still planning for an earlier game is dropped.
   let demoGame = 0, demoAimed = 0;
   let demoTeams, demoTransition, demoRink = null, previewBodies;
@@ -244,7 +244,7 @@
   // The rules a CPU setup plays: its custom rules, or its mode's built-in ones.
   const setupRules = setup => setup?.rules ?? ububallRules.builtIn(setup?.mode ?? 'standard');
   const state = createMatchSession({
-    $, P, ubu, ububallMatch, ububallReplay, gameUi, bench, VALID_CPU_LEVELS, ububallCPU, ubuRender, ubuList,
+    $, P, ubu, ububallMatch, ububallReplay, gameUi, bench, VALID_CPU_LEVELS, ubuRender, ubuList,
     guestTeam, demoClient, starterEntries, idlePlan, normalStats, classicMode,
     setMeterFill, goalTab, callText, resolveEquippedSuper, restoreEntry, viewFouls, anonymousName,
     dirtyMeters,
@@ -568,7 +568,7 @@
     const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
     // Pulse skips the generic prompt between pulses; the hot-seat planner's name always shows, since the
     // same player can plan twice running.
-    if (!changingRules && !state.online?.active && !isCpuSpectate() && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
+    if (!changingRules && !state.online?.active && !state.demo && !isCpuSpectate() && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
     state.plans = Array.from({ length: matchLayout().skaters }, (_, i) => keepGuard && !allOut && ownsUbu(i) && state.plans?.[i]?.guard ? { ...state.plans[i] } : idlePlan(i));
     prepareCPU(); // Snapshot before any human planning input.
     sync();
@@ -2212,7 +2212,7 @@
     // The selected ubu says where it plays. Pressing it again picks it up to trade places.
     const pick = node('button', { type: 'button', className: 'formation-pick' },
       entry ? ubuRender.spriteImg(entry.model, 'formation-art', 256) : node('span', { className: 'formation-art' }, gameUi.icon('plus')),
-      node('strong', { className: 'formation-name', textContent: entry?.model.parts.fullName ?? 'Empty' }));
+      node('strong', { className: 'formation-name' }, ...nameParts(entry?.model.parts.fullName ?? 'Empty')));
     if (on) pick.append(node('span', { className: 'formation-pos' }, intent === 'move' ? 'Swap with…' : labelText, ...(movable && intent !== 'move' ? [gameUi.icon('arrows-left-right')] : [])));
     pick.setAttribute('aria-pressed', String(on));
     pick.setAttribute('aria-label', `${labelText}: ${entry ? entry.model.parts.fullName : 'empty'}${movable ? intent === 'move' ? '. Pick who to swap with' : '. Press again to swap places' : ''}`);
@@ -2248,6 +2248,8 @@
     }
     return slot;
   }
+  // A name whose words after the first can be left out.
+  const nameParts = name => { const [first, ...rest] = name.split(' '); return [node('span', { textContent: first }), ...(rest.length ? [node('i', { textContent: ' ' + rest.join(' ') })] : [])]; };
   // Teams on the ice are drawn bigger than they play, as big as there is room for around the kickoff spots.
   const standing = (box, coins) => coins.map(coin => ({ x: parseFloat(coin.style.getPropertyValue('--x')) / 100 * box.clientWidth, y: parseFloat(coin.style.getPropertyValue('--y')) / 100 * box.clientHeight }));
   const touching = (at, art) => at.some((a, n) => at.some((b, m) => m > n && Math.hypot(a.x - b.x, a.y - b.y) < art * 1.2 + 6));
@@ -2273,6 +2275,11 @@
     box.dataset.plates = plates;
     ububallPanels.set(box, { art, type });
     slots.forEach((slot, n) => ububallPanels.set(slot, { plate: plate[n] }));
+    // A name wider than its plate gets a little smaller, and past that says only its first word.
+    const names = slots.map(slot => slot.querySelector('.formation-name'));
+    for (const name of names) { name.style.removeProperty('--fit'); name.removeAttribute('data-short'); }
+    const fits = names.map(name => (name.clientWidth - 1) / name.scrollWidth);
+    names.forEach((name, n) => { if (name.scrollWidth <= name.clientWidth) return; if (fits[n] >= .88) name.style.setProperty('--fit', fits[n].toFixed(3)); else name.setAttribute('data-short', ''); });
   }
   // The two teams on the setup's ice have a plate each, and all of them say as much: the whole name, the first one or only
   // the power. [size, how much]
@@ -2338,11 +2345,11 @@
       const name = owner && !mine ? owner.name : !mine ? 'CPU' : board.friendSide() === side ? 'Friend' : 'You';
       // Who plays an ubu is only worth saying on a pickup side, where people and the CPU share it (or in a room).
       const mixed = owner || new Set(lineup(side).map(s => s.kind)).size > 1;
-      const [first, ...rest] = (entry?.model?.parts.fullName ?? '').split(' '), power = entry?.model && !classic ? resolveEquippedSuper(entry, n) : null;
-      const plate = mixed ? [name] : [...(power ? [node('img', { src: power.icon, alt: '' })] : []), node('span', { textContent: first }), ...(rest.length ? [node('i', { textContent: ' ' + rest.join(' ') })] : [])];
+      const full = entry?.model?.parts.fullName, power = entry?.model && !classic ? resolveEquippedSuper(entry, n) : null;
+      const plate = mixed ? [name] : [...(power ? [node('img', { src: power.icon, alt: '' })] : []), ...nameParts(full ?? '')];
       const token = node('button', { type: 'button', className: 'board-token' },
         entry?.model ? ubuRender.spriteImg(entry.model, 'board-token-art', 128) : node('i', { className: 'board-token-art' }),
-        ...((mixed || first) && lineup(side).length <= 4 ? [node('span', { className: mixed ? 'token-plate who' : 'token-plate' }, ...plate)] : []));
+        ...((mixed || full) && lineup(side).length <= 4 ? [node('span', { className: mixed ? 'token-plate who' : 'token-plate' }, ...plate)] : []));
       token.dataset.slot = String(i);
       token.dataset.kind = kind; token.dataset.side = String(side);
       token.disabled = onTeamStep || editingRules() || Boolean(owner && !mine);
@@ -2420,7 +2427,7 @@
       try { await window.loadMintScripts(); window.showUbuViewer(item.serial); } catch { collectionNote('Could not open the ubu viewer.'); }
     },
     describe: item => describe(item.serial), drag: canDrag,
-    onEmpty: reason => collectionNote(reason === 'filtered' ? 'No ubus match.' : reason === 'loading' ? 'Loading your ubus…' :
+    onEmpty: reason => collectionNote(reason === 'filtered' ? 'No ubus match.' : reason === 'loading' ? 'Loading your ubus…' : reason === 'failed' ? 'Could not load your ubus.' :
       reason === 'empty' ? 'No ubus yet. Open packs in Ubu Mint to get some.' : '', reason === 'filtered')
   });
   async function loadCollection() {
@@ -2525,7 +2532,7 @@
       node('small', { textContent: label }), ubuRender.spriteImg(entry.model, 'bench-art', 128),
       node('strong', { textContent: entry.model.parts.fullName }), node('span', { textContent: archetypeOfModel(entry.model) }),
       node('b', { textContent: resolveEquippedSuper(entry, rosterSlot).displayName }));
-    const stats = node('div', { className: 'versus-stats' });
+    const stats = node('div', { className: 'versus-stats fades' });
     const row = (label, a, b, color) => {
       const line = node('div', {}, node('b', { textContent: a }), node('span', { textContent: label }), node('b', { textContent: b }));
       line.style.setProperty('--stat', color);
@@ -2540,7 +2547,7 @@
     const swap = state.draft.includes(candidate) || benchOf().includes(candidate);
     dialog.replaceChildren(node('div', { className: 'versus-head' }, heading(current, slotLabel(rosterSlot)), heading(candidate, 'Challenger')), stats,
       node('div', { className: 'versus-actions' },
-        node('button', { type: 'button', textContent: 'Back', onclick: () => dialog.close() }),
+        node('button', { type: 'button', textContent: 'Cancel', onclick: () => dialog.close() }),
         node('button', { type: 'button', className: 'primary', textContent: (swap ? 'Swap with ' : 'Replace ') + slotLabel(rosterSlot),
           onclick: () => { dialog.close(); place(candidate); } })));
     dialog.showModal();
@@ -3268,7 +3275,7 @@
       // Leaving setup part way hands the rink to the page's own move.
       if (!isSetupShot() || state.cameraMove) { setupMorph = 0; return; }
       if (u >= 1) { setupMorph = 0; show(target, false); return; }
-      show(ububallPresentation.lerpRink(from, target, u * u * (3 - 2 * u)), true);
+      show(ububallRink.lerpRink(from, target, u * u * (3 - 2 * u)), true);
       setupMorph.frame = requestAnimationFrame(step);
     };
     setupMorph = { target, frame: requestAnimationFrame(step) };
@@ -3294,7 +3301,7 @@
     }
   }
   function targetRinkFor(nextShot) {
-    if (['mint', 'collection', 'tour'].includes(nextShot)) return ububallPresentation.STANDARD_SHOWN;
+    if (['mint', 'collection', 'tour'].includes(nextShot)) return ububallRink.STANDARD_SHOWN;
     if (nextShot === 'rules' || nextShot === 'team') {
       if (state.setupFor === 'cpu' || managing()) {
         const r = chosenRules();
@@ -3306,7 +3313,7 @@
           }
         }
       }
-      return ububallPresentation.STANDARD_SHOWN;
+      return ububallRink.STANDARD_SHOWN;
     }
     return null;
   }
@@ -4885,7 +4892,7 @@
         const a = from.frame, z = to.frame;
         animateDemoLineup(460, u => {
           const t = u * u * (3 - 2 * u);
-          view.rinkOverride = ububallPresentation.lerpRink(from, to, t);
+          view.rinkOverride = ububallRink.lerpRink(from, to, t);
           // Home's panels take the same shape on the same frame.
           if (demoRink) { demoRink = view.rinkOverride; showHomeRink(); }
           const frame = view.rinkOverride.frame;

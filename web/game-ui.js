@@ -64,16 +64,19 @@
         if (!popover.matches(':popover-open')) button.setAttribute('aria-expanded', 'false');
         return;
       }
-      if (wasOpen && popover.anchor && popover.anchor !== button) {
-        popover.anchor.setAttribute('aria-expanded', 'false');
+      // One of its own rows only changes what it shows, and it still hangs from what opened it.
+      const deeper = popover.contains(button);
+      if (!deeper) {
+        if (wasOpen) popover.anchor?.setAttribute('aria-expanded', 'false');
+        popover.anchor = button;
+        popover._align = align;
       }
-      popover.anchor = button;
-      popover._align = align;
       prepare?.();
       if (!wasOpen) popover.showPopover();
       if (popover.matches(':popover-open')) {
-        button.setAttribute('aria-expanded', 'true');
-        place(popover, button, align);
+        popover.anchor.setAttribute('aria-expanded', 'true');
+        place(popover, popover.anchor, popover._align);
+        if (deeper) popover.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
       }
     });
     if (!popover.dataset.placed) {

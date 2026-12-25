@@ -117,6 +117,8 @@
     & .home-pack { left: calc(30 * var(--u)); width: calc(var(--w) - 90 * var(--u)); }
   }
   @media (orientation: landscape) and (max-height: 600px) {
+    & .home-lineup { column-gap: .5rem; }
+    & .home-ubu strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: .6875rem; line-height: 1.1; text-align: center; text-wrap: balance; white-space: normal; }
     & .home-ubu small, & .home-lineup:has(> :nth-child(5)) strong { display: none; }
     & .home-lineup:has(> :nth-child(5)) { --art: calc(84 * var(--u)); }
   }

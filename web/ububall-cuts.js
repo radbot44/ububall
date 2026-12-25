@@ -135,14 +135,20 @@
       ...pieces('about', along(about, L, mid, parts, y, [null, wall], { below: under, words: [.16, .9] })),
       ...pieces('act', along(acts, mid, R, SPLITS[acts.length], y, [wall, null], { below: foot, words: [.24, .8] }).map((piece, i, all) => i < all.length - 1 ? piece : { ...piece, art: startArt(u, icon) })) };
   }
-  // Upright, the tabs and one more piece are a column beside the ice.
+  // Upright, a column beside the ice has four places, two on either side of the centre circle's middle. A tab takes one, and
+  // the last thing takes what is left.
   function halfTall(f, { shelf, tabs = [], extra = [], head, acts, icon }) {
     const { side, mid, X, P, T, L, R } = f, wall = V(mid, 0, 0), past = side ? { left: wall } : { right: wall }, foot = H(0, f.y1 + 3 + f.half), low = H(X(195), f.B - P(96), -.04);
-    const column = [...tabs, ...extra], shares = column.map(host => tabs.includes(host) ? 1 : 1.8), all = shares.reduce((sum, n) => sum + n, 0), x = side ? (L + mid) / 2 - P(14) : (mid + R) / 2 + P(14);
-    let y = T;
-    const steps = shares.map(share => y += (f.y1 + 3 + f.half - T) * share / all);
-    // Words go over or under the centre circle, on a piece with room for that.
-    const round = f.reach + 3 + 24 * f.u, beside = i => { const top = steps[i - 1] ?? T, tall = steps[i] - top, over = (f.cy - round - top) / tall, under = (steps[i] - f.cy - round) / tall; return Math.max(over, under) < .2 ? [.14, .86] : over > under ? [.18, Math.min(.86, over + .06)] : [Math.max(.14, 1 - under), .92]; };
+    const column = [...tabs, ...extra], end = f.y1 + 3 + f.half, half = Math.max(4, column.length) / 2, x = side ? (L + mid) / 2 - P(14) : (mid + R) / 2 + P(14);
+    const steps = column.map((host, i) => i === column.length - 1 ? end : i < half ? T + (f.cy - T) * (i + 1) / half : f.cy + (end - f.cy) * (i + 1 - half) / half);
+    // Words go over or under the centre circle, on a piece with room for that. Where there is little beside it either, they are as
+    // far from its middle as they get.
+    const round = f.reach + 3 + 24 * f.u, little = (side ? mid - L : R - mid) - f.reach < Math.max(90, 130 * f.u);
+    const beside = i => {
+      const top = steps[i - 1] ?? T, foot = steps[i], tall = foot - top, over = (f.cy - round - top) / tall, under = (foot - f.cy - round) / tall, word = 22 / tall;
+      if (Math.max(over, under) >= Math.max(.2, word)) return over > under ? [.18, Math.min(.86, over + .06)] : [Math.max(.14, 1 - under), .92];
+      return !little ? [.14, .86] : f.cy - top > foot - f.cy ? [.1, .1 + word] : [.92 - word, .92];
+    };
     return { shelf: { host: shelf, free: true, below: foot, above: low, at: [X(195), f.y1 + P(120)] },
       ...pieces('tab', column.map((host, i) => ({ host, ...past, free: true, below: i ? H(0, steps[i - 1]) : null, above: H(0, steps[i]), not: [{ circle: [mid, f.cy, f.reach + 3] }], at: [x, (steps[i] + (steps[i - 1] ?? T)) / 2], words: beside(i) }))),
       ...(head ? { head: { host: head, free: true, box: { L: X(118), R: f.close.x - P(8), T: f.close.y, B: f.close.y + f.close.h }, depth: Math.max(3, 7 * f.u), r: 10, at: [X(220), f.close.y + f.close.h / 2], words: [.08, .92] } } : {}),
@@ -156,7 +162,7 @@
   const tabs = () => on('tab-collection', 'tab-bench', 'tab-supers'), extra = () => on('lobby-panel', 'team-size', 'team-random', 'guest-reroll'), acts = () => on('lobby-leave', 'lobby-rules', 'team-once', 'team-keep', 'start-match');
   ububallPanels.add({ name: 'team', watch: [step], ice: () => sheet.dataset.side === '1' ? 'right' : 'left', shown: () => body.dataset.shot === 'team', variant: () => visible(teamHosts),
     pieces: f => upright.matches ? halfTall(f, { shelf: $('team-shelf'), tabs: tabs(), extra: extra(), head: $('team-bar'), acts: acts(), icon: 'check' })
-      : halfWide(f, { shelf: $('team-shelf'), tabs: tabs(), about: $('lobby-panel').hidden ? [$('team-bar'), ...extra()] : [...extra(), $('team-bar')], parts: !$('lobby-panel').hidden ? [.68] : extra().length ? [f.u < .55 ? .56 : .6] : [], acts: acts(), icon: 'check', clear: f.notch }),
+      : halfWide(f, { shelf: $('team-shelf'), tabs: tabs(), about: $('lobby-panel').hidden ? [$('team-bar'), ...extra()] : [...extra(), $('team-bar')], parts: !$('lobby-panel').hidden ? [.68] : extra().length ? [f.u < .55 ? .56 : .58] : [], acts: acts(), icon: 'check', clear: f.notch }),
     lists: [$('roster-options'), $('team-bench'), $('roster-super-grid')], also: () => [$('cancel-roster')], all: teamHosts });
   new MutationObserver(ububallPanels.refresh).observe(sheet, { attributeFilter: ['data-side'] });
 
