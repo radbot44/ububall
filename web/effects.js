@@ -1529,7 +1529,7 @@
           id: 'standard-save',
           title: 'Goal-Line Save (`"Save!"` & `"Save..."`)',
           when: 'Skater intercepts a shot within 300 px of own goal that was heading in within 1s (`creditSave`, `playSave`).',
-          visual: 'Crisp metallic blade shing/tink (gentler tink on `"Save..."`), `"Save!"` in block letters in the saver\'s team colour, 60-100ms hit-stop + shake, and meter glint.',
+          visual: 'Crisp metallic blade shing/tink (gentler tink on `"Save..."`), `"Save!"` in block letters in the saver\'s team colour (a second call at the same spot sends the first one off), 60-100ms hit-stop + shake, and meter glint.',
           soundLabel: 'Play save shing',
           variants: [
             { id: 'save', label: 'Save! (Opponent Shot)' },

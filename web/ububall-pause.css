@@ -33,8 +33,10 @@ body[data-over]:not(.tabletop) {
   & .stadium.stadium > .stadium-stage-area { position: fixed; z-index: 1; inset: calc(var(--over-top) + var(--safe-top)) calc(var(--over-right) + var(--safe-right)) calc(127 * var(--over) + var(--safe-bottom)) calc(var(--over-left) + var(--safe-left)); display: flex; align-items: center; justify-content: center; width: auto; height: auto; margin: 0; }
   & .stadium.stadium > .scoreboard { position: fixed; z-index: 2; inset: var(--safe-top) calc(var(--over-right) + var(--safe-right)) auto calc(var(--over-left) + var(--safe-left)); display: grid; grid-template: none; place-items: center; width: auto; height: var(--over-top); margin: 0; padding: 0; border: 0; translate: none; & > :not(.bug-center) { display: none; } & > .bug-center { grid-area: auto; justify-self: center; } }
   & .stadium[data-bar="row"] > .scoreboard { --m: calc(1.074 * var(--over)); } & .stadium[data-bar="side"] > .scoreboard > .bug-center { width: calc(300 * var(--m)); } & .stadium[data-bar="stack"] > .scoreboard > .bug-center { width: calc(276 * var(--m)); }
-  & .stadium.stadium > :is(.stadium-actions, #game-status), & .team-column, & :is(#first-turn-guide, #skip-goal-replay, .room-banner, .field-banner, .foul-info, #field-spin) { visibility: hidden; }
 }
+body[data-over] { & .stadium.stadium > :is(.stadium-actions, #game-status), & .team-column, & :is(#first-turn-guide, #skip-goal-replay, .room-banner, .field-banner, .foul-info, #field-spin) { visibility: hidden; } }
+/* Tabletop play keeps the ice and the two bands where they are, so there the score's neighbours only go out of sight. */
+body[data-over].tabletop .stadium.stadium > .scoreboard > :not(.bug-center) { visibility: hidden; }
 @container pause (max-aspect-ratio: 1) {
   /* The score stays where it is and the list runs in under it, over half of the rink. */
   .pause {

@@ -38,11 +38,11 @@
   &[data-state="done"] .block, &:not([data-state="done"]) .tour-check { display: none; }
   & .tour-check { width: calc(1.25 * var(--size)); fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; overflow: visible; & > :first-of-type { stroke: #0b0c10; stroke-width: 9; } }
 }
-.tour-name { margin-top: calc(.18 * var(--r)); padding: .16em .5em .22em; border-radius: .4em; background: #0c0e14e0; color: #fff; font: 700 var(--name)/1.2 var(--font-display); white-space: nowrap; [data-on] > & { visibility: hidden; } }
+.tour-name { position: absolute; left: 50%; top: var(--size); translate: calc(var(--name-x) - 50%) calc(var(--name-y) - 50%); padding: .16em .5em .22em; border-radius: .4em; background: #0c0e14e0; color: #fff; font: 700 var(--name)/1.2 var(--font-display); white-space: nowrap; [data-on] > & { visibility: hidden; } }
 
 /* What the picked stop says. */
 #tour-bubble {
-  z-index: 34; width: calc(540 * var(--k)); padding: calc(26 * var(--k)) calc(32 * var(--k)) calc(30 * var(--k)) calc(36 * var(--k));
+  z-index: 34; width: calc(var(--wide, 540) * var(--k)); padding: calc(26 * var(--k)) calc(32 * var(--k)) calc(30 * var(--k)) calc(36 * var(--k));
   display: grid; grid: "title title" auto "text key" 1fr "dots key" auto / minmax(0, 1fr) auto; gap: calc(10 * var(--k)) calc(20 * var(--k));
   & > h2 { grid-area: title; --most: calc(464 * var(--k)); margin: 0 0 calc(8 * var(--k)); font-size: calc(82 * var(--k) * var(--fit, 1)); }
   & > p { grid-area: text; margin: 0; font: 700 calc(28 * var(--k))/1.34 var(--font-display); text-wrap: pretty; }
@@ -84,7 +84,7 @@
 /* ---- A lesson. Its words are a bubble from your ubu, or at a stop from what it is about. `--k` is one pixel of the bubble's
    design, and `--tall` the most room there is for it. ---- */
 #tour-card {
-  --wide: 590; --across: min(calc(var(--wide) * var(--k)), calc(100vw - 1.25rem)); z-index: 45; width: var(--across); max-height: var(--tall);
+  --wide: 590; --across: min(calc(var(--wide) * var(--wider, 1) * var(--k)), calc(100vw - 1.25rem)); z-index: 45; width: var(--across); max-height: var(--tall);
   display: flex; flex-direction: column; gap: calc(12 * var(--k)); padding: calc(22 * var(--k)) calc(28 * var(--k)) calc(28 * var(--k)) calc(34 * var(--k));
   &:is([data-panels="1"], [data-panels="stack"]) { --wide: 640; } &[data-panels="2"] { --wide: 760; } &[data-panels="3"] { --wide: 880; }
   & > h2 { --most: calc(var(--across) - 70 * var(--k)); margin: 0; font-size: calc(60 * var(--k) * var(--fit, 1)); }
@@ -98,10 +98,11 @@
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
   #tour-card:not([data-panels="0"], [data-kind="stop"]) { --wide: 1080; & > .tour-words { grid-template-columns: calc(45% + 42% * (1 - var(--shrink, 1))) minmax(0, 1fr); gap: calc(28 * var(--k)); } }
 }
-/* On a phone the rink moves over for the words (host.look in ububall.js), and the controls are away until you play. */
+/* On a phone the rink moves over for the words (host.look in ububall.js), and the controls are away until you play. A pause
+   covers the words and moves the rink itself. */
 @property --look-x { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --look-y { syntax: '<length>'; inherits: true; initial-value: 0px; }
-body.touring[data-shot="match"] .stadium:is([data-bar="stack"], [data-bar="side"]) {
+body.touring[data-shot="match"]:not([data-over]) .stadium:is([data-bar="stack"], [data-bar="side"]) {
   & > .stadium-stage-area { translate: var(--look-x) var(--look-y); transition: --look-x .36s cubic-bezier(.3, .8, .2, 1), --look-y .36s cubic-bezier(.3, .8, .2, 1); }
   /* The ice that goes up under the scoreboard fades out. */
   &[data-bar="stack"] > .stadium-stage-area { mask: linear-gradient(#0000 calc(-1 * var(--look-y)), #000 calc(min(2.75rem, -1 * var(--look-y)) - var(--look-y))); }
@@ -134,12 +135,12 @@ body.touring[data-shot="match"] .scoreboard {
   & .tour-dots { --dot: calc(14 * var(--m)); & > [data-state="later"] { background: #48526a; } }
   &:has(> #tour-strip:not([hidden])) #tour-bar { display: none; }
   & #tour-strip:not([hidden]) { position: relative; z-index: 0; translate: none; display: flex; align-items: center; gap: calc(10 * var(--m)); min-width: 0; height: calc(56 * var(--m)); padding: 0 calc(8 * var(--m)) 0 calc(24 * var(--m)); }
-  & #tour-recall { flex: 1; display: flex; align-items: center; gap: calc(12 * var(--m)); min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; font: 700 calc(23 * var(--m) * var(--fit, 1))/1.12 var(--font-display); text-align: left; & > span { text-wrap: balance; } & > .icon { flex: none; width: calc(24 * var(--m)); height: calc(24 * var(--m)); color: #6b6f79; } &:disabled { opacity: 1; & > .icon { display: none; } } &:focus-visible { outline: .1875rem solid #0b0c10; outline-offset: .125rem; } }
+  & #tour-recall { flex: 1; display: flex; align-items: center; gap: calc(12 * var(--m)); min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; font: 700 calc(23 * var(--m) * var(--fit, 1))/1.12 var(--font-display); text-align: left; & > span { text-wrap: balance; } &:enabled > span { flex: 1; } & > .icon { flex: none; width: calc(24 * var(--m)); height: calc(24 * var(--m)); color: #6b6f79; } &:disabled { opacity: 1; & > .icon { display: none; } } &:focus-visible { outline: .1875rem solid #0b0c10; outline-offset: .125rem; } }
   & #tour-clock { color: #2a62b4; font: 800 calc(30 * var(--m))/1 var(--font-display); font-variant-numeric: tabular-nums; &[hidden] { display: none; } }
   & #tour-strip:not(:has(> .cut-key:not([hidden]))) { padding-inline: calc(26 * var(--m)); }
   & #tour-strip > .cut-key { --piece: #363e51; --key-wall: calc(6 * var(--m)); flex: none; height: calc(42 * var(--m)); padding-inline: calc(16 * var(--m)); font: 800 calc(21 * var(--m))/1 var(--font-display); white-space: nowrap; }
 }
-body.touring[data-shot="match"] .stadium[data-bar="row"] .scoreboard { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+body.touring[data-shot="match"] .stadium[data-bar="row"] .scoreboard { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); & > .bug-left { padding-right: calc(24 * var(--m)); } }
 /* On an upright phone it has a line of its own under the chapter, which has the dots until you play. */
 body.touring[data-shot="match"] .stadium[data-bar="stack"] .scoreboard {
   height: calc(118 * var(--m)); grid-template: "pause chapter exit" calc(38 * var(--m)) "strip strip strip" calc(62 * var(--m)) / calc(42 * var(--m)) minmax(0, 1fr) calc(42 * var(--m)); row-gap: calc(7 * var(--m));

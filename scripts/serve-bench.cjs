@@ -7,7 +7,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { buildSync } = require('esbuild');
-const BUNDLED_SHARED = new Set(['ubu.js', 'ubu-render.js', 'ubu-audio.js', 'ububall-physics.js', 'ububall-cpu.js']);
+const published = require('./prepare-assets.cjs');
 
 const root = path.resolve(__dirname, '..');
 const webDir = path.join(root, 'web');
@@ -18,25 +18,9 @@ const outDir = path.join(root, 'bench-results');
 const portArgIdx = process.argv.indexOf('--port');
 const PORT = portArgIdx >= 0 && Number(process.argv[portArgIdx + 1]) ? Number(process.argv[portArgIdx + 1]) : 8791;
 
-// Explicit public whitelist matching scripts/prepare-assets.cjs (never serve repository root or secrets).
-const WEB_FILES = new Set([
-  'webgl-demo.html', 'webgl-demo.js', 'webgl-fx-demo.html', 'webgl-fx-demo.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-tournament-ui.js',
-  'ububall.html', 'ububall.css', 'ububall.js', 'ububall-mould.js', 'ububall-rink.js', 'ububall-presentation.js', 'ububall-playback.js',
-  'ububall-stats.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-bench.js', 'mp4.js', 'ububall-online.js',
-  'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'index.html', 'app.js', 'site.css', 'site.js',
-  'site-header.js', 'pack-scene.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
-  'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html'
-]);
-const SHARED_FILES = new Set([
-  'ububall-rules.js', 'ububall-match.js', 'ububall-tournament.js', 'ububall-team-words.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js',
-  'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js'
-]);
-const ASSET_FILES = new Set([
-  'uburoom-wordmark-brand.svg', 'uburoom-oomark-brand.svg', 'oomark-pattern.svg',
-  'ububall-logo.svg', 'ububall-logo-com.svg', 'halftone.svg', 'halftone-slate.svg', 'halftone-slate-14.svg', 'halftone-page.svg', 'UburoomSans-Variable.woff2', 'DMSans-Variable.woff2', 'DMSans-Variable-Italic.woff2',
-  '00_stalwart.png', '01_knockout.png', '02_sticky.png', '03_cannonball.png',
-  '04_magnet.png', '05_colossus.png', '06_shockwave.png', '07_ghost.png'
-]);
+// Only what the site publishes and this server's own demo pages (never the repository root or secrets).
+const WEB_FILES = new Set([...published.webFiles, 'webgl-demo.html', 'webgl-demo.js', 'webgl-fx-demo.html', 'webgl-fx-demo.js']);
+const SHARED_FILES = new Set(published.sharedFiles), ASSET_FILES = new Set(published.assetFiles);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -188,26 +172,14 @@ function createBenchServer() {
       return;
     }
 
-    const clean = pathname.slice(1);
-    if (WEB_FILES.has(clean)) {
-      const p = path.join(webDir, clean);
-      if (fs.existsSync(p)) return serveFile(res, p);
-    }
-    if (SHARED_FILES.has(clean)) {
-      const p = path.join(sharedDir, clean);
-      if (fs.existsSync(p)) {
-        if (BUNDLED_SHARED.has(clean)) {
-          const out = buildSync({ entryPoints: [p], bundle: true, format: 'iife', write: false }).outputFiles[0].contents;
-          res.writeHead(200, {
-            'Content-Type': 'text/javascript; charset=utf-8',
-            'Cache-Control': 'no-store',
-            'Content-Length': out.length
-          });
-          res.end(out);
-          return;
-        }
-        return serveFile(res, p);
-      }
+    const clean = pathname.slice(1), dir = WEB_FILES.has(clean) ? webDir : SHARED_FILES.has(clean) ? sharedDir : null;
+    if (dir && fs.existsSync(path.join(dir, clean))) {
+      const p = path.join(dir, clean);
+      if (!published.bundledWeb.has(clean) && !published.bundledShared.has(clean)) return serveFile(res, p);
+      const out = buildSync({ entryPoints: [p], bundle: true, format: 'iife', write: false }).outputFiles[0].contents;
+      res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store', 'Content-Length': out.length });
+      res.end(out);
+      return;
     }
 
     res.writeHead(404);

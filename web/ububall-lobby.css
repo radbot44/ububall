@@ -49,57 +49,108 @@ html:not([data-reduced]) :is(#room-news, .activity-challenge):not([hidden]) { an
 #activity-play .activity-friends { gap: .625rem; min-width: 0; grid-template-columns: minmax(0,1fr); }
 .challenge-call { display: flex; gap: .5rem; justify-content: space-between; margin-bottom: .625rem; align-items: center; }
 #activity-challenge-message { margin: 0; text-align: left; overflow-wrap: anywhere; }
-#activity-play .activity-users { grid-template-columns: minmax(0,1fr); grid-auto-flow: row; max-height: min(35dvh,21rem); scrollbar-width: thin; }
-#activity-play .activity-user { display: grid; height: auto; min-height: 3.25rem; grid-template-columns: auto minmax(0,1fr) auto; text-align: left; gap: .0625rem .625rem; padding: .375rem .625rem; min-width: 0; }
-#activity-play .activity-user-avatar { width: 2.125rem; grid-row: 1/3; }
-#activity-play .activity-user-avatar::after { display: none; }
-#activity-play .activity-user-status { grid-row: 2; grid-column: 2; }
-.activity-action { grid-row: 1/3; grid-column: 3; color: #84baff; font: 700 .8125rem var(--font-display); }
-#activity-play .activity-match { grid-column: auto; grid-template-columns: minmax(0,1fr) auto minmax(0,1.4fr); align-items: center; gap: 0; }
-#activity-play .activity-match .activity-user { padding-block: .25rem; }
-#activity-play .activity-versus { position: static; grid-area: 1/2; transform: none; font-size: .625rem; }
-#activity-play .activity-match .activity-user:nth-child(2) { grid-area: 1/3; }
-#activity-play .activity-match .activity-user:first-child .activity-action { display: none; }
-#activity-play .activity-match .activity-user { gap: .125rem .375rem; padding-inline: .375rem; }
-#activity-play .activity-match .activity-user-avatar { width: 1.75rem; }
+/* Rooms anyone here can join. */
+.activity-rooms { display: flex; flex-direction: column; gap: .375rem; max-height: 7.5rem; overflow-y: auto; &:empty { display: none; } }
+.activity-room {
+  display: flex; align-items: center; gap: .5rem; padding: .375rem .375rem .375rem .75rem; border-radius: .75rem; font-family: var(--font-display); font-weight: 700; text-align: left;
+  & > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } & small { color: var(--muted); font-weight: 500; }
+  & > button { flex: none; min-height: 2.25rem; padding-inline: 1rem; }
+}
+/* Who is here: a row for each player, and one card for two in a match. */
+.activity-users { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: .5rem; max-height: min(35dvh, 21rem); margin: 0 -.125rem; padding: .125rem; overflow-y: auto; scrollbar-width: thin; & > * { border-radius: .75rem; } }
+.activity-users > :active:not([aria-disabled="true"], :has([aria-disabled="true"])) { transform: translateY(.125rem); }
+.activity-user {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .0625rem .625rem; min-width: 0; min-height: 3.25rem; padding: .375rem .625rem;
+  color: var(--text); font-size: .9375rem; text-align: left;
+  &[aria-disabled="true"] { cursor: default; }
+  &:focus-visible { outline-offset: 0; }
+}
+.activity-user-avatar {
+  grid-row: 1 / 3; position: relative; display: grid; place-items: center; width: 2.125rem; aspect-ratio: 1; border-radius: 50%; background: var(--card); font: 700 1rem var(--font-display);
+  & img { grid-area: 1 / 1; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  &[data-ubu] { background: none; & img { border-radius: 0; object-fit: contain; } }
+}
+.activity-user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.activity-user-status { grid-row: 2; grid-column: 2; color: var(--muted); font: .6875rem/1.2 var(--font-body); overflow-wrap: anywhere; [data-status="ready"] > & { color: #89d8b5; } }
+.activity-action { grid-row: 1 / 3; grid-column: 3; color: #84baff; font: 700 .8125rem var(--font-display); }
+.activity-match {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: center;
+  & > .activity-user { column-gap: .375rem; padding-inline: .375rem; background: none; box-shadow: none; filter: none; & > .activity-user-avatar { width: 1.75rem; } &:first-child > .activity-action { display: none; } &:nth-child(2) { grid-area: 1 / 3; } }
+}
+.activity-versus { grid-area: 1 / 2; padding: .1875rem .3125rem; border: .0625rem solid var(--border); border-radius: .375rem; background: var(--background); color: var(--text); font: 700 .625rem var(--font-display); pointer-events: none; }
 #activity-play:has(#activity-challenge:not([hidden])) #online-friends { display: none; }
 /* On its sheet in a match, the sheet has the title and the way back. */
 #lobby-sheet { & :is(.activity-lobby-heading, #activity-cpu) { display: none; } & .activity-other { grid-template-columns: minmax(0, 1fr); } }
 #pause-cancel-search { color: #84baff; }
-#activity-play .activity-match .activity-user { min-height: 2.875rem; }
-#activity-play .activity-users { grid-auto-rows: max-content; }
 #activity-play { min-width: 0; }
 #activity-play .activity-friends { container-type: inline-size; }
 @container (width < 19rem) {
-  #activity-play .activity-match .activity-user-avatar { display: none; }
-  #activity-play .activity-match .activity-user { grid-template-columns: 0 minmax(0,1fr) auto; }
-  #activity-play .activity-match .activity-user-name { grid-column: 2; }
+  .activity-match > .activity-user { grid-template-columns: 0 minmax(0, 1fr) auto; & > .activity-user-avatar { display: none; } & > .activity-user-name { grid-column: 2; } }
 }
-#activity-play .activity-rooms:not(:empty) { max-height: 7.5rem; overflow-y: auto; }
-@media (orientation: landscape) and (min-height: 601px) {
-  body[data-shot="lobby"] #activity-users { max-height: clamp(9.5rem,calc(100dvh - 37.25rem),21rem); }
-  body[data-shot="lobby"] .home-ubu strong { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; max-width: 100%; }
-  body[data-shot="lobby"] #activity-play:has(#activity-challenge:not([hidden])) #activity-users { max-height: clamp(8rem,calc(100dvh - 39rem),18rem); }
+
+/* ---- The Activity opens on its lobby: the rink, who is here and your team. In a wide window the lobby is a panel as tall as
+   the page, beside the rink with your team under it, and it all fits: only the list of players scrolls. Upright they are one
+   column, which scrolls. ---- */
+body[data-shot="lobby"] {
+  & .ball-page {
+    display: grid; grid-template: "rink" auto "lobby" auto "team" auto / minmax(0, 1fr); gap: .75rem; margin-block: 0;
+    width: min(55rem, calc(100% - 1.5rem - var(--safe-left, 0px) - var(--safe-right, 0px))); padding-bottom: max(.75rem, var(--safe-bottom, 0px));
+  }
+  & .play-home { display: contents; }
+  & .arena-layout { grid-area: rink; } & #activity-play { grid-area: lobby; } & .home-team { grid-area: team; }
+  & .rink-stage { width: min(100%, 27dvh); }
+  & .activity-friends { gap: .625rem; padding: .875rem; }
+  & #activity-users { max-height: min(26dvh, 15rem); }
+
+  /* Your team, or the pack in its place, beside its name and key. On a phone held upright it is under them. */
+  & .home-team { display: grid; grid-template-columns: fit-content(38%) minmax(0, 1fr); align-items: center; gap: .625rem .875rem; padding: .75rem .875rem; }
+  & .home-team-head { display: grid; justify-items: start; gap: .375rem; min-width: 0; margin: 0; & h1 { max-width: 100%; margin: 0; padding-right: .125em; font-size: 1.375rem; } }
+  & .home-team:where(:has(> .home-pack:not([hidden]))) { grid-template-columns: max-content minmax(0, 1fr); }
+  & .home-lineup { gap: .5rem; container-type: inline-size; }
+  & .home-ubu { padding: .5rem .375rem .625rem; gap: .1875rem; & > * { min-width: 0; max-width: 100%; } & > .home-ubu-art { width: 3.75rem; } & > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  /* In a wide strip the words are beside the face. Four have room for them only under it, and more for no more than a name and
+     the super's picture. In a narrow strip those have a face and a name. */
+  & .home-lineup:has(> :nth-child(4)) > .home-ubu { padding-inline: .25rem; & > .home-ubu-art { width: 3rem; } & > strong { font-size: .8125rem; } & > small { font-size: .75rem; white-space: nowrap; } }
+  & .home-lineup:has(> :nth-child(5)) > .home-ubu { padding-block: .375rem; & > .home-ubu-art { width: 2.25rem; } & > .home-ubu-archetype { display: none; } }
+  @container (width < 34rem) { & .home-lineup:has(> :nth-child(4)) :is(.home-ubu-archetype, small) { display: none; } }
+  /* As on Home, a narrow strip shows a super by its picture. In the narrowest, five or more have no more than a face. */
+  @container (width < 19.5rem) { & .home-lineup > .home-ubu > small { font-size: 0; & img { width: 1.125rem; height: 1.125rem; } } }
+  @container (width < 16rem) { & .home-lineup > .home-ubu { padding-inline: .125rem; & > strong { font-size: .8125rem; } } & .home-lineup:has(> :nth-child(5)) strong { display: none; } }
+  @container (width >= 34rem) {
+    & .home-lineup:is(:not(:has(> :nth-child(4))), :has(> :nth-child(5))) > .home-ubu {
+      grid-template-columns: auto minmax(0, 1fr); align-content: center; justify-items: start; column-gap: .625rem; padding-inline: .625rem; text-align: left;
+      & > .home-ubu-art { grid-row: 1 / span 3; align-self: center; }
+    }
+    & .home-lineup:has(> :nth-child(5)) > .home-ubu { column-gap: .5rem; padding-inline: .5rem; & > .home-ubu-art { grid-row: 1 / span 2; } & > small { font-size: 0; } }
+  }
+  & .home-pack .candy-pack { width: min(12rem, 100%); margin: 0 .5rem 0 auto; rotate: -3deg; }
+
+  @media (orientation: portrait) { &:has(#activity-challenge:not([hidden])) .arena-layout { display: none; } }
+  @media (orientation: portrait) and (width < 40rem) {
+    & .home-team { grid-template-columns: minmax(0, 1fr); } & .home-team-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    & .home-pack .candy-pack { width: min(15rem, 100%); margin-inline: auto; }
+  }
+  @media (orientation: landscape) {
+    display: grid; grid-template-rows: auto minmax(min-content, 1fr); height: 100dvh;
+    & .ball-page {
+      grid-template: "rink lobby" minmax(9rem, 1fr) "team lobby" auto / minmax(0, 1fr) minmax(18.5rem, min(28.5rem, 34%)); gap: .75rem 1rem;
+      width: min(114rem, calc(100% - 1.5rem - var(--safe-left, 0px) - var(--safe-right, 0px)));
+    }
+    & :is(.arena-layout, .stadium, .stadium-stage-area) { min-height: 0; }
+    & .stadium { display: flex; flex-direction: column; } & .stadium-stage-area { flex: 1; container-type: size; }
+    & .rink-stage { width: min(100cqw, 100cqh * 5 / 3); }
+    /* The list takes the room that is left, so the panel stays as it is when people come and go. */
+    & #activity-play { grid-template-rows: minmax(min-content, 1fr) auto; gap: .625rem; }
+    & .activity-friends { display: flex; flex-direction: column; } & #activity-users { flex: 1 1 3.5rem; align-content: start; max-height: none; }
+  }
+  @media (orientation: landscape) and (max-height: 600px) {
+    & .ball-page { grid-template-columns: minmax(0, 1fr) minmax(18.5rem, 45%); gap: .5rem .75rem; padding-bottom: max(.5rem, var(--safe-bottom, 0px)); }
+    & .activity-friends { gap: .375rem; padding: .5rem .625rem .625rem; } & .activity-lobby-heading { padding: 0; border: 0; & h1 { font-size: 1.125rem; } }
+    & #activity-play { gap: .5rem; & button { min-height: 2.25rem; padding-block: .25rem; } & .activity-user { min-height: 3rem; } }
+    & .home-team { padding: .5rem .625rem; } & .home-ubu-archetype { display: none; } & .home-ubu { padding-inline: .25rem; & > .home-ubu-art { width: 2.75rem; } & > strong { font-size: .875rem; } & > small { gap: .1875rem; font-size: .75rem; white-space: nowrap; & img { width: .875rem; } } }
+    & .home-pack .candy-pack { width: min(8.5rem, 100%); }
+    @media (width < 47rem) { & .home-team-head button { padding-inline: .5rem; white-space: nowrap; & .icon { display: none; } } & .home-team:has(> .home-pack:not([hidden])) .line { display: block; } }
+    @media (height < 22.5rem) { & .activity-lobby-heading { display: none; } }
+  }
 }
-@media (orientation: portrait) and (max-width: 56rem) {
-  body[data-shot="lobby"] .rink-stage { width: min(100%,27dvh); margin: auto; }
-  body[data-shot="lobby"] .arena-layout { margin-block: 0; }
-  body[data-shot="lobby"] .play-home { margin-top: .375rem; }
-  body[data-shot="lobby"] #activity-users { max-height: min(26dvh,15rem); }
-  body[data-shot="lobby"] .activity-friends { padding: .75rem; }
-  body[data-shot="lobby"]:has(#activity-challenge:not([hidden])) .arena-layout { display: none; }
-}
-@media (orientation: landscape) and (max-height: 600px) {
-  body[data-shot="lobby"] .ball-page { display: grid; grid-template-columns: minmax(0,1fr) minmax(19.5rem,45%); width: calc(100% - 1.5rem); gap: .75rem; }
-  body[data-shot="lobby"] .play-home { grid-area: 1/2; align-self: start; margin: 0; gap: .5rem; }
-  body[data-shot="lobby"] .arena-layout { grid-area: 1/1; align-self: start; position: sticky; top: 0; margin: 0; }
-  body[data-shot="lobby"] #activity-play .activity-friends { padding: .5rem; gap: .375rem; }
-  body[data-shot="lobby"] .activity-lobby-heading { padding: 0; border: none; }
-  body[data-shot="lobby"] .activity-lobby-heading h1 { font-size: 1.125rem; }
-  body[data-shot="lobby"] #activity-play button { min-height: 2.25rem; padding-block: .25rem; }
-  body[data-shot="lobby"] #activity-play .activity-user { min-height: 3rem; }
-  body[data-shot="lobby"] #activity-users { max-height: 6.625rem; }
-  body[data-shot="lobby"] .activity-play { gap: .5rem; }
-  body[data-shot="lobby"] .activity-other button { min-height: 2.5rem; }
-  #room-news { inset: auto auto .75rem 27%; max-width: 50vw; font-size: .8125rem; }
-}
+@media (orientation: landscape) and (max-height: 600px) { #room-news { inset: auto auto .75rem 27%; max-width: 50vw; font-size: .8125rem; } }

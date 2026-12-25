@@ -117,8 +117,8 @@
           <button class="cabinet" id="online-invite-friends" type="button">Invite a friend</button>
           <button id="activity-cancel" class="cabinet quiet" type="button" hidden>Leave queue</button>
         </div>
-        <div id="activity-rooms" class="activity-rooms"></div>
-        <div id="activity-users" class="activity-users" aria-label="Players in this Activity"></div>
+        <div id="activity-rooms" class="activity-rooms fades"></div>
+        <div id="activity-users" class="activity-users fades" aria-label="Players in this Activity"></div>
       </section>
       <div class="activity-other">
         <button class="cabinet" id="activity-cpu" type="button">Local match</button>
@@ -140,10 +140,7 @@
       <button id="online-open" class="lobby-bar cut" type="button" data-lobby="online"><strong class="block fit" id="online-open-label">Online</strong><small class="block sub fit" id="online-open-note">Friends or 1v1</small></button>
       <button id="replays-open" class="lobby-bar cut" type="button" data-lobby="replays"><strong class="block fit">Replays</strong><small class="block sub fit"><span class="spare">Saved </span>matches and clips</small></button>
       <button id="tour-open" class="lobby-bar cut" type="button" data-lobby="tour"><strong class="block fit">Tour</strong><small class="block sub fit">Learn the moves</small></button>
-      <div id="quick-play-status-bar" class="quick-play-status">
-        <p id="quick-play-status" role="status" aria-live="polite"></p>
-        <button id="quick-play-retry" class="cabinet quiet" type="button" hidden>Retry</button>
-      </div>
+      <p id="quick-play-status" class="on-ice ice-note" role="status"></p>
     </nav>
     <div id="home-team" class="home-team cut">
       <div class="home-team-head"><h1 id="home-title" class="block fit">Your team</h1><button id="new-match" class="cabinet cut-cover" type="button"><i data-icon="arrows-left-right"></i>Change team</button></div>
@@ -179,11 +176,11 @@
       <span class="online-who block" aria-hidden="true">?</span>
       <div class="low"><strong id="online-them-name" class="block fit">Anyone</strong></div>
     </div></section>
-    <button id="online-private" class="cut" type="button"><span class="words"><strong class="block fit">Host a room</strong><small class="block sub">Up to 16 players</small></span></button>
+    <button id="online-private" class="cut" type="button"><span class="words"><strong class="block fit">Host a room</strong><small class="block sub fit">Up to 16 players</small></span></button>
     <button id="online-public" class="cut" type="button"><span class="words"><strong class="block fit">Find a <span>1v1</span></strong></span></button>
     <button id="online-cancel-queue" class="cut" type="button" hidden><span class="words"><strong class="block fit">Cancel</strong></span></button>
-    <button id="online-practice" class="cut" type="button" hidden><span class="words"><strong id="online-practice-label" class="block fit">Play the CPU</strong><small class="block sub">while you wait</small></span></button>
-    <p id="online-notice" class="on-ice" role="status"></p>
+    <button id="online-practice" class="cut" type="button" hidden><span class="words"><strong id="online-practice-label" class="block fit">Play the CPU</strong><small class="block sub fit">while you wait</small></span></button>
+    <p id="online-notice" class="on-ice ice-note" role="status"></p>
   </section>
   <div class="home-glow" aria-hidden="true"></div>
   </main>
@@ -552,7 +549,7 @@
   </dialog>
   <dialog id="replay-rules-dialog" class="export-dialog" aria-labelledby="replay-rules-title">
     <div class="online-heading"><h2 id="replay-rules-title">Replay rules</h2><button id="replay-rules-close" class="icon-button" type="button" aria-label="Close rules"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
-    <div id="replay-rules-changes" class="replay-rules-changes"></div>
+    <div id="replay-rules-changes" class="replay-rules-changes fades"></div>
     <div class="export-actions"><button id="replay-rules-export" class="primary" type="button" hidden>Export rules</button></div>
   </dialog>
   <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
@@ -580,7 +577,7 @@
   <section id="tour-card" class="speech" aria-live="polite" aria-labelledby="tour-card-title" hidden>
     <div class="tour-head"><small id="tour-card-chapter"></small><button id="tour-card-exit" class="cut-key" type="button" aria-label="Back to the map"><i data-icon="x"></i></button></div>
     <h2 id="tour-card-title" class="block fit"></h2>
-    <div class="tour-words"><p id="tour-card-text"></p><div id="tour-card-figure" class="tour-figure" hidden></div></div>
+    <div class="tour-words fades"><p id="tour-card-text"></p><div id="tour-card-figure" class="tour-figure" hidden></div></div>
     <p id="tour-card-status" hidden></p>
     <div class="tour-keys">
       <button id="tour-back" class="cut-key" type="button" aria-label="Back"><i data-icon="arrow-left"></i></button>
@@ -730,10 +727,10 @@
       <button class="cut" id="rink-pick" type="button"><span class="words"><strong id="rink-value" class="block fit"></strong><small class="block sub">rink</small></span></button>
       <button class="cut" id="custom-edit" type="button" hidden><span class="words"><strong class="block fit"></strong><small class="block sub">Edit rules</small></span></button>
       <button class="cut" id="custom-clear" type="button" hidden><span class="words"><strong class="block fit">Use defaults</strong></span></button>
-      <label class="cut" data-rule="pulse"><input type="checkbox" class="cut-cover" id="rule-pulse"><span class="words"><strong class="block">Pulse</strong><small class="block sub">1-second turns</small></span></label>
-      <label class="cut" data-rule="blitz"><input type="checkbox" class="cut-cover" id="rule-blitz"><span class="words"><strong class="block">Blitz</strong><small class="block sub">5s to plan</small></span></label>
-      <label class="cut" data-rule="classic"><input type="checkbox" class="cut-cover" id="rule-classic"><span class="words"><strong class="block">Classic</strong><small class="block sub">No supers</small></span></label>
-      <button class="cut" id="custom-open" type="button" aria-pressed="false"><span class="words"><strong class="block">Custom</strong><small class="block sub">Your rules</small></span></button>
+      <label class="cut" data-rule="pulse"><input type="checkbox" class="cut-cover" id="rule-pulse"><span class="words"><strong class="block fit">Pulse</strong><small class="block sub">1-second turns</small></span></label>
+      <label class="cut" data-rule="blitz"><input type="checkbox" class="cut-cover" id="rule-blitz"><span class="words"><strong class="block fit">Blitz</strong><small class="block sub">5s to plan</small></span></label>
+      <label class="cut" data-rule="classic"><input type="checkbox" class="cut-cover" id="rule-classic"><span class="words"><strong class="block fit">Classic</strong><small class="block sub">No supers</small></span></label>
+      <button class="cut" id="custom-open" type="button" aria-pressed="false"><span class="words"><strong class="block fit">Custom</strong><small class="block sub">Your rules</small></span></button>
       <input id="rule-custom" type="checkbox" hidden>
       <button class="cut" id="sheet-start" type="button"><span class="words"><strong id="sheet-start-label" class="block fit">Start</strong></span></button>
       <button class="cut" id="room-ready" type="button"><span class="words"><strong class="block fit">Ready</strong><small class="block sub">Tap to undo</small></span></button>
@@ -741,7 +738,7 @@
       <button class="cut-key on-ice" id="room-last" type="button" hidden>Last game</button>
       <p id="board-summary" class="visually-hidden" aria-live="polite"></p>
       <p id="mode-summary" class="visually-hidden" role="status"></p>
-      <p id="rules-status" class="on-ice" role="status"></p>
+      <p id="rules-status" class="on-ice ice-note" role="status"></p>
     </section>
     <!-- The team board (docs/rink-stage.md, decision 5): your ubus on their half of the ice, and a shelf of who else could play. -->
     <section class="team-step" aria-labelledby="team-title">
@@ -795,7 +792,7 @@
       <button class="cut" id="team-once" type="button"><span class="words"><strong class="block fit">Use once</strong></span></button>
       <button class="cut" id="team-keep" type="button"><span class="words"><strong class="block fit">Save team</strong></span></button>
       <button class="cut" id="start-match" type="button"><span class="words"><strong class="block fit">Done</strong></span></button>
-      <p id="lobby-status" class="on-ice" role="status"></p>
+      <p id="lobby-status" class="on-ice ice-note" role="status"></p>
     </section>
     <div id="team-choices" class="board-menu"></div>
     <div id="team-menu" class="board-menu">

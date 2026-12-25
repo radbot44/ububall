@@ -24,18 +24,21 @@
   grid-column: 1 / -1; display: grid; justify-items: start; margin: 0; outline: none;
   & > .block { --size: 312; --lean: -5deg; --most: calc(640 * var(--u)); font-size: calc(var(--size) * var(--u) * var(--fit, 1)); line-height: .86; transform-origin: 0 60%; }
 }
+/* A longer score is smaller, so it keeps its room. */
 #summary-score {
-  grid-column: 1; grid-row: 2; display: flex; align-items: center; gap: calc(20 * var(--u)); margin-left: calc(20 * var(--u)); rotate: -5deg; transform-origin: 0 50%;
-  & > .block { font-size: calc(188 * var(--u)); line-height: 1; font-variant-numeric: tabular-nums; }
-  & > i.block { font-size: calc(122 * var(--u)); }
+  --full: 1; --shrink: calc(var(--full) * max(.5, 1 - .13 * (var(--digits) - 2))); grid-column: 1; grid-row: 2; display: flex; align-items: center; gap: calc(20 * var(--u)); margin-left: calc(20 * var(--u)); rotate: -5deg; transform-origin: 0 50%;
+  & > .block { font-size: calc(188 * var(--shrink) * var(--u)); line-height: 1; font-variant-numeric: tabular-nums; }
+  & > i.block { font-size: calc(122 * var(--shrink) * var(--u)); }
   [data-team="0"] & > b[data-team="1"] { color: #dcb6f0; }
   [data-team="1"] & > b[data-team="0"] { color: #ffe68a; }
 }
+/* A side's avatars stand close, two or three to a column, so that eight take hardly more room than one. */
 .summary-avatars {
-  display: flex;
+  --rows: 1; --face: 104; --step: 104; --at: calc(var(--shrink) * var(--u));
+  display: grid; grid: repeat(var(--rows), calc(var(--step) * var(--at))) / auto-flow calc(var(--step) * var(--at)); padding: 0 calc((var(--face) - var(--step)) * var(--at)) calc((var(--face) - var(--step)) * var(--at)) 0;
+  &:has(> :nth-child(2)) { --rows: 2; --face: 76; --step: 54; } &:has(> :nth-child(5)) { --rows: 3; --face: 58; --step: 40; }
   &[hidden] { display: none; }
-  & > span { width: calc(104 * var(--u)); height: calc(104 * var(--u)); filter: drop-shadow(calc(5 * var(--u)) calc(6 * var(--u)) 0 #0b0c10); }
-  & > span + span { margin-left: calc(-46 * var(--u)); }
+  & > span { width: calc(var(--face) * var(--at)); height: calc(var(--face) * var(--at)); filter: drop-shadow(calc(5 * var(--at)) calc(6 * var(--at)) 0 #0b0c10); }
 }
 #summary-honours {
   grid-column: 2; grid-row: 2; display: grid; justify-items: start; gap: calc(12 * var(--u)); margin-right: calc(-40 * var(--u));
@@ -54,24 +57,26 @@
     calc(.6 * var(--deep)) calc(.72 * var(--deep)) 0 calc(var(--ring) + var(--line)) #0b0c10, calc(.8 * var(--deep)) calc(.96 * var(--deep)) 0 calc(var(--ring) + var(--line)) #0b0c10, var(--deep) calc(1.2 * var(--deep)) 0 calc(var(--ring) + var(--line)) #0b0c10;
   & > img { position: absolute; inset: var(--line); width: calc(100% - 2 * var(--line)); height: calc(100% - 2 * var(--line)); }
   & > .block { position: absolute; left: var(--under, 50%); top: calc((2 * var(--r) + 44) * var(--u)); --lean: -4deg; --most: calc(var(--wide) * var(--u)); font-size: calc(var(--name) * var(--u) * var(--fit, 1)); line-height: 1; translate: -50% -50%; transform-origin: 50% 50%; }
-  &[data-place="1"] { --x: 200; --y: 556; --r: 158; --under: 42%; }
-  &[data-place="2"] { --x: 954; --y: 566; --r: 158; --under: 58%; }
-  &:not([data-place="0"]) { z-index: auto; --name: 54; --wide: 256; } /* Behind the front one, but not its stickers. */
+  /* Behind the front one, but not its stickers. Their names are under what it leaves of them. */
+  &:not([data-place="0"]) { z-index: auto; --name: 54; --wide: 292; }
+  &[data-place="1"] { --x: 200; --y: 556; --r: 158; --under: 36%; --wide: 304; }
+  &[data-place="2"] { --x: 954; --y: 566; --r: 158; --under: 63%; }
   &:is(:hover, :focus-visible) { z-index: 2; outline: none; }
   &:focus-visible { --ring: calc(.055 * var(--r) * var(--u) + .125rem); }
   &:focus-visible > img { box-shadow: 0 0 0 calc(var(--line) + .5 * var(--ring)) #ff9954; border-radius: 50%; }
 }
 [data-count="1"] > .poster-ubu { --x: 560; --y: 392; --r: 310; }
-[data-count="2"] > .poster-ubu { --x: 450; &[data-place="1"] { --x: 890; --y: 560; --r: 178; --under: 58%; } }
+[data-count="2"] > .poster-ubu { --x: 450; &[data-place="1"] { --x: 890; --y: 574; --r: 178; --under: 58%; & > .poster-chips { right: calc(-24 * var(--u)); justify-items: end; } } }
 [data-team="draw"] .poster-ubu.poster-ubu { --under: 50%; --x: 290; --y: 400; --r: 232; --name: 88; --wide: 460; z-index: 1; &[data-place="1"] { --x: 850; --y: 420; } }
 /* Stickers with what they did. */
 .poster-chips {
   position: absolute; z-index: 2; left: calc((var(--r) + 220) * var(--u)); top: calc((var(--r) - 282) * var(--u)); display: grid; justify-items: start; gap: calc(12 * var(--u));
   & > .cut-slab { --piece: #fff8ea; --slope: -.07; --key-wall: calc(8 * var(--u)); margin-left: calc(38 * var(--u) * var(--i)); padding: calc(5 * var(--u)) calc(28 * var(--u)) calc(5 * var(--u) + var(--depth, 0px)); color: #101112; white-space: nowrap; }
   & span { --size: 44; --most: calc((276 - 38 * var(--i)) * var(--u)); display: block; font: 800 calc(var(--size) * var(--u) * var(--fit, 1))/1.25 var(--font-display); rotate: -4deg; }
-  .poster-ubu:not([data-place="0"]) > & { left: auto; top: calc(-46 * var(--u)); right: calc(150 * var(--u)); & span { --size: 30; --most: initial; } & > .cut-slab { padding-inline: calc(20 * var(--u)); } }
+  .poster-ubu:not([data-place="0"]) > & { left: auto; top: calc(-46 * var(--u)); right: calc(114 * var(--u)); & span { --size: 30; --most: initial; } & > .cut-slab { padding-inline: calc(20 * var(--u)); } }
   .poster-ubu[data-place="2"] > & { right: calc(-24 * var(--u)); justify-items: end; }
-  [data-team="draw"] .poster-ubu.poster-ubu > & { left: calc((var(--r) + 60) * var(--u)); right: auto; top: calc(-40 * var(--u)); & span { --size: 36; --most: calc((180 - 38 * var(--i)) * var(--u)); } }
+  /* Between the two of a draw each has less room than the one over it. One too long for that starts further left. */
+  [data-team="draw"] .poster-ubu.poster-ubu > & { left: calc((var(--r) + 60) * var(--u)); right: auto; top: calc(-40 * var(--u)); & > .cut-slab { translate: min(0px, (236 - 38 * var(--i)) * var(--u) - 100%); } & span { --size: 36; --most: calc(180 * var(--u)); } }
 }
 
 /* What you can do next. The bar climbs, and its keys climb with it. */
@@ -114,18 +119,28 @@
   &#summary-signin-close { --piece: #363e51; position: absolute; right: calc(.625rem + var(--safe-right)); top: calc(.5rem + var(--safe-top)); width: 2.625rem; padding-inline: 0; color: #fff; & > .icon { width: 1.125rem; height: 1.125rem; } }
 }
 
+/* Avatars take the room beside the score, so what else there is to say goes under it. */
+@container art (min-aspect-ratio: 8 / 5) {
+  .poster-words:has(.summary-avatars:not([hidden])):has(.cut-slab) {
+    & > #summary-winner > .block { --size: 272; }
+    & > #summary-honours { grid-column: 1 / -1; grid-row: 3; display: flex; margin: 0 0 0 calc(20 * var(--u)); }
+  }
+}
 /* A squarish space: the faces come down beside the score. */
 @container art (max-aspect-ratio: 8 / 5) and (min-aspect-ratio: 1) {
-  .poster-art { --u: min(100cqw / 1400, 100cqh / 1020); display: block; padding: 0; }
+  .poster-art { --u: min(100cqw / 1440, 100cqh / 1020); display: block; padding: 0; }
   .poster-words { position: absolute; left: max(0px, calc(50cqw - 660 * var(--u))); top: calc(52 * var(--u)); margin: 0; row-gap: calc(26 * var(--u)); }
-  #summary-winner > .block { --size: 290; }
+  #summary-winner > .block { --size: 290; --most: calc(600 * var(--u)); }
   #summary-honours { grid-column: 1 / -1; grid-row: 3; margin-left: calc(20 * var(--u)); }
   #summary-stars { position: absolute; right: max(0px, calc(50cqw - 700 * var(--u))); bottom: 0; width: calc(1000 * var(--u)); height: calc(700 * var(--u)); }
-  .poster-ubu { --x: 580; --y: 268; --r: 252; --wide: 400; &[data-place="1"] { --x: 226; --y: 474; --r: 128; } &[data-place="2"] { --x: 860; --y: 440; --r: 106; } &:not([data-place="0"]) { --name: 46; --wide: 204; } }
-  .poster-chips { left: calc((var(--r) + 120) * var(--u)); top: calc((var(--r) - 285) * var(--u)); & span { --size: 38; --most: calc((240 - 38 * var(--i)) * var(--u)); } }
-  [data-count="1"] > .poster-ubu { --x: 640; --y: 280; --r: 270; }
-  [data-count="2"] > .poster-ubu { --x: 540; &[data-place="1"] { --x: 860; --y: 440; --r: 130; } }
-  [data-team="draw"] .poster-ubu.poster-ubu { --x: 330; --y: 350; --r: 190; --name: 76; --wide: 370; &[data-place="1"] { --x: 750; --y: 300; } & > .poster-chips { inset: auto auto calc(100% - 26 * var(--u)) 0; } }
+  .poster-ubu { --x: 570; --y: 268; --r: 244; --wide: 360; &:not([data-place="0"]) { --name: 46; } &[data-place="1"] { --x: 220; --y: 474; --r: 128; --under: 44%; --wide: 300; } &[data-place="2"] { --x: 872; --y: 452; --r: 104; --under: 54%; --wide: 204; } }
+  .poster-chips { left: calc((var(--r) + 108) * var(--u)); top: calc((var(--r) - 285) * var(--u)); & span { --size: 38; --most: calc((240 - 38 * var(--i)) * var(--u)); } }
+  [data-count="1"] > .poster-ubu { --x: 592; --y: 274; --r: 262; }
+  [data-count="2"] > .poster-ubu { --x: 592; &[data-place="1"] { --x: 236; --y: 470; --r: 134; --under: 44%; } }
+  .poster-ubu.poster-ubu[data-place="1"] > .poster-chips { right: calc(86 * var(--u)); justify-items: start; }
+  [data-team="draw"] .poster-ubu.poster-ubu { --x: 330; --y: 350; --r: 190; --name: 76; --wide: 370; &[data-place="1"] { --x: 750; --y: 300; } & > .poster-chips { inset: auto auto calc(100% - 26 * var(--u)) 0; & > .cut-slab { translate: none; } } }
+  /* Over the first of a draw is the score, so its stickers are in the corner beside it. */
+  [data-team="draw"] .poster-ubu.poster-ubu[data-place="0"] > .poster-chips { inset: auto calc(100% - 76 * var(--u)) calc(40 * var(--u)) auto; justify-items: end; & > .cut-slab { margin: 0 calc(22 * var(--u) * (2 - var(--i))) 0 0; } }
 }
 /* An upright one: the verdict over the score over the faces. */
 @container art (max-aspect-ratio: 1) {
@@ -134,8 +149,9 @@
   /* The verdict climbs, so it starts clear of the line over it. */
   .poster-words { position: absolute; left: calc(50cqw - 318 * var(--u)); top: calc(62 * var(--u) + 1.2 * max(.8125rem, 28 * var(--u))); width: calc(640 * var(--u)); margin: 0; gap: calc(22 * var(--u)) calc(30 * var(--u)); }
   #summary-winner > .block { --size: 226; --most: calc(590 * var(--u)); }
-  #summary-score { margin-left: calc(14 * var(--u)); & > .block { font-size: calc(150 * var(--u)); } & > i.block { font-size: calc(100 * var(--u)); } }
-  .summary-avatars > span { width: calc(84 * var(--u)); height: calc(84 * var(--u)); }
+  #summary-score { --full: .8; margin-left: calc(14 * var(--u)); }
+  /* The best ubu is under the score here. With avatars it gets smaller instead. */
+  .poster-words:has(.summary-avatars:not([hidden])):has(.cut-slab) { & > #summary-score { --full: .62; } & > #summary-honours span { --most: min(230 * var(--u), 50cqw - 196 * var(--u)); } }
   #summary-honours { gap: calc(4 * var(--u)); & > .cut-slab { padding-block: calc(5 * var(--u)) calc(5 * var(--u) + var(--depth, 0px)); &:nth-child(n + 3) { display: none; } } & span { --most: calc(230 * var(--u)); } }
   /* Short of height there is width to spare. The ubus at the sides stand further out in it, and so have more room for their names. */
   #summary-stars { --out: calc(.5 * max(0px, 50cqw - 348 * var(--u))); position: absolute; left: calc(50cqw - 348 * var(--u)); bottom: 0; width: calc(696 * var(--u)); height: calc(560 * var(--u)); }
@@ -148,7 +164,7 @@
   .poster-chips { left: auto; right: calc(-70 * var(--u)); top: calc(-34 * var(--u)); justify-items: end; & > .cut-slab { margin: 0 calc(34 * var(--u) * (1 - var(--i))) 0 0; } & span { --size: 36; --most: initial; } .poster-ubu:not([data-place="0"]) > & { & span { --size: 26; } } .poster-ubu[data-place="1"] > & { left: calc(-12 * var(--u)); right: auto; justify-items: start; } .poster-ubu[data-place="2"] > & { left: auto; right: calc(-10 * var(--u)); } }
   [data-count="1"] > .poster-ubu { --x: 352; --y: 258; --r: 198; }
   [data-count="2"] > .poster-ubu { --x: 300; &[data-place="1"] { --x: 578; --y: 398; --r: 90; --aside: var(--out); & > .poster-chips { left: auto; right: calc(-10 * var(--u)); justify-items: end; } } }
-  [data-team="draw"] .poster-ubu.poster-ubu { --aside: 0px; --x: 188; --y: 270; --r: 146; --name: 62; --wide: 300; &[data-place="1"] { --x: 516; --y: 240; } & > .poster-chips { inset: auto auto calc(100% - 26 * var(--u)) 0; justify-items: start; } }
+  [data-team="draw"] .poster-ubu.poster-ubu { --aside: calc(-.5 * var(--out)); --x: 188; --y: 270; --r: 146; --name: 62; --wide: 300; &[data-place="1"] { --x: 516; --y: 240; --aside: calc(.5 * var(--out)); } & > .block { --most: calc(var(--wide) * var(--u) + .9 * var(--out)); } & > .poster-chips { inset: auto auto calc(100% - 26 * var(--u)) 0; justify-items: start; & > .cut-slab { translate: none; } } }
 }
 /* An upright page: the main key is as wide as the foot, over the rest. */
 @container poster (max-aspect-ratio: 1) {

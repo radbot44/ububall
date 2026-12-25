@@ -82,11 +82,11 @@ body.online-match .bug-team { letter-spacing: 0; text-transform: none; }
   --ring-color: var(--team-home);
   position: relative; flex: none; display: grid; place-items: center; box-sizing: border-box; width: var(--cell); height: var(--cell); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; scroll-snap-align: start; --ring: calc(var(--cell) * .87);
   &[data-team="away"] { --ring-color: #c06fe8; }
-  &:hover { background: none; }
   &:focus-visible { outline: none; & .portrait-pill-ring { outline: calc(4 * var(--m)) solid #fff; } }
   #hud-own > &.selected { --ring-color: #fff; & .portrait-pill-ring { box-shadow: 0 0 0 calc(var(--ring) * .042) #fff; } }
   &:is(.ready, .armed) { --ring-color: var(--hud-pink); --meter: 100% !important; }
   &.armed .portrait-pill-ring { box-shadow: 0 0 0 calc(var(--ring) * .07) var(--hud-pink); }
+  &:hover .portrait-pill-ring { filter: brightness(1.14); }
   &:is(.carded, .stunned) .portrait-pill-ring { opacity: .45; filter: grayscale(.8); }
 }
 .portrait-pill-ring { display: grid; box-sizing: border-box; width: var(--ring); height: var(--ring); padding: calc(var(--ring) * .1); border-radius: 50%; background: conic-gradient(var(--ring-color) var(--meter, 0%), #0b0d12 0); }
@@ -212,7 +212,9 @@ body[data-hud] .stadium[data-bar="row"] #plan-bar, body[data-cpu-watch] .stadium
   & .bug-home .bug-score { border-radius: 0 calc(8 * var(--m)) calc(4 * var(--m)) 0; } & .bug-away .bug-score { border-radius: calc(8 * var(--m)) 0 0 calc(4 * var(--m)); }
   & .bug-score { width: calc(36 * var(--m)); & strong { font-size: calc(23 * var(--m)); } }
   & .bug-left { grid-area: brand; width: max-content; gap: calc(8 * var(--m)); padding-left: calc(2 * var(--m)); } & .bug-brand img { height: calc(21 * var(--m)); }
-  & .bug-mode { font-size: calc(13 * var(--m)); } & .bug-modes { gap: calc(5 * var(--m)); &:has(> :nth-child(2)) .bug-mode { & > span { display: none; } & > b { display: inline; } } }
+  & .bug-mode { font-size: calc(13 * var(--m)); } & .bug-modes { gap: calc(5 * var(--m)); }
+  /* On a phone there is only room for the name of one. */
+  @media (max-width: 34rem) { & .bug-modes:has(> :nth-child(2)) .bug-mode { & > span { display: none; } & > b { display: inline; } } }
   /* What is left of the match goes under the turn, and a long name gives way first. */
   & .bug-status { grid-area: turn; justify-self: center; gap: calc(2 * var(--m)); padding: calc(3 * var(--m)) 0; font-size: calc(15.5 * var(--m)); } & :is(.bug-turn, .bug-note) { gap: calc(6 * var(--m)); } & .bug-note { font-size: calc(11.5 * var(--m)); }
   & .bug-clock { bottom: calc(-3 * var(--m)); height: calc(3 * var(--m)); }
@@ -294,12 +296,15 @@ body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
 :is(#b.b, .stadium:not([data-bar="row"])) #watch-bar .cut-key { grid-row: 2; width: 100%; height: calc(38 * var(--m)); padding-inline: calc(6 * var(--m)); font-size: calc(13.5 * var(--m)); &:is([hidden] + *) { grid-column: 1 / -1; } }
 :is(#b.b, .stadium[data-bar="side"]) #watch-bar .cut-key { grid-area: auto / 1 / auto / -1; }
 
-/* ---- Team cards beside the rink: the bar names the ubu picked, and the cards have the rest. ---- */
+/* ---- Team cards beside the rink: the bar names the ubu picked, and the cards have the rest. Between two players
+   (tabletop) the bar keeps every face. ---- */
 @media (min-width: 68rem) and (orientation: landscape) and (min-height: 32.5625rem) and (not ((pointer: coarse) and (max-height: 600px))) {
   body[data-shot="match"][data-hud]:not(.sidebars-hidden, .tabletop) {
     & #hud-others, & #hud-own .portrait-pill:not(.selected) { display: none; }
     & #hud-own { width: calc(268 * var(--m)); }
     & #hud-own .portrait-pill.selected { width: 100%; grid-template-columns: auto minmax(0, 1fr); gap: calc(14 * var(--m)); border-radius: calc(12 * var(--m)); &::after { content: attr(data-name); overflow: hidden; color: #fff; font: 800 calc(23 * var(--m))/1.1 var(--font-display); text-align: left; text-overflow: ellipsis; } & :is(.portrait-pill-super, .portrait-pill-state) { display: none; } }
+  }
+  body[data-shot="match"][data-hud]:not(.sidebars-hidden) {
     & .arena-layout { --roster-width: clamp(12rem, 14.25vw, 15rem); }
     & .home-column { --side: var(--team-home); }
     & .away-column { --side: var(--team-away); }
@@ -315,7 +320,7 @@ body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
     & .super-row { gap: .25rem; }
     & .super-name-badge { font-size: .8125rem; gap: .25rem; }
     & .super-pct { font-size: .75rem; margin-left: auto; flex: none; }
-    & .bench-info { display: grid; place-items: center; border: 0; padding: 0; width: 1.375rem; height: 1.5rem; min-height: 0; background: none; box-shadow: none; color: var(--muted); flex: none; }
+    & .bench-info { display: grid; place-items: center; border: 0; padding: 0; width: 1.375rem; height: 1.5rem; min-height: 0; background: none; box-shadow: none; color: var(--muted); flex: none; &:hover { color: var(--text); } }
     & .bench-info svg { width: 1rem; height: 1rem; }
     & .team:has(> :nth-child(5)) {
       & .team-card { padding: .25rem .5rem .25rem .75rem; }
@@ -337,8 +342,8 @@ body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
    equal bands either side of it, along the axis the players sit on. applyTabletop in ububall.js turns each to face the planner
    (--tabletop-turn), the bar on their side. Overlays turn in place by the same angle. ---- */
 body.tabletop[data-shot="match"] {
-  & .stadium.stadium > .stadium-stage-area { grid-area: 1 / 1 / -1 / -1; width: auto; height: auto; margin: var(--tabletop-band, 0px) 0; justify-content: center; }
-  &[data-tabletop-axis="x"] .stadium.stadium > .stadium-stage-area { margin: 0 var(--tabletop-band, 0px); }
+  & .stadium.stadium > .stadium-stage-area { grid-row: 1 / -1; width: auto; height: auto; margin: var(--tabletop-band, 0px) 0; justify-content: center; }
+  &[data-tabletop-axis="x"] .stadium.stadium > .stadium-stage-area { grid-column: 1 / -1; margin: 0 var(--tabletop-band, 0px); }
   &[data-tabletop-axis="x"] .team-column { display: none; }
   & .team-column { max-height: calc(100% - 2 * var(--tabletop-band, 8rem)); }
   /* Both bands already face whoever is planning. */

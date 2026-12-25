@@ -8,7 +8,6 @@ const root = resolve(__dirname, '..');
 const target = join(root, 'dist', 'public');
 const targetAssets = join(target, 'assets');
 const requireOtaSignature = process.argv.includes('--require-ota-signature');
-mkdirSync(targetAssets, { recursive: true });
 
 // Explicit public files only; repository contents and secrets are never an asset root.
 const webFiles = [
@@ -29,7 +28,15 @@ const assetFiles = [
   '04_magnet.png', '05_colossus.png', '06_shockwave.png', '07_ghost.png',
   ...optionalAssets
 ];
+// These import packages or each other.
+const bundledWeb = new Set(['distribution.js', 'qr-code.js']);
+const bundledShared = new Set(['ubu.js', 'ubu-render.js', 'ubu-audio.js', 'ububall-physics.js', 'ububall-cpu.js']);
 
+// The bench server serves the same files from where they are.
+module.exports = { webFiles, sharedFiles, assetFiles, bundledWeb, bundledShared };
+if (require.main !== module) return;
+
+mkdirSync(targetAssets, { recursive: true });
 // Remove files dropped from the lists so they are never served. The folder itself stays,
 // keeping a running wrangler dev watching it.
 const topFiles = [...webFiles, ...sharedFiles, 'terms.html', 'privacy.html', 'discord-sdk.js', 'discord-sdk.js.LEGAL.txt', 'discord-sdk.LICENSE.md', ota.MANIFEST_NAME, ota.SIGNATURE_NAME, 'assets'];
@@ -38,7 +45,7 @@ for (const name of readdirSync(targetAssets)) if (!assetFiles.includes(name)) rm
 
 for (const name of webFiles) {
   const source = join(root, 'web', name), outfile = join(target, name);
-  if (name === 'distribution.js' || name === 'qr-code.js') {
+  if (bundledWeb.has(name)) {
     const notices = ['@liquid-js/qrcode-generator','fflate'].map(pkg =>
       readFileSync(join(root,'node_modules',pkg,'LICENSE'),'utf8').replaceAll('*/','* /'));
     buildSync({ entryPoints: [source], outfile, bundle: true, format: 'iife',
@@ -46,7 +53,6 @@ for (const name of webFiles) {
   } else copyFileSync(source, outfile);
 }
 renderLegalPages(root, target);
-const bundledShared = new Set(['ubu.js', 'ubu-render.js', 'ubu-audio.js', 'ububall-physics.js', 'ububall-cpu.js']);
 for (const name of sharedFiles) {
   if (bundledShared.has(name)) {
     buildSync({ entryPoints: [join(root, 'shared', name)], outfile: join(target, name), bundle: true, format: 'iife', absWorkingDir: root });

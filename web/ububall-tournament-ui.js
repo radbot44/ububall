@@ -57,7 +57,7 @@
     // The setup board's side panels (docs/rink-stage.md, decision 13): the field on the left, your teams on the right.
     const change = (key, value) => { setup[key] = value; remember(); renderSetup(); };
     function fieldPanel(box) {
-      const { panelKey, block, lowest, cpuGauges, dropdown, heading, item } = hooks.board, at = T.SIZES.indexOf(setup.size);
+      const { panelKey, brief, block, lowest, cpuGauges, dropdown, heading, item } = hooks.board, at = T.SIZES.indexOf(setup.size);
       const step = (icon, label, by) => {
         const b = node('button', { type: 'button', className: 'cut-key plain', disabled: !T.SIZES[at + by], ariaLabel: label, onclick: () => {
           setup.entries.length = Math.min(setup.entries.length, T.SIZES[at + by]);
@@ -66,11 +66,11 @@
         b.dataset.key = 'size-' + icon;
         return b;
       };
-      const mode = MODES.find(m => m.value === setup.mode), results = panelKey('mode', null, mode.label);
+      const mode = MODES.find(m => m.value === setup.mode), results = panelKey('mode', null, brief(mode.label, mode.label.split(' ')[0]));
       results.append(gameUi.icon('chevron-down'));
       results.ariaLabel = 'CPU matches · ' + mode.label;
       const gauges = cpuGauges(box, 'CPU teams', { list: hooks.levels(), value: () => setup.brain, set: value => change('brain', value) }, { list: hooks.brawns(), value: () => setup.brawn, set: value => change('brawn', value) });
-      return [node('div', { className: 'wing-field' }, block(String(setup.size)), node('div', { className: 'wing-steps' }, step('minus', 'Fewer teams', -1), node('small', { className: 'block sub', textContent: 'teams' }), step('plus', 'More teams', 1))),
+      return [node('div', { className: 'wing-field spread' }, block(String(setup.size)), node('div', { className: 'wing-steps' }, step('minus', 'Fewer teams', -1), node('small', { className: 'block sub', textContent: 'teams' }), step('plus', 'More teams', 1))),
         ...lowest(...gauges, dropdown(results, () => [heading('CPU matches'), ...MODES.map(m => {
           const b = item(m.label, () => change('mode', m.value), m.value === setup.mode);
           b.append(node('small', { textContent: m.note }));
@@ -95,11 +95,13 @@
         })), sources.indexOf(source), i => set(() => { drafts.delete(entry); entry.source = sources[i].id; })())]);
     }
     function teamsPanel() {
-      const { panelKey, block, lowest, dropdown, heading } = hooks.board, rows = () => setup.entries.map(entryRow), several = setup.entries.length > 1;
+      const { panelKey, brief, block, lowest, dropdown, heading } = hooks.board, rows = () => setup.entries.map(entryRow), several = setup.entries.length > 1;
       const small = panelKey('teams', null, several ? setup.entries.length + ' teams' : setup.entries[0]?.name ?? 'Teams', null, 'compact');
       small.append(gameUi.icon('chevron-down'));
       const list = several ? [node('div', { className: 't-rows fit' }, ...rows())] : rows();
-      const low = [...(setup.entries.length < setup.size ? [panelKey('add', null, 'Add a team', addEntry)] : []), panelKey('trophies', 'trophy', 'Trophies', () => openTrophies(), 't-trophies extra')];
+      const trophies = (label, look) => Object.assign(panelKey('trophies', 'trophy', label, () => openTrophies(), 't-trophies ' + look), { ariaLabel: 'Trophies' }), add = look => panelKey('add', null, brief('Add a team', 'Add'), addEntry, look);
+      // With the least room, the trophies are a key beside the other one.
+      const low = setup.entries.length === setup.size ? [trophies('Trophies', '')] : [add('extra'), trophies('Trophies', 'extra'), node('div', { className: 't-row least' }, add(''), trophies('', 'plain'))];
       return [node('div', { className: 'wing-who' }, block(several ? 'Your teams' : 'Your team')), node('div', { className: 't-entries fades grow roomy' }, ...list), dropdown(small, () => [heading('Your teams'), ...rows()]), ...lowest(...low)];
     }
     function renderSetup() {
@@ -226,7 +228,7 @@
       current = t; keepWatching = !hadHumans(t); fresh = new Set(); watching = null;
       focusKey = ''; picked = following = null; zoom = 1; resultNote = '';
       try { localStorage.setItem(ACTIVE_KEY, String(t.id)); } catch {}
-      hooks.showBracket(true);
+      hooks.showBracket(current);
       await advance();
     }
     function leave() {
@@ -235,7 +237,7 @@
       current = null; following = picked = null;
       sizer?.disconnect();
       try { localStorage.removeItem(ACTIVE_KEY); } catch {}
-      hooks.showBracket(false);
+      hooks.showBracket(null);
     }
     // Decides what can be decided now: an Instant round's CPU matches at once, a Real round's in the background.
     async function advance({ step = false } = {}) {
@@ -509,7 +511,7 @@
       picked = null;
       // A match left partway through is over once it is simmed instead.
       hooks.dropMatch?.(current, at);
-      hooks.showBracket?.(true);
+      hooks.showBracket(current);
       if (current.mode === 'real') { queue(at, 'real'); render(); return; }
       if (!current.rounds[at.round]?.[at.index]?.result) {
         T.quick(current, at);
@@ -874,6 +876,8 @@
       b.dataset.key = icon;
       return b;
     };
+    // What the match panel shows, beside a key that leaves its words enough room to be read.
+    const titled = (title, key) => node('div', { className: key ? 't-head firm' : 't-head' }, title, ...(key ? [key] : []));
     const small = (icon, label, onclick, className = '') => {
       const b = node('button', { type: 'button', className: 'cut-key ' + className, onclick }, node('span', { className: 'block fit' }, ...(icon ? [gameUi.icon(icon)] : []), label));
       b.dataset.key = label;
@@ -913,7 +917,7 @@
       } else if (t.mode === 'instant' && isFinal(t, at) && number < 2) main = watchTheFinal(t);
       else {
         main = act(number >= 2 ? 'Watch live' : 'Watch', () => watch(at), 'Watch', number >= 2 ? 'live' : '');
-        if (number >= 2) acts.push(act('From start', () => watch(at, { mode: 'start' }), 'Watch', 'from the start'));
+        if (number >= 2) acts.push(act('From start', () => watch(at, { mode: 'start' }), 'Watch', 'from start'));
       }
       if (t.champion !== null) return { main, acts };
       if (busy) acts.push(act('Finish instantly', finishInstantly, 'Finish', busy + ' simulating'));
@@ -952,38 +956,40 @@
       const title = result ? result.how === 'quick' ? 'Result' : 'Full time' : number ? 'Turn ' + number : human && !job ? 'Your match' : isFinal(t, at) ? 'The final' : 'CPU match';
       const versus = node('div', { className: 't-versus' }, teamSide(t, m, 0, (result?.scores ?? scores)?.[0]), node('span', { className: 'block t-vs', textContent: 'vs' }), teamSide(t, m, 1, (result?.scores ?? scores)?.[1]));
       if (!result) versus.dataset.live = key(at);
-      const head = node('div', { className: 't-head' }, block(title, 't-status'));
+      let follows = null;
       if (following !== null) {
-        const stop = plain('heart', 'Following ' + t.teams[following].name + ' · Stop', () => follow(following));
-        stop.setAttribute('aria-pressed', 'true');
-        head.append(stop);
+        follows = plain('heart', 'Following ' + t.teams[following].name + ' · Stop', () => follow(following));
+        follows.setAttribute('aria-pressed', 'true');
       } else if (!result && !human && !isFinal(t, at)) {
-        const heart = plain('heart', 'Follow team');
-        gameUi.dropdown(heart, teamCardPop(), { prepare: () => {
+        follows = plain('heart', 'Follow team');
+        gameUi.dropdown(follows, teamCardPop(), { prepare: () => {
           const pop = teamCardPop(); pop._team = null;
           pop.replaceChildren(heading('Follow team'), ...m.teams.map(team => node('button', {
             type: 'button', className: 't-follow', ariaLabel: t.teams[team].name, onclick: () => { pop.hidePopover(); follow(team); }
           }, lineup(t.teams[team].team, 'small'), t.teams[team].name)));
         } });
-        head.append(heart);
       }
-      return [head, versus];
+      return [titled(block(title, 't-status'), follows), versus];
     }
     function recap(t, team) {
       const games = historyOf(t, team), wins = games.filter(g => g.win).length;
       const closest = games.reduce((a, b) => Math.abs(a.goals - a.against) <= Math.abs(b.goals - b.against) ? a : b);
       const score = games.reduce((n, g) => n + g.goals, 0);
-      return node('div', { className: 't-side t-recap' }, lineup(t.teams[team].team, 'medium'), node('strong', { textContent: t.teams[team].name }),
-        caption(T.placement(t, team)), caption(`${wins}W ${games.length - wins}L · ${score} goals`), node('small', { className: 't-closest', textContent: `Closest · ${closest.goals}–${closest.against} vs ${t.teams[closest.opponent].name}` }));
+      return node('div', { className: 't-side t-recap' }, lineup(t.teams[team].team, 'medium'), node('div', { className: 't-said' }, node('strong', { textContent: t.teams[team].name }),
+        caption(T.placement(t, team)), caption(`${wins}W ${games.length - wins}L · ${score} goals`), node('small', { className: 't-closest', textContent: `Closest · ${closest.goals}–${closest.against} vs ${t.teams[closest.opponent].name}` })));
     }
-    const eliminated = t => [node('div', { className: 't-head' }, block('You’re out')), node('div', { className: 't-recaps t-out fades grow whole' }, ...mine(t).sort((a, b) => historyOf(t, b).length - historyOf(t, a).length).map(i => recap(t, i)))];
+    const eliminated = t => [titled(block('You’re out')), node('div', { className: 't-recaps t-out fades grow whole' }, ...mine(t).sort((a, b) => historyOf(t, b).length - historyOf(t, a).length).map(i => recap(t, i)))];
     function champion(t) {
       const info = t.teams[t.champion], final = historyOf(t, t.champion).at(-1);
-      return [node('div', { className: 't-head' }, block('Champion'), plain('music', 'Play team fanfare', () => hooks.celebrate(info.team.map(modelOf), false))),
-        node('div', { className: 't-side t-champion' }, lineup(info.team, 'large'), node('strong', { textContent: info.name }), caption(`${final.goals}–${final.against} vs ${t.teams[final.opponent].name}`)),
+      return [titled(block('Champion'), plain('music', 'Play team fanfare', () => hooks.celebrate(info.team.map(modelOf), false))),
+        node('div', { className: 't-side t-champion' }, lineup(info.team, 'large'), node('div', { className: 't-said' }, node('strong', { textContent: info.name }), caption(`${final.goals}–${final.against} vs ${t.teams[final.opponent].name}`))),
         ...(mine(t).some(i => i !== t.champion) ? [node('div', { className: 't-recaps fades grow whole' }, ...mine(t).filter(i => i !== t.champion).map(i => recap(t, i)))] : [])];
     }
-    const club = (team, name, ...more) => node('span', { className: 't-club' }, hooks.sprite(modelOf(team[0]), 48), node('span', { textContent: name }), ...more);
+    // In the narrowest lists a team goes by the last word of its name.
+    function club(team, name, ...more) {
+      const [, first = '', last = name] = name.match(/^(.+ )(\S{3,})$/) ?? [];
+      return node('span', { className: 't-club' }, hooks.sprite(modelOf(team[0]), 48), node('span', {}, node('span', { className: 'optional', textContent: first }), last), ...more);
+    }
     // The champion's way through the draw, or a round of it.
     function winningRun(t) {
       const rows = historyOf(t, t.champion).map(g => {
@@ -1013,8 +1019,8 @@
       const round = at.round, games = t.rounds[round], selected = picked ?? target(t);
       const browse = r => select(target(t)?.round === r ? null : address(r, 0), true);
       return [node('div', { className: 'wing-who' }, block(roundName(t, round))),
-        node('div', { className: 'wing-steps' }, plain('chevron-left', 'Previous round', () => browse(round - 1), round === 0),
-          node('small', { className: 'block sub', textContent: `${games.filter(m => m.result).length} of ${games.length}` }),
+        node('div', { className: 'wing-steps firm' }, plain('chevron-left', 'Previous round', () => browse(round - 1), round === 0),
+          node('small', { className: 'block sub spare', textContent: `${games.filter(m => m.result).length} of ${games.length}` }),
           plain('chevron-right', 'Next round', () => browse(round + 1), round >= (T.currentRound(t) ?? t.rounds.length - 1))),
         node('div', { className: 't-games fades grow' }, node('div', { className: 't-rows fit' }, ...games.map((m, i) => matchRow(t, address(round, i), selected?.index === i))))];
     }
@@ -1204,7 +1210,7 @@
           queue({ round: r, index: i }, 'watched');
         }
       }
-      hooks.showBracket(true);
+      hooks.showBracket(current);
       await advance();
       return true;
     }

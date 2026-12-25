@@ -12,15 +12,15 @@ body[data-shot] :is(#m, .game-popover, .board-menu, .more-menu) { padding-bottom
 body[data-shot] :is(#m, .game-popover, .board-menu, .more-menu) { --slab-pad: .375rem; --card: #272c38; }
 
 /* Blocks: rows, selects and cards that stand up from a slab. --face is their colour. */
-body[data-shot] :where(.board-level button, .board-presets button, .game-select, .activity-user, .activity-room, .account-provider-row) { --face: #333a49; }
-body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select, .activity-user, .activity-room, .account-provider-row) {
+body[data-shot] :where(.board-level button, .board-presets button, .game-select, .activity-users > *, .activity-room, .account-provider-row) { --face: #333a49; }
+body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select, .activity-users > *, .activity-room, .account-provider-row) {
   border-width: 0; background: var(--face); box-shadow: var(--bevel);
 }
 body[data-shot] :is(#m, .account-provider-row) { background: var(--print-slate) var(--face); }
 @media (hover: hover) {
-  body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select):hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(1.12); }
+  body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select, .activity-users > *):hover:not(:disabled, [aria-disabled="true"], :has([aria-disabled="true"])) { filter: brightness(1.12); }
 }
-body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select):active:not(:disabled) {
+body[data-shot] :is(#m, .board-level button, .board-presets button, .game-select, .activity-users > *):active:not(:disabled, [aria-disabled="true"], :has([aria-disabled="true"])) {
   box-shadow: var(--bevel-pressed);
 }
 

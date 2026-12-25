@@ -652,7 +652,7 @@ function ububallOnline(hooks) {
     roomsKey = key;
     $('activity-rooms').replaceChildren(...open.map(([match, { room }]) => {
       const card = document.createElement('div'), label = document.createElement('span'), count = document.createElement('small');
-      const join = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Join', disabled: Boolean(pendingMatch || lobbyBusy || switching), onclick: () => openRoom(match) });
+      const join = Object.assign(document.createElement('button'), { type: 'button', className: 'cabinet', textContent: 'Join', disabled: Boolean(pendingMatch || lobbyBusy || switching), onclick: () => openRoom(match) });
       card.className = 'activity-room';
       label.textContent = `${room.host || 'A player'}'s team match `;
       count.textContent = `· ${room.players} ${room.players === 1 ? 'player' : 'players'}`;

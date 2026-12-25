@@ -77,7 +77,10 @@
 }
 .block.sub { --x: .09em; --y: .12em; -webkit-text-stroke-width: .2em; line-height: 1.2; }
 .fit { width: max-content; max-width: none; white-space: nowrap; &[data-cut] { display: block !important; max-width: var(--cut); overflow: clip; overflow-clip-margin: .2em; text-overflow: ellipsis; } }
-[data-tight] > .spare { display: none; }
+[data-tight] > .spare, .fit[data-cut] > :is(.optional, .icon) { display: none; }
+.fit[data-cut]:has(> .optional)::first-letter { text-transform: uppercase; }
+.fit[data-tight] > .line { display: block; }
+.fit[data-cut] > .line { overflow: clip; overflow-clip-margin: .2em; text-overflow: ellipsis; }
 /* Names lean with their panel's edge. Hover: they jump off it on a deeper block, and ububall-panels.js runs the dots. */
 .block { rotate: var(--lean, 0deg); transform-origin: 0 60%; }
 .cut .block { transition: transform .06s ease-out, translate .24s cubic-bezier(.3, 1.9, .5, 1), scale .24s cubic-bezier(.3, 1.9, .5, 1), filter .24s cubic-bezier(.3, 1.9, .5, 1); }
@@ -93,13 +96,25 @@
   &.stack > * { position: absolute; left: var(--ix); top: var(--iy); width: var(--iw); box-sizing: border-box; margin: 0; pointer-events: auto; }
   &.stack > .cut-key { height: calc(var(--key-h) + var(--ir)); }
   &.stack > :not(.cut-key) { padding-top: var(--ir); }
-  &.stack > .grow { height: calc(var(--ih) + var(--ir)); }
+  &.stack > .grow { --fade-to: calc(180deg + atan(var(--slope, 0))); --fade-in: var(--ir); height: calc(var(--ih) + var(--ir)); }
+  &.stack > .firm { min-width: min-content; }
 }
-.stack:not([data-tight]) > .compact, .stack[data-tight] > .roomy, .stack[data-tight="most"] > .extra { display: none !important; }
+.stack:not([data-tight]) > .compact, .stack[data-tight] > .roomy, .stack:not([data-tight~="more"]) > .least, .stack[data-tight~="more"] > .extra { display: none !important; }
 /* The key that closes a board. */
 :is(#b, body)[data-boards] .board-close {
   --piece: #363e51; position: fixed; z-index: 35; left: var(--close-x); top: var(--close-y); right: auto; bottom: auto; width: var(--close-w); height: var(--close-h); min-width: 0; min-height: 0;
   & .icon { width: 45%; height: auto; }
+}
+/* Words that stand on the ice, in the middle of what shows of it (--mid). A note has its foot on the ice's, or on the key that
+   stands there (--over). */
+:is(#b, body)[data-boards] {
+  & .on-ice { position: absolute; z-index: 32; left: calc(var(--rink-x) + var(--rink-w) * var(--mid, .5)); translate: -50% 0; margin: 0; }
+  & .ice-note {
+    top: calc(var(--rink-y) + var(--rink-h) - 12 * var(--u) - var(--over, 0px)); translate: -50% -100%; width: max-content; max-width: calc(var(--rink-w) * var(--span, .8)); padding: .5em 1em;
+    border-radius: .625em; background: #101217ed; color: var(--text); font: 700 max(.9375rem, 23 * var(--u))/1.3 var(--font-display); text-align: center; text-wrap: balance;
+    &:empty { display: none; }
+    @media (width < 24rem) { max-width: calc(var(--rink-w) * var(--span, .96)); padding: .4em .7em; font-size: .8125rem; line-height: 1.2; }
+  }
 }
 
 /* Page changes: the pieces leave the page's flow and pass under the rink and the header. */

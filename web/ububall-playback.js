@@ -4579,8 +4579,9 @@
 
     function updateHome() {
       const active = state.online?.active || matchInProgress();
-      const teamBtn = $('new-match');
-      if (teamBtn?.lastChild) teamBtn.lastChild.textContent = $('home-pack')?.hidden === false ? 'Open pack' : fn('signedIn')() ? 'Change team' : 'Change supers';
+      const teamBtn = $('new-match'), pack = $('home-pack')?.hidden === false;
+      if (teamBtn?.lastChild) teamBtn.lastChild.textContent = pack ? 'Open pack' : fn('signedIn')() ? 'Change team' : 'Change supers';
+      teamBtn?.querySelector('use')?.setAttribute('href', pack ? '#icon-sparkles' : '#icon-arrows-left-right');
       const playLbl = $('home-play-label');
       if (playLbl) playLbl.textContent = state.online?.active ? 'Online match' : active ? 'Resume match' : 'Quick play';
       const endMatchBtn = $('home-end-match');

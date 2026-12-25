@@ -29,16 +29,25 @@
   & .wing[data-side="1"] { --piece: var(--team-away); --piece-ink: #fff; }
   & .wing:is([data-side="1"], #tournament-teams, #t-round) { --slope: -.136; --lean: -7.74deg; --who: 104; }
   /* Rows on a leaning panel lean as one. */
-  & :is(.wing-team, .wing-steps, .t-entry, .wing-seat, .t-head, .t-side, .t-vs, .t-pair) { rotate: var(--lean); transform-origin: 0 50%; & > * { --lean: 0deg; } }
+  & :is(.wing-team, .wing-steps, .t-entry, .t-row, .wing-seat, .t-head, .t-side, .t-vs, .t-pair) { rotate: var(--lean); transform-origin: 0 50%; & > * { --lean: 0deg; } }
   & .wing-who {
     display: block; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit; text-align: left; white-space: normal;
     & > .block { display: block; font-size: calc(var(--who) * var(--u) * var(--fit, 1)); transform-origin: 0 100%; }
     &:is(button):is(:hover, :focus-visible) > .block { --x: .11em; --y: .145em; translate: -.03em -.05em; scale: 1.05; }
+    &:focus-visible { outline: none; & .cut-key > .cut-ring { display: block; } }
   }
   & .wing-team { --key: max(2.125rem, 48 * var(--u)); display: flex; align-items: center; gap: calc(9 * var(--u)); margin-top: calc(12 * var(--u)); & .block { font-size: calc(max(.9375rem, 30 * var(--u)) * var(--fit, 1)); } &:has(.cut-key) .fit { --most: calc(var(--iw) - var(--key) - 9 * var(--u)); } }
   & .wing[data-side="0"] .wing-team > .block { color: #0b0c10; -webkit-text-stroke: 0; filter: none; }
-  /* Without room for everything, a side goes by its own name alone. */
+  /* Without room for everything, a side goes by its own name alone. Its menu key stands beside that where both fit, and
+     everywhere when the panel is still too short. */
   & .wing > [data-tight] .wing-team > .block { display: none; }
+  @media (orientation: landscape) {
+    & .wing > [data-tight] > .wing-who:has(.cut-key) {
+      display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: calc(10 * var(--u)) calc(16 * var(--u)); rotate: var(--lean); transform-origin: 0 50%;
+      & > * { --lean: 0deg; } & > .wing-team { margin: 0; rotate: none; }
+    }
+    & .wing > [data-tight~="more"] > .wing-who:has(.cut-key) { flex-wrap: nowrap; & > .block { --most: calc(var(--iw) - max(2.125rem, 48 * var(--u)) - 16 * var(--u)); } }
+  }
   /* The CPU's two dials: a name over a row of blocks. */
   & .wing-gauge > .block { display: block; font-size: calc(44 * var(--u) * var(--fit, 1)); transform-origin: 0 100%; }
   & .wing-steps { display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--u)); margin-top: calc(6 * var(--u)); & .sub { font-size: max(1rem, 34 * var(--u)); } }
@@ -54,11 +63,11 @@
   & :is(#goal-pick, #rink-pick, #custom-edit, #custom-clear, [data-rule], #custom-open) { --slope: -.045; }
   & #board-size {
     --slope: -.0995;
-    & .block { --most: calc(var(--ww) - 2 * max(2.125rem, 58 * var(--u)) - 84 * var(--u)); font-size: calc(128 * var(--u) * var(--fit, 1)); }
+    & .block { --most: calc(var(--ww) - 2 * max(2.125rem, 58 * var(--u)) - 84 * var(--u)); margin-inline: -.11em .11em; font-size: calc(128 * var(--u) * var(--fit, 1)); } /* the letters lean out of their box to the right: with this both keys stand equally far from them */
     & .cut-cover[hidden] { display: none; }
     & .words { pointer-events: none; & button { pointer-events: auto; } }
   }
-  & #goal-pick { & .sub { font-size: max(1rem, 46 * var(--u)); } & strong { font-size: max(1.75rem, 84 * var(--u)); } }
+  & #goal-pick { & .sub { font-size: max(1rem, 46 * var(--u)); } & strong { font-size: max(1.5rem, 84 * var(--u)); } }
   & #rink-pick, & #custom-edit, & #custom-clear {
     & strong { --most: calc(var(--ww) - 130 * var(--u)); font-size: calc(max(1.125rem, 52 * var(--u)) * var(--fit, 1)); }
     & .sub { color: #c6cddb; font-size: max(.875rem, 30 * var(--u)); }
@@ -71,7 +80,7 @@
   & :is([data-rule], .cut:where(#custom-open)) {
     --piece: #222630; --piece-ink: #fff; --lit: #6fa4ff; --lit-ink: #06122a;
     & > .words { flex-direction: column; gap: 0; }
-    & strong { color: #cdd4e1; font-size: max(1.0625rem, 38 * var(--u)); }
+    & strong { --most: calc(var(--ww) - 16 * var(--u)); color: #cdd4e1; font-size: calc(max(1.0625rem, 38 * var(--u)) * var(--fit, 1)); }
     & .sub { color: #8f9ab1; font-size: max(.6875rem, 18 * var(--u)); letter-spacing: 0; }
     &:is(:has(:checked), [aria-pressed="true"]) { --piece: var(--lit); --piece-ink: var(--lit-ink); & .block { color: #fff; } }
   }
@@ -94,12 +103,16 @@
   /* A tournament's field and your teams in it. */
   & #tournament-field { --piece: #2fbf9b; --piece-ink: #06251d; }
   & #tournament-teams { --piece: #363e51; --piece-ink: #fff; & .stack .cut-key { --piece: #4a546c; } & .t-trophies { --piece: var(--team-home) !important; } }
+  & .t-row { --side: max(2.5rem, 64 * var(--u)); display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: calc(9 * var(--u)); & > .cut-key { --slope: 0; width: auto; height: var(--key-h); } & > .cut-key > .block { --most: calc(var(--iw) - var(--side) - 34 * var(--u)); } & > .t-trophies { --key-lean: .1; color: #1d1600; } }
   & .wing-field {
     & > .block { display: block; font-size: calc(var(--who) * var(--u) * var(--fit, 1)); transform-origin: 0 100%; }
     & .sub { font-size: max(1rem, 38 * var(--u)); transform-origin: 50% 50%; }
   }
   /* The rows of these lists are all as big as lets the longest name in. */
   & :is(.t-entries, .t-games, .t-recaps) { overflow: clip auto; scrollbar-width: none; }
+  /* A leaning row's corners reach past its list's sides, so these have room there. Above and below, a ring has to be inside. */
+  & .stack > :is(.t-entries, .t-games, .wing-seats) { --out: calc(11 * var(--u)); left: calc(var(--ix) - var(--out)); width: calc(var(--iw) + 2 * var(--out)); padding-inline: var(--out); }
+  & :is(.t-entry, .t-pair, .seat-open):focus-visible { outline-offset: -.125rem; }
   & .t-rows { display: grid; gap: calc(6 * var(--u)); min-width: 100%; box-sizing: border-box; font: italic 800 calc(max(.9375rem, 24 * var(--u)) * var(--fit, 1))/1.1 var(--font-display); &[data-cut] { display: grid !important; overflow: visible; } }
   & .t-entry {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(6 * var(--u)) .375rem; width: 100%; min-height: 0; padding: calc(8 * var(--u)); border: 0; border-radius: calc(12 * var(--u)); background: none; box-shadow: none; color: #fff; text-align: left;
@@ -108,7 +121,7 @@
     & .t-ubus { grid-column: 1 / -1; contain: inline-size; display: flex; justify-content: flex-start; max-width: none; padding-right: calc(14 * var(--u)); & .t-art { flex: 0 1 calc(82 * var(--u)); width: auto; min-width: 0; height: calc(82 * var(--u)); margin-right: calc(-14 * var(--u)); object-fit: contain; } &:has(> :nth-child(4)) .t-art { height: calc(58 * var(--u)); } &:has(> :nth-child(6)) .t-art { height: calc(40 * var(--u)); } }
     & .t-entry-text { display: contents; }
     /* One of several has a line for its name. */
-    .t-rows > & { padding: calc(3 * var(--u)) calc(8 * var(--u)); & .t-ubus .t-art { height: calc(58 * var(--u)); } & strong { display: block; font-size: 1em; } }
+    .t-rows > & { padding: calc(3 * var(--u)) calc(8 * var(--u)); font: inherit; & .t-ubus .t-art { height: calc(58 * var(--u)); } & strong { display: block; font-size: 1em; } }
     /* In a menu it is a row like the others there. */
     .board-menu & {
       grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 0 .5rem; min-height: 3.25rem; padding: 0 .625rem; border-radius: .5rem;
@@ -123,44 +136,54 @@
   /* Its bracket: the match picked in it, that match's round, and what to do next. */
   & #t-match { --piece: #2fbf9b; --piece-ink: #06251d; & .cut-key.plain { --piece: #1e8f73; } & .cut-key[aria-pressed="true"] { --piece: #ff6f91; } }
   & #t-round { --piece: #363e51; --piece-ink: #fff; & .cut-key { --piece: #4a546c; } }
-  & .t-head { display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--u)); & .block { font-size: calc(var(--who) * var(--u) * var(--fit, 1)); } & .fit { --most: var(--iw); } &:has(.cut-key) .fit { --most: calc(var(--iw) - max(2.125rem, 58 * var(--u)) - 14 * var(--u)); } }
+  & .t-head { display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--u)); & .block { font-size: calc(var(--who) * var(--u) * var(--fit, 1)); } & .fit { --most: var(--iw); } &.firm .fit { --most: calc(var(--iw) - max(2.125rem, 58 * var(--u)) - 14 * var(--u)); } }
+  & .stack > .t-head.firm { min-width: calc(max(2.125rem, 58 * var(--u)) + 14 * var(--u) + max(4.75rem, 210 * var(--u))); }
   & .t-versus { display: grid; align-content: start; gap: calc(12 * var(--u)); }
   & .t-side {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 calc(8 * var(--u)); min-width: 0; color: var(--piece-ink);
-    & > strong { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font: italic 800 max(1rem, 30 * var(--u))/1.12 var(--font-display); }
-    & > small { grid-column: 1 / -1; font: 700 max(.75rem, 20 * var(--u))/1.25 var(--font-display); opacity: .85; }
+    & strong { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font: italic 800 max(1rem, 30 * var(--u))/1.12 var(--font-display); }
+    & small { grid-column: 1 / -1; font: 700 max(.75rem, 20 * var(--u))/1.25 var(--font-display); opacity: .85; }
     & > .t-score { font-size: calc(110 * var(--u) * var(--small, 1)); &:empty { display: none; } }
     &.t-lost > :not(.t-score) { opacity: .6; }
   }
-  /* Short of room, their ubus and goals are smaller. Shorter still, so is the panel's title, and each team is only its name, on one line. */
+  /* Short of room, their ubus and goals are smaller. Shorter still, so is the panel's title, and each team is only its name. At the shortest that is on one line. */
   & .stack[data-tight] { --small: .66; }
-  & :is(#t-match, #t-round) .stack[data-tight="most"] { --who: 72; }
-  & .stack[data-tight="most"] { & .t-versus > .t-side { & > strong { -webkit-line-clamp: 1; } & > small { display: none; } } & .t-closest { display: none; } }
+  & :is(#t-match, #t-round) .stack[data-tight~="more"] { --who: 72; }
+  & .stack[data-tight~="more"] { & .t-versus > .t-side { & > strong { font-size: max(.875rem, 28 * var(--u)); } & > small { display: none; } } & .t-closest { display: none; } }
+  & .stack[data-tight~="most"] .t-versus > .t-side > strong { -webkit-line-clamp: 1; }
   & .t-vs { justify-self: start; font-size: max(1.125rem, 46 * var(--u)); }
   /* A lineup overlaps to fit, however many are in it. */
   & .t-side .t-ubus { contain: inline-size; display: flex; justify-content: flex-start; max-width: none; padding-right: calc(16 * var(--u)); & .t-art { flex: 0 1 calc(112 * var(--u) * var(--small, 1)); width: auto; min-width: 0; height: calc(112 * var(--u) * var(--small, 1)); margin-right: calc(-16 * var(--u)); object-fit: contain; } &:has(> :nth-child(4)) .t-art { height: calc(66 * var(--u) * var(--small, 1)); } &:has(> :nth-child(6)) .t-art { height: calc(44 * var(--u) * var(--small, 1)); } }
-  & .t-champion { & .t-ubus { grid-column: 1 / -1; & .t-art { flex-basis: calc(130 * var(--u) * var(--small, 1)); height: calc(130 * var(--u) * var(--small, 1)); } } & > strong { font-size: max(1.125rem, 38 * var(--u)); } }
-  & .t-recaps { display: grid; align-content: start; gap: calc(16 * var(--u)); }
+  & .t-champion { & .t-ubus .t-art { flex-basis: calc(130 * var(--u) * var(--small, 1)); height: calc(130 * var(--u) * var(--small, 1)); } & strong { font-size: max(1.125rem, 38 * var(--u)); } }
+  /* How it went for a team is under its ubus, or beside them in a wide panel that is short of room. */
+  & :is(.t-champion, .t-recap) { display: flex; flex-wrap: wrap; gap: 0 calc(16 * var(--u)); & > * { flex: 1 1 100%; } & > .t-said { display: grid; min-width: 0; } }
+  & .stack[data-tight] :is(.t-champion, .t-recap) { & > .t-ubus { flex-basis: 7.25rem; } & > .t-said { flex-basis: 8.5rem; } }
+  & .t-recaps { display: grid; align-content: start; gap: calc(16 * var(--u)); padding-right: calc(9 * var(--u)); /* its lines lean out by that much */ }
   & .t-games { container-type: inline-size; }
   & .t-pair {
-    display: grid; gap: calc(3 * var(--u)); width: 100%; min-height: 0; padding: calc(7 * var(--u)) calc(9 * var(--u)); border: 0; border-radius: calc(12 * var(--u)); background: none; box-shadow: none; color: #fff; text-align: left; font: inherit;
+    display: grid; justify-content: stretch; gap: calc(3 * var(--u)); width: 100%; min-height: 0; padding: calc(7 * var(--u)) calc(9 * var(--u)); border: 0; border-radius: calc(12 * var(--u)); background: none; box-shadow: none; color: #fff; text-align: left; font: inherit;
     &:hover { background: #ffffff14; }
     &[aria-pressed="true"] { background: #1a1f2b; }
     &[data-kind="human"] .t-club { color: var(--primary); }
+    /* The row leans, and its two lines still begin right under each other. */
+    --drift: calc(var(--slope) * -.5 * (1.5em + 3 * var(--u))); & > * { translate: var(--drift); } & > .t-club:not(:first-child) { translate: calc(-1 * var(--drift)); }
     & > small { color: #c6cddb; font: 700 max(.6875rem, 18 * var(--u))/1.2 var(--font-display); }
   }
   /* A win on the way to the cup, over whom it was. Short of room, only that and the score. */
   & .t-won { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: .5em; & > .t-club { grid-column: 1 / -1; } }
-  & .stack[data-tight] .t-won { grid-template-columns: minmax(0, 1fr) auto; margin-block: calc(-2.5 * var(--u)); & > small { display: none; } & > .t-club { grid-area: 1 / 1; } & > .t-score { grid-area: 1 / 2; } }
+  & .stack[data-tight] .t-won { grid-template-columns: minmax(0, 1fr) auto; margin-block: calc(-2.5 * var(--u)); --drift: 0px; & > small { display: none; } & > .t-club { grid-area: 1 / 1; } & > .t-score { grid-area: 1 / 2; } }
+  & .stack[data-tight~="more"] .t-won { padding-block: calc(3 * var(--u)); }
   & .t-club { display: flex; align-items: center; gap: .33em; min-width: 0; & .t-art { flex: none; width: 1.5em; height: 1.5em; } & > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } &.t-lost { opacity: .5; } }
   /* In a narrow column the names matter more than the faces beside them. */
   @container (max-width: 8.4rem) { & .t-games .t-art { display: none; } }
+  @container (max-width: 5rem) { & .t-games { & .optional { display: none; } & .t-club > span::first-letter { text-transform: uppercase; } } }
   & #t-trophies { --piece: var(--team-home); --piece-ink: #1d1600; --slope: -.0995; & .block { font-size: calc(96 * var(--u) * var(--fit, 1)); --most: calc(var(--ww) - 44 * var(--u)); } }
-  & #t-note { --piece: #222630; --slope: -.045; & > .words { padding-inline: calc(16 * var(--u)); gap: calc(10 * var(--u)); box-sizing: border-box; } & p { flex: 1; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: #fff; font: italic 800 max(.875rem, 28 * var(--u))/1.15 var(--font-display); text-align: center; text-wrap: balance; } & > .words[data-tight] p { font-size: max(.75rem, 24 * var(--u)); } & .cut-key { --piece: #363e51; } }
+  /* Its top edge is level under the ice and its bottom one leans, so what stands on it leans half as much. */
+  & #t-note { --piece: #222630; --slope: -.0225; & > .words { padding-inline: calc(16 * var(--u)); gap: calc(10 * var(--u)); box-sizing: border-box; } & p { flex: 1; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: #fff; font: italic 800 max(.875rem, 28 * var(--u))/1.15 var(--font-display); text-align: center; text-wrap: balance; } & > .words[data-tight] p { font-size: max(.75rem, 24 * var(--u)); } & .cut-key { --piece: #363e51; } }
   & .t-act {
     --piece: #363e51; --piece-ink: #fff; --slope: -.045;
     & > .words { flex-direction: column; gap: 0; }
-    & > .words[data-tight] { flex-direction: row; gap: calc(16 * var(--u)); & .block { --most: calc(.5 * var(--ww) - 16 * var(--u)); } }
+    & > .words[data-tight] { flex-direction: row; gap: calc(16 * var(--u)); & .block { --most: initial; } }
     & .block { --most: calc(var(--ww) - 24 * var(--u)); } & strong { font-size: calc(max(1.125rem, 58 * var(--u)) * var(--fit, 1)); } & .sub { font-size: calc(max(.75rem, 26 * var(--u)) * var(--fit, 1)); } & :has(.sub) strong { font-size: calc(max(1.0625rem, 48 * var(--u)) * var(--fit, 1)); }
   }
   & #t-main .sub { display: block; }
@@ -171,6 +194,8 @@
     & .online-face { display: grid; & .ubu-avatar { width: min(100%, calc(150 * var(--u))); height: auto; margin: auto; } &[hidden] { display: none; } }
   }
   & #online-them {
+    /* A word in the middle has half of its lean on either side. */
+    & .low { padding-block: calc(var(--ir) / 2); }
     /* As big as a narrow panel lets it be, in a place that keeps its height. */
     & .online-who { --who: calc(252 * var(--u)); display: grid; place-items: center; height: calc(.92 * var(--who)); font-size: min(var(--who), 1.35 * var(--iw)); line-height: .92; transform-origin: 50% 50%; }
     & strong { display: block; margin-inline: auto; font-size: calc(76 * var(--u) * var(--fit, 1)); font-variant-numeric: tabular-nums; transform-origin: 50% 50%; }
@@ -183,13 +208,12 @@
   & :is(#online-public, #online-practice) { --slope: -.1275; }
   & .online-board > .cut > .words:not(.stack) {
     flex-direction: column; align-items: flex-start; gap: calc(4 * var(--u)); padding-left: calc(26 * var(--u)); box-sizing: border-box;
-    & > * { transform-origin: 0 50%; }
-    & strong { --most: calc(var(--ww) - 70 * var(--u)); }
+    & > * { transform-origin: 0 50%; --most: calc(var(--ww) - 70 * var(--u)); }
   }
   & :is(#online-private, #online-cancel-queue) strong { font-size: calc(112 * var(--u) * var(--fit, 1)); }
-  & #online-private .sub { font-size: max(.875rem, 32 * var(--u)); }
+  & #online-private .sub { font-size: calc(max(.875rem, 32 * var(--u)) * var(--fit, 1)); }
   & #online-public strong { font-size: calc(172 * var(--u) * var(--fit, 1)); }
-  & #online-practice { & > .words { justify-content: safe center; } & strong { --most: calc(var(--ww) * .9 - 60 * var(--u)); font-size: calc(140 * var(--u) * var(--fit, 1)); } & .sub { align-self: center; font-size: max(.875rem, 36 * var(--u)); } }
+  & #online-practice { & > .words { justify-content: safe center; } & strong { --most: calc(var(--ww) * .9 - 60 * var(--u)); font-size: calc(140 * var(--u) * var(--fit, 1)); } & .sub { align-self: center; font-size: calc(max(.875rem, 36 * var(--u)) * var(--fit, 1)); } }
 
   /* Who is in a room, and where to join them. */
   & .wing-seats { display: grid; grid-auto-rows: max-content; align-content: start; gap: calc(6 * var(--u)); overflow: clip auto; scrollbar-width: none; }
@@ -216,11 +240,8 @@
   & .wing-invite { --piece: #2fbf9b !important; }
   & #roster-dialog[data-room] .wing { --who: 66; }
 
-  /* Words that sit on the ice. */
-  & .on-ice { position: absolute; z-index: 32; left: calc(var(--rink-x) + var(--rink-w) / 2); translate: -50% 0; margin: 0; }
-  & :is(#rules-status, #online-notice) { top: calc(var(--rink-y) + var(--rink-h) - 12 * var(--u)); translate: -50% -100%; max-width: calc(var(--rink-w) * .8); padding: .5em 1em; border-radius: .625em; background: #101217ed; color: var(--text); font: 700 max(.9375rem, 23 * var(--u))/1.3 var(--font-display); text-align: center; &:empty { display: none; } }
   /* Something to say takes the place of what else stands at the ice's foot. */
-  &:has(#online-notice:not([hidden], :empty)) :is(.demo-cta, .preview-caption) { visibility: hidden; }
+  &:has(#online-notice:not([hidden], :empty)) { & :is(.demo-cta, .preview-caption) { visibility: hidden; } @media (orientation: portrait) { & :is(.bug-center, .demo-hook) { visibility: hidden; } } }
   & #room-last { --piece: #363e51; --key-lean: .1; top: calc(var(--rink-y) + 14 * var(--u)); height: max(2.25rem, calc(50 * var(--u))); padding-inline: calc(26 * var(--u)); font: italic 800 max(.875rem, 24 * var(--u)) var(--font-display); }
 
   &:is([data-boards~="setup"], [data-boards~="team"]) #roster-dialog, &[data-boards~="setup"] .mode-step, &[data-boards~="team"] .team-step, &[data-boards~="bracket"] .tournament-panel, &[data-boards~="online"] .online-board, &[data-boards~="collection"] :is(main[data-screen="collection"], .shelf-tabs) { display: contents !important; }
@@ -230,8 +251,18 @@
   /* Sideways phones: no room to explain the rules. */
   @media (orientation: landscape) and (max-height: 600px) {
     & :is([data-rule], #custom-open) > .words > .sub { display: none; }
-    & .t-act > .words:has(.sub) { flex-direction: row; gap: .25rem; & .block { --most: none; font-size: .8125rem; } }
+    & .t-act > .words[data-tight] { gap: .25rem; & .block { font-size: calc(1rem * var(--fit, 1)); } }
+    & #t-note { & > .words { padding-inline: .25rem; gap: 0; } & p, & > .words[data-tight] p { -webkit-line-clamp: 1; font-size: .75rem; } }
   }
+  /* On the smallest ones what is beside the ice has only room for the words that matter. */
+  @media (orientation: landscape) and (max-height: 600px) and (width < 44rem) {
+    & .wing-field .sub, & .stack .cut-key > .fit + .icon { display: none; }
+    & .wing-team > .block[data-cut] { display: none !important; }
+    & .stack .cut-key > .block.fit { --most: calc(var(--iw) - 34 * var(--u)); }
+    & #t-round .wing-who .fit { --most: calc(var(--iw) + 12 * var(--u)); }
+  }
+  /* On a phone the note's strip is thinner than a key, so the keys on it are only their pictures. */
+  @media (max-height: 600px), (width < 40rem) { & #t-note .cut-key > .cut-face { display: none; } }
   /* Upright screens: smaller names, so both sides fit beside each other. */
   @media (orientation: portrait) {
     & .wing { --slope: -.06 !important; --lean: -3.43deg !important; --who: 84 !important; }
@@ -244,12 +275,13 @@
     & #board-size { --slope: -.06; & .block { font-size: calc(82 * var(--u) * var(--fit, 1)); } }
     & #goal-pick { & .sub { font-size: max(1.125rem, 32 * var(--u)); } & strong { font-size: max(1.875rem, 54 * var(--u)); } }
     & #rink-pick strong { font-size: calc(max(1.25rem, 36 * var(--u)) * var(--fit, 1)); }
-    & :is([data-rule], #custom-open) { --slope: -.05; & strong { font-size: max(1.25rem, 36 * var(--u)); } & .sub { font-size: max(.75rem, 21 * var(--u)); } }
+    & :is([data-rule], #custom-open) { --slope: -.05; & strong { font-size: calc(max(1.25rem, 36 * var(--u)) * var(--fit, 1)); } & .sub { font-size: max(.75rem, 21 * var(--u)); } }
     & :is(#sheet-start, #sheet-next, #room-ready, #t-main) { --slope: -.06; }
     & #online-them { & .online-who { --who: calc(170 * var(--u)); } & strong { font-size: calc(54 * var(--u) * var(--fit, 1)); } }
     & .online-board > .cut { --slope: -.06; }
     & #online-public strong > span { display: block; }
     & #online-practice strong { font-size: calc(130 * var(--u) * var(--fit, 1)); }
+    & #t-note { --slope: -.055; }
     & #t-trophies { --slope: -.05; & .block { font-size: calc(max(1.25rem, 36 * var(--u)) * var(--fit, 1)); } }
   }
 }
@@ -279,9 +311,10 @@
     & .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--ww) - 74 * var(--u) - max(2.125rem, 58 * var(--u))); }
     & #team-note { font-size: max(.875rem, 25 * var(--u)); &:empty { display: none; } }
     & .team-keys { display: flex; gap: calc(12 * var(--u)); &:not(:has(> :not([hidden]))) { display: none; } }
-    /* One line, where the panel is too short for a column. */
-    & > .words:where([data-tight]) { flex-direction: row; gap: calc(24 * var(--u)); }
-    & :where([data-tight]) #team-name, & :where([data-tight]) .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(.75 * var(--ww) - var(--keys) * (max(2.125rem, 58 * var(--u)) + 12 * var(--u))); }
+    /* One line, where the panel is too short for a column. Under the shelf it always is. */
+    & > .words:where([data-tight], [data-side="1"] *) { flex-direction: row; gap: calc(24 * var(--u)); }
+    & :where([data-tight], [data-side="1"] .words) #team-name, & :where([data-tight], [data-side="1"] .words) .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--said) * var(--ww) - var(--keys) * (max(2.125rem, 58 * var(--u)) + 12 * var(--u))); --said: .75; }
+    & > .words:has(#team-note:empty) #team-name { --said: .92; }
   }
   & #team-size { --piece: #222630; & > .words { gap: calc(4 * var(--u)); } & .cut-key.plain { --piece: #363e51; } & .team-count { display: grid; justify-items: center; translate: -.25rem; & strong { font-size: max(1.75rem, 82 * var(--u)); } & .sub { font-size: max(.875rem, 25 * var(--u)); } } }
   & #lobby-panel {
@@ -301,8 +334,8 @@
     & strong { --most: calc(var(--ww) * .93 - 50 * var(--u)); font-size: calc(108 * var(--u) * var(--fit, 1)); }
     &:disabled { --piece: #363e51; --piece-ink: #fff; }
   }
-  & #lobby-status { top: calc(var(--rink-y) + var(--rink-h) - 12 * var(--u)); left: calc(var(--rink-x) + var(--rink-w) * .25); translate: -50% -100%; max-width: calc(var(--rink-w) * .42); padding: .5rem .875rem; border-radius: .625rem; background: #101217ed; color: var(--text); font: 700 .9375rem/1.3 var(--font-display); text-align: center; &:empty { display: none; } }
-  & #roster-dialog[data-side="1"] #lobby-status { left: calc(var(--rink-x) + var(--rink-w) * .75); }
+  & #lobby-status { --mid: .25; --span: .42; }
+  & #roster-dialog[data-side="1"] #lobby-status { --mid: .75; }
 
   /* The shelf: a bar to look through it, then cards that scroll away under its slanted foot. */
   & .shelf > .words.stack { clip-path: var(--edge); }
@@ -317,7 +350,7 @@
   & .shelf-empty:empty { display: none; }
   /* With nothing to list, why is said in the middle. */
   & :is(.ubu-grid, #roster-yours):has(> .shelf-empty:not(:empty)):not([hidden]), & .shelf-list > .shelf-empty:not([hidden], :empty) { display: grid; align-content: center; box-sizing: border-box; min-height: 100%; }
-  & .shelf-empty { grid-column: 1 / -1; margin: 0; padding: calc(20 * var(--u)) 0; color: #dfe4ee; font: italic 800 max(1.0625rem, 34 * var(--u))/1.25 var(--font-display); text-align: center; text-wrap: balance; & .block { display: block; font-size: max(1.5rem, 64 * var(--u)); white-space: normal; } & p { margin: calc(18 * var(--u)) 0 0; } & button { min-height: 2.25rem; margin-left: .5rem; padding: .25rem .75rem; } }
+  & .shelf-empty { grid-column: 1 / -1; margin: 0; padding: calc(20 * var(--u)) .75em; color: #dfe4ee; font: italic 800 max(1.0625rem, 34 * var(--u))/1.25 var(--font-display); text-align: center; text-wrap: balance; & .block { display: block; font-size: max(1.5rem, 64 * var(--u)); white-space: normal; } & p { margin: calc(18 * var(--u)) 0 0; } & button { min-height: 2.25rem; margin-left: .5rem; padding: .25rem .75rem; } }
   & :is(.shelf-signin, #signed-out-panel) { display: grid; align-content: center; justify-items: center; gap: calc(22 * var(--u)); box-sizing: border-box; width: auto; min-height: 100%; margin: 0; padding: calc(20 * var(--u)) 0; background: none; box-shadow: none; text-align: center;
     & p:not(.legal-consent) { margin: 0; color: #fff; font: italic 800 max(1.125rem, 38 * var(--u))/1.2 var(--font-display); text-wrap: balance; }
     & .availability-actions { display: none; }
@@ -333,15 +366,15 @@
   & .shelf-card {
     position: relative; min-height: 0; margin: 0; border: 0; border-radius: calc(12 * var(--t)); background: var(--tile) 0 0 / 100% 100% no-repeat; box-shadow: none; color: #fff; text-align: left; transition: none; touch-action: manipulation;
     &:hover { filter: brightness(1.14); }
-    &:focus-visible { outline: .1875rem solid #fff; outline-offset: -.0625rem; }
+    &:focus-visible { outline: .1875rem solid #fff; outline-offset: -.1875rem; }
     &[data-position]:not([data-position=""], [data-position="Avatar"]) { background-image: var(--tile-team); }
-    &:is([data-on], .super-choice[aria-pressed="true"]) { background-image: var(--tile-on); color: #101112; }
+    &:is([data-on], .super-choice[aria-pressed="true"]) { background-image: var(--tile-on); color: #101112; outline-color: #101112; }
   }
-  & .ubu-tile-main { display: block; width: 100%; aspect-ratio: 148 / 168; padding: 0; font-family: var(--font-display); &:active { translate: 0 calc(3 * var(--t)); } }
+  & .ubu-tile-main { container-type: inline-size; display: block; width: 100%; aspect-ratio: 148 / 168; padding: 0; font-family: var(--font-display); &:active { translate: 0 calc(3 * var(--t)); } }
   & .ubu-tile-art { --ring: #0000; position: absolute; left: 50%; top: 11.5%; width: 60%; aspect-ratio: 1; translate: -50% 0; border-radius: 50%; box-shadow: 0 0 0 calc(5 * var(--t)) var(--ring), calc(4 * var(--t)) calc(6 * var(--t)) 0 calc(3 * var(--t)) #0b0c10; }
   & [data-position]:not([data-position=""], [data-position="Avatar"], [data-on]) > .ubu-tile-art { --ring: var(--team-active); }
   & .ubu-tile-svg { display: block; width: 100%; height: 100%; }
-  & .ubu-tile-name { position: absolute; left: calc(7 * var(--t)); right: calc(7 * var(--t)); bottom: 12%; overflow: hidden; font: 800 max(.6875rem, 18 * var(--t))/1.2 var(--font-display); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+  & .ubu-tile-name { --full: max(.6875rem, 18 * var(--t)); position: absolute; left: calc(7 * var(--t)); right: calc(7 * var(--t)); bottom: 12%; overflow: hidden; font: 800 clamp(max(.625rem, .84 * var(--full)), .97 * (100cqi - 14 * var(--t)) / var(--long, 1), var(--full))/1.2 var(--font-display); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
   & .ubu-tile-grade { position: absolute; left: calc(12 * var(--t)); top: calc(7 * var(--t)); font: 800 max(.8125rem, 24 * var(--t))/1.1 var(--font-display); }
   & .ubu-tile-grade[data-grade="UBU"] { font-size: max(.625rem, 17 * var(--t)); }
   & [data-on] > .ubu-tile-grade { filter: brightness(.6); }
@@ -378,15 +411,18 @@
   }
   & .bench-add { display: flex; align-items: center; justify-content: center; gap: .5em; min-height: calc(100 * var(--t)); padding: 0 1rem calc(7 * var(--t)); font: italic 800 max(1rem, 27 * var(--t)) var(--font-display); & .icon { width: 1.1em; height: 1.1em; } }
 
-  /* The row under a sideways phone's ice is low: the name is over its keys, and the count has no word with it. */
+  /* The row under a sideways phone's ice is low: a name with keys is over them, and the count has no word with it. Beside
+     the shelf's end there is room for both on a line. */
   @media (orientation: landscape) and (max-height: 600px) {
-    & #team-bar {
-      & > .words, & > .words:where([data-tight]) { flex-flow: wrap; align-content: center; gap: 0; } & .team-now, & .team-keys { display: contents; } & #team-note { display: none; }
+    & #team-note { display: none; }
+    & #team-bar .cut-key.plain { width: min(2.375rem, var(--ww) / var(--keys, 1)); height: 1.875rem; margin-block: var(--tuck); padding: 0; clip-path: none; & > .cut-face { display: none; } }
+    & #roster-dialog:not([data-side="1"]) #team-bar:has(.cut-key:not([hidden])) {
+      & > .words, & > .words:where([data-tight]) { --tuck: min(0px, (var(--wh) - 2.25rem) / 2); flex-flow: wrap; align-content: center; gap: 0; } & .team-now, & .team-keys { display: contents; }
       & #team-name { flex: 1 0 100%; text-align: center; font-size: calc(1.0625rem * var(--fit, 1)); } & #team-name, & .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--ww) - .5rem); }
-      & .cut-key.plain { width: 2.375rem; height: 1.875rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
     }
-    & #team-size { & > .words { gap: .25rem; } & .team-count .sub { display: none; } & .cut-key { width: 1.875rem; } }
-    & #lobby-players > .block { display: none; }
+    & #team-size { & > .words { gap: .25rem; } & .team-count { translate: -.125rem; & .sub { display: none; } } & .cut-key { width: 1.875rem; } }
+    & #lobby-panel { --slope: -.03; } & #lobby-players { gap: .375rem; & > .block { font-size: 1.375rem; } }
+    & #roster-dialog:not([data-side="1"]) #lobby-players > .block { display: none; } /* a name needs that room under the left half */
     & #lobby-help { width: 1.5rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
   }
 
@@ -395,14 +431,14 @@
     --t: min(calc(1.34 * var(--u)), 1.1px);
     & .ubu-grid { grid-template-columns: repeat(auto-fill, minmax(calc(138 * var(--t)), 1fr)); }
     & #team-size .team-count strong { font-size: max(1.625rem, 48 * var(--u)); }
-    @media (width < 40rem) { & #team-size .team-count .sub { display: none; } }
+    & #team-size .team-count { display: flex; align-items: baseline; gap: calc(8 * var(--u)); translate: -.125rem; & .sub { font-size: max(.875rem, 21 * var(--u)); @media (width < 40rem) { display: none; } } }
     & .shelf-tab { --slope: 0 !important; & strong { --most: calc(var(--ww) - 22 * var(--u)); font-size: calc(max(1.0625rem, 34 * var(--u)) * var(--fit, 1)); } }
     & #team-bar {
-      --slope: 0; --piece: #222630;
+      --slope: 0; --piece: #222630; --key: 2rem; @media (width < 22rem) { --key: 1.75rem; }
       & > .words { flex-direction: row; justify-content: flex-start; gap: .25rem; padding-left: .625rem; box-sizing: border-box; }
-      & #team-note { display: none; } & #team-name, & .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--ww) - .75rem - var(--keys) * 2rem); font-size: calc(clamp(1rem, 30 * var(--u), .55 * var(--close-h)) * var(--fit, 1)); }
+      & #team-note { display: none; } & #team-name, & .team-now:has(.cut-key:not([hidden])) #team-name { --most: calc(var(--ww) - .75rem - var(--keys) * var(--key)); font-size: calc(clamp(1rem, 30 * var(--u), .55 * var(--close-h)) * var(--fit, 1)); }
       & .team-now { flex: 1; min-width: 0; gap: .125rem; } & .team-keys { gap: 0; }
-      & .cut-key.plain { width: 2rem; height: 2rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
+      & .cut-key.plain { width: var(--key); height: 2rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
     }
     & :is(#team-size, #lobby-panel) { --slope: 0; }
     /* The other player's name is under the centre circle, with VS and their face in the outer corner beside it. */
@@ -416,10 +452,17 @@
       & strong { grid-column: 1 / -1; justify-self: center; max-width: 100%; min-height: 1.2em; } & small { grid-column: 2; }
       & #lobby-help { width: 1.5rem; height: 1.5rem; margin-left: .25rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
     }
+    /* With every tab out it has one place, and no corner: VS is in front of the name. */
+    & .team-step:not(:has(> .shelf-tab[hidden])) #lobby-panel {
+      --vs: max(.8125rem, 25 * var(--u));
+      & > .words { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .25rem; padding: 0 .25rem; &::after { content: ''; order: 1; flex: 0 0 100%; } }
+      & #lobby-players > .block { position: static; font-size: var(--vs); line-height: 1.2; } & .seat-card :is(.seat-icon, .ubu-avatar) { display: none; }
+      & strong { max-width: calc(100% - .25rem - 1.4 * var(--vs)); } & small, & #lobby-help { order: 2; } & #lobby-help { margin-left: 0; }
+    }
     & #roster-dialog[data-side="1"] #lobby-panel { & #lobby-players > .block { right: auto; left: .75rem; } & .seat-card :is(.seat-icon, .ubu-avatar) { right: auto; left: calc(.75rem + var(--face) * 1.24); } }
     & :is(#team-random, #guest-reroll, #collection-open) { --slope: 0; & strong { --most: calc(var(--ww) - 40 * var(--u)); font-size: calc(max(1rem, 34 * var(--u)) * var(--fit, 1)); } }
     & :is(#start-match, #play-with-ubus, #collection-packs, #collection-signin, #collection-retry) { --slope: -.04; & > .words { padding-right: 13%; } & strong { --most: calc(var(--ww) * .87 - 34 * var(--u)); } }
-    & :is(#lobby-leave, #lobby-rules, #team-once, #team-keep) { --slope: -.04; & strong { font-size: calc(max(1.125rem, 40 * var(--u)) * var(--fit, 1)); } }
+    & :is(#lobby-leave, #lobby-rules, #team-once, #team-keep) { --slope: -.04; & strong { --most: calc(var(--ww) - 18 * var(--u)); font-size: calc(max(1.125rem, 40 * var(--u)) * var(--fit, 1)); } }
   }
 }
 @keyframes foil-sweep { 0%, 35% { background-position: 100% 0; } 100% { background-position: 0 0; } }
@@ -437,12 +480,15 @@
 .board-token[data-kind="foe"] .board-token-art { background: color-mix(in srgb, var(--muted), transparent 55%); }
 .board-token:enabled:hover .board-token-art { outline: .125rem solid var(--text); }
 .token-plate {
-  display: block; max-width: 21cqw; overflow: hidden; padding: .125rem .4375rem; border-radius: .4375rem; background: #101217e0; color: #fff; font-size: max(.6875rem, 1.45cqw); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  display: block; overflow: hidden; padding: .125rem .4375rem; border-radius: .4375rem; background: #101217e0; color: #fff; font-size: max(.6875rem, 1.45cqw); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  &.who { max-width: 21cqw; }
   & img { display: inline-block; width: 1.25em; height: 1.25em; margin-right: .3em; vertical-align: -.25em; }
   & i { font-style: normal; }
   /* How much they say is up to the room between them: fitTokens in ububall.js. */
   [data-plates="first"] & i, [data-plates="power"] & :is(span, i), [data-plates="none"] & { display: none; }
   [data-plates="power"] &:not(.who) { padding: .125rem .1875rem; & img { margin: 0; } &:not(:has(img)) { display: none; } }
+  /* Without room for any, a power is a badge on its ubu, as in a big lineup of your own. */
+  [data-plates="none"] &:has(img) { display: block; position: absolute; left: calc(50% + var(--art) * .16); top: calc(var(--art) * .56); width: calc(var(--art) * .5); height: calc(var(--art) * .5); padding: 0; border-radius: 50%; & :is(span, i) { display: none; } & img { display: block; width: 100%; height: 100%; margin: 0; } }
 }
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
   .board-token { --art: calc(clamp(1.5rem, var(--r, 5) * 1.55cqw, 9cqw) * var(--size, 1)); }

@@ -142,17 +142,19 @@ globalThis.ububallRulesEditor = (() => {
 
     // One setting: its name, its control, and what the base has once it differs, which puts it back.
     function row(f) {
-      const title = node('span', { className: 'rule-title' }), was = node('button', { type: 'button', className: 'rule-was' }, icon('arrow-back-up'), node('span'));
+      const was = node('button', { type: 'button', className: 'rule-was' }, icon('arrow-back-up'), node('span'));
       const alert = node('span', { className: 'rule-alert', ariaLabel: 'Conflicts with other settings', hidden: true }, icon('alert-triangle'));
       alert.setAttribute('role', 'img');
       const help = f.help ? node('button', { type: 'button', className: 'rule-help' }, icon('info-circle')) : null;
       if (help) helpTooltip(help, f.help);
-      const line = node('div', { className: 'rule' }, node('div', { className: 'rule-name' }, node('div', {}, title, help, alert), was)), r = { f, line, paint: [] };
+      // The marks stay with the name's last word, however many lines it takes.
+      const last = node('span', { className: 'rule-last' }, '', help, alert), title = node('span', { className: 'rule-title' }, '', last);
+      const line = node('div', { className: 'rule' }, node('div', { className: 'rule-name' }, node('div', {}, title), was)), r = { f, line, paint: [] };
       line.dataset.setting = f.key;
       was.onclick = () => choose(() => reset(f));
       if (f.kind === 'bool') {
         const toggle = switchFor(f.label, () => choose(() => set(f.key, !get(f.key))));
-        r.toggle = toggle; title.onclick = () => toggle.click();
+        r.toggle = toggle; title.onclick = event => { if (!help?.contains(event.target)) toggle.click(); };
         line.append(toggle);
         r.paint.push(v => say(toggle, 'aria-checked', v));
       } else if (f.kind === 'choice' || f.kind === 'formation') {
@@ -165,13 +167,13 @@ globalThis.ububallRulesEditor = (() => {
         r.paint.push(v => keys.forEach((key, i) => say(key, 'aria-pressed', picks[i][2](v))));
       } else number(f, r, line);
       r.paint.push((v, bad, baseName, std) => {
-        const isSame = Rules.sameValue(v, std);
-        write(title, 'textContent', label(f));
-        if (help) say(help, 'aria-label', `About ${label(f)}`);
+        const isSame = Rules.sameValue(v, std), name = label(f), end = name.lastIndexOf(' ') + 1;
+        write(title.firstChild, 'data', name.slice(0, end)); write(last.firstChild, 'data', name.slice(end));
+        if (help) say(help, 'aria-label', `About ${name}`);
         write(alert, 'hidden', !bad.has(f.key)); flag(line, 'data-bad', bad.has(f.key));
         write(was, 'hidden', isSame); flag(line, 'data-changed', !isSame);
         const text = `${baseName} ${format(f, std)}`;
-        write(was.lastChild, 'textContent', text); say(was, 'aria-label', `Reset ${label(f)} to ${text}`);
+        write(was.lastChild, 'textContent', text); say(was, 'aria-label', `Reset ${name} to ${text}`);
       });
       return r;
     }

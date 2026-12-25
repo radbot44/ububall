@@ -88,12 +88,15 @@ globalThis.ububallMint = (() => {
     }
     const low = vh - top < 480;
     if (low) {
+      // The packs, 238 high, stand over the small key in the corner.
       const u = Math.max(base.u, .42), edge = Math.max(14, safe.side + 4), floor = vh - Math.max(12, safe.foot + 4), H = floor - top, side = clamp(150, .205 * vw, 230), pack = Math.min(1.42 * H, 1.1 * (vw - 2 * side)), cy = stacked(top, H, pack), mid = top + H / 2, key = clamp(58, .24 * H, 96), card = Math.min(1.5 * (H - 10), vw - 2 * side), line = Math.min(.1 * H, ((vw - card) / 2 - edge - 8) / 5.6);
-      return { shape: 'low', u, k: key / 155, t: H / 760, edge, right: edge, top, floor, key: { w: side - edge, h: key }, line, shelf: floor - line, cx, cy, pack, ...abreast3(vw - 2 * edge, H / 390, cx, mid + .04 * H), lamp: -20,
+      return { shape: 'low', u, k: key / 155, t: H / 760, edge, right: edge, top, floor, key: { w: side - edge, h: key }, line, shelf: floor - line, cx, cy, pack, ...abreast3(vw - 2 * edge, H / 390, cx, Math.min(mid + .04 * H, floor - 43 - 119 * H / 390)), lamp: -20,
         ubus: abreast(H, mid), card: { w: card, x: cx, y: mid } };
     }
-    const u = Math.max(base.u, .56), edge = base.margin + 17 * u, floor = vh - 50 * u - safe.foot, H = floor - top, key = clamp(84, .18 * H, 170), room = H - key, pack = Math.min(1.105 * room, .62 * vw), cy = stacked(top, room, pack);
-    return { shape: 'wide', u, k: key / 155, t: u, edge, right: base.margin + 3 * u, top, floor, key: { w: 500 * key / 155, h: key }, line: 76 * u, shelf: floor - 76 * u, cx, cy, pack, ...abreast3(vw - 2 * edge, H / 576, cx, cy + .02 * H), lamp: -40 * u,
+    // The pack's five ubus and the gaps between them are 5.6 lines long, and end before the big key does.
+    const u = Math.max(base.u, .56), edge = base.margin + 17 * u, floor = vh - 50 * u - safe.foot, H = floor - top, key = clamp(84, Math.min(.18 * H, .62 * (cx - edge - 460 * u)), 170), wide = 500 * key / 155, line = Math.min(76 * u, (cx - wide / 2 - edge - 34 * u) / 5.6);
+    const room = H - key, pack = Math.min(1.105 * room, .62 * vw), cy = stacked(top, room, pack);
+    return { shape: 'wide', u, k: key / 155, t: u, edge, right: base.margin + 3 * u, top, floor, key: { w: wide, h: key }, line, shelf: floor - line, cx, cy, pack, ...abreast3(vw - 2 * edge, H / 576, cx, cy + .02 * H), lamp: -40 * u,
       ubus: abreast(room, cy), card: { w: Math.min(.5 * vw, 1.5 * (room - 44 * u)), x: cx, y: top + room / 2 } };
   }
 

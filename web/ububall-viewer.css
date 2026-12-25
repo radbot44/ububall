@@ -13,6 +13,9 @@ body[data-shot="replay"] {
   & .stadium:not([data-bar="stack"]) :is(#b.b, .match-tools) > #replay-export-open { display: grid; }
   & .stadium[data-bar="stack"] > .stadium-actions { margin-top: calc(17 * var(--m)); /* the tag stands clear of the goal */ }
   /* On two lines the way out has the corner, and the numbers have Pause's. */
+  /* Where the keys leave the turn no room, it is on the film's marker. */
+  & .stadium:not([data-bar="stack"]) .bug-right { container: viewer-keys / inline-size; }
+  @container viewer-keys (width < 12.75rem) { & .bug-status { display: none; } }
   & .stadium[data-bar="stack"] > .scoreboard { & #match-stats { grid-area: pause; justify-self: start; } & #replay-exit { grid-area: stats; justify-self: end; } }
   & .arena-layout { grid-template-columns: minmax(0, 1fr); padding: 0; }
   & .arena-layout > .stadium { grid-column: 1; grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; & > :is(.scoreboard, .stadium-stage-area, .stadium-actions) { grid-column: 1; } }
@@ -102,8 +105,8 @@ body[data-viewer-idle] {
 @media (max-height: 36rem) { #replay-options:popover-open { grid-template-columns: 1fr 1fr; & > div { grid-column: 1 / -1; } } }
 
 /* ---- Whose side to take when playing on from a recording ---- */
-#take-dialog[open] { width: min(34rem, calc(100% - 1.5rem)); display: grid; justify-items: center; gap: .25rem; & > h2 { margin: 0; font-size: 2.25rem; } & > #take-cancel { margin-top: .875rem; } }
-#take-turn { margin: 0 0 1rem; color: var(--muted); font: 700 1.0625rem var(--font-display); }
-#take-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; width: 100%; }
-:is(#b.b, #take-choices) > .cut-key { --piece: #363e51; --key-wall: .5625rem; --key-round: .875rem; --key-impact: medium; width: 100%; height: 5.25rem; &[data-team="0"] { --piece: var(--team-home); } &[data-team="1"] { --piece: var(--team-away); } & > .block { --most: 8.5rem; font-size: calc(1.875rem * var(--fit, 1)); } }
-@media (max-width: 430px) { #take-choices { gap: .5rem; } :is(#b.b, #take-choices) > .cut-key { height: 4.25rem; & > .block { --most: 5.25rem; } } }
+#take-dialog[open] { width: min(34rem, calc(100% - 1.5rem)); padding: min(1.375rem, 5.5vh) 1.375rem; display: grid; justify-items: center; gap: .25rem; text-align: center; & > h2 { margin: 0; font-size: min(2.25rem, 9vw, 9vh); line-height: 1.1; } & > #take-cancel { margin-top: min(.875rem, 3vh); } }
+#take-turn { margin: 0 0 min(1rem, 3vh); color: var(--muted); font: 700 1.0625rem var(--font-display); }
+#take-choices { --between: .75rem; container-type: inline-size; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--between); width: 100%; }
+:is(#b.b, #take-choices) > .cut-key { --piece: #363e51; --key-wall: .5625rem; --key-round: .875rem; --key-impact: medium; width: 100%; height: min(5.25rem, 24vh); &[data-team="0"] { --piece: var(--team-home); } &[data-team="1"] { --piece: var(--team-away); } & > .block { --most: calc((100cqw - 2 * var(--between)) / 3 - 1.125rem); font-size: calc(1.875rem * var(--fit, 1)); } }
+@media (max-width: 430px) { #take-choices { --between: .5rem; } :is(#b.b, #take-choices) > .cut-key { height: 4.25rem; & > .block { --most: calc((100cqw - 2 * var(--between)) / 3 - .75rem); } } }

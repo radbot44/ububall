@@ -229,11 +229,11 @@
             figure: {
               rink: POWER_LANES,
               caption: 'A little more drag goes a lot farther.',
-              view: { x: 40, y: 110, w: 920, h: 380 },
+              view: { x: 40, y: 130, w: 920, h: 340 },
               panels: [{
-                bodies: [{ x: 150, y: 160 }, { x: 150, y: 300 }, { x: 150, y: 440 }, { x: 880, y: 90 }, { x: 890, y: 520 }],
+                bodies: [{ x: 150, y: 180 }, { x: 150, y: 300 }, { x: 150, y: 420 }, { x: 880, y: 70 }, { x: 890, y: 530 }],
                 plans: [{ angle: 0, power: .25 }, { angle: 0, power: .4 }, { angle: 0, power: .6 }],
-                labels: [{ x: 92, y: 160, text: '25%' }, { x: 92, y: 300, text: '40%' }, { x: 92, y: 440, text: '60%' }],
+                labels: [{ x: 92, y: 180, text: '25%' }, { x: 92, y: 300, text: '40%' }, { x: 92, y: 420, text: '60%' }],
                 moves: true
               }]
             }

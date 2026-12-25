@@ -2326,9 +2326,11 @@
       }
     }
 
+    // Two calls over each other can't be read, so a new one sends off what is already up where it lands.
     function popup(body, text) {
-      const popups = getEffects().popups;
-      if (popups.length < 8) popups.push({ x: body.x, y: body.y - body.radius - 20, text, team: body.team, life: 1.2, duration: 1.2 });
+      const popups = getEffects().popups, x = body.x, y = body.y - body.radius - 20;
+      for (const p of popups) if (Math.hypot(p.x - x, p.y - y) < 100) p.life = Math.min(p.life, isReducedMotion() ? 0 : p.duration * .16);
+      if (popups.length < 8) popups.push({ x, y, text, team: body.team, life: 1.2, duration: 1.2 });
     }
 
     function rounded(x, y, width, height, radius) {

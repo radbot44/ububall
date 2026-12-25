@@ -74,7 +74,8 @@ const ububallResults = (() => {
         word.style.setProperty('--i', i);
         return word;
       }));
-      dialog.querySelectorAll('#summary-score > b[data-team]').forEach((digit, side) => { digit.textContent = scores[side]; digit.toggleAttribute('data-won', winner === side); });
+      dialog.querySelectorAll('#summary-score > b[data-team]').forEach((digit, side) => { digit.textContent = scores[side]; });
+      $('summary-score').style.setProperty('--digits', scores.join('').length);
       $('summary-honours').replaceChildren(...flags.map((flag, i) => {
         const chip = el('b', 'cut-slab', el('span', 'fit', flag));
         chip.style.setProperty('--i', i);

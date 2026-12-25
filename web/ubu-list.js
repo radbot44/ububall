@@ -578,14 +578,21 @@
     return bar;
   }
 
+  // How wide a name is for its letters' size, so that a long one is lettered to fit its tile (--long, ububall-cuts.css).
+  let pen = null;
+  const lettered = node => document.fonts.ready.then(() => {
+    pen ??= Object.assign(document.createElement('canvas').getContext('2d'), { font: '800 100px "Uburoom UI"' });
+    node.style.setProperty('--long', (pen.measureText(node.textContent).width / 100).toFixed(2));
+  });
   // A tile's face: its grade, art and name, the value it is sorted by, and a tag when it has a part to play. Hovering
   // or holding it says the rest.
   function tileMain(model, caption) {
     const value = el('span', { className: 'ubu-tile-value', hidden: true }), tag = el('span', { className: 'ubu-tile-tag', hidden: true });
     const artBox = el('span', { className: 'ubu-tile-art' }), grade = el('span', { className: 'ubu-tile-grade', textContent: model.grade });
     grade.dataset.grade = model.grade;
-    const main = el('button', { type: 'button', className: 'ubu-tile-main shelf-card' }, artBox,
-      el('span', { className: 'ubu-tile-name', textContent: model.parts.fullName }), grade, value);
+    const name = el('span', { className: 'ubu-tile-name', textContent: model.parts.fullName });
+    void lettered(name);
+    const main = el('button', { type: 'button', className: 'ubu-tile-main shelf-card' }, artBox, name, grade, value);
     const supers = [...new Set(model.supers.map(s => s % 8))].map(id => root.ububallPhysics?.superMastery(model.supers, id).displayName).filter(Boolean);
     main.dataset.tileGrade = model.grade;
     main.dataset.tip = [archetypeApi?.format?.(model), caption, supers.join(', ')].filter(Boolean).join(' · ');

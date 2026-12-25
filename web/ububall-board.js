@@ -127,8 +127,10 @@
     // Side panels (docs/rink-stage.md, decision 13) are cut around the rink, and their keys take the panel's shape there.
     // Each has a name, so a panel drawn again keeps the focus where it was.
     const block = (text, className = '') => node('strong', { className: 'block fit ' + className, textContent: text });
+    // A label is words, or what `brief` makes of them: on a key too small for them all, only `kept` stays.
+    const brief = (words, kept) => words.split(kept).flatMap((rest, n) => [...(n ? [kept] : []), ...(rest ? [node('span', { className: 'optional', textContent: rest })] : [])]);
     function panelKey(name, icon, label, onclick, className = '') {
-      const b = node('button', { type: 'button', className: 'cut-key ' + className, onclick }, node('span', { className: 'block fit' }, ...(icon ? [gameUi.icon(icon)] : []), label));
+      const b = node('button', { type: 'button', className: 'cut-key ' + className, onclick }, node('span', { className: 'block fit' }, ...(icon ? [gameUi.icon(icon)] : []), ...[label].flat()));
       b.dataset.key = name;
       return b;
     }
@@ -136,7 +138,8 @@
     function fill(box, items) {
       const active = globalThis.document?.activeElement, key = active && box.contains(active) ? active.closest('[data-key]')?.dataset.key : null;
       box.replaceChildren(...items);
-      if (key) box.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+      // Only the one on show takes it.
+      if (key) for (const el of box.querySelectorAll(`[data-key="${key}"]`)) el.focus({ preventScroll: true });
     }
     function sideControl(side) {
       const current = control(side);
@@ -270,7 +273,7 @@
     // What a side panel says: who plays the side, then what they play with, from the bottom up.
     function sidePanel(side) {
       const people = humans(side).length, team = people ? hooks.teamKeys(side) : [], cpus = people < lineup(side).length;
-      const players = cpus ? [dropdown(panelKey('players', null, 'Edit players'), () => lineupChoices(side))] : [];
+      const players = cpus ? [dropdown(panelKey('players', null, brief('Edit players', 'players')), () => lineupChoices(side))] : [];
       // With both, a panel without much room keeps one key for each.
       if (cpus && people) for (const el of [...team.slice(0, -1), ...players]) el.className += ' roomy';
       return [sideControl(side), ...lowest(...team, ...(cpus ? sideGauges(side) : []), ...players)];
@@ -300,7 +303,7 @@
       const { on, seats, rows } = seatRows(side);
       const small = panelKey('seats', null, seats.length ? seats.length + (seats.length === 1 ? ' player' : ' players') : 'Nobody yet', null, 'compact');
       small.append(gameUi.icon('chevron-down'));
-      const low = on ? hooks.teamKeys(side) : [panelKey('invite', 'share', hooks.inviteLabel(), hooks.invite, 'wing-invite')];
+      const low = on ? hooks.teamKeys(side) : [panelKey('invite', 'share', brief(hooks.inviteLabel(), 'Invite'), hooks.invite, 'wing-invite')];
       return [node('div', { className: 'wing-who' }, block(teamNames[side])), node('div', { className: 'wing-seats fades grow roomy' }, ...rows),
         dropdown(small, () => [heading(teamNames[side]), ...seatRows(side).rows]), ...lowest(...low)];
     }
@@ -347,7 +350,7 @@
     return {
       counts, humans, lineup, assign, wireToken, rules, render, renderDuel, renderRules, rinkSize, goals,
       // The setup board's own parts, for the tournament's side of it.
-      parts: { fill, block, panelKey, lowest, cpuGauges, dropdown, heading, item, menu },
+      parts: { fill, block, brief, panelKey, lowest, cpuGauges, dropdown, heading, item, menu },
       inRoom: () => Boolean(room),
       // Who a room's row belongs to, with their ubu when this player may see it.
       rowOwner: i => owners[i] ? { name: ububallLobby.label(room, owners[i].seat), entry: owners[i].kind === 'mate' ? hooks.mateEntry(room.rosters[owners[i].seat]?.[owners[i].n]) : null } : null,

@@ -17,7 +17,7 @@ When unsure, ask: *would this look at home on an arcade machine, or in a web app
 5. **Every screen has its own layout.** Start from what the screen is for. A result is a poster, the box score a newspaper, Replays a wall of goals, custom rules a blueprint and the tour a map. The lettering, keys, dots and rink make them one game; one arrangement used everywhere makes them all the same. Cutting pieces around the rink is for choosing what to play and who with.
 6. **What you use every turn stays plain.** The match bar and Settings are where you expect them, in straight rows. Save the clever shapes for screens you pass through.
 7. **Fewer words.** A big name usually says enough. Drop a subtitle that repeats it, a tip nobody needs and any line that states the obvious. "Sign in to claim it." beats "Sign in to check this pack. You choose when to open it."
-8. **Everything lines up.** Gaps are even, edges follow each other and nothing looks accidentally off balance. Leave space empty before stretching something to fill it.
+8. **Everything lines up.** Gaps are even, edges follow each other and nothing looks accidentally off balance. A heading starts where its list does, and things that come in pairs are the same size. Leave space empty before stretching something to fill it.
 9. **Shapes change, labels stay put.** A menu can change shape with the rink it is cut around, but only as far as it still looks like a good menu. An odd rink is fitted into the menu, not the menu bent around it. Words and keys stay where people last saw them unless something would run into them.
 10. **Show the real game.** Promotional pictures use real screenshots with real ubus and effects, and a goal on the Replays wall is that goal. Never draw a stand-in rink.
 11. **Motion belongs to the world.** Panels fly with the rink's camera, a sheet pushes the rink aside, dots ripple out from the pointer and goals send a wave across the ice. Things don't just fade or light up, and they never overlap on the way.
@@ -59,8 +59,10 @@ Real shadows are fine where a real object casts one, such as a pack in the Ubu M
 
 ## Before calling it done
 
-- Look at it in a real browser at desktop, squarish, sideways phone and upright phone sizes. Check hover, press and page changes too.
-- Check that text clears its edges, including while hovered and with the longest name.
+- Look at it in a real browser at desktop, squarish, sideways phone and upright phone sizes. A sideways phone with its browser bar showing can be only 280 pixels high. Check hover, press and page changes too. Whatever can be pressed gets a little lighter under the pointer and keeps its own colour. The ring round what the keyboard is on follows its shape, is whole where a list scrolls, and never comes from a click.
+- Check that text clears its edges, including while hovered and with the longest name. All the lines on a key have to fit on its face together.
+- A list that runs on shows whole rows first and fades where it is cut off, so it is clear there is more.
+- Look at it loading, empty, failed, signed in and signed out. A message in place of a list stands in the middle of where the list goes, and the keys around it stay put.
 - For a screen cut around the rink, try the smallest, biggest and roundest rinks and the widest goals.
 - Check reduced motion: the same look without the movement.
 - For a picture that gets shared, look at it thumbnail size.

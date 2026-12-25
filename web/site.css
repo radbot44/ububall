@@ -122,6 +122,7 @@ a { color: inherit; text-decoration: none; }
 /* Header keys. Only the plates lean, so the artwork and hit areas stay level. The current page's key is held
    down and lit from inside. */
 .site-header {
+  --key: #3a4256;
   position: relative;
   z-index: 35;
   width: min(114rem, calc(100% - 3rem));
@@ -131,6 +132,8 @@ a { color: inherit; text-decoration: none; }
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: .875rem;
+  pointer-events: none; /* a board's keys can stand in its empty space */
+  & > * { pointer-events: auto; }
 }
 .site-brand { justify-self: start; display: inline-flex; align-items: center; min-height: 2.75rem; }
 .site-brand img {
@@ -155,7 +158,7 @@ a { color: inherit; text-decoration: none; }
   align-items: center;
   justify-content: center;
   gap: .375rem;
-  --key: #3a4256; --wall: .375rem;
+  --wall: .375rem;
   padding: .3125rem clamp(.875rem, 1.8vw, 1.25rem) calc(.3125rem + var(--wall));
   min-height: 2.75rem;
   border: 0;
@@ -341,6 +344,12 @@ a { color: inherit; text-decoration: none; }
   background: var(--elevated);
 }
 .account-avatar-row { justify-content: flex-start; gap: .875rem; }
+/* A sideways phone has them beside each other. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .account-dialog { width: min(42rem, calc(100% - 1.5rem)); padding: 1rem 1.25rem 1.125rem; }
+  .account-dialog-header { margin-bottom: .75rem; }
+  .account-identities { grid-template-columns: 1fr 1fr; margin-bottom: 1.25rem; }
+}
 #account-avatar { width: 4.5rem; height: 4.5rem; flex: none; }
 #account-avatar-title { overflow-wrap: anywhere; }
 #avatar-collection { color: var(--primary); }
@@ -384,21 +393,22 @@ a { color: inherit; text-decoration: none; }
 }
 
 button, .button, .quiet, .primary {
-  user-select: none; -webkit-user-select: none; /* Sliding off a key must not mark the page's words. */
   display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem;
   padding: .6875rem 1rem; border: 0; border-radius: .5rem; background: var(--elevated);
   color: var(--text); font-size: .90625rem; line-height: 1.2;
   cursor: pointer; touch-action: manipulation; transition: background .15s ease, transform .08s ease, box-shadow .08s ease;
 }
-button:hover, .button:hover, .quiet:hover { background: var(--hover); }
+/* Sliding off a key must not mark the page's words. */
+button, .button, .quiet, .primary, label:has(input:is([type="checkbox"], [type="file"])) { user-select: none; -webkit-user-select: none; }
+:where(button, .button, .quiet):where(:not(:disabled)):hover { background: var(--hover); } /* One with a face of its own keeps it. */
 /* Standalone pages use a simple bevel. Game actions share the cabinet styles in ububall-arcade.css. */
 :is(.primary,.game-dialog-danger) { box-shadow: var(--bevel); }
 :is(.primary,.game-dialog-danger):active:not(:disabled) { transform: translateY(.125rem); box-shadow: var(--bevel-pressed); }
-:where(button,.button,.quiet):active:not(:disabled) { filter: brightness(.88); }
+:where(button,.button,.quiet):active:not(:disabled, [aria-disabled="true"]) { filter: brightness(.88); }
 button:disabled { opacity: .4; cursor: default; }
 .primary { padding-block: .5625rem .8125rem; border-radius: .75rem; background: linear-gradient(color-mix(in srgb, var(--primary), white 14%), var(--primary)); color: #2B1608; }
 .primary:hover { background: linear-gradient(color-mix(in srgb, var(--primary), white 24%), color-mix(in srgb, var(--primary), white 8%)); }
-:focus-visible, .button:focus-within { outline: .125rem solid var(--text); outline-offset: .125rem; }
+:focus-visible { outline: .125rem solid var(--text); outline-offset: .125rem; }
 .icon-button { width: 2.5rem; height: 2.5rem; flex: none; padding: .5rem; border-radius: .625rem; color: var(--muted); }
 .icon-button svg { width: 1.5rem; height: 1.5rem; fill: currentColor; fill-rule: evenodd; stroke: none; }
 h1 { font-size: 1.625rem; letter-spacing: normal; margin: 0; }
@@ -422,7 +432,6 @@ html.booting {
   position: relative; display: block; width: min(37.5rem, 100%); aspect-ratio: 1.65;
   margin: .25rem auto 0; padding: 0; background: none; border-radius: .75rem; box-shadow: none;
 }
-.candy-pack:hover { background: none; }
 .candy-pack:disabled { opacity: .65; }
 .candy-pack canvas { display: block; width: 100%; height: 100%; }
 @keyframes twinkle { 0%, 100% { opacity: 0; scale: .4; rotate: 0deg; } 50% { opacity: 1; scale: 1; rotate: 45deg; } }
@@ -963,7 +972,7 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   border: 0; background: none; color: var(--muted); box-shadow: none;
 }
 .ubu-help-toggle .icon { width: 1.375rem; height: 1.375rem; }
-.ubu-help-toggle:hover, .ubu-help-toggle[aria-expanded="true"] { background: none; color: var(--text); }
+.ubu-help-toggle:is(:hover, [aria-expanded="true"]) { color: var(--text); }
 .ubu-direction { gap: .375rem; white-space: nowrap; }
 .ubu-direction .icon { width: 1rem; height: 1rem; }
 .ubu-query-note { margin: 0; color: var(--secondary); font-size: .75rem; }
@@ -1341,14 +1350,14 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) { .viewer-card-stage { width: min(45rem, 100%, calc((100dvh - 13.75rem) * 1.5)); } .viewer-toolbar { margin-bottom: .75rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-/* A list fades out at whichever end has more of it, over --fade. Below a heading that stays put, --fade-above is 0. It follows the
-   scrolling and nothing moves, so less motion keeps it. */
+/* A list fades out at whichever end has more of it, over --fade. Below a heading that stays put, --fade-above is 0. One on a slant
+   fades along it, towards --fade-to, --fade-in from its corners. It follows the scrolling and nothing moves, so less motion keeps it. */
 @property --more-above { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --more-below { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes more-above { from { --more-above: 0px; } to { --more-above: var(--fade-above, var(--fade, 1.5rem)); } }
 @keyframes more-below { from { --more-below: var(--fade, 1.5rem); } to { --more-below: 0px; } }
 @supports (animation-timeline: scroll()) {
-  :is(.fades, .fades-x) { mask-image: linear-gradient(var(--fade-to, 180deg), #0000, #000 var(--more-above) calc(100% - var(--more-below)), #0000); animation: more-above 1ms linear both, more-below 1ms linear both !important; animation-timeline: scroll(self) !important; animation-range: 0 var(--fade, 1.5rem), calc(100% - var(--fade, 1.5rem)) 100% !important; }
+  :is(.fades, .fades-x) { mask-image: linear-gradient(var(--fade-to, 180deg), #0000 var(--fade-in, 0px), #000 calc(var(--fade-in, 0px) + var(--more-above)) calc(100% - var(--fade-in, 0px) - var(--more-below)), #0000 calc(100% - var(--fade-in, 0px))); animation: more-above 1ms linear both, more-below 1ms linear both !important; animation-timeline: scroll(self) !important; animation-range: 0 var(--fade, 1.5rem), calc(100% - var(--fade, 1.5rem)) 100% !important; }
   .fades-x { --fade-to: 90deg; animation-timeline: scroll(self inline) !important; }
 }
 

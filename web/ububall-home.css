@@ -5,7 +5,8 @@
     display: block; position: absolute; z-index: -1; pointer-events: none; left: var(--ice-x); top: var(--ice-y); width: var(--ice-w); height: var(--ice-h);
     border-radius: var(--ice-corner); box-shadow: 0 0 0 calc(5 * var(--u)) var(--primary), 0 0 calc(34 * var(--u)) calc(6 * var(--u)) var(--primary); opacity: 0; transition: opacity .15s ease;
   }
-  @media (hover: hover) { &:has(:is(.demo-play, #home-play):is(:hover, :focus-visible)) .home-glow { opacity: 1; } }
+  &:has(:is(.demo-play, #home-play):focus-visible) .home-glow { opacity: 1; }
+  @media (hover: hover) { &:has(:is(.demo-play, #home-play):hover) .home-glow { opacity: 1; } }
 }
 /* What stands on the ice, which Online has too. */
 :is(#b, body):is([data-board="home"], [data-board="online"]) {
@@ -30,7 +31,7 @@
 :is(#b, body):is([data-boards~="home"], [data-boards~="online"]) {
   & .demo-cta, & .lobby-end {
     --key: #ff9954; --key-ink: #361b08;
-    position: absolute; left: 50%; top: calc(var(--open-foot, 90%) - (max(1.125rem, 50 * var(--rink-u)) + var(--keys-raise, 0px)) / var(--rink-scale, 1)); translate: -50% -50%; isolation: isolate; margin: 0;
+    position: absolute; left: calc(50% - var(--keys-aside, 0px) / var(--rink-scale, 1)); top: calc(var(--open-foot, 90%) - (max(1.125rem, 50 * var(--rink-u)) + var(--keys-raise, 0px)) / var(--rink-scale, 1)); translate: -50% -50%; isolation: isolate; margin: 0;
     display: flex; flex-direction: row; align-items: center; justify-content: center; gap: .4em; width: max-content; min-height: 0; height: max(1.875rem, 56 * var(--rink-u)); --wall: calc(6.5 * var(--u));
     padding: 0 max(.875rem, 30 * var(--rink-u)) calc(6 * var(--u)); color: var(--key-ink); white-space: nowrap; -webkit-text-stroke: 0; text-shadow: none;
     font: italic 800 max(.9375rem, 30 * var(--rink-u))/1 var(--font-display); font-synthesis: style;
@@ -51,8 +52,8 @@
     left: calc(var(--label-x) + 3 * var(--u)); top: calc(var(--label-y) + var(--label-size) * var(--name-fit, 1) * 1.12);
     font-size: calc(max(.8125rem, 20.5 * var(--u)) * var(--fit, 1)); letter-spacing: 0; transform-origin: 0 calc(var(--label-size) * var(--name-fit, 1) * -.55);
   }
-  /* Only Match, Pulse and a tournament under way say more than their name. The rest is for screen readers. */
-  & .lobby-bar:not(#home-new-match, #lobby-pulse) > small:not([data-live]) { left: 0; clip-path: inset(50%); }
+  /* Only Match, Pulse and a tournament under way say more than their name, where there is room. The rest is for screen readers. */
+  & .lobby-bar:not(#home-new-match, #lobby-pulse) > small:not([data-live]), & .lobby-bar > small[data-cut] { left: 0; clip-path: inset(50%); }
   & :is(#home-new-match, #lobby-tournament) { --lean: -7.3deg; }
   & #lobby-pulse { --lean: -6deg; }
   & #replays-open { --lean: -7.7deg; }
@@ -74,15 +75,16 @@
   & .home-team-head { display: contents; }
   & #new-match { font-size: 0; & > .icon { display: none; } }
   & .home-team :is(h1, .home-lineup) { position: absolute; z-index: 1; pointer-events: none; }
-  & .home-team h1 { left: var(--label-x); top: var(--label-y); margin: 0; overflow: visible; color: #fff; font-size: calc(var(--label-size) * var(--fit, 1)); }
+  /* A smaller name keeps the middle of its line, and two lines have it between them. */
+  & .home-team h1 { left: var(--label-x); top: calc(var(--label-y) + var(--label-size) * .475 * (1 - var(--fit, 1))); margin: 0; color: #fff; font-size: calc(var(--label-size) * var(--fit, 1)); &:not([data-cut]) { overflow: visible; } &[data-tight] { top: calc(var(--label-y) + var(--label-size) * (.475 - .95 * var(--fit, 1))); } }
   & .home-team:is(:hover, :has(:focus-visible)) h1 { --x: .11em; --y: .145em; translate: -.03em -.05em; scale: 1.05; }
   & .home-team:has(#new-match:active) h1 { transform: translateY(var(--sink)); }
   & .home-lineup {
     --art: calc(116 * var(--u) * var(--grow));
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: center; gap: calc(8 * var(--u)) calc(6 * var(--u));
+    align-content: center; gap: calc(8 * var(--u)) calc(6 * var(--u));
     left: calc(296 * var(--u)); width: calc(var(--w) - 356 * var(--u)); top: calc(var(--h) - 222 * var(--u) * var(--grow)); height: calc(190 * var(--u) * var(--grow));
   }
-  & .home-lineup:has(> :nth-child(4)) { --art: calc(88 * var(--u) * var(--grow)); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  & .home-lineup:has(> :nth-child(4)) { --art: calc(88 * var(--u) * var(--grow)); }
   & .home-lineup:has(> :nth-child(5)) { --art: calc(62 * var(--u) * var(--grow)); }
   & .home-lineup:has(> :nth-child(5)) small { display: none; }
   & .home-ubu { grid-template-columns: minmax(0, 1fr); gap: calc(3 * var(--u)); min-width: 0; padding: 0; background: none; }
@@ -91,25 +93,24 @@
   & .home-ubu strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: max(.75rem, 17 * var(--u)); }
   & .home-ubu small { max-width: 100%; white-space: nowrap; color: #d5d9e3; font: 700 max(.75rem, 14.5 * var(--u))/1.2 var(--font-display); & img { flex: none; } }
   & .home-team[data-narrow] .home-ubu small { font-size: 0; & img { width: 1.125rem; height: 1.125rem; } }
-  & .home-pack { position: absolute; display: grid; place-items: center; left: calc(300 * var(--u)); width: calc(400 * var(--u)); top: calc(var(--h) - 218 * var(--u) * var(--grow)); height: calc(188 * var(--u) * var(--grow)); }
+  /* The pack has its own shape, and its picture fills that: a canvas that sizes itself would grow each time it is drawn. */
+  & .home-pack { position: absolute; display: grid; grid-template-rows: 100%; place-items: center; left: calc(300 * var(--u)); width: calc(400 * var(--u)); top: calc(var(--h) - 218 * var(--u) * var(--grow)); height: calc(188 * var(--u) * var(--grow)); }
   & .home-pack[hidden] { display: none; }
-  & .home-pack .candy-pack { width: auto; height: 100%; }
-  & .home-pack .candy-pack canvas { width: auto; height: 100%; }
+  & .home-pack .candy-pack { width: auto; max-width: 100%; height: 100%; margin: 0; }
+  & .home-pack .candy-pack canvas { position: absolute; inset: 0; }
 
   & .lobby-end:not([hidden]) {
     --key: #e5484d; --key-ink: #fff; z-index: 3;
-    left: calc(50% + max(6.25rem, 235 * var(--rink-u)) * var(--keys-fit, 1)); top: calc(var(--rink-y) + var(--rink-h) - max(1.125rem, 50 * var(--rink-u)) - var(--keys-raise, 0px)); translate: 0 -50%; scale: var(--keys-fit, 1); transform-origin: 0 50%;
+    left: calc(50% - var(--keys-aside, 0px) + max(6.25rem, 235 * var(--rink-u)) * var(--keys-fit, 1)); top: calc(var(--rink-y) + var(--rink-h) - max(1.125rem, 50 * var(--rink-u)) - var(--keys-raise, 0px)); translate: 0 -50%; scale: var(--keys-fit, 1); transform-origin: 0 50%;
     & small { display: none; }
     & strong { font: inherit; letter-spacing: 0; }
   }
-  & .quick-play-status.has-status {
-    position: absolute; z-index: 3; left: 50%; top: calc(var(--rink-y) + var(--rink-h) - max(3.5rem, 130 * var(--rink-u))); translate: -50% -50%; max-width: calc(var(--rink-w) * .7);
-    padding: .5rem 1rem; border-radius: .75rem; background: #101217ed;
-  }
+  & #quick-play-status { --over: calc(max(1.125rem, 50 * var(--rink-u)) + var(--keys-raise, 0px) + max(.9375rem, 28 * var(--rink-u))); }
 
   /* Upright screens: names share one tilt, and your team stands under its name. */
   @media (orientation: portrait) {
     & :is(.lobby-bar, .home-team) { --lean: -4deg !important; }
+    & .home-team h1 { top: calc(var(--label-y) + var(--label-size) * .95 * (1 - var(--fit, 1))) !important; & > .line { display: inline !important; } }
     & #home-play > strong { rotate: -5.7deg; }
     & .home-lineup {
       left: calc(18 * var(--u)); width: calc(var(--w) - 68 * var(--u)); top: calc(var(--h) - 214 * var(--u)); height: calc(190 * var(--u));
@@ -126,6 +127,6 @@
   &:not([data-board="home"]) {
     & main[data-screen="play"], & .play-home { display: contents !important; }
     & .play-home > :not(#lobby-menu, .home-team) { display: none; }
-    & #lobby-menu :is(.lobby-end, .quick-play-status) { display: none; }
+    & #lobby-menu :is(.lobby-end, #quick-play-status) { display: none; }
   }
 }

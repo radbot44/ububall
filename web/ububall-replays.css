@@ -96,7 +96,7 @@
 
 /* Upright: the newest across the top and the rest in twos, under the tabs. */
 @container wall (max-aspect-ratio: 1) {
-  .wall-head { flex-wrap: wrap; --side: calc(28 * var(--u)); gap: calc(18 * var(--u)) calc(14 * var(--u)); & > h2 { margin: 0 auto 0 calc(4 * var(--u)); font-size: calc(92 * var(--u)); } }
+  .wall-head { flex-wrap: wrap; --side: calc(28 * var(--u)); gap: calc(18 * var(--u)) calc(14 * var(--u)); & > h2 { margin: 0 auto 0 calc(4 * var(--u)); font-size: min(calc(92 * var(--u)), calc((100cqw - 2 * var(--side) - 3 * max(2.75rem, 62 * var(--u)) - 46 * var(--u)) / 3.8)); } }
   .wall-tabs { order: 1; flex: 1 0 100%; & > .cut-key { flex: 1; } }
   #replays-list { --side: calc(28 * var(--u)); --gap: calc(20 * var(--u)); --cols: 2; --shape: .84; padding-top: calc(16 * var(--u)); &:has([data-first]) { grid-template-rows: repeat(2, calc(var(--cell) * .76)); } }
   .tile-play > .icon { display: none; }

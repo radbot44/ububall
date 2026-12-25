@@ -168,17 +168,32 @@
     const unit = () => { const { clientWidth: w, clientHeight: h } = document.documentElement; return upright.matches ? .56 * clamp(.86, Math.min(w / 390, h / 844), 1.5) : sideways.matches ? .56 * clamp(.9, Math.min(w / 844, h / 390), 1.4) : clamp(.58, Math.min(w / 1910, h / 991), 1.3); };
     let said = '', stood = '';
     function place() {
-      if (card.hidden || !current) return;
+      if (card.hidden || !current || body.dataset.over) return;
       const k = unit(), { clientWidth: vw, clientHeight: vh } = document.documentElement, edge = Math.max(10, 20 * k), stop = current.kind === 'stop', docked = !stop && (upright.matches || sideways.matches);
       const { top, foot, controls, hand } = host.room(), area = { left: edge, right: vw - edge - 5 * k, top: stop ? edge : top, bottom: vh - Math.max(edge + 10 * k, foot) };
       const points = stop ? [] : host.bodyPoints(), you = points[current.you?.[0] ?? 0], clear = 62 * k;
       set(card, { k, tall: area.bottom - area.top - (docked && upright.matches ? 2.4 * you.r + clear : 0) });
+      const how = { most: 230 * k }, look = [0, 0], fits = () => words.scrollHeight <= words.clientHeight + 1, find = () => root.ububallSpeech.place({ w: card.offsetWidth, h: card.offsetHeight }, area, things, to, k, how);
+      let things = [], to = null, spot;
+      set(card, { wider: '1' });
+      if (stop) {
+        // It keeps clear of what it is about, and of the key that closes the page.
+        const spots = spotRects(), close = shown(['.board-close']).map(visibleRect).filter(Boolean);
+        things = [...spots, ...close].map(r => ({ ...r, weight: 1 }));
+        if (spots[0]) to = { x: spots[0].left + spots[0].width / 2, y: spots[0].top + spots[0].height / 2, r: Math.min(spots[0].width, spots[0].height) / 2 + 12 * k };
+        // Short of room, it is as wide as hides least of them.
+        let wide = 1, least = Infinity;
+        for (let wider = 1; wider < 2.05 && least >= 1000; wider += .1) {
+          set(card, { wider: String(wider) });
+          const { cost } = fits() ? find() : { cost: 1e6 };
+          if (cost < least) { least = cost; wide = wider; }
+        }
+        set(card, { wider: String(wide) });
+      }
       // Its figures get smaller until it all fits.
-      for (let shrink = 1; shrink > .45; shrink -= .11) { set(card, { shrink: String(shrink) }); if (words.scrollHeight <= words.clientHeight + 1) break; }
+      for (let shrink = 1; shrink > .45; shrink -= .11) { set(card, { shrink: String(shrink) }); if (fits()) break; }
       furnish(card, k);
       const w = card.offsetWidth, h = card.offsetHeight, boxOf = (p, dx = 0, dy = 0) => ({ left: p.x + dx - p.r, right: p.x + dx + p.r, top: p.y + dy - p.r, bottom: p.y + dy + p.r, weight: p === you ? 5 : p.weight });
-      const how = { most: 230 * k }, look = [0, 0];
-      let things = [], to = null, spot;
       if (docked) {
         // Your ubu, and the ball when it is beside you.
         const near = points.filter(p => p === you || p.ball && Math.hypot(p.x - you.x, p.y - you.y) < 3.2 * you.r).map(p => boxOf(p)), most = side => Math.max(...near.map(b => b[side])), least = side => Math.min(...near.map(b => b[side]));
@@ -187,17 +202,13 @@
         else look[0] = hand === 'right' ? Math.min(0, Math.max(1.3 * you.r - you.x, spot.x - clear - most('right'))) : Math.max(0, Math.min(vw - 1.3 * you.r - you.x, spot.x + w + clear - least('left')));
         how.most = 190 * k;
       }
-      if (stop) {
-        const spots = spotRects();
-        things = spots.map(r => ({ ...r, weight: 1 }));
-        if (spots[0]) to = { x: spots[0].left + spots[0].width / 2, y: spots[0].top + spots[0].height / 2, r: Math.min(spots[0].width, spots[0].height) / 2 + 12 * k };
-      } else {
+      if (!stop) {
         things = points.map(p => boxOf(p, ...look));
         if (controls && !docked) things.push(controls);
         if (you) to = { x: you.x + look[0], y: you.y + look[1], r: 1.16 * you.r + 14 * k };
       }
       host.look(...look);
-      spot ??= root.ububallSpeech.place({ w, h }, area, things, to, k, how);
+      spot ??= find();
       set(card, { x: spot.x, y: spot.y });
       // The tail reaches for the nearest part of a stop's control.
       if (to && stop) { const r = things[0]; to = { x: clamp(r.left, spot.x + w / 2, r.right), y: clamp(r.top, spot.y + h / 2, r.bottom), r: 12 * k }; }
@@ -226,6 +237,7 @@
       strip.hidden = true; card.hidden = false;
       body.toggleAttribute('data-reading', true);
       card.dataset.phase = phase; card.dataset.kind = current.kind;
+      card.dataset.panels = els.figure.hidden ? 0 : current.figure.layout === 'stack' ? 'stack' : current.figure.columns || current.figure.panels.length;
       renderCopy(els.status, status);
       els.status.hidden = !status; els.status.dataset.tone = tone;
       setKeys(cardKeys, keys);
@@ -262,7 +274,7 @@
     // following them as the screen moves. Once they have come to rest somewhere else, so does the bubble. ----
     let spots = [], spotFrame = 0, spotted = '', rest = 0;
     const rings = [], SVG = 'http://www.w3.org/2000/svg';
-    const spotTargets = () => spots.flatMap(sel => [...document.querySelectorAll(sel)]).filter(el => el.getClientRects().length && !el.closest('[hidden]'));
+    const shown = selectors => selectors.flatMap(sel => [...document.querySelectorAll(sel)]).filter(el => el.getClientRects().length && !el.closest('[hidden]')), spotTargets = () => shown(spots);
     // A spot's box, clipped to every scrolling or clipping box around it (a ring never leaks out of a scrolled panel).
     function visibleRect(el) {
       let { left, top, right, bottom } = el.getBoundingClientRect();
@@ -374,7 +386,6 @@
       }
       if (!await stage(step)) return;
       stopFigure = mountFigure(els.figure, step.figure, host.entries());
-      card.dataset.panels = step.figure ? step.figure.layout === 'stack' ? 'stack' : step.figure.columns || step.figure.panels.length : 0;
       open(introKeys(step));
       ready(step);
     }
@@ -395,7 +406,6 @@
       await host.demonstrate(step);
       if (mine !== run || !await stage(step)) return;
       phase = 'intro';
-      card.dataset.panels = 0;
       open(introKeys(step, true));
       ready(step);
     }
@@ -414,7 +424,6 @@
       result.you = step.you || [0];
       root.ububallTour.lastResult = result; // For testing in the console: what the last judged turn did.
       phase = 'result';
-      card.dataset.panels = 0;
       if (sim.passes(step, result)) {
         markDone(step);
         root.ububallTourMap.fillDots($('tour-bar').querySelector('.tour-dots'), step.chapter.steps.map(isDone), step.chapter.steps.findIndex(s => s.id === step.id));

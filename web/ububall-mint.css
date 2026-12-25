@@ -81,7 +81,6 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
   position: absolute; left: var(--x); top: var(--y); translate: -50% -50%; width: var(--size); aspect-ratio: 1; min-height: 0; padding: 0; border: 0; border-radius: 50%;
   background: none; box-shadow: none; cursor: pointer; transition: opacity .24s, scale .28s cubic-bezier(.2, .8, .2, 1), filter .3s;
   .is-emerging & { pointer-events: none; }
-  &:is(:hover, :active, :focus-visible) { background: none; }
   &:hover:not(:disabled, .is-active) { scale: 1.07; }
   &:disabled { opacity: 1; cursor: default; }
   &.is-active { opacity: 0; scale: .72; pointer-events: none; }

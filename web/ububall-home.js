@@ -51,7 +51,7 @@
     replays: { art: [140, 0, 160, -8], label: [34, 78, 62, 255, 0] },
     online: { art: [230, 0, 300, 0], label: [28, 148, 95, 330, 0] },
     tour: { art: [170, 10, 190, 8], label: [40, 112, 66, 170, 0] },
-    team: { label: [28, 288, 56, 330, 0] }
+    team: { label: [28, 284, 56, 396, 0] }
   };
   const specOf = name => upright.matches ? { ...PANELS[name], ...UPRIGHT[name] } : PANELS[name];
   function pieces(f) {
@@ -90,7 +90,13 @@
       // Narrow lineups show each super's icon without its name.
       if (team) host.toggleAttribute('data-narrow', (room.w - (upright.matches ? 62 : 356) * u) / 3 < 104);
       set(host, { 'label-x': x + dx, 'label-y': top + dy, 'label-size': size * u * scale, grow: String(scale) });
-      for (const words of host.querySelectorAll('.fit')) set(words, { most });
+      // On upright screens your team's name stands on its foot, and rises under an edge that falls.
+      const lid = { lid: '', fall: '' };
+      if (team && upright.matches) {
+        const side = room.face.map(p => ({ x: p.y, y: p.x })), edge = at => span(side, at, at).x, start = edge(x), foot = top + .95 * size * u * scale;
+        Object.assign(lid, { lid: foot - start - 12 * u * scale, fall: String(.07 + (edge(x + most) - start) / most) });
+      }
+      for (const words of host.querySelectorAll('.fit')) set(words, { most, ...lid });
     }
   }
 
@@ -102,12 +108,14 @@
     const unit = across / 1150, cta = document.querySelector('.demo-cta'), end = $('home-end-match'), score = document.querySelector('.scoreboard .bug-center'), note = document.querySelector('.demo-hook');
     printKey(cta, u); printKey(end, u);
     const room = open.w * .46, shrunk = half => !upright.matches && half > room ? room / half : 1; // 235 and 100: as in ububall-home.css.
-    const half = end.offsetWidth ? Math.max(100, 235 * unit) + end.offsetWidth : cta.offsetWidth / 2, fit = shrunk(half), raise = half > open.w / 2 - open.corner ? climb ?? 0 : 0;
+    // Two keys move over together before they get smaller.
+    const own = cta.offsetWidth / 2, past = end.offsetWidth ? Math.max(100, 235 * unit) + end.offsetWidth : own, aside = Math.min(Math.max(0, past - room), Math.max(0, past - own) / 2);
+    const half = past - aside, fit = shrunk(half), raise = half > open.w / 2 - open.corner ? climb ?? 0 : 0;
     // A waiting match has its score and a note at the top of the ice, or only what fits above those keys.
     const scoreFit = shrunk(Math.max(score.offsetWidth, note.offsetWidth) / 2), top = Math.max(8, .03 * open.h), noteTop = top + score.offsetHeight * scoreFit + 10;
     const spare = open.h - Math.max(18, 50 * unit) - raise - cta.offsetHeight * fit / 2;
     set(rinkSizes, { 'score-top': top, 'score-fit': scoreFit.toFixed(4), 'score-on': noteTop - 10 <= spare ? '1' : '0',
-      'note-top': noteTop, 'note-on': noteTop + note.offsetHeight * scoreFit <= spare ? '1' : '0', 'keys-fit': fit.toFixed(4), 'keys-raise': raise });
+      'note-top': noteTop, 'note-on': noteTop + note.offsetHeight * scoreFit <= spare ? '1' : '0', 'keys-fit': fit.toFixed(4), 'keys-raise': raise, 'keys-aside': aside });
   }
   function after(f, moving) {
     onIce(f, moving);

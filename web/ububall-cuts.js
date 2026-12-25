@@ -46,14 +46,15 @@
   const startArt = (u, icon = 'player-play') => ({ w, h }) => { const size = Math.min(h, .5 * w); return [icon, (w - .96 * size) / u, (h - 1.02 * size) / u, size / u, -8]; };
   function setupWide(f) {
     const { v, h, at, Y } = wideDesign(f), hosts = setupHosts(), row = f.eaves, duel = kind() === 'duel';
-    const size = v(484), start = v(1206), middle = v(842), top = h(840, 836, -.045);
+    // Beside a rink that leaves more room than was drawn, the row under it is wider too.
+    const more = .3 * Math.max(0, f.x0 - f.L - 337 * f.u) / f.u, size = v(484 - more), start = v(1206 + more), middle = v(842), top = h(840, 836, -.045);
     const mods = share(size, start, Y(duel ? 850 : 890), [1.02, 1, 1.06, 1.1].slice(0, hosts.mods.length));
     return { left: { host: hosts.left, above: row[0], at: at(110, 200) }, right: { host: hosts.right, above: row[1], at: at(1800, 330), not: f.notch, flip: true },
-      size: { host: hosts.size, below: row[0], left: size, at: at(250, 860), words: [.3, .92] },
+      size: { host: hosts.size, below: row[0], left: size, at: at(250, 860), words: [.36, .86], even: true },
       ...(duel ? {} : { first: { host: hosts.first, below: row[0], right: size, left: middle, above: top, at: at(640, 775), words: [.14, .88] },
         second: { host: hosts.second, right: middle, left: start, above: top, at: at(1000, 765), words: [.14, .86] } }),
       ...named(mods.map((part, i) => ({ host: hosts.mods[i], ...part, below: duel ? !i && row[0] : top, words: [.16, .9] }))),
-      start: { host: hosts.start, below: row[1], right: start, at: at(1560, 860), words: [.32, .92], art: startArt(f.u) } };
+      start: { host: hosts.start, below: row[1], right: start, at: at(1560, 860), words: [.26, .86], art: startArt(f.u) } };
   }
   function setupTall(f) {
     const duel = kind() === 'duel', { v, h, at, Y } = duel ? tallDesign(f, [452, 188], [668, 130], [834, 96]) : tallDesign(f, [446, 188], [566, 100], [704, 108], [834, 88]), hosts = setupHosts(), centre = v(198, 300, .12), a = h(8, duel ? 452 : 446, -.06), c = h(8, duel ? 668 : 704, -.06), L = V(f.L - 99, 0, 0), R = V(f.R + 99, 0, 0);
@@ -74,12 +75,14 @@
   // Under the ice: what the match leads to beside the keys for looking around, what else to do, and the main thing. ----
   const extras = () => [0, 1, 2, 3].map(i => $('t-act-' + i)).filter(host => !host.hidden), mainIcon = () => $('t-main').dataset.art;
   function bracketWide(f) {
-    const { v, h, at, Y } = wideDesign(f), row = f.eaves, acts = extras(), first = v(400), start = v(1206), top = acts.length ? h(800, 826, -.045) : null;
+    const { h, at, X, Y } = wideDesign(f), row = f.eaves, acts = extras(), top = acts.length ? h(800, 826, -.045) : null;
+    // However small the window, up to three of those keys have room for their words: the big ones beside them give it.
+    const less = Math.max(0, Math.min(384, .5 * (f.R - f.L)) - X(1206) + X(400)), first = V(X(400) - .6 * less, Y(703)), start = V(X(1206) + .4 * less, Y(703));
     return { left: { host: $('t-match'), above: row[0], at: at(110, 200) }, right: { host: $('t-round'), above: row[1], at: at(1800, 330), not: f.notch, flip: true },
-      trophies: { host: $('t-trophies'), below: row[0], left: first, at: at(200, 860), words: [.3, .92] },
-      note: { host: $('t-note'), below: row[0], right: first, left: start, above: top, at: at(800, 765), words: acts.length ? [.36, .92] : [.3, .8], still: true },
-      ...named(share(first, start, Y(890), acts.map(() => 1)).map((part, i) => ({ host: acts[i], ...part, below: top, words: [.14, .9] }))),
-      main: { host: $('t-main'), below: row[1], right: start, at: at(1560, 860), words: [.32, .92], art: startArt(f.u, mainIcon()) } };
+      trophies: { host: $('t-trophies'), below: row[0], left: first, at: at(200, 860), middle: true },
+      note: { host: $('t-note'), below: row[0], right: first, left: start, above: top, at: at(800, 765), words: acts.length ? [.32, .68] : [.3, .8], still: true },
+      ...named(share(first, start, Y(890), acts.map(() => 1)).map((part, i) => ({ host: acts[i], ...part, below: top, middle: true }))),
+      main: { host: $('t-main'), below: row[1], right: start, at: at(1560, 860), words: [.26, .86], art: startArt(f.u, mainIcon()) } };
   }
   function bracketTall(f) {
     const acts = [$('t-trophies'), ...extras()], rows = Math.ceil(acts.length / 2), tall = 62, foot = 716, over = foot - rows * tall, { v, h, at } = tallDesign(f, [over - 46, 188], [over, 42], [foot, 50 * rows], [834, 88]), a = h(8, over - 46, -.06), centre = v(198, 300, .12), down = v(195, over);
@@ -122,7 +125,7 @@
     const stops = [from, ...parts.map(part => from + (to - from) * part), to], last = hosts.length - 1;
     return hosts.map((host, i) => ({ host, right: i ? V(stops[i], y) : ends[0], left: i < last ? V(stops[i + 1], y) : ends[1], at: [(stops[i] + stops[i + 1]) / 2, y], ...more }));
   }
-  const SPLITS = { 0: [], 1: [], 2: [.393], 3: [.24, .47], 4: [.18, .35, .53] }, TABS = [{ 0: [], 1: [], 2: [.42], 3: [.35, .59] }, { 0: [], 1: [], 2: [.52], 3: [.38, .69] }];
+  const SPLITS = { 0: [], 1: [], 2: [.393], 3: [.24, .47], 4: [.18, .35, .53] }, TALL_SPLITS = { ...SPLITS, 2: [.36], 3: [.25, .49], 4: [.19, .37, .55] }, TABS = [{ 0: [], 1: [], 2: [.42], 3: [.35, .59] }, { 0: [], 1: [], 2: [.52], 3: [.38, .69] }];
   // `tabs` stand on the shelf, and `about` under the ice at `parts`. `acts` end with the main one. `clear` is what else the
   // shelf keeps out of the way of.
   function halfWide(f, { shelf, tabs = [], about, parts, acts, icon, clear = [] }) {
@@ -132,7 +135,7 @@
     const climb = f.flat ? H(0, f.y1 + 3 + f.half) : H(side ? f.x1 - 38 * u : f.x0 + 38 * u, f.y1 - 40 * u, -.1), [under, foot] = side ? [low, climb] : [climb, low];
     return { shelf: { host: shelf, ...past, free: true, below: lid, above: low, not: [{ circle: [mid, f.cy, f.reach + 3] }, ...(lid || side ? [] : clear)], at: [side ? L + 90 * u : R - 90 * u, Y(600)] },
       ...pieces('tab', along(tabs, side ? L : mid, side ? mid : R, TABS[side][tabs.length], Y(116), side ? [null, wall] : [wall, V(mid + (R - mid) * .8, Y(116))], { free: true, above: lid, words: [.12, .84] })),
-      ...pieces('about', along(about, L, mid, parts, y, [null, wall], { below: under, words: [.16, .9] })),
+      ...pieces('about', along(about, L, mid, parts, y, [null, wall], { below: under, even: true }).map(piece => ({ ...piece, words: side || piece.host.matches('button') ? [.33, .73] : [.16, .9] }))),
       ...pieces('act', along(acts, mid, R, SPLITS[acts.length], y, [wall, null], { below: foot, words: [.24, .8] }).map((piece, i, all) => i < all.length - 1 ? piece : { ...piece, art: startArt(u, icon) })) };
   }
   // Upright, a column beside the ice has four places, two on either side of the centre circle's middle. A tab takes one, and
@@ -151,8 +154,8 @@
     };
     return { shelf: { host: shelf, free: true, below: foot, above: low, at: [X(195), f.y1 + P(120)] },
       ...pieces('tab', column.map((host, i) => ({ host, ...past, free: true, below: i ? H(0, steps[i - 1]) : null, above: H(0, steps[i]), not: [{ circle: [mid, f.cy, f.reach + 3] }], at: [x, (steps[i] + (steps[i - 1] ?? T)) / 2], words: beside(i) }))),
-      ...(head ? { head: { host: head, free: true, box: { L: X(118), R: f.close.x - P(8), T: f.close.y, B: f.close.y + f.close.h }, depth: Math.max(3, 7 * f.u), r: 10, at: [X(220), f.close.y + f.close.h / 2], words: [.08, .92] } } : {}),
-      ...pieces('act', along(acts, L, R, SPLITS[acts.length].map(part => part * .92), f.B - P(44), [], { free: true, below: low, words: [.14, .9] }).map((piece, i, list) => i < list.length - 1 ? piece : { ...piece, art: startArt(f.u, icon) })) };
+      ...(head ? { head: { host: head, free: true, box: { L: Math.max(X(118), f.brand + P(8)), R: f.close.x - P(8), T: f.close.y, B: f.close.y + f.close.h }, depth: Math.max(3, 7 * f.u), r: 10, at: [X(220), f.close.y + f.close.h / 2], words: [.08, .92] } } : {}),
+      ...pieces('act', along(acts, L, R, TALL_SPLITS[acts.length], f.B - P(44), [], { free: true, below: low, words: [.14, .9] }).map((piece, i, list) => i < list.length - 1 ? piece : { ...piece, art: startArt(f.u, icon) })) };
   }
   const pieces = (name, list) => Object.fromEntries(list.map((piece, i) => [name + i, piece]));
   const visible = hosts => hosts.map(host => +!host.hidden).join('');
@@ -162,7 +165,7 @@
   const tabs = () => on('tab-collection', 'tab-bench', 'tab-supers'), extra = () => on('lobby-panel', 'team-size', 'team-random', 'guest-reroll'), acts = () => on('lobby-leave', 'lobby-rules', 'team-once', 'team-keep', 'start-match');
   ububallPanels.add({ name: 'team', watch: [step], ice: () => sheet.dataset.side === '1' ? 'right' : 'left', shown: () => body.dataset.shot === 'team', variant: () => visible(teamHosts),
     pieces: f => upright.matches ? halfTall(f, { shelf: $('team-shelf'), tabs: tabs(), extra: extra(), head: $('team-bar'), acts: acts(), icon: 'check' })
-      : halfWide(f, { shelf: $('team-shelf'), tabs: tabs(), about: $('lobby-panel').hidden ? [$('team-bar'), ...extra()] : [...extra(), $('team-bar')], parts: !$('lobby-panel').hidden ? [.68] : extra().length ? [f.u < .55 ? .56 : .58] : [], acts: acts(), icon: 'check', clear: f.notch }),
+      : halfWide(f, { shelf: $('team-shelf'), tabs: tabs(), about: $('lobby-panel').hidden ? [$('team-bar'), ...extra()] : [...extra(), $('team-bar')], parts: !$('lobby-panel').hidden ? [.68] : extra().length ? [$('team-size').hidden ? .545 : f.u < .55 ? .56 : .58] : [], acts: acts(), icon: 'check', clear: f.notch }),
     lists: [$('roster-options'), $('team-bench'), $('roster-super-grid')], also: () => [$('cancel-roster')], all: teamHosts });
   new MutationObserver(ububallPanels.refresh).observe(sheet, { attributeFilter: ['data-side'] });
 
@@ -172,6 +175,6 @@
   const goIcon = () => ({ 'collection-packs': 'sparkles', 'collection-retry': 'rotate-clockwise' })[go()[0]?.id] ?? 'player-play';
   ububallPanels.add({ name: 'collection', watch: [main], ice: 'left', shown: () => body.dataset.shot === 'collection', variant: () => visible(shelves) + goIcon(),
     pieces: f => upright.matches ? halfTall(f, { shelf: $('collection'), tabs: views().length ? views() : open(), acts: go(), icon: goIcon() })
-      : halfWide(f, { shelf: $('collection'), about: views().length ? views() : open(), parts: views().length ? [.26, .5, .745] : [], acts: go(), icon: goIcon() }),
+      : halfWide(f, { shelf: $('collection'), about: views().length ? views() : open(), parts: views().length ? [.226, .476, .747] : [], acts: go(), icon: goIcon() }),
     lists: [$('ubus')], all: shelves });
 })();

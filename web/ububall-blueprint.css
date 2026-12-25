@@ -48,12 +48,13 @@
   &.wide:has(> .rule-set) { grid-template-columns: minmax(0, 1fr) auto; & > .game-slider { grid-column: 1 / -1; } }
 }
 @media (hover: hover) { .rule:hover { background: #2fbf9b26; } }
-.rule-name { min-width: 0; & > div { display: flex; align-items: center; gap: .375rem; } }
-.rule-title { min-width: 0; font: 700 var(--type)/1.15 var(--font-display); [data-changed] & { color: #ffc79f; } [data-bad] & { color: #ffd166; } }
-.rule-help { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--quiet); & .icon { width: 1.125rem; height: 1.125rem; } }
-.rule-alert { flex: none; display: grid; color: #ffd166; &[hidden] { display: none; } & .icon { width: 1.125rem; height: 1.125rem; } }
+.rule-name { min-width: 0; font: 700 var(--type)/1.15 var(--font-display); & > div { padding-block: calc((1.75rem - 1.15em) / 2); } }
+.rule-title { [data-changed] & { color: #ffc79f; } [data-bad] & { color: #ffd166; } }
+.rule-last { white-space: nowrap; & > * { margin: -.5rem 0 -.5rem .375rem; vertical-align: middle; } }
+.rule-help { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--quiet); &:hover { color: #fff; } & .icon { width: 1.125rem; height: 1.125rem; } }
+.rule-alert { display: inline-grid; color: #ffd166; &[hidden] { display: none; } & .icon { width: 1.125rem; height: 1.125rem; } }
 /* What it was. Tap to put it back. */
-.rule-was { display: flex; align-items: center; gap: .3125rem; width: max-content; min-height: 1.375rem; padding: 0; border: 0; background: none; box-shadow: none; color: var(--quiet); font: 700 max(.8125rem, 20 * var(--u))/1 var(--font-display); text-align: left; &[hidden] { display: none; } &:hover { background: none; color: #fff; } & .icon { width: 1em; height: 1em; } }
+.rule-was { display: flex; align-items: center; gap: .3125rem; width: max-content; min-height: 1.375rem; padding: 0; border: 0; background: none; box-shadow: none; color: var(--quiet); font: 700 max(.8125rem, 20 * var(--u))/1 var(--font-display); text-align: left; &[hidden] { display: none; } &:hover { color: #fff; } & .icon { width: 1em; height: 1em; } }
 .rule-set { display: flex; align-items: center; justify-content: flex-end; gap: calc(6 * var(--u)); }
 .rule-value { display: flex; align-items: baseline; gap: .1875rem; margin-right: calc(8 * var(--u)); &[hidden] { display: none; } & > small { color: var(--quiet); font: 700 max(.875rem, 24 * var(--u))/1 var(--font-display); } }
 .rule-number {
@@ -65,7 +66,7 @@
 :is(#b.b, #blueprint) .rule-step { flex: none; width: max(2.5rem, 50 * var(--u)); height: max(2.5rem, 58 * var(--u)); touch-action: manipulation; user-select: none; & .icon { width: 42%; height: auto; } &:disabled { opacity: .5; } }
 .rule-picks { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); min-width: 0; }
 :is(#b.b, .rule-picks) > .cut-key { flex: 1 0 auto; min-width: 0; height: max(2.5rem, 58 * var(--u)); padding-inline: max(.25rem, 9 * var(--u)); font-size: max(.875rem, 22.5 * var(--u)); }
-.rule-switch { --type: max(.9375rem, 23 * var(--u)); flex: none; display: grid; min-height: 0; margin-left: .5rem; padding: .25rem 0; border: 0; background: none; box-shadow: none; &:hover { background: none; } &:focus-visible { outline: .1875rem solid #fff; outline-offset: .125rem; } }
+.rule-switch { --type: max(.9375rem, 23 * var(--u)); flex: none; display: grid; min-height: 0; margin-left: .5rem; padding: .25rem 0; border: 0; background: none; box-shadow: none; &:focus-visible { outline: .1875rem solid #fff; outline-offset: .125rem; } }
 .rule > .rule-name:has(+ .rule-switch) > .rule-title { cursor: pointer; }
 #rules-list .game-slider { width: 100%; }
 .rule-hint { margin: 0; padding: .5rem calc(14 * var(--u)); color: var(--quiet); font: 700 max(.875rem, 24 * var(--u))/1.3 var(--font-display); }
@@ -73,7 +74,7 @@
 .rule-fold {
   margin-top: .25rem; border-top: .125rem solid #7fe6cb26; &[hidden] { display: none; }
   & h3 { display: flex; align-items: center; margin: 0; padding-right: calc(14 * var(--u)); }
-  & h3 > button:first-child { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: .5rem; min-width: 0; min-height: var(--row); padding: 0 calc(14 * var(--u)); border: 0; background: none; box-shadow: none; color: #d3f7ee; font: 700 var(--type)/1.15 var(--font-display); text-align: left; &:hover { background: none; color: #fff; } &:focus-visible { outline: .1875rem solid #fff; outline-offset: -.125rem; } &:disabled { opacity: 1; color: var(--quiet); } }
+  & h3 > button:first-child { flex: 1; display: flex; align-items: center; justify-content: flex-start; gap: .5rem; min-width: 0; min-height: var(--row); padding: 0 calc(14 * var(--u)); border: 0; background: none; box-shadow: none; color: #d3f7ee; font: 700 var(--type)/1.15 var(--font-display); text-align: left; &:hover { color: #fff; } &:focus-visible { outline: .1875rem solid #fff; outline-offset: -.125rem; } &:disabled { opacity: 1; color: var(--quiet); } }
   & h3 .icon { flex: none; width: .8em; height: .8em; color: var(--quiet); transition: rotate .15s; } & [aria-expanded="true"] > .icon { rotate: 90deg; } & :disabled > .icon { visibility: hidden; }
 }
 
@@ -86,21 +87,21 @@ body[data-blueprint] .token-plate { display: none; }
 
 /* ---- Phones: the drawing across the top, a strip of tabs, then the rows. Sideways, the rows are beside it. ---- */
 @media (orientation: portrait) {
-  #blueprint { --u: min(100vw / 696, 100dvh / 1250); --edge: calc(16 * var(--u) + .125rem); grid: "area" min(60vw, 33dvh) "tabs" auto "panel" minmax(0, 1fr) / minmax(0, 1fr); gap: calc(14 * var(--u)); padding-block: calc(8 * var(--u)) calc(16 * var(--u)); }
+  #blueprint { --u: min(100vw / 696, 100dvh / 1250); --edge: calc(16 * var(--u) + .125rem); --row-w: calc(100vw - 2 * var(--edge)); grid: "area" min(60vw, 33dvh) "tabs" auto "panel" minmax(0, 1fr) / minmax(0, 1fr); gap: calc(14 * var(--u)); padding-block: calc(8 * var(--u)) calc(16 * var(--u)); }
   .bp-area { margin-inline: calc(-1 * var(--edge)); }
   /* Clear of the drawing, over the end of the rows. */
   #rules-note { grid-area: panel; max-width: 100%; margin-bottom: calc(max(2.5rem, 60 * var(--u)) + max(3.25rem, 92 * var(--u)) + 48 * var(--u)); }
 }
 @media (orientation: landscape) and (max-height: 600px) {
-  #blueprint { --edge: max(.75rem, var(--safe-left, 0px), var(--safe-right, 0px)); --done: 9.5rem; grid: "tabs tabs" 2.75rem "area panel" minmax(0, 1fr) / minmax(0, 1fr) min(21rem, 42vw); gap: .375rem .75rem; padding-block: .5rem; }
+  #blueprint { --edge: max(.75rem, var(--safe-left, 0px), var(--safe-right, 0px)); --done: 9.5rem; --row-w: min(21rem, 42vw); grid: "tabs tabs" 2.75rem "area panel" minmax(0, 1fr) / minmax(0, 1fr) var(--row-w); gap: .375rem .75rem; padding-block: .5rem; }
 }
 @media (orientation: portrait), (max-height: 600px) {
   #blueprint-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #rules-tabs { margin-inline: calc(-1 * var(--edge)); padding-inline: var(--edge); gap: .375rem; }
-  .bp-keys { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; & > .cut-key > .fit { --most: calc((min(100vw, 21rem) - 1.5rem) / 4 - .5rem); } }
+  /* The last one has the most to say. */
+  .bp-keys { --one: calc((var(--row-w) - 1.125rem) / 4.25); grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr); gap: .375rem; & > .cut-key > .fit { --most: calc(var(--one) - .5rem); } & > :last-child > .fit { --most: calc(1.25 * var(--one) - .5rem); } }
   :is(#b.b, #blueprint) #rules-done { height: max(3.25rem, 92 * var(--u)); & > .block { font-size: max(1.75rem, 60 * var(--u)); } }
 }
-@media (orientation: portrait) { .bp-keys > .cut-key > .fit { --most: calc((100vw - 3rem) / 4 - .5rem) !important; } }
 /* Upright, the tabs are two rows of four where there is the height for it. How many changes one has is in its corner. */
 @media (orientation: portrait) and (min-height: 40rem) {
   #rules-tabs { display: grid; grid-template-columns: repeat(4, auto); margin-inline: 0; padding-inline: 0; overflow: visible; & > .cut-key { position: relative; padding-inline: .25rem; } }

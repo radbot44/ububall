@@ -93,7 +93,7 @@ globalThis.ububallPanels = (() => {
   function tallHalf(page, side, rinks) {
     const { vw, bar, vh, nav, safe } = page, floorY = vh - (nav || safe.foot + 6), k = Math.min(vw / 390, Math.max(.8, (floorY - bar) / 540)), P = n => n * k, X = n => vw / 2 + P(n - 195);
     const across = Math.min(P(470), (floorY - bar) * .38 * RINK.w / RINK.h), u = .56 * k, y0 = bar + 4, y1 = y0 + across * RINK.h / RINK.w, gap = 14 * u, x0 = side ? X(356) - across : X(34);
-    return halved({ u, k, P, X, ...closeKey(bar, X(382), 0, u), bar, vw, vh, L: X(8), R: X(382), T: y0 - 3, B: floorY - 4, bottom: floorY - 4, x0, x1: x0 + across, y0, y1, gap, lip: 11 * u, half: gap / 2, row: floorY - 4 - y1, grow: 1, foot: 0 },
+    return halved({ u, k, P, X, ...closeKey(bar, X(382), 0, u), bar, brand: page.brand, vw, vh, L: X(8), R: X(382), T: y0 - 3, B: floorY - 4, bottom: floorY - 4, x0, x1: x0 + across, y0, y1, gap, lip: 11 * u, half: gap / 2, row: floorY - 4 - y1, grow: 1, foot: 0 },
       side, { u, across, x: x0 + across / 2, y: y0, deep: P(28) }, rinks);
   }
 
@@ -217,7 +217,7 @@ globalThis.ububallPanels = (() => {
   // changes, and redraws the whole rink for each one. The rink's go only to what is drawn around it, so a moving rink
   // doesn't restyle the whole page.
   const sheet = new CSSStyleSheet(), rule = on => sheet.cssRules[sheet.insertRule(on + ' {}')];
-  const pageSizes = rule(':root'), rinkSizes = rule('.arena-layout, .home-glow, .lobby-end, .home-pack, .quick-play-status, .on-ice');
+  const pageSizes = rule(':root'), rinkSizes = rule('.arena-layout, .home-glow, .lobby-end, .home-pack, .on-ice');
   document.adoptedStyleSheets.push(sheet);
   const px = v => v.toFixed(2) + 'px';
   const set = (el, vars) => { for (const [key, v] of Object.entries(vars)) el.style.setProperty('--' + key, typeof v === 'number' ? px(v) : v); };
@@ -227,6 +227,7 @@ globalThis.ububallPanels = (() => {
     const header = document.querySelector('.site-header'), safe = getComputedStyle(root), side = name => parseFloat(safe.getPropertyValue('--safe-' + name)) || 0;
     page = { bar: wide.matches && !activity ? 0 : header.offsetTop + header.offsetHeight, nav: upright.matches ? header.querySelector('.site-nav').offsetHeight : 0,
       safe: { side: Math.max(side('left'), side('right')), foot: side('bottom') }, top: document.querySelector('.ball-page').offsetTop,
+      brand: header.querySelector('.site-brand').getBoundingClientRect().right,
       // Turning a phone can stretch innerHeight until the new layout is in, but never the root's own size.
       vw: root.clientWidth, vh: root.clientHeight };
     // The header's keys span the straight top of Home's rink on every page, so they never move.
@@ -354,16 +355,21 @@ globalThis.ububallPanels = (() => {
   }
 
   // ---- What stands on a piece, in its `.words`: a box that leans by its --slope, across the face between two heights
-  // (`words`: two parts of the face where it is measured, down its middle). `.words.stack` is a column instead, for panels
-  // that are wider in some places than others. Each thing in it is as wide as the face is beside it. They stand from
-  // the top down, or up from the bottom from the first `.low` one on. The last one before those can be a `.grow`, a list as
-  // tall as the room that is left, --ih, which scrolls. It has to show two of its rows, or all of them if it is `.whole`. A
-  // `.fill` one takes all of that room, whatever is in it. Without room for them all, the stack is marked `data-tight`, which
-  // swaps `.roomy` things for `.compact` ones. If that isn't enough it is `most` tight, and the `.extra` ones, which are
-  // somewhere else too, go as well. A box too short for the lines in it is marked `data-tight` too, so its styles can put them
-  // side by side.
-  // Words marked `.fit` shrink until they are no wider than their --most, after dropping any `.spare` ones. Ones that would
-  // get too small to read end in "…" instead. A list's rows can be one `.fit` together, all as big as lets the longest in.
+  // (`words`: two parts of the face where it is measured, down its middle), or in the `middle` of it. `.words.stack` is a
+  // column instead, for panels that are wider in some places than others. Each thing in it is as wide as the face is beside
+  // it. They stand from the top down, or up from the bottom from the first `.low` one on. The last one before those can be a
+  // `.grow`, a list as tall as the room that is left, --ih, which scrolls. It has to show two of its rows, or all of them if
+  // it is `.whole`. A `.fill` one takes all of that room, whatever is in it. A `.firm` row can't get narrower than what is in
+  // it, so it goes a little lower if it has more room there, and where even that is too narrow it does without its `.spare`
+  // words. On upright screens a `.spread` one, with something at either end, does so for as much room as it can get.
+  // Without room for them all, the stack is marked `data-tight`, which swaps `.roomy` things for `.compact` ones. If that
+  // isn't enough it says `more`, and swaps `.extra` ones for `.least` ones, and then `most` as well. A box too short for the
+  // lines in it is marked `data-tight` too, so its styles can put them side by side.
+  // Words marked `.fit` shrink until they are no wider than their --most, after dropping any `.spare` ones. Ones in two
+  // `.line`s go on two when one would have to be a lot smaller. Under an edge they lean into, they also have a --lid: the
+  // room from their foot up to it where they start, which gets less by --fall for every pixel along them. Ones that would get
+  // too small to read do without an `.optional` one and their icon, and then end in "…". A list's rows can be one `.fit`
+  // together, all as big as lets the longest in.
   // A `.cut-key` is a small key shaped by its own box, whose long edges rise by --slope. Big ones set their own --key-wall
   // and --key-round.
   // All of it is laid out on the piece as it usually is (its `room`), so another rink leaves it where it was. Only when the
@@ -391,10 +397,10 @@ globalThis.ububallPanels = (() => {
   const slopeOf = el => parseFloat(getComputedStyle(el).getPropertyValue('--slope')) || 0;
   // Each thing's own height, before its lean adds to it: first at a guess of its width, then at the one it got.
   function measureStacks(stacks, u, guess) {
-    const fills = el => el.classList.contains('fill');
+    const fills = el => el.classList.contains('fill'), firm = el => el.classList.contains('firm');
     const least = el => { const { length, 0: first, 1: second } = (el.querySelector(':scope > .fit') ?? el).children; return length > 2 && !el.classList.contains('whole') ? second.offsetTop + second.offsetHeight - first.offsetTop : el.offsetHeight; };
-    for (const { el: box, room } of stacks) for (const el of box.children) if (!fills(el)) set(el, { ...(guess && { iw: Math.max(0, room.w * .58 - 44 * u) }), ir: 0, ih: 'auto' });
-    for (const stack of stacks) stack.items = [...stack.el.children].filter(el => fills(el) ? !el.hidden : el.offsetHeight).map(el => ({ el, tall: fills(el) ? Infinity : el.offsetHeight, wide: parseFloat(el.style.getPropertyValue('--iw')), slope: slopeOf(el), fill: fills(el), ...(el.classList.contains('grow') && { grow: true, least: least(el) }) }));
+    for (const { el: box, room } of stacks) for (const el of box.children) if (!fills(el)) set(el, { ...((guess || firm(el)) && { iw: firm(el) ? 0 : Math.max(0, room.w * .58 - 44 * u) }), ir: 0, ih: 'auto' });
+    for (const stack of stacks) stack.items = [...stack.el.children].filter(el => fills(el) ? !el.hidden : el.offsetHeight).map(el => ({ el, tall: fills(el) ? Infinity : el.offsetHeight, wide: parseFloat(el.style.getPropertyValue('--iw')), slope: slopeOf(el), fill: fills(el), need: firm(el) ? el.offsetWidth : 0, spread: el.classList.contains('spread'), ...(el.classList.contains('grow') && { grow: true, least: least(el) }) }));
   }
   // Find everything in a column its place. True when there was room.
   function stand({ items, room: cut }, { u, k }) {
@@ -402,7 +408,7 @@ globalThis.ububallPanels = (() => {
     // The face leaned back by a slope, so whatever rises by that much is level on it.
     const level = slope => { if (!faces.has(slope)) faces.set(slope, cut.face.map(p => ({ x: p.x, y: p.y - slope * p.x }))); return faces.get(slope); };
     // `y` is where the top edge would meet the panel's left side.
-    const put = (item, y, { x, w }) => Object.assign(item, { x: x + slim(w), w: Math.max(0, w - 2 * slim(w)), top: y, foot: y + item.tall });
+    const put = (item, y, { x, w }) => { const side = Math.min(slim(w), Math.max(0, w - item.need) / 2); Object.assign(item, { x: x + side, w: Math.max(0, w - 2 * side), top: y, foot: y + item.tall }); };
     const widest = Math.max(...cut.face.map(p => p.x)) - Math.min(...cut.face.map(p => p.x));
     let last = null, floor = Infinity, below = null, fits = true;
     for (const item of items.slice(split).reverse()) {
@@ -434,32 +440,43 @@ globalThis.ububallPanels = (() => {
         for (let at = y + step; at < y + 100 * u; at += step) { const spot = spotAt(at); if (spot.tall < least) break; if (worth(spot) > worth(best)) best = spot; }
         ({ at: y, tall: item.tall, room } = best);
       } else {
-        room = span(face, y, y + item.tall);
-        for (let turn = 0; turn < 90 && room.w < widest * enough; turn++) room = span(face, y += step, y + item.tall);
+        const roomAt = at => span(face, at, at + item.tall);
+        room = roomAt(y);
+        for (let turn = 0; turn < 90 && room.w < widest * enough; turn++) room = roomAt(y += step);
+        const holds = ({ w }) => w - 2 * slim(w) >= item.need;
+        for (let at = y + step, end = y + 100 * u; !holds(room) && at < end; at += step) { const lower = roomAt(at); if (lower.w > room.w) { y = at; room = lower; } }
+        if (k && item.spread) for (let at = y + step, end = y + 40 * u; at < end && left(item, at) + gap >= item.tall; at += step) { const lower = roomAt(at); if (lower.w - room.w > at - y) { y = at; room = lower; } }
+        if (room.w < item.need) fits = false;
       }
       put(item, y, room);
       last = item;
     }
     // What a list that runs on is headed by starts where its rows do.
-    if (last?.fill) for (const item of items.slice(0, split)) { const in_ = last.x - item.x; if (in_ > 0) { item.x += in_; item.w = Math.max(0, item.w - in_); } }
+    if (last?.fill) for (const item of items.slice(0, split)) { const in_ = Math.min(last.x - item.x, item.w - item.need); if (in_ > 0) { item.x += in_; item.w = Math.max(0, item.w - in_); } }
     if (!last) return !below || below.top > 0;
-    if (!below) return fits && last.foot + last.slope * last.x < cut.h - cut.depth;
+    if (!below) return fits && last.foot + last.slope * last.x < cut.h - cut.depth - pad / 2;
     const start = Math.min(last.x, below.x), end = Math.max(last.x + last.w, below.x + below.w);
     return fits && [start, end].every(x => last.foot + last.slope * x <= below.top + below.slope * x + 1);
   }
-  // A box that isn't a column. One that is shallower than its tallest word is cut to its words instead (`own`: the words, how
-  // tall that one is and how tall it all is): in the middle of the face, at the biggest `size` that fits there.
+  // The face of a box leaned back by its words' slope, about its middle.
+  const levelled = ({ slope, room: { face, w } }) => face.map(p => ({ x: p.x, y: p.y - slope * (p.x - w / 2) }));
+  // A box that isn't a column. One that is shallower than its words, or meant to be in the `middle`, is cut to them instead
+  // (`own`: the words, how tall what has to fit is, how much of that hangs under the last line, and the `least` they can be
+  // read at): at the biggest `size` that fits across the middle of the face, as near to halfway down as its lean allows. Ones
+  // meant to be there would rather be smaller.
   function lie(item) {
-    const { slope, own, at = [.2, .8], room: { face, w } } = item, middle = item.about = w / 2, level = face.map(p => ({ x: p.x, y: p.y - slope * (p.x - middle) })), ends = down(level, middle);
+    const { own, at = [.2, .8], room: { w } } = item, middle = item.about = w / 2, level = levelled(item), ends = down(level, middle);
     const top = Math.min(...ends), tall = item.tall = Math.max(...ends) - top;
     let [from, to] = at.map(part => top + part * tall), room = span(level, from, to);
+    // `even`: in the middle of the piece where the words are, though a side that leans takes some of the room.
+    if (item.even) { const y = (from + to) / 2, there = span(level, y, y), mid = there.x + there.w / 2, half = Math.min(mid - room.x, room.x + room.w - mid); room = { x: mid - half, w: 2 * half }; }
     if (own) {
-      const side = level.map(({ x, y }) => ({ x: y, y: x }));
-      own.size = 1;
-      for (let size = Math.min(1, ...own.words.map(({ wide, beside }) => (.94 * w - beside) / wide)), fits = false; !fits && size > .3; size -= .02) {
-        const wide = Math.max(...own.words.map(word => word.wide * size + word.beside)), clear = span(side, middle - wide / 2, middle + wide / 2);
-        fits = clear.w >= own.line * size;
-        if (fits) { own.size = size; from = clear.x + Math.max(0, clear.w - Math.max(own.line, own.tall) * size) / 2; to = from + own.line * size; room = { x: middle - wide / 2, w: wide }; }
+      const side = level.map(({ x, y }) => ({ x: y, y: x })), half = top + tall / 2, there = span(level, half, half), mid = there.x + there.w / 2;
+      for (let size = Math.min(1, ...own.words.map(({ wide, beside }) => (.94 * w - beside) / wide)), done = false; !done; size -= .02) {
+        const wide = Math.max(...own.words.map(word => word.wide * size + word.beside)), clear = span(side, mid - wide / 2, mid + wide / 2), line = own.line * size, deep = line - own.hang * size, best = half - deep / 2;
+        const spare = clear.w - line, y = spare < 0 ? clear.x + spare / 2 : Math.max(clear.x, Math.min(best, clear.x + spare));
+        done = spare >= 0 && !(item.middle && Math.abs(y - best) > .07 * tall) || size - .02 < own.least;
+        if (done) { own.size = size; from = y; to = y + deep; room = { x: mid - wide / 2, w: wide }; }
       }
     }
     Object.assign(item, { x: room.x, w: room.w, top: from, foot: to });
@@ -502,17 +519,28 @@ globalThis.ububallPanels = (() => {
   const linesIn = el => [...el.children].filter(line => line.offsetHeight);
   const heightOf = lines => Math.max(...lines.map(line => line.offsetTop + line.offsetHeight)) - Math.min(...lines.map(line => line.offsetTop));
   const mostOf = el => parseFloat(getComputedStyle(el).getPropertyValue('--most'));
+  // A word on a key stands in a row with the ones on the keys beside it, and the names under a poster's ubus are in one too.
+  // A column's keys are each as wide as their panel is there.
+  const wordOf = el => { const key = el.closest('.cut-key') ?? el.closest('.poster-ubu > .block')?.parentElement; return { el, row: key && !key.closest('.stack') ? key.parentElement : null }; };
   // Every word at its full size, and how wide that is.
   const whole = words => { for (const { el } of words) { el.style.setProperty('--fit', '1'); el.removeAttribute('data-tight'); el.removeAttribute('data-cut'); } };
   function widths(words) {
-    for (const word of words) { word.wide = word.el.offsetWidth; word.most = mostOf(word.el); word.least = Math.min(.8, 11 / parseFloat(getComputedStyle(word.el).fontSize)); }
-    const spare = words.filter(({ el }) => el.querySelector('.spare'));
-    for (const { el } of spare) el.setAttribute('data-tight', '');
-    for (const word of spare) word.short = word.el.offsetWidth;
+    for (const word of words) { word.wide = word.el.offsetWidth; word.most = mostOf(word.el); word.size = parseFloat(getComputedStyle(word.el).fontSize); word.least = Math.min(.8, 11 / word.size); }
+    const shorter = words.filter(({ el }) => el.querySelector('.spare, .line'));
+    for (const { el } of shorter) el.setAttribute('data-tight', '');
+    for (const word of shorter) { word.short = word.el.offsetWidth; word.lines = !!word.el.querySelector('.line'); }
   }
   function shrink(words) {
-    for (const { el, wide: full, short, most: usual, least, own } of words) {
-      const most = parseFloat(el.style.getPropertyValue('--most')) || usual, tight = short !== undefined && full > most, fit = full ? Math.min(own?.size ?? 1, most / (tight ? short : full)) : 1;
+    for (const word of words) {
+      const { el, wide: full, short, own, lines } = word, given = name => parseFloat(el.style.getPropertyValue(name)), most = word.room = given('--most') || word.most, lid = given('--lid');
+      word.tight = short !== undefined && (lines ? short < full && .8 * full : full) > most;
+      const wide = word.tight ? short : full;
+      word.fit = full ? Math.min(own?.size ?? 1, most / wide, lid ? lid / (wide * given('--fall') + .95 * word.size) : 1) : 1;
+    }
+    // Keys in a row are all lettered at one size, the one that fits every one of them.
+    for (const word of words) if (word.row) word.even = Math.min(...words.filter(({ row, size, fit }) => row === word.row && size === word.size && fit).map(({ fit, least }) => Math.max(fit, least)));
+    for (const { el, room: most, tight, least, ...word } of words) {
+      const fit = Math.min(word.fit, word.even ?? 1);
       el.toggleAttribute('data-tight', tight);
       el.toggleAttribute('data-cut', fit < least);
       el.style.setProperty('--fit', Math.max(fit, least).toFixed(3));
@@ -522,39 +550,65 @@ globalThis.ububallPanels = (() => {
   // `same`: nothing says anything new since the last time.
   function seat(b, moving, same) {
     if (b.words && (moving || same) && !follow(b, moving) || moving) return [];
-    const words = b.words = inside(b, '.fit').map(el => ({ el })), items = b.items = [];
+    const words = b.words = inside(b, '.fit').map(wordOf), items = b.items = [];
     for (const [name, cut] of Object.entries(b.cuts)) {
-      const { host, words: at } = b.usual.made[name], el = host.querySelector(':scope > .words'), room = b.usual.cuts[name] ?? cut;
-      if (el) items.push(el.classList.contains('stack') ? { name, el, room, items: [] } : { name, el, room, at, slope: slopeOf(el) });
+      const { host, words: at, even, middle } = b.usual.made[name], el = host.querySelector(':scope > .words'), room = b.usual.cuts[name] ?? cut;
+      if (el) items.push(el.classList.contains('stack') ? { name, el, room, items: [] } : { name, el, room, at, even, middle, slope: slopeOf(el) });
+      // Pieces whose names are numbered are a row.
+      if (/\d$/.test(name)) for (const word of words) if (host.contains(word.el)) word.row = name.replace(/\d+$/, '');
     }
     fill(b, items, words);
     const hit = items.filter(item => bumped(b, item));
     for (const item of hit) item.room = shared(b, item.name) ?? item.room;
-    if (hit.length) fill(b, hit, words.filter(({ el }) => hit.some(item => item.el.contains(el))));
+    if (hit.length) { fill(b, hit, words.filter(({ el }) => hit.some(item => item.el.contains(el)))); shrink(words); }
     return keysIn(inside(b, '.cut-key'), b.frame.u);
   }
   // Lay these out with their words. Change them all, then measure them all: every switch between the two makes the browser lay
   // the page out again.
   function fill(b, items, words) {
     const f = b.frame, { u } = f, stacks = items.filter(item => item.items), boxes = items.filter(item => !item.items);
-    for (const { el } of items) el.removeAttribute('data-tight');
+    for (const { el } of items) for (const each of [el, ...el.querySelectorAll(':scope > .firm')]) each.removeAttribute('data-tight');
     for (const each of [...boxes, ...words]) each.own = undefined;
     // What a list scrolls under is the face, not its rounded edge.
     for (const { el, name } of stacks) if (el.querySelector(':scope > .fill')) el.style.setProperty('--edge', `path("${trace(b.cuts[name].face.map(p => ({ x: p.x - 4 * u * p.nx, y: p.y - 4 * u * p.ny })))}")`);
     const columns = words.filter(({ el }) => stacks.some(stack => stack.el.contains(el))), rest = words.filter(word => !columns.includes(word));
     const placeAll = list => { for (const item of list) { find(item, f); put(b, item); } };
+    const cutTo = item => {
+      // Lines that can all shrink have to fit there together. With anything else among them, it is the tallest word that does.
+      const inIt = rest.filter(({ el, wide }) => wide && item.el.contains(el)), lines = linesIn(item.el), tall = heightOf(lines), line = lines.every(el => el.matches('.fit')) ? tall : Math.max(0, ...inIt.map(({ el }) => el.offsetHeight));
+      // The tail of a `y` comes out under its line, so there has to be some of the piece left there.
+      const last = inIt.find(({ el }) => el === lines.at(-1)), text = last?.el.textContent ?? '', tail = text.search(/[gjpqy]/), hang = tail < 0 ? 0 : .24 * last.size;
+      const under = hang && Math.max(...down(levelled(item), item.x + last.el.offsetLeft + last.wide * (tail + .5) / text.length)) - item.top - last.el.offsetTop - last.el.offsetHeight;
+      if (!inIt.length || !item.middle && line <= item.el.offsetHeight + 1 && hang <= under) return;
+      // Words side by side need the room of all of them.
+      const across = inIt.length > 1 && lines.every(({ offsetTop: y }) => y < lines[0].offsetTop + lines[0].offsetHeight), wide = inIt.reduce((sum, word) => sum + word.wide, 0);
+      const ends = lines.map(({ offsetLeft: x, offsetWidth: w }) => [x, x + w]).flat(), beside = word => Math.max(0, item.el.offsetWidth - word.most) || 24 * u;
+      item.own = { words: across ? [{ wide, beside: Math.max(...ends) - Math.min(...ends) - wide + 24 * u }] : inIt.map(word => ({ wide: word.wide, beside: beside(word) })), line: line + hang + 8 * u, hang, least: Math.max(...inIt.map(({ least }) => least)) };
+      for (const word of inIt) word.own = item.own;
+    };
+    const settleBoxes = (list, theirs) => {
+      placeAll(list);
+      widths(theirs);
+      list.forEach(cutTo);
+      if (list.some(item => item.own)) { placeAll(list); for (const word of theirs) word.most = mostOf(word.el); }
+      shrink(theirs);
+    };
     whole(words);
     placeAll(boxes);
-    for (const { el } of boxes.filter(({ el, tall }) => heightOf(linesIn(el)) + 8 * u > tall)) el.setAttribute('data-tight', '');
-    widths(rest);
-    for (const item of boxes) {
-      const inIt = rest.filter(({ el, wide }) => wide && item.el.contains(el)), line = Math.max(0, ...inIt.map(({ el }) => el.offsetHeight));
-      if (line <= item.el.offsetHeight + 1) continue;
-      item.own = { words: inIt, line: line + 8 * u, tall: heightOf(linesIn(item.el)) };
-      for (const word of inIt) Object.assign(word, { own: item.own, beside: item.el.offsetWidth - word.most });
+    // Lines that are too tall for their box go side by side, along with the ones in the rest of its row, unless that is what
+    // makes them too small to read.
+    const rowOf = ({ name }) => /\d$/.test(name) ? name.replace(/\d+$/, '') : name, tight = new Set(boxes.filter(({ el, tall }) => heightOf(linesIn(el)) + 8 * u > tall).map(rowOf));
+    const flat = boxes.filter(item => tight.has(rowOf(item)));
+    for (const { el } of flat) el.setAttribute('data-tight', '');
+    settleBoxes(boxes, rest);
+    const back = new Set(flat.filter(({ el }) => el.querySelector('.fit[data-cut]')).map(rowOf)), stacked = flat.filter(item => back.has(rowOf(item)));
+    if (stacked.length) {
+      const theirs = rest.filter(({ el }) => stacked.some(item => item.el.contains(el)));
+      for (const each of [...stacked, ...theirs]) each.own = undefined;
+      for (const { el } of stacked) el.removeAttribute('data-tight');
+      whole(theirs);
+      settleBoxes(stacked, theirs);
     }
-    if (boxes.some(item => item.own)) { placeAll(boxes); for (const word of rest) word.most = mostOf(word.el); }
-    shrink(rest);
     // Stand columns up, then again with their words at the size that goes with the widths they got. Only then can they tell
     // whether there is room for everything. The ones without it come back.
     const settle = (list, guess) => {
@@ -564,17 +618,18 @@ globalThis.ububallPanels = (() => {
       widths(theirs.filter(({ wide }) => !wide));
       for (const word of theirs) word.most = mostOf(word.el);
       shrink(theirs);
-      // A list that ends up narrower than it was measured can be taller too, so measure that one again.
-      const full = new Set();
+      // A list that ends up narrower than it was measured can be taller too, and a row can be too narrow for its `.spare`
+      // words. Measure those again.
+      const full = new Set(), bare = ({ el, w, need }) => w < need && !!el.querySelector(':scope > .spare') && !el.hasAttribute('data-tight') && el.toggleAttribute('data-tight');
       for (let turn = 0, late = list; late.length && turn < 3; turn++) {
         measureStacks(late, u);
         for (const stack of late) { full[stand(stack, f) ? 'delete' : 'add'](stack); put(b, stack); }
-        late = late.filter(({ items }) => items.some(({ grow, fill, w, wide }) => grow && !fill && w < wide - .01));
+        late = late.filter(({ items }) => items.filter(item => bare(item) || item.grow && !item.fill && item.w < item.wide - .01).length);
       }
       return [...full];
     };
     let full = settle(stacks, true);
-    for (const tight of ['', 'most']) {
+    for (const tight of ['', 'more', 'more most']) {
       if (!full.length) break;
       for (const stack of full) stack.el.setAttribute('data-tight', tight);
       // What a list says can be shorter now.
@@ -599,7 +654,7 @@ globalThis.ububallPanels = (() => {
   // The same words, small keys and `.cut-slab`s, which are only the face, where there is no board: on a full-screen page
   // (ububall-screens.js) or in the match's bar (ububall-hud.js).
   function furnish(root, u) {
-    const words = [...root.querySelectorAll('.fit')].map(el => ({ el }));
+    const words = [...root.querySelectorAll('.fit')].map(wordOf);
     whole(words); widths(words); shrink(words);
     finish(keysIn([...root.querySelectorAll('.cut-key, .cut-slab')], u));
   }
@@ -729,13 +784,14 @@ globalThis.ububallPanels = (() => {
       'ice-x': rink.x, 'ice-y': rink.y, 'ice-w': rink.w, 'ice-h': rink.h, 'ice-corner': rink.corner,
       'ice-inset': `${part(ice.y - slack / ice.frameH)} ${part(ice.x - slack / ice.frameW)}`,
       'ice-round': `${part((ice.corner + slack) / (ice.w + 2 * slack))} / ${part((ice.corner + slack) / (ice.h + 2 * slack))}` });
-    stage.style.clipPath = rink.half === undefined ? '' : crop(rink, 1, w);
+    surface.style.clipPath = rink.half === undefined ? '' : crop(rink, 1, w);
   }
-  // Half a rink stops short of its centre line, in line with the pieces under it, but keeps its whole centre circle.
-  // `shut` is how far the other half is covered: 1 all of it, 0 none. `w` is the stage's own width.
-  const stage = document.querySelector('.rink-stage');
+  // Half a rink stops short of its centre line, in line with the pieces under it, but keeps its whole centre circle. What
+  // stands on the ice is never cropped. `shut` is how far the other half is covered: 1 all of it, 0 none. `w` is the ice's own
+  // width.
+  const surface = document.querySelector('.rink-wrap');
   function crop({ half: side, short }, shut, w) {
-    const unit = w / ice.frameW, h = w * .6, way = side ? -1 : 1, x = w / 2 + way * ((1 - shut) * w - short * unit), r = RINK.circle * unit, reach = Math.sqrt(r * r - (short * unit) ** 2), far = -way * 9999;
+    const unit = w / ice.frameW, h = w * .6, way = side ? -1 : 1, x = w / 2 + way * ((1 - shut) * w - short * unit), r = CIRCLE * unit, reach = Math.sqrt(r * r - (short * unit) ** 2), far = -way * 9999;
     return `path("M${far} -9999H${x}V${h / 2 - reach}A${r} ${r} 0 1 ${side ? 0 : 1} ${x} ${h / 2 + reach}V9999H${far}Z")`;
   }
 
@@ -772,8 +828,8 @@ globalThis.ububallPanels = (() => {
     if (was?.frame) fly(was, 'out', out, pose, 0);
     if (now?.frame) fly(now, 'in', back, pose, was?.frame && back === 1 ? AFTER_MS : 0);
     // The other half of the ice is covered and uncovered along the way, unless the rink is turning upright for a match.
-    const halves = [was, now].map(b => b?.frame?.rink).map(rink => rink?.half === undefined ? null : rink), [from, to] = halves, rink = from ?? to, w = stage.clientWidth;
-    if (Boolean(from) !== Boolean(to) && !pose?.turn && w) slide = stage.animate({ clipPath: halves.map(half => crop(rink, half ? 1 : 0, w)) }, { duration: pose?.ms ?? ALONE_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+    const halves = [was, now].map(b => b?.frame?.rink).map(rink => rink?.half === undefined ? null : rink), [from, to] = halves, rink = from ?? to, w = surface.clientWidth;
+    if (Boolean(from) !== Boolean(to) && !pose?.turn && w) slide = surface.animate({ clipPath: halves.map(half => crop(rink, half ? 1 : 0, w)) }, { duration: pose?.ms ?? ALONE_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' });
   }
   function fly(b, way, start, pose, wait) {
     calm();
@@ -819,7 +875,7 @@ globalThis.ububallPanels = (() => {
     const next = shown();
     if (next !== board) {
       board = next;
-      if (board) { body.dataset.board = board.name; board.stale = true; } else { delete body.dataset.board; stage.style.clipPath = ''; }
+      if (board) { body.dataset.board = board.name; board.stale = true; } else { delete body.dataset.board; surface.style.clipPath = ''; }
       mark();
     }
     if (board && !board.trip && (board.stale || recut)) layout();
