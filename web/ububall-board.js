@@ -89,7 +89,7 @@
     const menu = $('board-control');
     const button = (label, onclick, className = '') => node('button', { type: 'button', className, onclick }, label);
     function dropdown(trigger, items) {
-      gameUi.dropdown(trigger, menu, { prepare: () => menu.replaceChildren(...items()) });
+      gameUi.dropdown(trigger, menu, { prepare: event => menu.replaceChildren(...items(event)) });
       return trigger;
     }
     function item(label, act, selected = false, disabled = false) {
@@ -117,12 +117,14 @@
       menu.replaceChildren(...items);
       gameUi.place(menu, menu.anchor);
     }
+    function playerChoice(i) {
+      const side = sideOf(i), kind = slots[i];
+      const entry = kind === 'cpu' ? hooks.cpuEntry(i) : hooks.entry(side, humans(side).findIndex(s => s.i === i));
+      return node('button', { type: 'button', onclick: () => showChoices(...slotChoices(i)) },
+        sprite(entry), node('span', { textContent: entry?.model?.parts.fullName || 'Player ' + (i % SLOTS + 1) }), role(side, kind));
+    }
     function lineupChoices(side) {
-      return [heading(teamNames[side]), ...lineup(side).map(({ i, kind }, n) => {
-        const entry = kind === 'cpu' ? hooks.cpuEntry(i) : hooks.entry(side, humans(side).findIndex(s => s.i === i));
-        return node('button', { type: 'button', onclick: () => showChoices(...slotChoices(i)) },
-          sprite(entry), node('span', { textContent: entry?.model?.parts.fullName || 'Player ' + (n + 1) }), role(side, kind));
-      })];
+      return [heading(teamNames[side]), ...lineup(side).map(({ i }) => playerChoice(i))];
     }
     // Side panels (docs/rink-stage.md, decision 13) are cut around the rink, and their keys take the panel's shape there.
     // Each has a name, so a panel drawn again keeps the focus where it was.
@@ -165,7 +167,16 @@
       return options;
     }
     function wireToken(token, i) {
-      dropdown(token, () => slotChoices(i));
+      // Crowded lineups have no nameplates. When a fingertip covers several
+      // faces, let the player pick by face and name instead of stacking order.
+      const crowded = !room && !fixed && lineup(sideOf(i)).length > 4;
+      if (crowded) token.classList.add('crowded');
+      dropdown(token, event => {
+        if (!crowded || !event.detail) return slotChoices(i);
+        const nearby = [...new Set(document.elementsFromPoint(event.clientX, event.clientY)
+          .filter(el => el.matches('.board-token.crowded')).map(el => Number(el.dataset.slot)))];
+        return nearby.length > 1 ? [heading('Choose a player'), ...nearby.map(playerChoice)] : slotChoices(nearby[0] ?? i);
+      });
     }
     // Resize in one pass. A human side takes its bench first. Keep the last human on each hot-seat side.
     function fitCounts(sizes) {

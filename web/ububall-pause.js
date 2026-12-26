@@ -46,9 +46,11 @@ window.ububallPause = (() => {
       menu.toggleAttribute('data-live', live);
       write($('pause-status'), (live ? 'Live' : 'Paused') + (timer.hidden ? '' : ' · ' + timer.textContent));
       const target = $('match-progress').textContent || 'First to ' + ububallMatch.goalsToWin(state.fieldView.rules);
+      // The mode names wrap together below the target on a narrow pause panel.
+      const modes = Array.from($('mode-tags').children, tag => tag.title).join('\u00a0+\u00a0');
       const note = !live ? '' : s.phase === 'plan' && s.deadline === null ? 'Clock held for reconnection' :
         state.onlineDisconnected ? 'Reconnecting…' : 'Play continues while this menu is open.';
-      write($('pause-context'), `Turn ${$('turn-label').textContent} · ${target}${note && '\n' + note}`);
+      write($('pause-context'), `Turn ${$('turn-label').textContent} · ${target}${modes && '\u2003' + modes}${note && '\n' + note}`);
       word('pause-leave', several ? 'Leave' : name);
       word('pause-home', name);
       $('pause-leave').classList.toggle('danger', !several && cost);

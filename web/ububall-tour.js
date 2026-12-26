@@ -190,7 +190,11 @@
       set(card, { k, tall: area.bottom - area.top - (docked && upright.matches ? 2.4 * you.r + clear : 0) });
       const how = { most: 230 * k }, look = [0, 0], fits = () => words.scrollHeight <= words.clientHeight + 1, find = () => root.ububallSpeech.place({ w: card.offsetWidth, h: card.offsetHeight }, area, things, to, k, how);
       let things = [], to = null, spot;
+      // Measure this lesson without the previous comparison's paging layout.
+      examples.hidden = true;
+      card.removeAttribute('data-paged');
       card.removeAttribute('data-compact');
+      card.style.removeProperty('--beside');
       set(card, { wider: '1' });
       if (stop) {
         // It keeps clear of what it is about, and of the key that closes the page.
@@ -207,9 +211,13 @@
         set(card, { wider: String(wide) });
         // No clear placement. Try a shorter sheet, keeping its keys outside the scrolling words.
         if (least >= 1000 && spots.length && cardKeys.show.hidden) {
-          const above = Math.min(...spots.map(r => r.top)) - area.top - 24 * k;
+          // On Match the CPU key is up the right edge, above the row of rules.
+          // A wide bubble can sit beside it and still leave the bottom row free.
+          const side = vw > vh && spots.find(r => r.left > vw * .65 && r.top < spots[0].top);
+          const above = Math.min(...spots.filter(r => r !== side).map(r => r.top)) - area.top - 24 * k;
           card.dataset.compact = vw > vh ? 'across' : 'stack';
-          if (vw <= vh && above >= 200) set(card, { tall: above });
+          if (side) set(card, { beside: side.left - area.left - 24 * k });
+          if (above >= 150) set(card, { tall: above });
           if (find().cost >= least) {
             card.removeAttribute('data-compact');
             set(card, { tall: area.bottom - area.top });
@@ -217,8 +225,6 @@
         }
       }
       // On a short phone keep comparisons in pairs if the whole set would scroll out of sight.
-      examples.hidden = true;
-      card.removeAttribute('data-paged');
       for (const panel of els.figure.querySelectorAll('.tour-panel[hidden]')) panel.hidden = false;
       set(card, { shrink: '1' });
       if (sideways.matches && !els.figure.hidden && current.figure.panels.length > 2 && !fits()) {

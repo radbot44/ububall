@@ -387,14 +387,31 @@
     const jump = $('tool-jump');
     if (jump) {
       const target = $(jump.getAttribute('aria-controls')), label = jump.textContent;
-      let returnY;
+      let field, origin;
+      const editor = jump.closest('main'), nav = document.querySelector('.site-nav');
+      const bounds = control => (control.closest('.field') || control).getBoundingClientRect();
+      const remember = event => {
+        if (event.target.matches('input, select, textarea, summary')) field = event.target;
+      };
+      editor.addEventListener('focusin', remember);
+      editor.addEventListener('input', remember);
       jump.onclick = () => {
-        if (returnY != null) {
-          window.scrollTo(0, returnY);
-          returnY = null;
+        if (origin) {
+          const { y, control, fraction } = origin;
+          origin = null;
           jump.textContent = label;
+          if (control?.getClientRects().length) {
+            // Keep the label and control between the sticky toolbar and the portrait dock.
+            const rect = bounds(control);
+            const bottom = nav && getComputedStyle(nav).position === 'fixed' ? nav.getBoundingClientRect().top : innerHeight;
+            const top = Math.max(jump.parentElement.offsetHeight + 8, Math.min(bottom - rect.height - 8, fraction * innerHeight));
+            window.scrollBy(0, rect.top - top);
+            control.focus({ preventScroll: true });
+          } else window.scrollTo(0, y);
         } else {
-          returnY = window.scrollY;
+          const rect = field?.getBoundingClientRect();
+          const visible = rect && rect.bottom > jump.getBoundingClientRect().bottom && rect.top < innerHeight;
+          origin = { y: window.scrollY, control: visible ? field : null, fraction: visible ? bounds(field).top / innerHeight : 0 };
           target.scrollIntoView({ block: 'start' });
           jump.textContent = 'Back to edit';
         }
@@ -402,7 +419,7 @@
       // Scrolling back into the controls by hand ends the preview too.
       new IntersectionObserver(([entry]) => {
         if (!entry.isIntersecting) {
-          returnY = null;
+          origin = null;
           jump.textContent = label;
         }
       }).observe(target);

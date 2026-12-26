@@ -148,6 +148,14 @@
   /* Its bracket: the match picked in it, that match's round, and what to do next. */
   & #t-match { --piece: #2fbf9b; --piece-ink: #06251d; & .cut-key.plain { --piece: #1e8f73; } & .cut-key[aria-pressed="true"] { --piece: #ff6f91; } }
   & #t-round { --piece: #363e51; --piece-ink: #fff; & .cut-key { --piece: #4a546c; } }
+  & #t-round .fit:not([data-cut]) .t-short { display: none; }
+  & #t-round .wing-steps {
+    gap: .25rem;
+    & .cut-key { flex-shrink: 1; min-width: 2.125rem; }
+    & .t-progress { white-space: normal; text-align: center; font-size: clamp(.875rem, 26 * var(--u), 1.125rem); line-height: 1.1; }
+    /* Keep progress above the arrows when the cut leaves too little room between them. */
+    &[data-tight] { display: grid; grid-template-columns: auto auto; & .t-progress { display: block; grid-area: 1 / 1 / 2 / -1; } }
+  }
   & .t-head { display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--u)); & .block { font-size: calc(var(--who) * var(--u) * var(--fit, 1)); } & .fit { --most: var(--iw); } &.firm .fit { --most: calc(var(--iw) - max(2.125rem, 58 * var(--u)) - 14 * var(--u)); } }
   & .stack > .t-head.firm { min-width: calc(max(2.125rem, 58 * var(--u)) + 14 * var(--u) + max(4.75rem, 210 * var(--u))); }
   & .t-versus { display: grid; align-content: start; gap: calc(12 * var(--u)); }
@@ -533,6 +541,7 @@
 @media (orientation: portrait), (width < 56rem), ((pointer: coarse) and (max-height: 600px)) {
   .board-token { --art: calc(clamp(1.5rem, var(--r, 5) * 1.55cqw, 9cqw) * var(--size, 1)); }
   .board-token::after { content: ''; position: absolute; top: calc(var(--art) / 2); left: 50%; translate: -50% -50%; width: min(11cqw, 2.75rem); aspect-ratio: 1; border-radius: 50%; }
+  .board-token.crowded::after { width: 44px; }
   .token-plate i { display: none; }
 }
 /* The menus the pieces open. */

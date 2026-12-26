@@ -821,9 +821,8 @@
   knobPopover.addEventListener('toggle', e => {
     if (e.newState === 'closed') { stopKnobRepeat(); activeKnobPopover = null; }
   });
-  addEventListener('resize', () => {
-    if (activeKnobPopover && knobPopover.matches?.(':popover-open')) placeKnobOverlay(knobPopover, activeKnobPopover.svg);
-  });
+  // The dock can move to a different edge after resize. End a held step with the popup.
+  addEventListener('resize', closeKnobPopover);
   addEventListener('scroll', e => {
     if (!activeKnobPopover || !knobPopover.matches?.(':popover-open')) return;
     if (e.target === knobPopover || knobPopover.contains?.(e.target)) return;
@@ -5587,6 +5586,8 @@
   }
   menu.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') showLobby(resting(), 450); });
   menu.addEventListener('focusout', event => { if (!menu.contains(event.relatedTarget)) showLobby(resting(), 450); });
+  // Leaving the menu by keyboard must restore the rink key before Tab reaches it.
+  $('home-team').addEventListener('focusin', event => { if (event.target.matches(':focus-visible')) state.restLobby(); });
   // New match, opened on the board's Match or Tournament side; Pulse turns its rule on.
   async function openLobbySetup(event, game, pulse) {
     const button = event.currentTarget; // Gone from the event once the saved tournament has been looked up.

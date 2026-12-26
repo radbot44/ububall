@@ -1898,6 +1898,7 @@
 
     function onKeydown(e) {
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return; // The speed list already closed and returned focus to its key.
         if (state.foulInfo) fn('closeFoulInfo')();
         else if (isMatchShot() && !fn('ownsFullscreen')() && !doc?.querySelector?.('dialog[open]')) {
           let hasOpenPopover = false;

@@ -144,7 +144,8 @@ const ububallReplays = (() => {
     function tileOf(e, first) {
       const names = inView(e, e.names), scores = inView(e, e.scores), size = [e.size, modeName(e) !== 'Standard' && modeName(e)].filter(Boolean).join(' ') || 'Standard';
       const rival = !e.clip && (e.result != null || names[0] === 'You') && names[1] !== 'CPU' ? 'vs ' + names[1] : '', main = e.title || rival || size;
-      const when = [main !== size && size, e.clip ? 'Clip' : !e.final && 'Unfinished', e.ephemeral ? 'Not saved' : ago(e.recorded)].filter(Boolean);
+      // A narrow tile shows just the first detail. A clip or unfinished game is not a final score.
+      const when = [e.clip ? 'Clip' : !e.final && 'Unfinished', main !== size && size, e.ephemeral ? 'Not saved' : ago(e.recorded)].filter(Boolean);
       const chips = scores.map((n, side) => { const b = el('b', '', n); b.dataset.team = side; b.toggleAttribute('data-behind', n < scores[1 - side]); return b; });
       const photo = el('span', 'tile-photo'), open = press('tile-watch', () => watch(e), photo, el('span', 'tile-bar', ...chips, el('span', 'tile-name', el('span', '', main), el('small', '', ...when.map(part => el('span', '', part))))));
       open.ariaLabel = `Watch ${main}, ${scores.join('–')}, ${when.join(', ')}`;
@@ -280,14 +281,17 @@ const ububallReplays = (() => {
     $('replays-import').onchange = async event => {
       const files = [...event.target.files], problems = [];
       event.target.value = '';
+      if (!files.length) return;
+      if ($('replays-undo').hidden) quiet();
       for (const file of files) try { await take(new Uint8Array(await file.arrayBuffer())); } catch (error) { problems.push(`${file.name}: ${error.message}`); }
-      if (files.length) { mode = outcome = ''; kind = 'all'; }
+      mode = outcome = ''; kind = 'all';
       await refresh(0);
       if (problems.length) note(problems.join(' '));
     };
     window.addEventListener('ubu:import-replay-bytes', async event => {
       const bytes = event.detail?.bytes;
       if (!(bytes instanceof Uint8Array)) return;
+      if ($('replays-undo').hidden) quiet();
       let problem = '';
       try { await take(bytes); } catch (error) { problem = error.message; }
       await open();

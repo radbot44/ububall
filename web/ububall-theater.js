@@ -1557,6 +1557,7 @@
         if (field.kind === 'choice') return field.choiceLabels?.[v] ?? v;
         if (field.kind === 'formation') return Array.isArray(v) ? `Custom (${v.length})` : field.nullLabel;
         const unit = field.show?.unit ?? field.unit;
+        if (unit === 'goals') return ububallAnalysis.plural(v, 'goal');
         return `${Math.round(v * (field.show?.scale ?? 1) * 100) / 100}${unit ? ` ${unit}` : ''}`;
       };
       content.replaceChildren();

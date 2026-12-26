@@ -71,7 +71,7 @@
         popover.anchor = button;
         popover._align = align;
       }
-      prepare?.();
+      prepare?.(event);
       if (!wasOpen) popover.showPopover();
       if (popover.matches(':popover-open')) {
         popover.anchor.setAttribute('aria-expanded', 'true');
@@ -110,7 +110,8 @@
 
   // Confirm and name dialogs, styled as game panels. Each creates an isolated top-layer dialog
   // removed on close so concurrent alerts or confirmations never collide.
-  function panel({ title, message, preview, input, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
+  function panel({ title, message, preview, input, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false, signal }) {
+    if (signal?.aborted) return Promise.resolve(input ? null : false);
     const safeMsg = message ? errorMessage(message) : '';
     const dlg = document.body.appendChild(el('dialog', { className: 'game-dialog' }));
     const field = input ? el('input', { className: 'game-dialog-input', value: input.value || '', maxLength: input.maxLength || 40, required: true }) : null;
@@ -141,7 +142,10 @@
         if (field && !field.value.trim()) { field.focus(); return; }
         answer = field ? field.value : true; dlg.close();
       };
+      const cancel = () => dlg.close();
+      signal?.addEventListener('abort', cancel, { once: true });
       dlg.addEventListener('close', () => {
+        signal?.removeEventListener('abort', cancel);
         dlg.remove();
         resolve(answer ?? (field ? null : false));
       }, { once: true });

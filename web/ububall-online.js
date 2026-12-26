@@ -27,9 +27,9 @@ function ububallOnline(hooks) {
     for (const name of ['activity-loading', 'online-loading']) $(name).hidden = disposed || !(lobbyStarting || lobbyBusy || connecting);
   };
   // The lobby shows on the team screen; the dialog only creates, joins and ends matches.
-  const status = (text, error = false) => {
+  const status = (text, error = false, targets = ['online-status', 'online-notice', 'lobby-status', 'activity-status']) => {
     if (disposed) return;
-    for (const name of ['online-status', 'online-notice', 'lobby-status', 'activity-status']) {
+    for (const name of targets) {
       $(name).textContent = error ? text : ''; $(name).hidden = !error || !text;
     }
   };
@@ -120,10 +120,13 @@ function ububallOnline(hooks) {
     return result;
   }
   const watchConsent = 'All players must allow spectators.';
+  let watchPrompt;
   function updateWatchControls(next, before) {
     $('pause-watch-controls').hidden = !next || Boolean(next.spectator);
     const toggle = $('pause-allow-watch');
     toggle.setAttribute('aria-checked', String(Boolean(next?.watchAllowed)));
+    if (!next?.canShareWatch || next.watchKey !== before?.watchKey) watchPrompt?.abort();
+    if (!next?.canShareWatch && document.activeElement === $('pause-copy-watch')) toggle.focus({ preventScroll: true });
     // Activity matches only mint a key on explicit sharing, even with unanimous consent.
     $('pause-copy-watch').hidden = !next?.canShareWatch;
     if (!before || before.watchAllowed !== next.watchAllowed || before.canShareWatch !== next.canShareWatch) {
@@ -141,6 +144,7 @@ function ububallOnline(hooks) {
   function flagOutdated(next) {
     if (outdated) return;
     outdated = true; stopped = true; connecting = false; showLoading();
+    watchPrompt?.abort();
     clearInterval(challengeClock); clearInterval(queueClock);
     pendingMatch = null;
     clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(retry); clearTimeout(reconcileTimer); clearInterval(heartbeat);
@@ -854,6 +858,7 @@ function ububallOnline(hooks) {
   function dispose() {
     if (disposed) return;
     disposed = true; stopped = true;
+    watchPrompt?.abort();
     clearInterval(challengeClock); clearInterval(queueClock);
     pendingMatch = null; $('activity-match-offer').close();
     clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(retry); clearTimeout(reconcileTimer); clearInterval(heartbeat);
@@ -921,11 +926,10 @@ function ububallOnline(hooks) {
   $('online-invite-friends').onclick = async () => {
     status('');
     try { await activity.invite(); }
-    catch (error) { status(error.message, true); }
+    catch (error) { status(error.message, true, ['activity-status']); }
   };
   $('activity-dismiss').onclick = () => {
-    $('activity-status').hidden = true;
-    $('activity-status').textContent = '';
+    status('');
     $('online-invite-friends').focus({ preventScroll: true });
   };
   async function toggleWatch(button) {
@@ -970,13 +974,20 @@ function ububallOnline(hooks) {
       $('pause-watch-status').textContent = state?.canShareWatch ? 'Share failed. Retry.' : watchConsent;
       return;
     }
-    if (!state?.watchKey) return;
+    if (!state?.canShareWatch || !state.watchKey || disposed || outdated) return;
     const link = new URL('/', publicOrigin());
     link.searchParams.set('watch', id + '.' + state.watchKey);
-    try { await navigator.clipboard.writeText(link.href); flashCopied($('pause-copy-watch'), 'Copied!'); }
-    catch {
-      void gameUi.confirm({ title: 'Watch link', message: 'Copy this link to share the live match.', confirmLabel: 'Done',
+    // Consent can change while clipboard permission is pending or the manual link is open.
+    watchPrompt?.abort();
+    const prompt = watchPrompt = new AbortController();
+    try {
+      await navigator.clipboard.writeText(link.href);
+      if (!prompt.signal.aborted) flashCopied($('pause-copy-watch'), 'Copied!');
+    } catch {
+      await gameUi.confirm({ signal: prompt.signal, title: 'Watch link', message: 'Copy this link to share the live match.', confirmLabel: 'Done',
         input: { value: link.href, maxLength: link.href.length, readOnly: true } });
+    } finally {
+      if (watchPrompt === prompt) watchPrompt = null;
     }
   };
   $('online-forfeit').onclick = async () => {

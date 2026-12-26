@@ -9,7 +9,7 @@
         <span id="account-avatar" hidden></span>
         <div class="provider-info">
           <h3 id="account-avatar-title">Ububall avatar</h3>
-          <p>Open an ubu in <a href="/collection" id="avatar-collection">Collection</a> to use it as your avatar.</p>
+          <p><span>Open an ubu in </span><a href="/collection" id="avatar-collection">Collection</a><span> to use it as your avatar.</span></p>
           <button id="avatar-remove" class="quiet" type="button" hidden>Remove avatar</button>
           <p id="avatar-error" role="status" hidden></p>
         </div>

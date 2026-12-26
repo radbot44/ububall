@@ -793,10 +793,11 @@
     note.className = 'token-note'; note.textContent = "If it's heads, you live... if it's tails, you die...";
     flipButton.type = 'button'; flipButton.className = 'button quiet token-flip'; flipButton.textContent = 'Flip';
     result.className = 'token-result'; result.setAttribute('aria-live', 'polite');
-    let side = 0, flipping = false;
+    let side = 0;
     const flip = () => {
-      if (flipping) return;
-      flipping = true; flipButton.disabled = true; result.textContent = '';
+      // A native disabled button loses keyboard focus during the toss.
+      if (flipButton.ariaDisabled === 'true') return;
+      flipButton.ariaDisabled = 'true'; result.textContent = '';
       const land = Math.random() < .5 ? 0 : 1, from = side * 180, to = (4 + Math.floor(Math.random() * 2)) * 360 + land * 180;
       const duration = motionOff() ? 0 : 1400;
       window.ubuAudio?.playCoin('flick');
@@ -814,7 +815,7 @@
       }, duration * .82);
       toss.onfinish = () => {
         side = land; coin.style.transform = `rotateX(${land * 180}deg)`; toss.cancel();
-        flipping = false; flipButton.disabled = false;
+        flipButton.ariaDisabled = 'false';
         result.textContent = land ? 'Tails. You die.' : 'Heads. You live.';
       };
     };

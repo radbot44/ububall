@@ -52,7 +52,8 @@
   .paper[data-playing] & { padding-inline: calc(20 * var(--u)); & > :is(.block, .icon) { display: none; } & > .icon + .icon { display: block; } }
 }
 .paper-caption {
-  display: flex; align-items: center; gap: calc(14 * var(--u)); min-height: calc(78 * var(--u)); padding: calc(6 * var(--u)) 0;
+  /* Only the picture shrinks. Leave room for wrapped names, the assist and the picture's border. */
+  flex: none; display: flex; align-items: center; gap: calc(14 * var(--u)); min-height: calc(78 * var(--u)); padding: calc(5 * var(--u) + .25rem) 0 calc(6 * var(--u));
   & > p { flex: 1; min-width: 0; margin: 0; color: #322d22; font: 700 max(.875rem, calc(28 * var(--u)))/1.2 var(--font-display); text-wrap: pretty; }
 }
 .paper-after { flex: none; display: inline-flex; font: 800 max(.8125rem, calc(26 * var(--u)))/1.35 var(--font-display); font-variant-numeric: tabular-nums; & > b { min-width: 1.5em; padding: 0 .3em; background: var(--team-home); color: #1d1600; text-align: center; &[data-team="1"] { background: var(--team-away); color: #fff; } } }

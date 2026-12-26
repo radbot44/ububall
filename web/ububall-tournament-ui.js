@@ -809,6 +809,8 @@
       sizer?.disconnect(); sizer = null;
       locateEntry = null;
       box.onscroll = null;
+      // Home's miniature is scenery. Setup and live brackets still take focus.
+      box.inert = miniature;
       box.toggleAttribute('data-preview', t !== null && t !== current);
       if (!t) { box.replaceChildren(); return; }
       const { R, cols, nodes } = layout(t);
@@ -1111,10 +1113,15 @@
     }
     function roundPanel(t, at) {
       const round = at.round, games = t.rounds[round], selected = picked ?? target(t);
+      const done = games.filter(m => m.result).length, title = roundName(t, round);
+      const short = games.length === 1 ? title : games.length === 2 ? 'Semis' : games.length === 4 ? 'Quarters' : 'Top ' + games.length * 2;
       const browse = r => select(target(t)?.round === r ? null : address(r, 0), true);
-      return [node('div', { className: 'wing-who' }, block(roundName(t, round))),
+      return [node('div', { className: 'wing-who' }, node('strong', { className: 'block fit' },
+        node('span', { className: 'optional', textContent: title }), node('span', { className: 't-short', textContent: short }))),
         node('div', { className: 'wing-steps firm' }, plain('chevron-left', 'Previous round', () => browse(round - 1), round === 0),
-          node('small', { className: 'block sub spare', textContent: `${games.filter(m => m.result).length} of ${games.length}` }),
+          node('small', { className: 'block sub t-progress spare' },
+            node('span', { ariaHidden: 'true', textContent: `${done}/${games.length} done` }),
+            node('span', { className: 'sr-only', textContent: `${title}, ${done} of ${games.length} ${games.length === 1 ? 'match' : 'matches'} finished` })),
           plain('chevron-right', 'Next round', () => browse(round + 1), round >= (T.currentRound(t) ?? t.rounds.length - 1))),
         node('div', { className: 't-games fades grow' }, node('div', { className: 't-rows fit' }, ...games.map((m, i) => matchRow(t, address(round, i), selected?.index === i))))];
     }

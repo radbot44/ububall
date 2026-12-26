@@ -12,14 +12,69 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     run(b,fn); return b;
   };
   const upload = async blob => (await api(null,blob)).hash;
+  const packLabel = { ...P.layer('title'), name:'Pack name', y:65, w:80, h:8, stroke:7 };
   function initial() {
     const d = P.defaults();
-    d.layers.push({ ...P.layer('logo'), y:42, w:82, h:20 }, { ...P.layer('title'), y:65, w:80, h:8, stroke:7 });
+    d.layers.push({ ...P.layer('logo'), y:42, w:82, h:20 }, { ...packLabel });
     return d;
   }
   let design = initial(), index = 1, past = [], future = [], edit, held, renderId = 0, playing = false, drag;
   const layer = () => design.layers[index];
   const title = () => edit?.spec.name || $('release-name').value.trim() || 'New pack';
+  // Keep the dynamic name in the editor, drafts and undo history. Only the finished
+  // print needs one ordinary text layer per line. Older wrappers keep their artwork.
+  const matches = (l, base) => l && Object.keys(base).every(k => l[k] === base[k]);
+  const labelFont = document.fonts.load('800 24px "' + P.fonts[0] + '"');
+  let labelBox;
+  function labelLines(name) {
+    const base = packLabel, [width,height] = ubuPrint.boxes.booster;
+    const room = width * base.w / 100;
+    for (let h = base.h; h >= 4; h -= .5) {
+      ctx.font = '800 ' + height*h/100 + 'px "' + base.font + '",sans-serif';
+      const fits = s => ctx.measureText(s).width <= room;
+      if (h === base.h && ctx.measureText(name).width <= room * 1.2) return [base];
+      const lines = [];
+      let line = '';
+      for (const word of name.split(/\s+/)) {
+        if (line && !fits(line + ' ' + word)) { lines.push(line); line = ''; }
+        if (line) line += ' ';
+        if (fits(word)) { line += word; continue; }
+        for (const ch of word) {
+          if (line && !fits(line + ch)) { lines.push(line); line = ''; }
+          line += ch;
+        }
+      }
+      lines.push(line);
+      if (lines.length * h <= 26) return lines.map((text,i) => ({
+        ...base, kind:'text', name:'', text, h, y:68 + (i - (lines.length-1)/2)*h*1.1
+      }));
+    }
+    return [base];
+  }
+  function forPrint() {
+    if (edit || design.shape !== 'booster' || !matches(design.layers[1],packLabel)) return design;
+    const lines = labelLines(title());
+    if (lines.length === 1 || design.layers.length + lines.length - 1 > 32) return design;
+    return {...design,layers:[design.layers[0], ...lines, ...design.layers.slice(2)]};
+  }
+  function loadDuplicate(d, name) {
+    // Relink an untouched generated label to the new pack's name.
+    if (d.shape === 'booster' && d.layers[1]?.kind === 'text') {
+      const lines = labelLines(name);
+      if (lines.every((line,i) => matches(d.layers[i+1],line))) d.layers.splice(1,lines.length,{...packLabel});
+    }
+    design=d; index=d.layers.length-1;
+  }
+  const warning = node('small','Text looks squeezed. Widen the layer or shorten the text.');
+  warning.hidden = true;
+  warning.setAttribute('role','status');
+  $('board-info').before(warning);
+  function squeezed(l) {
+    if (!l.visible || !['text','title'].includes(l.kind)) return false;
+    const [w,h] = ubuPrint.boxes[design.shape];
+    ctx.font = '800 ' + h*l.h/100 + 'px "' + l.font + '",sans-serif';
+    return ctx.measureText(l.kind === 'text' ? l.text : title()).width > w*l.w/100 * 1.4;
+  }
   const amount = () => edit?.spec.items.length || getCount() || 3;
   const versions = gameUi.select($('past-print'));
   const social=gameUi.select($('pack-social'));
@@ -246,10 +301,16 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     $('samples').hidden=true;
     const id = ++renderId;
     $('pack-name').textContent = title();
-    guides();
     try {
-      const print = await ubuPrint.prepare(design,title());
-      if (id === renderId) scene.setPrint(print,amount());
+      await labelFont;
+      if (id !== renderId) return;
+      const layout = forPrint();
+      labelBox = layout === design ? null : { ...packLabel, y:68, h:(layout.layers.length - design.layers.length + 1)*layout.layers[1].h*1.1 };
+      guides();
+      const print = await ubuPrint.prepare(layout,title());
+      if (id !== renderId) return;
+      warning.hidden = !layout.layers.some(squeezed);
+      scene.setPrint(print,amount());
     } catch (e) { if (id === renderId) notify(e.message); }
   }
   function tap() {
@@ -261,7 +322,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     const id = ++renderId;
     $('test-open').textContent='Preparing…';
     try {
-      const [print,models] = await Promise.all([ubuPrint.prepare(design,title()), samples(edit)]);
+      const [print,models] = await Promise.all([ubuPrint.prepare(forPrint(),title()), samples(edit)]);
       if (id !== renderId) return;
       fit();
       scene.setPrint(print,amount()); playing = true; guides();
@@ -282,6 +343,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
 
   function bounds(l) {
     const [w,h,x=0,y=0] = ubuPrint.boxes[design.shape], ratio = 1000/(design.shape === 'starter' ? 600 : 400);
+    if (l === design.layers[1] && labelBox) l = labelBox;
     return { x:500+(x+w*(l.x/100-.5))*ratio, y:500+(y+h*(l.y/100-.5))*ratio,
       w:l.w*w*ratio/100, h:l.h*h*ratio/100, rad:l.rotation*Math.PI/180, dx:w*ratio/100, dy:h*ratio/100 };
   }
@@ -478,7 +540,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
         if (edit) throw Error('Finish the current pack revision first.');
         manage.open();
         const d = P.normalize(data.print || legacy(r));
-        if (duplicate) change(()=>{ design=d; index=d.layers.length-1; });
+        if (duplicate) change(()=>loadDuplicate(d,r.spec.name));
         else {
           held = {design,index,past,future};
           setMode({...r,version:data.current}); reset(d); enterEdit(edit);
@@ -502,7 +564,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     compare('Version '+version,'Working design',old?img(old):node('p','Original wrapper'),img((await snapshot(design,title(),amount())).toDataURL()));
   });
   run($('previews'),async()=>{
-    const image=(await snapshot(design,title(),amount())).toDataURL();
+    const image=(await snapshot(forPrint(),title(),amount())).toDataURL();
     await previewPack(edit,title(),image);
   });
   run($('load-print'),async () => {
@@ -537,7 +599,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   }
   async function fields(name) {
     if ($('packs').querySelector('#surface-fields input:invalid, #effect-fields input:invalid, #layer-fields input:invalid, #pack-identity:not([hidden]) input:invalid')) throw Error('Check pack settings before publishing.');
-    const print = P.normalize(design);
+    const print = P.normalize(forPrint());
     if (print.sound === 'custom' && !print.audio) throw Error('Choose an opening sound first.');
     const canvas = await snapshot(print,name,amount());
     const blob = await new Promise(resolve=>canvas.toBlob(resolve));

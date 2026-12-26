@@ -974,7 +974,7 @@
           {
             id: 'modes-board', kind: 'stop', title: 'Match',
             text: 'Match sets up a game against the CPU. Turn on [[pulse]], [[blitz]] and [[classic]] to mix them in, or leave them all off for Standard. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. Use [[fewer]] and [[add]] to resize both teams, or tap the match size to set them separately. Tap the CPU difficulty to change its Brain and Brawn.',
-            stop: { screen: 'play', board: true, spots: ['#board-size', '#goal-pick', '#rink-pick', '.mode-step [data-rule]'] }
+            stop: { screen: 'play', board: true, spots: ['#board-size', '#goal-pick', '#rink-pick', '.mode-step [data-rule]', '#wing-1 [data-key="cpu"]'] }
           },
           {
             id: 'modes-custom', kind: 'stop', title: 'Custom rules',

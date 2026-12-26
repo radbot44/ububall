@@ -629,6 +629,7 @@ body:has(.viewer:modal) { overflow: hidden; }
 .token-edge:nth-child(even) { background: color-mix(in srgb, var(--edge) 78%, #000); }
 .token-note { margin: .375rem 0 0; color: var(--muted); font-style: italic; }
 .token-flip { min-width: 6rem; min-height: 2.25rem; }
+.token-flip[aria-disabled="true"] { opacity: .4; cursor: default; }
 .token-result { min-height: 1.4em; margin: 0; font-weight: 600; }
 
 .oomark { display: block; width: 16.25rem; height: 16.25rem; touch-action: none; }
@@ -955,8 +956,16 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
     & > .viewer-keys { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: .1875rem; & > .button { justify-content: center; padding-inline: .375rem; font-size: .8125rem; } }
     & #use-avatar { width: 4.5em; }
     & .viewer-stats { grid-template-columns: 1fr; gap: 0; }
-    & :is(.voice-play-btn svg, .viewer-voice-info, .token-flip) { display: none; }
+    /* The full name stays in the heading and in Look closer. Keep verification above the fold. */
+    & .viewer-hero #ubunym { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    & .viewer-hero > #preview { grid-row: 1 / span 2; }
+    & .viewer-hero #authenticity { grid-column: 1 / -1; }
+    & :is(.voice-play-btn svg, .viewer-voice-info) { display: none; }
+    /* Use the room beside the coin for Flip, keeping its focus stop and the result below. */
+    & .token-view { width: 100cqw; grid-template-columns: auto 1fr; align-items: center; column-gap: .375rem; }
     & .token-tilt { width: min(62cqw, var(--room) - 2.5rem); }
+    & .token-flip { min-width: 0; width: min(2.75rem, 100%); padding-inline: .125rem; }
+    & .token-result { grid-column: 1 / -1; }
   }
 }
 @container close-up (width >= 26rem) { #viewer-larger { display: none; } }
@@ -1504,6 +1513,15 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
     & :is(.account-dialog-header, .account-identities, .account-legal-links) { margin: 0; }
     & .account-identities { overflow: auto; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
     & .account-provider-row { padding: .5rem .75rem; }
+    & .account-avatar-row:has(#avatar-remove:not([hidden])) {
+      display: grid; grid-template-columns: auto 1fr; gap: 0 .75rem;
+      & .provider-info { display: contents; }
+      & #account-avatar { grid-row: 1 / 3; }
+      & #account-avatar-title { line-height: 1.15; align-self: end; }
+      & #avatar-remove { grid-area: 2 / 2 / 4; place-self: center start; }
+      & p:has(#avatar-collection) { grid-area: 3 / 1; text-align: center; & span { display: none; } }
+      & #avatar-error { grid-column: 1 / -1; }
+    }
   }
   #redeem-dialog { width: min(38rem, 96vw); max-height: calc(100dvh - 1rem); padding: .875rem 1rem; }
   #redeem-form {

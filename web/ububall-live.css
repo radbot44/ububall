@@ -12,7 +12,7 @@ body[data-shot="match"][data-live-game="watch"] .stadium-actions { display: none
 .live-lock { flex: none; display: grid; place-items: center; margin-inline: calc(-4 * var(--m)) calc(10 * var(--m)); font: inherit; font-variant-numeric: tabular-nums; .bug-away > & { margin-inline: calc(10 * var(--m)) calc(-4 * var(--m)); } & .icon { width: 1.05em; height: 1.05em; stroke-width: 3.4; } }
 #watch-totals { display: none; }
 body[data-live-game="watch"] #portrait-roster { display: none; }
-body[data-live-game] #room-banner { white-space: pre-line; }
+body[data-live-game] #room-message { white-space: pre-line; }
 .live-side, .live-seat { display: flex; gap: .5rem; align-items: center; min-width: 0; }
 .live-side[data-side="0"], #live-roster [data-side="0"] { --edge: #f1cf4b; }
 .live-side[data-side="1"], #live-roster [data-side="1"] { --edge: #d681f5; }
@@ -52,6 +52,12 @@ body[data-live-game] #room-banner { white-space: pre-line; }
 #next-options > button:first-of-type .icon { color: var(--primary); }
 #next-options small { font-size: .8125rem; font-weight: 550; color: #aeb6c7; }
 #next-options button:is(:hover,:focus-visible) { background: var(--hover); }
+/* Keep all four rematch choices, including the queue, in view on short phones. */
+@media (max-height: 24rem) {
+  #next-options { padding-block: .375rem; }
+  #next-options header { margin-bottom: .125rem; }
+  #next-options > button { padding-block: .25rem; row-gap: .0625rem; min-height: 2.875rem; }
+}
 #room-banner { width: max-content; max-width: 96%; padding: .5rem .875rem; border: 1px solid var(--border); background: #191b22f5; }
 /* Keep the claim with the disconnect notice, clear of the clock and the ice in either dock. */
 body[data-live-game] #room-banner:not([hidden]):has(#online-forfeit:not([hidden])) {
@@ -81,6 +87,21 @@ body[data-shot="match"][data-live-game] .stadium.portrait-mode .rink-stage {
 }
 body[data-live-game] #cover-tabs { bottom: 0; }
 body[data-live-game] #room-banner { top: 0; font-size: .8125rem; padding: .375rem .75rem; }
+/* A short stacked dock leaves more space beside the rink than above it. Keep the
+   middle clear for the 120px minimum playing height used by fitStadium. */
+@media (min-width: 620px) and (min-height: 280px) and (max-height: 360px) {
+  body[data-shot="match"][data-live-game] .stadium[data-bar="stack"]:not(.portrait-mode) .stadium-stage-area:has(#room-banner:not([hidden])) {
+    padding-block: 0;
+    & :is(#room-banner, #cover-tabs) { top: 50%; translate: 0 -50%; max-width: calc(50% - max(130px, 105cqh)); }
+    & #room-banner {
+      left: .25rem; font-size: .75rem; line-height: 1.3; padding: .25rem .375rem; overflow-wrap: anywhere;
+      &:has(#online-forfeit:not([hidden])) { flex-direction: column; gap: .125rem; padding-block: .125rem; line-height: 1.2; }
+      & #room-message { max-width: 100%; }
+    }
+    & #cover-tabs { inset-inline: auto .25rem; bottom: auto; }
+    & #cover-tabs button { padding-inline: .1875rem; font-size: .75rem; }
+  }
+}
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
   body[data-live-game] .stadium:not(.portrait-mode) #room-banner { top: .1875rem; font-size: .75rem; }
   body[data-live-game] .stadium:not(.portrait-mode) #cover-tabs { bottom: .1875rem; }

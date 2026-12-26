@@ -223,8 +223,14 @@ body[data-hud] .stadium[data-bar="row"] #plan-bar, body[data-cpu-watch] .stadium
   & .bug-score { width: calc(36 * var(--m)); & strong { font-size: calc(23 * var(--m)); } }
   & .bug-left { grid-area: brand; width: max-content; gap: calc(8 * var(--m)); padding-left: calc(2 * var(--m)); } & .bug-brand img { height: calc(21 * var(--m)); }
   & .bug-mode { font-size: calc(13 * var(--m)); } & .bug-modes { gap: calc(5 * var(--m)); }
-  /* On a phone there is only room for the name of one. */
-  @media (max-width: 34rem) { & .bug-modes:has(> :nth-child(2)) .bug-mode { & > span { display: none; } & > b { display: inline; } } }
+  /* On a phone a combination gets its own line under the wordmark. */
+  @media (max-width: 34rem) {
+    & .bug-left:has(.bug-mode + .bug-mode) {
+      flex-direction: column; align-items: flex-start; gap: calc(2 * var(--m));
+      & .bug-brand img { height: calc(16 * var(--m)); }
+      & .bug-mode { font-size: max(.6875rem, calc(13 * var(--m))); }
+    }
+  }
   /* What is left of the match goes under the turn, and a long name gives way first. */
   & .bug-status { grid-area: turn; justify-self: center; gap: calc(2 * var(--m)); padding: calc(3 * var(--m)) 0; font-size: calc(15.5 * var(--m)); } & :is(.bug-turn, .bug-note) { gap: calc(6 * var(--m)); } & .bug-note { font-size: calc(11.5 * var(--m)); }
   & .bug-clock { bottom: calc(-3 * var(--m)); height: calc(3 * var(--m)); }

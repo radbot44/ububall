@@ -116,10 +116,12 @@
   }
   &[data-compact="stack"] > .tour-head { margin-bottom: -7px; }
   &[data-compact="across"] {
-    --across: min(calc(1110 * var(--k)), calc(100vw - 5rem));
-    display: grid; grid-template-columns: 31% minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+    --across: min(calc(1110 * var(--k)), calc(100vw - 5rem), var(--beside, 100vw));
+    --lead: max(122px, (var(--across) - 22px) * .27);
+    display: grid; grid-template-columns: var(--lead) minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+    padding-inline: 11px; column-gap: 9px;
     & small { text-wrap: balance; }
-    & > h2 { --most: calc((var(--across) - 62 * var(--k)) * .31); align-self: center; }
+    & > h2 { --most: var(--lead); align-self: center; }
     & > .tour-words { grid-area: 1 / 2 / 4 / 3; align-self: center; max-height: calc(var(--tall) - 50 * var(--k)); }
   }
 }
