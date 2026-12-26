@@ -2,6 +2,7 @@
 // Presentation only. Never hold up a control, turn or navigation for a cue.
 const ububallArcade = (() => {
   const system = matchMedia('(prefers-reduced-motion: reduce)');
+  let deviceReduced = system.matches;
   const key = 'ububall-reduced-motion';
   let reduced = false, song, previousResult, last = -Infinity, lastRound = -Infinity;
   try { reduced = localStorage.getItem(key) === 'on'; } catch {}
@@ -14,8 +15,8 @@ const ububallArcade = (() => {
     }
   });
   Object.defineProperties(motion, {
-    system: { get: () => system.matches },
-    matches: { get: () => reduced || system.matches }
+    system: { get: () => deviceReduced },
+    matches: { get: () => reduced || deviceReduced }
   });
   function syncMotion() {
     document.documentElement.toggleAttribute('data-reduced', motion.matches);
@@ -23,7 +24,8 @@ const ububallArcade = (() => {
     motion.dispatchEvent(new Event('change'));
   }
   syncMotion();
-  system.addEventListener('change', syncMotion);
+  // Update the effective preference and the disabled Settings row in the same event.
+  system.addEventListener('change', e => { deviceReduced = e.matches; syncMotion(); });
   function animate(el, frames, duration, delay = 0) {
     if (!el?.animate || motion.matches || document.hidden) return;
     const animation = el.animate(frames, { duration, delay, easing: 'cubic-bezier(.22,.72,.33,1)', fill: 'backwards' });

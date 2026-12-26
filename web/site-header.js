@@ -239,7 +239,7 @@
     if (!window.gameUi?.confirm) return;
     const confirmed = await window.gameUi.confirm({
       title: 'Delete account?',
-      message: 'End your Ububall sessions, remove your saved teams and pack state, and unlink your collection from your Discord account without reusing serial numbers? Match rooms keep your player ID, display name, and fielded team until they expire. This cannot be undone.',
+      message: 'This unlinks your collection from Discord and deletes your saved teams and pack progress. All your Ububall sessions end. Serial numbers won’t be reused. Match rooms keep your player ID, display name, and fielded team until they expire. You can’t undo this.',
       confirmLabel: 'Delete account',
       danger: true
     });
@@ -384,6 +384,29 @@
 
   function initHeader() {
     wireMoreMenu();
+    const jump = $('tool-jump');
+    if (jump) {
+      const target = $(jump.getAttribute('aria-controls')), label = jump.textContent;
+      let returnY;
+      jump.onclick = () => {
+        if (returnY != null) {
+          window.scrollTo(0, returnY);
+          returnY = null;
+          jump.textContent = label;
+        } else {
+          returnY = window.scrollY;
+          target.scrollIntoView({ block: 'start' });
+          jump.textContent = 'Back to edit';
+        }
+      };
+      // Scrolling back into the controls by hand ends the preview too.
+      new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) {
+          returnY = null;
+          jump.textContent = label;
+        }
+      }).observe(target);
+    }
     const loginBtn = $('login');
     if (loginBtn) {
       loginBtn.addEventListener('click', openDiscordLogin);

@@ -74,10 +74,11 @@ body.online-match .bug-team { letter-spacing: 0; text-transform: none; }
 
 /* ---- Faces. The ring is the charge, white for the one picked and pink once it is full, and a badge says what the ubu is about to do. ---- */
 #hud-team { position: relative; min-width: 0; }
+#hud-own > .portrait-pill { scroll-snap-align: center; }
 :is(#hud-own, #hud-others, .portrait-roster-group) { display: flex; min-width: 0; align-items: center; overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; scroll-snap-type: x proximity; &::-webkit-scrollbar { display: none; } }
 /* Someone out of view has a full charge. */
-#hud-team:is([data-ready-left], [data-ready-right])::before { content: ''; position: absolute; z-index: 1; inset: 13% auto 13% 0; width: calc(4 * var(--m)); border-radius: 1rem; background: var(--hud-pink); pointer-events: none; }
-#hud-team[data-ready-right]:not([data-ready-left])::before { inset: 13% 0 13% auto; }
+#hud-team[data-ready-left]::before, #hud-team[data-ready-right]::after { content: ''; position: absolute; z-index: 1; inset: 13% auto 13% 0; width: calc(4 * var(--m)); border-radius: 1rem; background: var(--hud-pink); pointer-events: none; }
+#hud-team[data-ready-right]::after { inset: 13% 0 13% auto; }
 .portrait-pill {
   --ring-color: var(--team-home);
   position: relative; flex: none; display: grid; place-items: center; box-sizing: border-box; width: var(--cell); height: var(--cell); min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; scroll-snap-align: start; --ring: calc(var(--cell) * .87);
@@ -103,6 +104,8 @@ body.online-match .bug-team { letter-spacing: 0; text-transform: none; }
 .portrait-state-card { width: 38%; height: 58%; border-radius: 12%; background: #ffd166; }
 .classic-match .portrait-pill { --meter: 0% !important; & .portrait-pill-super { display: none; } }
 /* The other side's faces shrink to the room beside the turn, then scroll. */
+.other-skaters { display: contents; }
+#hud-more { display: none; }
 #hud-others { flex: 1 1 0; min-width: calc(min(var(--others, 3), 3) * var(--least, 28) * var(--m)); justify-content: safe flex-end; container-type: inline-size; & > .portrait-pill { --cell: clamp(calc(var(--least, 28) * var(--m)), 100cqw / var(--others, 3), calc(var(--usual, 56) * var(--m))); } }
 
 /* ---- The bar ---- */
@@ -174,7 +177,8 @@ body:has(#handoff:not([hidden])) .stadium-actions { visibility: hidden; }
   & .stadium-actions { gap: calc(14 * var(--m)); padding: calc(18 * var(--m)) 0 max(calc(26 * var(--m)), var(--safe-bottom, 0px)); }
   & :is(#plan-bar, #watch-bar) { --key-lean: .135; --key-wall: calc(11 * var(--m)); --key-round: calc(14 * var(--m)); height: calc(92 * var(--m)); padding: 0 calc(34 * var(--m)) calc(11 * var(--m)) calc(26 * var(--m)); align-items: center; gap: calc(16 * var(--m)); }
   & #hud-own { --cell: calc(var(--face) * var(--m)); height: calc(81 * var(--m)); & .portrait-pill { --ring: min(calc(74 * var(--m)), var(--cell) * .92); } }
-  & .knob { flex: none; width: calc(116 * var(--m)); height: calc(60 * var(--m)); & svg { padding: calc(8 * var(--m)) calc(66 * var(--m)) calc(8 * var(--m)) calc(6 * var(--m)); } & small { left: calc(56 * var(--m)); top: calc(10 * var(--m)); font-size: max(.5625rem, calc(17 * var(--m))); } & .knob-reading { left: calc(55 * var(--m)); bottom: calc(10 * var(--m)); font-size: calc(23 * var(--m)); } }
+  /* Keep the label above its reading even when it reaches its minimum size on a short tabletop edge. */
+  & .knob { flex: none; width: calc(116 * var(--m)); height: calc(60 * var(--m)); & svg { padding: calc(8 * var(--m)) calc(66 * var(--m)) calc(8 * var(--m)) calc(6 * var(--m)); } & small { left: calc(56 * var(--m)); bottom: calc(33 * var(--m)); font-size: max(.5625rem, calc(17 * var(--m))); } & .knob-reading { left: calc(55 * var(--m)); bottom: calc(10 * var(--m)); font-size: calc(23 * var(--m)); } }
   & .shot-buttons { flex: none; width: calc(190 * var(--m)); height: calc(62 * var(--m)); & span { display: none; } & .icon { width: calc(27 * var(--m)); height: calc(27 * var(--m)); } }
   & .super-tile { flex: none; width: calc(150 * var(--m)); height: calc(64 * var(--m)); }
   & #super-title { --most: calc(116 * var(--m)); }
@@ -187,11 +191,17 @@ body[data-hud] .stadium[data-bar="row"] #plan-bar, body[data-cpu-watch] .stadium
   & :is(#plan-bar, #watch-bar) { --key-wall: calc(6 * var(--m)); --key-round: calc(12 * var(--m)); }
   & #hud-team { grid-area: team; }
   & #hud-own > .portrait-pill {
-    --ring: calc(30 * var(--m)); height: 100%; grid-template-rows: auto auto; align-content: center; gap: calc(2.5 * var(--m)); border-radius: calc(8 * var(--m));
+    --ring: calc(30 * var(--m)); height: 100%; grid-template-rows: auto auto; align-content: center; gap: calc(2.5 * var(--m)); border-radius: calc(8 * var(--m)); container: face / inline-size;
     &::after { content: attr(data-move); height: 1em; color: #aeb7c9; font: 700 max(.625rem, calc(11.5 * var(--m)))/1 var(--font-display); }
     &[data-move="Guard"]::after { color: #87bcff; } &[data-move="Aim"]::after { color: #6ce3be; } &.armed::after { color: var(--hud-pink); }
     & .portrait-pill-state { display: none; }
     & .portrait-pill-super { left: calc(50% - var(--ring) * .62); bottom: calc(15 * var(--m)); }
+    /* Narrow cells use the same move badges as the desktop bar. */
+    @container face (width < 2.25rem) {
+      &::after { content: none; }
+      & .portrait-pill-state:not([hidden]) { display: grid; }
+      & .portrait-pill-super { bottom: 2%; }
+    }
   }
   & .knob-row { grid-area: knobs; gap: calc(4 * var(--m)); }
   & .knob { border-radius: calc(7 * var(--m)); & svg { padding: calc(17 * var(--m)) 0 calc(19 * var(--m)); } & :is(small, .knob-reading) { left: 0; width: 100%; text-align: center; } & small { top: calc(4.5 * var(--m)); font-size: max(.625rem, calc(11.5 * var(--m))); } & .knob-reading { bottom: calc(4.5 * var(--m)); font-size: calc(13.5 * var(--m)); } }
@@ -218,7 +228,12 @@ body[data-hud] .stadium[data-bar="row"] #plan-bar, body[data-cpu-watch] .stadium
   /* What is left of the match goes under the turn, and a long name gives way first. */
   & .bug-status { grid-area: turn; justify-self: center; gap: calc(2 * var(--m)); padding: calc(3 * var(--m)) 0; font-size: calc(15.5 * var(--m)); } & :is(.bug-turn, .bug-note) { gap: calc(6 * var(--m)); } & .bug-note { font-size: calc(11.5 * var(--m)); }
   & .bug-clock { bottom: calc(-3 * var(--m)); height: calc(3 * var(--m)); }
-  & #hud-others { grid-area: others; justify-self: end; width: 100%; max-width: calc(132 * var(--m)); --least: 19; --usual: 27; }
+  & .other-skaters { grid-area: others; display: flex; min-width: 0; justify-content: flex-end; align-items: center; --seat: max(24px, calc(30 * var(--m))); }
+  & #hud-others { flex: none; min-width: 0; width: calc(var(--shown, 3) * var(--seat)); --fade: calc(7 * var(--m)); & > .portrait-pill { --cell: var(--seat); } }
+  & #hud-more:not([hidden]) {
+    display: grid; place-items: center; width: var(--seat); height: var(--seat); min-height: 0; padding: 0; border: 0; border-radius: 50%;
+    background: var(--print-slate) #363e51; color: white; font: 800 max(.6875rem, calc(13 * var(--m)))/1 var(--font-display); box-shadow: inset 0 calc(-3 * var(--m)) #080a1855;
+  }
   & .bug-tab { padding: calc(3 * var(--m)) calc(10 * var(--m)) calc(4 * var(--m)); font-size: max(.75rem, calc(13 * var(--m))); }
 
   & .stadium-actions { padding: calc(6 * var(--m)) 0 max(calc(8 * var(--m)), var(--safe-bottom, 0px)); }
@@ -264,7 +279,8 @@ body[data-cpu-watch] .stadium[data-bar="stack"] #watch-bar { display: grid; }
   & :is(#plan-bar, #watch-bar) { padding: calc(6 * var(--m)) calc(7 * var(--m)) calc(12 * var(--m)); }
   & #watch-bar { width: 100%; gap: calc(6 * var(--m)); }
   /* Launch stands in the panel's last row. */
-  & #plan-bar { grid-template: "team" calc(41 * var(--m)) "knobs" calc(58 * var(--m)) "keys" calc(38 * var(--m)) "super" calc(36 * var(--m)) "." calc(50 * var(--m)) / minmax(0, 1fr); gap: calc(4 * var(--m)); }
+  & #plan-bar { --keys: clamp(38 * var(--m), 2.125rem, 48 * var(--m)); grid-template: "team" calc(41 * var(--m)) "knobs" calc(58 * var(--m)) "keys" var(--keys) "super" calc(36 * var(--m)) "." calc(50 * var(--m)) / minmax(0, 1fr); gap: calc(4 * var(--m)); }
+  & .shot-buttons > .cut-key { font-size: clamp(11.5 * var(--m), .6875rem, 16 * var(--m)); }
   & #hud-own { height: 100%; justify-content: safe center; --cell: calc(46 * var(--m)); &:has(> :nth-child(5)) { --cell: calc(38 * var(--m)); } & > .portrait-pill { --ring: calc(28 * var(--m)); } }
   & .knob svg { padding: calc(16 * var(--m)) 0 calc(18 * var(--m)); }
   & #super-title { --most: calc(118 * var(--m)); }
@@ -273,7 +289,7 @@ body[data-cpu-watch] .stadium[data-bar="stack"] #watch-bar { display: grid; }
 body[data-hud] .stadium[data-bar="side"] {
   & .stadium-actions { display: grid; grid-template-columns: minmax(0, 1fr); & > :is(#plan-bar, #launch) { grid-area: 1 / 1; } }
   & #plan-bar { display: grid; }
-  &:is(.classic-match *, :has(.super-tile.no-super)) #plan-bar { grid-template: "team" calc(41 * var(--m)) "knobs" calc(62 * var(--m)) "keys" calc(42 * var(--m)) "." calc(56 * var(--m)) / minmax(0, 1fr); }
+  &:is(.classic-match *, :has(.super-tile.no-super)) #plan-bar { grid-template: "team" calc(41 * var(--m)) "knobs" calc(62 * var(--m)) "keys" max(var(--keys), 42 * var(--m)) "." calc(56 * var(--m)) / minmax(0, 1fr); }
 }
 body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
 :is(#b.b, .stadium[data-bar="side"]) #plan-bar #stadium-super-btn { grid-auto-flow: column; justify-content: center; align-items: center; gap: calc(7 * var(--m)); }
@@ -287,6 +303,8 @@ body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
   &.home { order: -1; } &.away { order: 9; justify-content: safe flex-end; }
 }
 /* On a phone each team has half the width, and the ways out go under them. */
+body[data-cpu-watch] .stadium:not([data-bar="row"]) .stadium-actions { flex-direction: column; }
+:is(#b.b, body[data-cpu-watch] .stadium:not([data-bar="row"])) #launch { align-self: center; width: min(100%, var(--across)); margin: calc(6 * var(--m)) 0 0; }
 .stadium:not([data-bar="row"]) {
   & #watch-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   & .portrait-roster-group { --usual: 32; --least: 20; width: auto; grid-row: 1; }
@@ -306,6 +324,7 @@ body[data-cpu-watch] .stadium[data-bar="side"] #watch-bar { display: grid; }
   }
   body[data-shot="match"][data-hud]:not(.sidebars-hidden) {
     & .arena-layout { --roster-width: clamp(12rem, 14.25vw, 15rem); }
+    & .team-column { --fade: 2.5rem; }
     & .home-column { --side: var(--team-home); }
     & .away-column { --side: var(--team-away); }
     & .column-heading { font-weight: 830; text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }

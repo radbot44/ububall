@@ -53,6 +53,14 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
   &[hidden] { display: none; }
   &:nth-child(1) { --tilt: -7deg; } &:nth-child(2) { --tilt: 3deg; } &:nth-child(3) { --tilt: 8deg; }
   & > .candy-pack { cursor: pointer; animation: pack-bob 2.6s ease-in-out var(--bob-delay, 0s) infinite alternate; &:disabled { cursor: default; } }
+  /* Follow the round wrappers on hover without clipping their artwork or keyboard rings. */
+  &:not(.selected) > .candy-pack {
+    pointer-events: none;
+    &::before { content: ""; position: absolute; inset: 0; pointer-events: var(--pack-hit, auto); }
+    &:has(canvas:is([data-pack="foil"], [data-pack="blob"], [data-pack="egg"], [data-pack="gumball"]))::before { inset: 7%; border-radius: 50%; }
+    /* The twisted ends reach both canvas edges. Allow for rounding when the button tilts. */
+    &:has(canvas[data-pack="plastic"])::before { inset: 8% calc(-20% - 1px); }
+  }
   &.swiped-left { translate: calc(-50% - 70vw) -44%; rotate: -24deg; scale: .82; opacity: 0; pointer-events: none; }
   &.swiped-right { translate: calc(-50% + 70vw) -44%; rotate: 24deg; scale: .82; opacity: 0; pointer-events: none; }
   &.selected { left: var(--cx); top: var(--cy); rotate: 0deg; z-index: 3; & > .candy-pack { animation: none; } }
@@ -149,7 +157,7 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
 
 /* ---- One ubu's card, with the camera on it. ---- */
 #mint-reveal { display: contents; &[hidden] { display: none; } }
-#mint-stage .card-stage { position: absolute; z-index: 2; left: calc(var(--card-x) - var(--card-w) / 2); top: calc(var(--card-y) - var(--card-w) / 3); width: var(--card-w); margin: 0; transition: opacity .16s, scale .18s; &.panning { opacity: 0; scale: .93; pointer-events: none; } }
+#mint-stage .card-stage { position: absolute; z-index: 2; left: calc(var(--card-x) - var(--card-w) / 2); top: calc(var(--card-y) - var(--card-w) / 3); width: var(--card-w); margin: 0; transition: opacity .16s, scale .18s; &.panning { opacity: 0; scale: .93; pointer-events: none; interactivity: inert; } }
 :is(#b.b, #mint-reveal) > :is(#prev-ubu, #next-ubu) { --piece: #363e51; --side: calc(76 * var(--u)); z-index: 3; position: absolute; top: calc(var(--card-y) - .63 * var(--side)); width: var(--side); height: calc(1.26 * var(--side)); & .icon { width: 58%; height: auto; } &:disabled { opacity: 0; visibility: hidden; } }
 :is(#b.b, #mint-reveal) > #prev-ubu { left: calc(var(--card-x) - var(--card-w) / 2 - 24 * var(--u) - var(--side)); }
 :is(#b.b, #mint-reveal) > #next-ubu { left: calc(var(--card-x) + var(--card-w) / 2 + 24 * var(--u)); }
@@ -161,6 +169,8 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
 #mint-stage[data-show="half"] > :is(#daily-next, #pack-strip),
 #mint-stage[data-show="wait"] > :not(#mint-lights) { opacity: 0; visibility: hidden; }
 #mint-stage[data-show="reveal"] > #pack-strip > h2 { display: none; }
+#mint-stage[data-show="pick"] :is(#daily-next, #pack-strip > h2, #edition-actions) { pointer-events: none; }
+#mint-stage[data-show="pick"] #edition-actions > * { pointer-events: auto; }
 /* Signed out: the way in is where Open would be, and the terms are under it. */
 #mint-stage > #signed-out-panel {
   display: contents; &[hidden] { display: none; }
@@ -189,6 +199,13 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
 
 /* ---- An upright phone: the big key runs across the foot, with one row over it. ---- */
 #mint-stage[data-shape="tall"] {
+  /* Beside the count keeps the reward names clear of the back wrappers on short phones. */
+  @media (height < 42rem) {
+    &[data-show="bonus"]:has(> #daily-next[hidden]) > .mint-title {
+      display: flex; align-items: center; right: var(--right); gap: .75rem;
+      & #pack-subtitle { margin: 0; margin-left: auto; text-align: right; text-wrap: balance; }
+    }
+  }
   & > #edition-actions { bottom: auto; top: var(--shelf); height: var(--line); align-items: center; & > #edition-admin { width: 2.5rem; padding: 0; & > span { display: none; } & > .icon { display: block; width: 1.25rem; height: auto; } } }
   &:has(> #mint[hidden]) > :is(#pack-strip, #edition-actions) { top: calc(var(--floor) - var(--line)); }
   /* The last pack leaves the other end of its row to the key there. */
@@ -200,7 +217,7 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
   & > #mint-reveal > #prev-ubu { left: var(--edge); } & > #mint-reveal > #next-ubu { left: auto; right: var(--right); }
   &[data-show="reveal"] > #mint { width: calc(var(--key-w) - var(--key-h) - 8 * var(--u)); }
   /* The other ubus are only in the way of a card this wide, so they show while the camera goes past them. */
-  &:has(#card-stage:not(.panning) > *) .mint-ubu { opacity: 0; visibility: hidden; transition: opacity .24s, visibility .24s; }
+  &:has(#card-stage:not(.panning) > *) .mint-ubu { opacity: 0; visibility: hidden; interactivity: inert; transition: opacity .24s, visibility .24s; }
   & > #reveal-fav { left: auto; right: var(--right); top: calc(var(--floor) - var(--key-h)); width: var(--key-h); height: var(--key-h); }
   & > #signed-out-panel { & > #signed-out-message { bottom: calc(100% - var(--shelf) + 4 * var(--u)); } & .cut-key.plain { bottom: auto; top: var(--shelf); } & > .legal-consent { left: var(--edge); top: var(--shelf); translate: 0 0; max-width: 52%; text-align: left; } }
 }

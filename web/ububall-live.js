@@ -147,7 +147,7 @@ window.ububallLive = (() => {
     }
   }
   function clock(state, s) {
-    const banner = $('room-banner'), now = state.online.now();
+    const banner = $('room-banner'), message = $('room-message'), now = state.online.now();
     const other = 1 - s.seat;
     let text = '';
     if (state.onlineDisconnected) text = 'Reconnecting…';
@@ -155,14 +155,14 @@ window.ububallLive = (() => {
       const claim = seconds(s.disconnectedAt[other] + 60000 - now);
       const resume = s.pauseEnds ? seconds(s.pauseEnds - now) : 0;
       const clock = resume ? 'Clock resumes in ' + resume + 's' : s.deadline ? 'Clock running' : '';
-      const win = claim ? 'Claim win in ' + claim + 's' : 'You can claim a win';
+      const win = claim ? 'Claim win in ' + claim + 's' : '';
       text = s.names[other] + ' disconnected\n' + (resume && resume === claim ?
         'Clock resumes and you can claim a win in ' + claim + 's' : [clock, win].filter(Boolean).join(' · '));
     } else if (Date.now() < reconnected) text = 'Reconnected · ' + (s.locked[s.seat] ? 'Moves locked' : 'Back in play');
-    if (banner.textContent !== text) banner.textContent = text;
+    if (message.textContent !== text) message.textContent = text;
     if (banner.hidden !== !text) banner.hidden = !text;
     if (players.open) {
-      const value = text || (s.deadline ? 'Live · ' + seconds(s.deadline - now) + 's left' : 'Live match');
+      const value = text ? text + ($('online-forfeit').hidden ? '' : ' · You can claim a win') : s.deadline ? 'Live · ' + seconds(s.deadline - now) + 's left' : 'Live match';
       if ($('live-clock').textContent !== value) $('live-clock').textContent = value;
     }
   }
@@ -185,11 +185,16 @@ window.ububallLive = (() => {
     status.append(list, el('small', back + ' of ' + total + ' back · Host ' + ububallLobby.label(v, v.hostSeat)));
     label(againBtn, 'Return to room');
   }
+  // A public opponent who timed out can still return. Keep existing offers actionable.
+  function opponentGone(s, i) {
+    return s.left[i] || (s.matchKind === 'online' && s.winner === s.seat && s.game.phase !== 'over' &&
+      !s.connected[i] && !s.rematch.some(Boolean));
+  }
   function again(online) {
     if ($('match-summary').dataset.online === 'last') { $('match-summary').close(); return; }
     const s = online.state;
     if (s.spectator) return;
-    if (s.left[1 - s.seat] && !s.room) { if (s.matchKind === 'online') $('find-another').click(); return; }
+    if (!s.room && opponentGone(s, 1 - s.seat)) { if (s.matchKind === 'online') $('find-another').click(); return; }
     online.rematch(!s.room && s.rematch[s.seat] ? 'cancel' : s.offer || 'same');
   }
   function footer(state, s) {
@@ -207,8 +212,8 @@ window.ububallLive = (() => {
     if (s.room) { roomFooter(s.room); return; }
     const i = 1 - s.seat, them = s.names[i], mine = s.rematch[s.seat], theirs = s.rematch[i];
     $('find-another').hidden = s.matchKind !== 'online';
-    if (s.left[i]) {
-      status.textContent = them + ' left the match.';
+    if (opponentGone(s, i)) {
+      status.textContent = them + (s.left[i] ? ' left the match.' : ' is offline.');
       againBtn.hidden = $('find-another').hidden; label(againBtn, 'Find another');
       options.close(); return;
     }

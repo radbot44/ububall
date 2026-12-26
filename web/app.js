@@ -1,6 +1,7 @@
 'use strict';
 // App shell: Play, Ubu Mint and Collection share one page and persistent rink stage, switching by path.
 (() => {
+  if (!window.ububallReady) return; // Leave the boot screen in charge of recovery.
   const screens = { '/': 'play', '/mint': 'mint', '/collection': 'collection' };
   const titles = { play: 'Ububall', mint: 'Ubu Mint · Ububall', collection: 'Collection · Ububall' };
   const screenOf = path => Object.hasOwn(screens, path) ? screens[path] : null;
@@ -40,8 +41,10 @@
     }
     return loadedScripts.get(src);
   }
-  function loadMintScripts() {
-    return Promise.all(['pack-design.js', 'pack-print.js', 'pack-scene.js', 'site.js'].map(loadScript));
+  async function loadMintScripts() {
+    // A failed dependency must not leave a half-initialized site.js cached across retries.
+    await Promise.all(['pack-design.js', 'pack-print.js', 'pack-scene.js', 'ubu-card.js'].map(loadScript));
+    return loadScript('site.js');
   }
   window.loadMintScripts = loadMintScripts;
   window.loadMp4Script = () => loadScript('mp4.js');
@@ -147,7 +150,7 @@
   window.showUbuScreen = show;
   show();
   document.documentElement.classList.remove('booting');
-  ububallFirst.done();
+  window.ububallFirst?.done(true);
   // The CPU thinks in its own worker. The page's copy only stands in for one that fails, so it comes after everything else.
   addEventListener('load', () => { loadScript('ububall-cpu.js').catch(() => {}); });
   window.ubuPlatform?.markAppReady?.();

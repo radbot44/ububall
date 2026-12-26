@@ -48,7 +48,13 @@ globalThis.ububallTourMap = (() => {
     ububallPanels.add({ name: 'tour', watch: [sheet], shown: () => document.body.dataset.shot === 'tour', pieces: () => ({}), also: () => [sheet], after,
       place(page) {
         const f = place(page);
-        set(sheet, { u: f.u, k: f.k, r: f.r, big: f.big, name: f.name, 'foot-x': f.title.left, 'foot-y': f.title.top, 'foot-h': f.title.height, dock: f.area.right - f.area.left });
+        // At short heights the default paper can span both goals. Fit it between the end
+        // stops or in the space beyond the rink, keeping the path and its keys full size.
+        const first = f.spots[1], last = f.spots.at(-2);
+        const room = Math.max(last.x - first.x - 2 * (f.big + 28), f.area.right - (f.rink.x + f.rink.w) - 40);
+        const abovePath = Math.min(...f.spots.slice(3, -3).map(p => p.y)) - f.big - f.area.top;
+        sheet.toggleAttribute('data-narrow', !f.on && (room < 540 * f.k || abovePath < 325 * f.k));
+        set(sheet, { u: f.u, k: f.k, r: f.r, big: f.big, name: f.name, 'foot-x': f.title.left, 'foot-y': f.title.top, 'foot-h': f.title.height, dock: f.on ? f.area.right - f.area.left : clamp(220, room, 540 * f.k) });
         return f;
       } });
 
@@ -84,7 +90,7 @@ globalThis.ububallTourMap = (() => {
       let wide = 540;
       do set(bubble, { wide: String(wide) }); while (!on && bubble.offsetHeight > area.bottom - area.top && (wide += 60) < 840);
       const w = bubble.offsetWidth, h = bubble.offsetHeight;
-      const things = [{ left: close.x, right: close.x + close.w, top: close.y, bottom: close.y + close.h, weight: 60 }, ...names.flatMap((name, n) => n === picked ? [{ ...around(at, big, big), weight: 60 }] : [{ ...around(spots[n + 1], r, r), weight: 1 }, { ...name, weight: 1 }])];
+      const things = [{ left: close.x, right: close.x + close.w, top: close.y, bottom: close.y + close.h, weight: 60 }, ...names.flatMap((name, n) => n === picked ? [{ ...around(at, big, big), weight: 60 }] : [{ ...around(spots[n + 1], r, r), weight: 12 }, { ...name, weight: 1 }])];
       const to = { x: at.x, y: at.y, r: big + 10 * u }, how = on ? { most: 27 * k } : { most: 150 * u, things };
       const spot = on ? { x: area.left, y: area.bottom - h } : ububallSpeech.place({ w, h }, area, things, to, u, how);
       set(bubble, { x: spot.x, y: spot.y });

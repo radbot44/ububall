@@ -956,7 +956,7 @@
           },
           {
             id: 'modes-classic', kind: 'card', title: 'Standard and Classic',
-            text: 'Every lesson so far was Classic: every ubu plays the same, with no supers. Standard ububall, the main game, plays each ubu with its own stats from its DNA (how quick it is, how hard it shoots, how big and heavy it is) and its own super. Pick your team with that in mind. Classic, Pulse and Blitz combine any way you like.',
+            text: 'Except for Supers, every lesson so far was Classic: every ubu plays the same, with no supers. Standard ububall, the main game, plays each ubu with its own stats from its DNA (how quick it is, how hard it shoots, how big and heavy it is) and its own super. Pick your team with that in mind. Classic, Pulse and Blitz combine any way you like.',
             rink: STANDARD_RINK,
             bodies: statShot,
             figure: {
@@ -972,8 +972,8 @@
           },
           // Tour stops: the card on a real screen, with rings around what it's about (`spots`, CSS selectors).
           {
-            id: 'modes-board', kind: 'stop', title: 'New match',
-            text: 'New match sets up a game against the CPU. Turn on [[pulse]], [[blitz]] and [[classic]] to mix them in, or leave them all off for Standard. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. Use [[fewer]] and [[add]] to resize both teams, or tap the match size to set them separately. Tap the CPU difficulty to change its Brain and Brawn.',
+            id: 'modes-board', kind: 'stop', title: 'Match',
+            text: 'Match sets up a game against the CPU. Turn on [[pulse]], [[blitz]] and [[classic]] to mix them in, or leave them all off for Standard. Pick a rink, from Small (one or two a side) up to Huge (seven or eight), and how many goals win. Use [[fewer]] and [[add]] to resize both teams, or tap the match size to set them separately. Tap the CPU difficulty to change its Brain and Brawn.',
             stop: { screen: 'play', board: true, spots: ['#board-size', '#goal-pick', '#rink-pick', '.mode-step [data-rule]'] }
           },
           {
@@ -1003,7 +1003,7 @@
           },
           {
             id: 'modes-collection', kind: 'stop', title: 'Collection',
-            text: 'Every ubu you own lives in your Collection. Its DNA sets its stats and supers. Uboids have custom artwork. Pick your team from it on the New match board.',
+            text: 'Every ubu you own lives in your Collection. Its DNA sets its stats and supers. Uboids have custom artwork. Pick your team from it on the Match board.',
             stop: { screen: 'collection', spots: ['.site-nav a[href="/collection"]'] }
           }
         ]

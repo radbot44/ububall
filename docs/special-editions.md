@@ -4,7 +4,7 @@ An **uboid** is a Special Edition character with a custom front or back. A pack 
 
 ## Make a release
 
-Sign in with an administrator's Discord account and open **Admin** from Ubu Mint, or visit `/admin`.
+Sign in with an administrator's Discord account and open **Admin** from Ubu Mint, or visit `/admin`. If the page says **Administrator access required**, choose **Back to Ubu Mint** and check which account is signed in.
 
 1. In **Characters**, enter the name and optional edition size. Blank means unlimited. Choose an image your browser can open, such as a JPEG, PNG or WebP, in any aspect ratio. Drag to position it, zoom or rotate. **Fit** shows the whole image with transparent margins. **Fill** covers the frame. Leave **Output size** on Auto or enter a square side length of 1–1024 pixels. Only **Apply & upload** sends the crop to storage, as PNGs up to 1024, 256 and 64 pixels. **Edit crop** uses the original image until you leave the page. A saved draft keeps the uploaded crop, so after reloading, choose the original file again to recover areas outside it.
 2. Choose a generation mode. Preview the character and check the warnings. **Use as fixed DNA** makes the displayed sample the exact template for every copy. Publishing permanently locks the name, stat rules and supply. You can revise the appearance and sound later.

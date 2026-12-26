@@ -73,6 +73,7 @@
   /* Your team: the panel is the button, and your ubus are its picture. */
   & .home-team { --piece: #363e51; }
   & .home-team-head { display: contents; }
+  & #home-title .icon { display: inline-block; width: .82em; height: .82em; margin-right: .2em; vertical-align: -.04em; color: var(--primary); }
   & #new-match { font-size: 0; & > .icon { display: none; } }
   & .home-team :is(h1, .home-lineup) { position: absolute; z-index: 1; pointer-events: none; }
   /* A smaller name keeps the middle of its line, and two lines have it between them. */

@@ -252,7 +252,42 @@
 #studio #codes :is(div:has(> #release-select),#issued) { margin-bottom:.65rem; }
 #studio #issued + h2 { margin-top:1.5rem; }
 body:has(#studio) .game-dialog form>p { white-space:pre-line; }
+.game-dialog:has(.character-card) {
+  width:min(36rem,95vw); padding:1rem 1.25rem 1.25rem;
+  & h2 { overflow-wrap:anywhere; text-wrap:balance; }
+  & .character-card { width:min(100%,62dvh); margin:1rem auto; }
+}
+@media (orientation:landscape) and (height <= 30rem) {
+  #share-dialog:modal {
+    display:grid; grid-template-columns: min(62dvh, 40%) 1fr; gap:.625rem 1rem; align-items:center;
+    width:min(36rem,96vw); max-height:calc(100dvh - 1rem); padding:1rem;
+    & h2, & .row { margin:0; }
+    & #share-art { grid-area:1 / 1 / span 3; }
+    & #share-art svg { max-height:calc(100dvh - 4rem); }
+    & form { justify-self:end; }
+  }
+  body:has(#studio) .game-dialog:has(> form > p + .game-dialog-actions) {
+    width:min(39rem,96vw); max-height:calc(100dvh - 1rem); padding:1rem;
+    & form { display:grid; grid-template-rows:auto minmax(0,1fr) auto; max-height:calc(100dvh - 3rem); gap:.625rem; }
+    & h2 { margin:0; font-size:1.1875rem; line-height:1.15; overflow-wrap:anywhere; text-wrap:balance; }
+    & p { margin:0; overflow:auto; line-height:1.25; }
+    &:has(.character-card) {
+      width:min(56rem,96vw);
+      & form { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:.5rem 1rem; }
+      & .character-card { grid-area:1 / 1 / span 3; width:min(100%,100dvh); margin:auto; }
+      & h2 { font-size:1.0625rem; }
+    }
+  }
+}
+#jump-preview, #back-to-editor { display:none; }
 @media(max-width:65rem) {
+  #studio #design .side:has(#designer) { overflow:visible; }
+  #studio .editor-head { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:.5rem; padding:.5rem 0; background:var(--slab); border-bottom:1px solid var(--border); }
+  #studio .editor-head h2 { margin:0; font-size:clamp(1rem,4.8vw,1.35rem); }
+  #studio #designer :is(details,summary,button:not(#jump-preview),input,textarea) { scroll-margin-top:4rem; }
+  #studio #jump-preview { display:block; color:var(--primary); }
+  #studio #back-to-editor:not([hidden]) { display:block; margin:0 auto .6rem; color:var(--primary); }
+  #studio #design .stage #portraits { max-width:clamp(15rem, (100dvh - 9.5rem) / .46, 35rem); }
   #studio :is(#design,#packs) { grid-template-columns:1fr; }
   #studio .side,#studio .stage { height:auto; min-height:0; }
   #studio .stage { order:-1; }

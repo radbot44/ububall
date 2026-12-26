@@ -244,11 +244,13 @@ const ububallPaper = (() => {
 
     // ---- Turning the page ----
     function page() {
-      const second = view.page === 'log', corner = $('stats-turn');
+      const second = view.page === 'log';
       if (!second && view.map) view.map = false;
       dialog.dataset.page = second ? 'log' : 'front';
-      write(corner.querySelector('span'), second ? 'Box score' : 'Every play');
-      corner.hidden = !story.stats || !every.length;
+      for (const turn of [$('stats-turn'), $('stats-switch')]) {
+        write(turn.querySelector('span'), second ? 'Box score' : 'Every play');
+        turn.hidden = !story.stats || !every.length;
+      }
       tools();
     }
     function pick(actor) {
@@ -258,7 +260,12 @@ const ububallPaper = (() => {
       if (next && next !== chosen) choose(next); else mark();
       const row = $('stats-rows').querySelector('[aria-pressed="true"]');
       row?.focus({ preventScroll: true });
-      row?.closest('.paper-row').scrollIntoView({ block: 'nearest' });
+      if (row) {
+        const line = row.closest('.paper-row'), paper = dialog.querySelector('.paper-page');
+        // An upright page can pin the numbers over the row just picked.
+        const covered = paper.scrollHeight > paper.clientHeight && line.getBoundingClientRect().bottom > $('stats-totals').getBoundingClientRect().top;
+        line.scrollIntoView({ block: covered ? 'center' : 'nearest' });
+      }
     }
     // It opens on the play it was left on, or on the goal that won it.
     const opening = () => every.concat(plays).find(p => eventKey(p.e) === view.key) || plays.find(p => p.title === 'Winning goal') || plays.find(p => p.e.type === 'Goal') || plays[0] || every[0] || null;
@@ -295,7 +302,7 @@ const ububallPaper = (() => {
     dialog.addEventListener('close', () => { if (!dialog.open) { drop(); story = null; } });
     $('stats-close').onclick = close;
 
-    $('stats-turn').onclick = () => {
+    $('stats-turn').onclick = $('stats-switch').onclick = () => {
       view.page = view.page === 'log' ? 'front' : 'log';
       page();
       dialog.querySelector('.paper-page').scrollTo({ top: 0 });

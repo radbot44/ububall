@@ -181,7 +181,7 @@
     }
 
     function draw() {
-      if (stopped) return;
+      if (stopped || container.hidden) return; // Off-page examples keep time with the visible pair.
       layout();
       presenter.drawScene();
     }

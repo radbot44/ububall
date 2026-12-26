@@ -49,6 +49,21 @@
   & > .cut-key { grid-area: key; --piece: #ff9954; --key-wall: calc(11 * var(--k)); --key-impact: medium; align-self: end; width: calc(150 * var(--k)); height: calc(82 * var(--k)); & > .block { font-size: calc(60 * var(--k)); } }
   & > .cut-key[data-size="long"] { width: calc(218 * var(--k)); height: calc(110 * var(--k)); & > .block { max-width: 5em; font-size: calc(42 * var(--k)); line-height: .98; text-align: center; white-space: normal; } }
   [data-quiet] > & { visibility: hidden; }
+  [data-narrow] > & {
+    width: var(--dock); padding: 10px 13px 13px; gap: 5px 8px;
+    & > h2 { --most: calc(var(--dock) - 32px); margin-bottom: 0; font-size: calc(2rem * var(--fit, 1)); }
+    & > p { font-size: .9375rem; line-height: 1.22; }
+    & > .cut-key { width: 4rem; }
+    &:has(> .tour-dots[hidden]) {
+      grid-template: "title key" auto "text text" auto / minmax(0, 1fr) auto;
+      & > h2 {
+        --most: calc(var(--dock) - 8rem); max-width: 100%; align-self: center;
+        font-size: clamp(1.25rem, calc(var(--dock) * .09), 1.625rem); white-space: normal; text-wrap: balance;
+      }
+      & > .cut-key { width: 5.5rem; }
+      & > .cut-key[data-size="long"] { height: 3.125rem; & > .block { font-size: 1.125rem; } }
+    }
+  }
 }
 .tour-dots {
   grid-area: dots; --dot: calc(13 * var(--k)); display: flex; align-items: center; gap: calc(.62 * var(--dot)); min-height: calc(1.4 * var(--dot)); &[hidden] { display: none; }
@@ -93,10 +108,33 @@
   & :is(#tour-card-text, #tour-card-status) { margin: 0; font: 700 max(.9375rem, calc(25 * var(--k)))/1.36 var(--font-display); text-wrap: pretty; }
   &[data-phase="result"] > .tour-words { display: none; }
   body[data-over] & { visibility: hidden; }
+  /* At a short stop the heading and keys can stand beside the words, leaving the
+     controls along the bottom of the actual board visible and usable. */
+  &[data-compact] {
+    gap: 3px calc(26 * var(--k)); padding-block: 7px 9px;
+    & #tour-card-text { line-height: 1.2; }
+  }
+  &[data-compact="stack"] > .tour-head { margin-bottom: -7px; }
+  &[data-compact="across"] {
+    --across: min(calc(1110 * var(--k)), calc(100vw - 5rem));
+    display: grid; grid-template-columns: 31% minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+    & small { text-wrap: balance; }
+    & > h2 { --most: calc((var(--across) - 62 * var(--k)) * .31); align-self: center; }
+    & > .tour-words { grid-area: 1 / 2 / 4 / 3; align-self: center; max-height: calc(var(--tall) - 50 * var(--k)); }
+  }
 }
 /* On a sideways phone the figure is beside the words, and gives way to long ones. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
   #tour-card:not([data-panels="0"], [data-kind="stop"]) { --wide: 1080; & > .tour-words { grid-template-columns: calc(45% + 42% * (1 - var(--shrink, 1))) minmax(0, 1fr); gap: calc(28 * var(--k)); } }
+  #tour-card[data-paged] {
+    height: var(--tall); padding-block: 7px 9px; gap: 4px;
+    & .tour-words { flex: 1; grid-template-rows: minmax(0, 1fr); }
+    & #tour-card-text { overflow: auto; scrollbar-width: thin; line-height: 1.25; }
+    & .tour-figure { grid-template-columns: 1fr 1fr; align-content: center; }
+    & .tour-panel[hidden] { display: none; }
+    & .tour-panel:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
+    & .minirink { --figure-max-h: min(13rem, 24vh); }
+  }
 }
 /* On a phone the rink moves over for the words (host.look in ububall.js), and the controls are away until you play. A pause
    covers the words and moves the rink itself. */
@@ -114,6 +152,7 @@ body.touring[data-shot="match"]:not([data-over]) .stadium:is([data-bar="stack"],
 :is(#b.b, .tour-keys) > .cut-key {
   --piece: #363e51; --key-wall: calc(9 * var(--k)); height: max(2.625rem, calc(70 * var(--k))); padding-inline: max(.8rem, calc(24 * var(--k))); font: 800 max(.9375rem, calc(25 * var(--k)))/1 var(--font-display); white-space: nowrap;
   &#tour-back { margin-right: auto; padding-inline: max(.7rem, calc(20 * var(--k))); }
+  &#tour-examples { margin-right: auto; padding-inline: .625rem; font-size: .8125rem; display: flex; align-items: center; gap: .25rem; &[hidden] { display: none; } }
   &#tour-next { --piece: #ff9954; --key-impact: medium; & > .block { font-size: max(1.4rem, calc(45 * var(--k))); } }
 }
 .tour-head { display: none; align-items: center; gap: calc(12 * var(--k)); margin-bottom: calc(-6 * var(--k)); [data-kind="stop"] > & { display: flex; } & small { flex: 1; color: #5b5f69; font: italic 800 max(.8125rem, calc(22 * var(--k)))/1 var(--font-display); font-synthesis: style; } }

@@ -20,7 +20,12 @@
 <body class="effects-page">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="icon-trophy" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M18 4.88 V5 H19.3 A2.5 2.5 0 0 1 21.8 7.5 V9.6 A2.5 2.5 0 0 1 19.3 12.1 H17.9 A2.5 2.5 0 0 1 17.03 11.95 A5.6 5.6 0 0 1 13.65 14.26 V17.8 H15.4 A1.6 1.6 0 0 1 17 19.4 V19.7 A1.3 1.3 0 0 1 15.7 21 H8.3 A1.3 1.3 0 0 1 7 19.7 V19.4 A1.6 1.6 0 0 1 8.6 17.8 H10.35 V14.26 A5.6 5.6 0 0 1 6.97 11.95 A2.5 2.5 0 0 1 6.1 12.1 H4.7 A2.5 2.5 0 0 1 2.2 9.6 V7.5 A2.5 2.5 0 0 1 4.7 5 H6 V4.88 A1.05 1.05 0 0 1 6.2 2.8 H17.8 A1.05 1.05 0 0 1 18 4.88 Z M18 6.85 V10.2 H18.93 A0.93 0.93 0 0 0 19.85 9.27 V7.78 A0.93 0.93 0 0 0 18.93 6.85 Z M6 10.2 V6.85 H5.08 A0.92 0.92 0 0 0 4.15 7.77 V9.27 A0.92 0.92 0 0 0 5.08 10.2 Z M15.7 5.88 H8.3 A0.72 0.72 0 0 0 8.3 7.32 H15.7 A0.72 0.72 0 0 0 15.7 5.88 Z"/></symbol><symbol id="icon-player-play" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3.8 5.09 A1.75 1.75 0 0 1 6.41 3.57 L18.69 10.47 A1.75 1.75 0 0 1 18.69 13.53 L6.41 20.43 A1.75 1.75 0 0 1 3.8 18.91 Z"/></symbol></defs></svg>
   <main id="effects-app" class="effects-shell">
-    <aside class="effects-stage-column" aria-label="Live rink stage">
+    <nav class="effects-jumps" aria-label="Effects demo">
+      <a href="#fx-stage">Rink</a>
+      <a href="#fx-catalog">Catalog</a>
+      <button type="button" id="current-effect">Current effect</button>
+    </nav>
+    <aside id="fx-stage" class="effects-stage-column" aria-label="Live rink stage">
       <div class="effects-stage-card">
         <canvas id="arena-lights" aria-hidden="true"></canvas>
         <div id="trail-picker" hidden>
@@ -175,16 +180,19 @@
       </div>
     </aside>
 
-    <section class="effects-catalog-column" aria-label="Ububall effects catalog">
+    <section id="fx-catalog" class="effects-catalog-column" aria-label="Ububall effects catalog">
       <div class="catalog-top">
         <div class="catalog-heading">
           <div>
             <h1>Effects Demo</h1>
-            <p class="catalog-subtitle">Compare <a href="?play=assist">play faces</a> and <a href="?impact=peanut">impact faces</a>, preview <a href="?trail=circuitry">Circuitry</a> and <a href="?trail=satin">Satin</a> or try all 32 <a href="?reveal=bubbled">card reveals</a> with sound. See <a href="?trail=circuitry&amp;mode=weave">opposite spins</a>, <a href="?trail=quartz&amp;mode=colors">compare trail colors</a> or watch the trails dim on a <a href="?trail=mixed">six-skater rink</a>. Uboid expressions follow the same timing and keep their image overlay. Special Editions can play a custom goal clip once or on repeat. Preview custom wrapper sounds and opening effects in the admin pack studio. In a match, select a skater, set Guard and charge a super to see the dock and rink cues. Pause to preview aiming under Controls, moves and trails under Display, or adjust Sound, Music and Interface under Audio. Hold Start in Match setup to see a cabinet key sink, or a panel on Home to see it drop into its wall. Try Arcade Interface to hear Soft thock, Low knock, the switch snaps and the lineup sounds alongside match and room cues. Turn the power knob to full or bring spin back to zero for the firmer knock. Under Display, Reduced motion also respects the device setting. In Game log, choose Watch play to see the ball and ubu trails, or Overview for the event map. Score a goal to hear the goal light under the fanfare, softer in each replay loop and still there with Music off. Finish a match to see the score and MVP entrance after the final replay. In Tournament Bracket on the Ice, try Results Land to see winners move inward or Champion Crowned to see the winning path in gold and hear the team fanfare. Victory lap adds a gold sweep, confetti and a staggered lineup entrance. Hover or focus the <a href="/">home menu</a> to see the live rink previews.</p>
           </div>
           <input id="effect-search" class="catalog-search" type="search" placeholder="Filter effects, e.g. crater" aria-label="Filter effects or sounds">
         </div>
         <nav id="group-jumps" class="group-jumps" aria-label="Effect groups"></nav>
+        <details class="catalog-guide">
+          <summary>Examples and tips</summary>
+          <p class="catalog-subtitle">Compare <a href="?play=assist">play faces</a> and <a href="?impact=peanut">impact faces</a>, preview <a href="?trail=circuitry">Circuitry</a> and <a href="?trail=satin">Satin</a> or try all 32 <a href="?reveal=bubbled">card reveals</a> with sound. See <a href="?trail=circuitry&amp;mode=weave">opposite spins</a>, <a href="?trail=quartz&amp;mode=colors">compare trail colors</a> or watch the trails dim on a <a href="?trail=mixed">six-skater rink</a>. Uboid expressions follow the same timing and keep their image overlay. Special Editions can play a custom goal clip once or on repeat. Preview custom wrapper sounds and opening effects in the admin pack studio. In a match, select a skater, set Guard and charge a super to see the dock and rink cues. Pause to preview aiming under Controls, moves and trails under Display, or adjust Sound, Music and Interface under Audio. Hold Start in Match setup to see a cabinet key sink, or a panel on Home to see it drop into its wall. Try Arcade Interface to hear Soft thock, Low knock, the switch snaps and the lineup sounds alongside match and room cues. Turn the power knob to full or bring spin back to zero for the firmer knock. Under Display, Reduced motion also respects the device setting. In Game log, choose Watch play to see the ball and ubu trails, or Overview for the event map. Score a goal to hear the goal light under the fanfare, softer in each replay loop and still there with Music off. Finish a match to see the score and MVP entrance after the final replay. In Tournament Bracket on the Ice, try Results Land to see winners move inward or Champion Crowned to see the winning path in gold and hear the team fanfare. Victory lap adds a gold sweep, confetti and a staggered lineup entrance. Hover or focus the <a href="/">home menu</a> to see the live rink previews.</p>
+        </details>
       </div>
       <div id="effects-groups" class="effects-groups"></div>
     </section>

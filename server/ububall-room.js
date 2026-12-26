@@ -588,16 +588,19 @@ class MatchRoom {
       else s.rematchAt = now + 3000;
     }
   }
+  canShareWatch() {
+    return this.state.watch?.allowed.every(Boolean) ?? false;
+  }
   allowWatch(owner, allowed) {
     const seat = this.seat(owner);
     if (typeof allowed !== 'boolean') throw new Error('Choose whether to allow spectators.');
     const watch = this.state.watch ||= { allowed: this.state.players.map(() => false), key: null };
     watch.allowed[seat] = allowed;
-    watch.key = watch.allowed.every(Boolean) ? this.state.activity ? watch.key : watch.key || crypto.randomUUID() : null;
+    watch.key = this.canShareWatch() ? this.state.activity ? watch.key : watch.key || crypto.randomUUID() : null;
   }
   shareWatch(owner) {
     this.seat(owner);
-    if (!this.state.watch?.allowed.every(Boolean)) throw new Error('Spectating is disabled.');
+    if (!this.canShareWatch()) throw new Error('Spectating is disabled.');
     this.state.watch.key ||= crypto.randomUUID();
   }
   watchView() {
@@ -639,7 +642,8 @@ class MatchRoom {
       playUntil: s.playUntil, disconnectedAt: [...s.disconnectedAt], rematch: [...s.rematch],
       paired: Boolean(s.paired), challenge: Boolean(s.challenge), quickStart: Boolean(s.quickStart), gameNumber: s.gameNumber || 0,
       matchKind: s.matchKind || 'friend',
-      canChangeRules: s.team ? s.phase === 'lobby' && this.isHost(owner) : this.canChangeRules(), watchAllowed: s.watch?.allowed[seat] ?? false, watchKey: s.watch?.key ?? null };
+      canChangeRules: s.team ? s.phase === 'lobby' && this.isHost(owner) : this.canChangeRules(), watchAllowed: s.watch?.allowed[seat] ?? false,
+      canShareWatch: this.canShareWatch(), watchKey: s.watch?.key ?? null };
   }
 }
 module.exports = { MatchRoom, HANDOFF_MS, SIDE_GONE_MS };

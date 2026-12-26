@@ -221,6 +221,7 @@
       // A tournament's own rules set its size, and otherwise it has one of the sizes here.
       const custom = Boolean(fixed) && hooks.custom(), sizes = custom ? hooks.customSizes() : fixed ? [fixed, fixed] : counts();
       $('size-count').textContent = sizes.map(n => n || '?').join('v');
+      $('size-count').ariaHidden = 'true';
       $('size-pick').hidden = Boolean(room) || custom;
       $('size-pick').ariaLabel = 'Match size · ' + sizes.join('v');
       $('size-less').disabled = custom || (room ? mine < 2 : sizes.includes(1));
@@ -250,9 +251,13 @@
     // Both of them: `brain` and `brawn` are { list, value(), set(value) }. Where they don't fit, one key opens them.
     function cpuGauges(box, title, brain, brawn) {
       const label = ({ list, value }) => (list.find(l => l.value === value()) ?? list[0]).label;
-      const small = panelKey('cpu', null, label(brain), null, 'compact');
+      // Let the two values stack on a narrow wing. Keep the full names in the menu.
+      const split = brawn.value() !== 'random';
+      const names = split ? [node('span', { className: 'line' }, ...brief(label(brain), brain.value() === 'god' ? 'God' : label(brain))),
+        node('span', { className: 'spare', textContent: ' · ' }), node('span', { className: 'line', textContent: label(brawn) })] : label(brain);
+      const small = panelKey('cpu', null, names, null, 'compact');
       small.ariaLabel = 'CPU settings · Brain ' + label(brain) + ' · Brawn ' + label(brawn);
-      small.append(gameUi.icon('chevron-down'));
+      if (!split) small.append(gameUi.icon('chevron-down'));
       const again = (dial, value) => {
         dial.set(value);
         menu.anchor = box.querySelector('[data-key="cpu"]') ?? menu.anchor;
@@ -301,17 +306,27 @@
     }
     function roomPanel(side) {
       const { on, seats, rows } = seatRows(side);
-      const small = panelKey('seats', null, seats.length ? seats.length + (seats.length === 1 ? ' player' : ' players') : 'Nobody yet', null, 'compact');
+      // The host starts the match. Only the other seats can signal Ready.
+      const guests = seats.filter(i => i !== room.hostSeat);
+      const ready = guests.filter(i => room.connected[i] && room.ready[i] && !room.reviewing?.[i]).length;
+      const summary = !seats.length ? 'Nobody yet' : !guests.length ? 'Host' :
+        guests.length === 1 && !room.connected[guests[0]] ? 'Offline' :
+        guests.length === 1 && room.reviewing?.[guests[0]] ? 'Results' : ready + '/' + guests.length + ' ready';
+      const small = panelKey('seats', null, summary, null, 'compact');
+      small.ariaLabel = seats.length + (seats.length === 1 ? ' player' : ' players') + ' · ' + summary;
       small.append(gameUi.icon('chevron-down'));
       const low = on ? hooks.teamKeys(side) : [panelKey('invite', 'share', brief(hooks.inviteLabel(), 'Invite'), hooks.invite, 'wing-invite')];
       return [node('div', { className: 'wing-who' }, block(teamNames[side])), node('div', { className: 'wing-seats fades grow roomy' }, ...rows),
         dropdown(small, () => [heading(teamNames[side]), ...seatRows(side).rows]), ...lowest(...low)];
     }
     // A 1v1 online only chooses its rules here, between the two people in it.
-    function renderDuel(names) {
+    function renderDuel(duel) {
+      const { names } = duel;
       for (const side of [0, 1]) fill(wing(side), [node('div', { className: 'wing-who' }, block(names[side]), node('span', { className: 'wing-team' }, node('small', { className: 'block sub', textContent: teamNames[side] })))]);
       $('size-count').textContent = '1v1';
-      $('size-pick').hidden = $('size-less').disabled = $('size-more').disabled = true;
+      $('size-count').ariaHidden = 'false';
+      $('size-pick').hidden = true;
+      renderRules(duel);
     }
     function render() {
       renderSize();
@@ -322,13 +337,24 @@
       const who = control(side);
       return who === 'Mixed' ? role(side, 'you') + ' + ' + (lineup(side).length - humans(side).length) + ' CPU' : who;
     }
-    function renderRules() {
+    function renderRules(duel) {
+      if (duel) {
+        const target = 'First to ' + duel.goal, clock = duel.seconds + 's to plan';
+        $('duel-details').querySelector('strong').textContent = target;
+        $('duel-details').querySelector('span').textContent = clock;
+        $('board-summary').textContent = duel.names.join(' vs ') + ' · 1v1 · ' + target + ' · ' + clock;
+        return;
+      }
       const current = rinkSize(), custom = hooks.custom();
       $('goal-pick').hidden = $('rink-pick').hidden = custom;
       $('custom-edit').hidden = $('custom-clear').hidden = !custom;
       $('custom-open').setAttribute('aria-pressed', String(custom));
       $('rink-value').textContent = Rules.RINK_SIZES[current].name;
       $('goal-value').textContent = String(goals());
+      const rinkLabel = $('rink-label');
+      rinkLabel.textContent = choice.size === current ? 'rink' : 'Auto';
+      rinkLabel.classList.toggle('auto', choice.size !== current);
+      $('goal-auto').hidden = choice.target != null;
       $('rink-pick').ariaLabel = 'Rink · ' + Rules.RINK_SIZES[current].name + (choice.size === current ? '' : ' · Auto');
       $('goal-pick').ariaLabel = 'First to ' + goals() + (choice.target == null ? ' · Auto' : '');
       $('board-summary').textContent = room ? room.hostSeat === room.seat ? 'You host' : 'Host · ' + ububallLobby.label(room, room.hostSeat)
@@ -386,6 +412,11 @@
       },
       // Rules with their own team sizes (custom rules brought back) set how many ubus each side fields.
       fitCounts,
+      // A smaller preview can remove individual CPU slots from a mixed team.
+      saveSlots() {
+        const before = slots.slice();
+        return () => { slots = before; };
+      },
       // Sized rules being reopened bring their rink and goal choices with them. A rink Auto already picks stays on Auto.
       pin(from) { if (from.size !== rinkSize()) choice.size = from.size; choice.target = from.goals === Rules.RINK_SIZES[from.size].goals ? null : from.goals; },
       remember() { if (room) return; try { localStorage.setItem(KEY, JSON.stringify({ slots, levels, brawns, friend, size: choice.size, target: choice.target })); } catch {} }

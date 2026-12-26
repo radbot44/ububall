@@ -463,9 +463,11 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     await hostSocket.wait(m => m.phase === 'plan');
     const watchOff = await (await post(base + '/allow-watch', { allowed: true })).json();
     assert.equal(watchOff.watchKey, null);
+    assert.equal(watchOff.canShareWatch, false);
     assert.equal((await fetch(base + '/watch-state?key=' + crypto.randomUUID())).status, 404);
     const watchOn = await (await post(base + '/allow-watch', { allowed: true }, guestHeaders)).json();
     assert.ok(watchOn.watchKey);
+    assert.equal(watchOn.canShareWatch, true);
     const watchQuery = '?key=' + watchOn.watchKey;
     const viewer = await connect({ Origin: env.ORIGIN }, '/watch-socket' + watchQuery);
     t.after(() => { try { viewer.ws.close(); } catch {} });
@@ -704,6 +706,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     await checked(await post(quickPath + '/allow-watch', { allowed: true }, a));
     const openWatch = await checked(await post(quickPath + '/allow-watch', { allowed: true }, b));
     assert.equal(openWatch.watchAllowed, true); assert.equal(openWatch.watchKey, null);
+    assert.equal(openWatch.canShareWatch, true);
     assert.equal((await fetch(quickPath + '/activity-watch-state', { headers: c.headers })).status, 200);
     assert.equal((await fetch(quickPath + '/activity-watch-state', { headers: outsider.headers })).status, 404);
     assert.equal((await fetch(quickPath + '/watch-state?key=' + crypto.randomUUID())).status, 404);

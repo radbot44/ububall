@@ -3839,6 +3839,15 @@
       activeAudio()?.playVoice?.(model.voice);
     };
 
+    $('current-effect').onclick = () => {
+      const card = doc.querySelector('.effect-card.is-active');
+      if (!card) return;
+      if (!card.getClientRects().length) {
+        $('effect-search').value = '';
+        $('effect-search').dispatchEvent(new Event('input'));
+      }
+      card.scrollIntoView({ block: 'start' });
+    };
     $('effect-search').oninput = e => {
       const q = e.target.value.trim().toLowerCase();
       for (const section of doc.querySelectorAll('.effect-group')) {

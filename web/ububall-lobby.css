@@ -50,14 +50,16 @@ html:not([data-reduced]) :is(#room-news, .activity-challenge):not([hidden]) { an
 .challenge-call { display: flex; gap: .5rem; justify-content: space-between; margin-bottom: .625rem; align-items: center; }
 #activity-challenge-message { margin: 0; text-align: left; overflow-wrap: anywhere; }
 /* Rooms anyone here can join. */
-.activity-rooms { display: flex; flex-direction: column; gap: .375rem; max-height: 7.5rem; overflow-y: auto; &:empty { display: none; } }
+.activity-directory { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.activity-roster { min-height: 0; max-height: min(35dvh, 21rem); padding: .125rem; overflow-y: auto; scrollbar-width: thin; }
+.activity-rooms { display: flex; flex-direction: column; gap: .375rem; margin-bottom: .5rem; &:empty { display: none; } }
 .activity-room {
   display: flex; align-items: center; gap: .5rem; padding: .375rem .375rem .375rem .75rem; border-radius: .75rem; font-family: var(--font-display); font-weight: 700; text-align: left;
   & > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } & small { color: var(--muted); font-weight: 500; }
   & > button { flex: none; min-height: 2.25rem; padding-inline: 1rem; }
 }
 /* Who is here: a row for each player, and one card for two in a match. */
-.activity-users { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: .5rem; max-height: min(35dvh, 21rem); margin: 0 -.125rem; padding: .125rem; overflow-y: auto; scrollbar-width: thin; & > * { border-radius: .75rem; } }
+.activity-users { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; & > * { border-radius: .75rem; } }
 .activity-users > :active:not([aria-disabled="true"], :has([aria-disabled="true"])) { transform: translateY(.125rem); }
 .activity-user {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .0625rem .625rem; min-width: 0; min-height: 3.25rem; padding: .375rem .625rem;
@@ -83,14 +85,12 @@ html:not([data-reduced]) :is(#room-news, .activity-challenge):not([hidden]) { an
 #lobby-sheet { & :is(.activity-lobby-heading, #activity-cpu) { display: none; } & .activity-other { grid-template-columns: minmax(0, 1fr); } }
 #pause-cancel-search { color: #84baff; }
 #activity-play { min-width: 0; }
-#activity-play .activity-friends { container-type: inline-size; }
+#activity-play .activity-directory { container-type: inline-size; }
 @container (width < 19rem) {
   .activity-match > .activity-user { grid-template-columns: 0 minmax(0, 1fr) auto; & > .activity-user-avatar { display: none; } & > .activity-user-name { grid-column: 2; } }
 }
 
-/* ---- The Activity opens on its lobby: the rink, who is here and your team. In a wide window the lobby is a panel as tall as
-   the page, beside the rink with your team under it, and it all fits: only the list of players scrolls. Upright they are one
-   column, which scrolls. ---- */
+/* Keep the team and the choices in view. Rooms and players share the scrolling part of the lobby. */
 body[data-shot="lobby"] {
   & .ball-page {
     display: grid; grid-template: "rink" auto "lobby" auto "team" auto / minmax(0, 1fr); gap: .75rem; margin-block: 0;
@@ -100,7 +100,8 @@ body[data-shot="lobby"] {
   & .arena-layout { grid-area: rink; } & #activity-play { grid-area: lobby; } & .home-team { grid-area: team; }
   & .rink-stage { width: min(100%, 27dvh); }
   & .activity-friends { gap: .625rem; padding: .875rem; }
-  & #activity-users { max-height: min(26dvh, 15rem); }
+  & .activity-friends { display: flex; flex-direction: column; }
+  & .activity-directory, & .activity-roster { flex: 1; max-height: none; }
 
   /* Your team, or the pack in its place, beside its name and key. On a phone held upright it is under them. */
   & .home-team { display: grid; grid-template-columns: fit-content(38%) minmax(0, 1fr); align-items: center; gap: .625rem .875rem; padding: .75rem .875rem; }
@@ -125,10 +126,40 @@ body[data-shot="lobby"] {
   }
   & .home-pack .candy-pack { width: min(12rem, 100%); margin: 0 .5rem 0 auto; rotate: -3deg; }
 
-  @media (orientation: portrait) { &:has(#activity-challenge:not([hidden])) .arena-layout { display: none; } }
+  @media (orientation: portrait) {
+    height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr);
+    & .ball-page { grid-template-rows: auto minmax(0, 1fr) auto; gap: .5rem; }
+    @media (height < 50rem) {
+      & .arena-layout { display: none; }
+      & .ball-page { grid-template: "lobby" minmax(0, 1fr) "team" auto / minmax(0, 1fr); }
+    }
+    @media (width < 40rem) {
+      &:has(#activity-challenge:not([hidden]), .activity-room, #activity-users > :nth-child(3)) .arena-layout { display: none; }
+    }
+    & .activity-friends { padding: .75rem; }
+    & .activity-lobby-heading { padding-bottom: .5rem; }
+    & #activity-play { grid-template-rows: minmax(0, 1fr) auto; gap: .5rem; }
+  }
   @media (orientation: portrait) and (width < 40rem) {
+    & .rink-stage { width: min(100%, 21dvh); }
     & .home-team { grid-template-columns: minmax(0, 1fr); } & .home-team-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-    & .home-pack .candy-pack { width: min(15rem, 100%); margin-inline: auto; }
+    & .home-pack .candy-pack { width: min(12rem, 100%); margin-inline: auto; }
+    @media (height < 48rem) {
+      & .home-ubu-archetype { display: none; }
+      & .home-ubu .home-ubu-art { width: 2.75rem; }
+      & .home-team { gap: .375rem; padding-block: .5rem; }
+    }
+    &:not(:has(#activity-challenge:not([hidden]), .activity-room, #activity-users > :nth-child(3))) .home-ubu-archetype { display: none; }
+    @media (height < 45rem) {
+      & .home-team { padding: .5rem .75rem; gap: 0; }
+      & .home-lineup, & .home-pack { display: none; }
+      & .home-team-head h1 { font-size: 1rem; }
+      & .activity-friends { padding: .5rem .625rem; }
+      & #activity-play .activity-friends { gap: .375rem; }
+      & .activity-challenge { padding: .375rem; }
+      & .challenge-call { margin-bottom: .375rem; }
+      & #online-friends { min-height: 2.75rem; padding-block: .25rem; }
+    }
   }
   @media (orientation: landscape) {
     display: grid; grid-template-rows: auto minmax(min-content, 1fr); height: 100dvh;
@@ -141,7 +172,7 @@ body[data-shot="lobby"] {
     & .rink-stage { width: min(100cqw, 100cqh * 5 / 3); }
     /* The list takes the room that is left, so the panel stays as it is when people come and go. */
     & #activity-play { grid-template-rows: minmax(min-content, 1fr) auto; gap: .625rem; }
-    & .activity-friends { display: flex; flex-direction: column; } & #activity-users { flex: 1 1 3.5rem; align-content: start; max-height: none; }
+    & .activity-directory { flex: 1 1 3.5rem; }
   }
   @media (orientation: landscape) and (max-height: 600px) {
     & .ball-page { grid-template-columns: minmax(0, 1fr) minmax(18.5rem, 45%); gap: .5rem .75rem; padding-bottom: max(.5rem, var(--safe-bottom, 0px)); }
@@ -150,7 +181,41 @@ body[data-shot="lobby"] {
     & .home-team { padding: .5rem .625rem; } & .home-ubu-archetype { display: none; } & .home-ubu { padding-inline: .25rem; & > .home-ubu-art { width: 2.75rem; } & > strong { font-size: .875rem; } & > small { gap: .1875rem; font-size: .75rem; white-space: nowrap; & img { width: .875rem; } } }
     & .home-pack .candy-pack { width: min(8.5rem, 100%); }
     @media (width < 47rem) { & .home-team-head button { padding-inline: .5rem; white-space: nowrap; & .icon { display: none; } } & .home-team:has(> .home-pack:not([hidden])) .line { display: block; } }
-    @media (height < 22.5rem) { & .activity-lobby-heading { display: none; } }
+  }
+  /* In a short Activity window the challenge takes the place of the preview. Keep the roster at full height. */
+  @media (orientation: landscape) and (max-height: 30rem) {
+    &:where(:has(#activity-challenge:not([hidden]), .activity-room, #activity-users > :nth-child(3))) {
+      grid-template-rows: auto minmax(0, 1fr);
+      & .arena-layout { display: none; }
+      & .ball-page {
+        grid-template: "ready roster" auto "invite roster" auto "other roster" auto "team roster" minmax(0, 1fr) / minmax(0, 1fr) minmax(17rem, 48%);
+        gap: .5rem .75rem;
+      }
+      & #activity-play, & #activity-play .activity-friends { display: contents; }
+      & .activity-lobby-heading { grid-area: roster; display: flex; align-self: start; padding-inline: .5rem; }
+      & :is(#online-friends, .activity-challenge) { grid-area: ready; }
+      & .activity-friends > .activity-friend-actions { grid-area: invite; }
+      & .activity-other { grid-area: other; }
+      & .activity-directory { grid-area: roster; margin-top: 1.75rem; padding: .5rem; border-radius: 1rem; background: var(--slab); box-shadow: var(--panel-shadow); }
+      & .activity-challenge { padding: .5rem; }
+      & .challenge-call { margin-bottom: .375rem; }
+      & #activity-challenge-message { font-size: .875rem; }
+    }
+    @media (height < 23rem) {
+      & .home-team { display: flex; padding: .25rem .5rem; }
+      & .home-team-head { display: flex; justify-content: space-between; width: 100%; }
+      & .home-team-head h1 { font-size: 1rem; }
+      & .home-team-head #new-match { min-height: 2.25rem; padding-block: .25rem; }
+      & .home-lineup, & .home-pack { display: none; }
+      & .activity-challenge { padding: .25rem .375rem; }
+      & #activity-challenge-message { font-size: .8125rem; line-height: 1.15; }
+      & .challenge-call { margin-bottom: .25rem; }
+      & .ball-page { gap: .375rem .625rem; }
+      & #activity-play .activity-friends { gap: .25rem; }
+      & .activity-notice { margin-bottom: .25rem; padding-block: .125rem; }
+      & .activity-notice p { font-size: .75rem; line-height: 1.2; }
+      &:not(:has(#activity-challenge:not([hidden]), .activity-room, #activity-users > :nth-child(3))) .activity-lobby-heading { display: none; }
+    }
   }
 }
 @media (orientation: landscape) and (max-height: 600px) { #room-news { inset: auto auto .75rem 27%; max-width: 50vw; font-size: .8125rem; } }

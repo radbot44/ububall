@@ -3,6 +3,17 @@
    rest of the game is on its way. Pages that open on anything else wait for it (web/site.css). */
 globalThis.ububallFirst = (() => {
   const root = document.documentElement, params = new URLSearchParams(location.search), at = history.state;
+  // All deferred scripts have settled here, even when a request failed. Never time out a slow connection.
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!root.classList.contains('booting')) return;
+    window.ububallFirst?.done(false);
+    root.classList.replace('booting', 'boot-failed');
+    const dialog = document.getElementById('boot-error');
+    dialog.dataset.blocking = 'true';
+    dialog.oncancel = event => event.preventDefault();
+    dialog.querySelector('button').onclick = () => location.reload();
+    dialog.showModal();
+  }, { once: true });
   const home = location.pathname === '/' && !root.classList.contains('discord-activity') && !(at?.setup || at?.tour || at?.match) && !['match', 'watch', 'roster', 'r', 'rules', 'bench'].some(name => params.has(name));
   document.querySelector(`.site-nav a[href="${location.pathname}"]`)?.setAttribute('aria-current', 'page');
   if (!home) return { done() {} };
@@ -40,12 +51,12 @@ globalThis.ububallFirst = (() => {
   root.classList.add('first');
   return {
     // The game has drawn its own ice, and its keys work.
-    done() {
+    done(ready) {
       sized.disconnect(); logo.removeEventListener('load', paint); ice.remove();
       removeEventListener('click', keep, true);
       root.classList.remove('first');
       pressed?.classList.remove('is-waiting');
-      pressed?.click();
+      if (ready) pressed?.click();
     }
   };
 })();

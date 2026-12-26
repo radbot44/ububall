@@ -333,6 +333,24 @@ async function invitePage(request, env, url) {
   ].reduce((rewriter, [selector, handler]) => rewriter.on(selector, handler), new HTMLRewriter()).transform(page);
 }
 
+function adminRefusal(status, headers) {
+  return new Response(`<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Administrator access required · Ububall</title>
+  <link rel="stylesheet" href="/site.css">
+</head><body class="admin-refusal">
+  <main>
+    <img src="/assets/ububall-logo.svg" alt="Ububall" width="128">
+    <h1>Administrator access required</h1>
+    <p>To open the Special Edition studio, sign in to Ubu Mint with an administrator account.</p>
+    <a class="button primary" href="/mint">Back to Ubu Mint</a>
+  </main>
+</body></html>`, { status, headers: { ...headers, 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'private,no-store' } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
@@ -362,10 +380,10 @@ export default {
       }], { headers: { 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
     }
     const adminPage = ['/admin', '/admin.html', '/admin/'].includes(path);
+    const page = request.method === 'GET' && (request.headers.get('Accept') || '').includes('text/html');
     if (!adminPage && !path.startsWith('/api/') && !path.startsWith('/auth/')) {
       const asset = await env.ASSETS.fetch(request);
       // A page address that doesn't exist opens Play; a missing file stays a 404.
-      const page = request.method === 'GET' && (request.headers.get('Accept') || '').includes('text/html');
       return asset.status === 404 && page ? Response.redirect(new URL('/', url), 302) : asset;
     }
     const cors = auth.corsHeaders(request);
@@ -458,10 +476,14 @@ export default {
       }
       if (session && await isDiscordSessionRevoked(session, env)) {
         const cleared = auth.logoutCookie(env, session);
-        return reply({ error: 'Sign in with Discord or play as a guest first.' }, 401, cleared ? { 'Set-Cookie': cleared } : {});
+        const headers = cleared ? { 'Set-Cookie': cleared } : {};
+        if (adminPage && page) return adminRefusal(401, headers);
+        return reply({ error: 'Sign in with Discord or play as a guest first.' }, 401, headers);
       }
       if (adminPage) {
-        if (!session || session.guest || !administrator(env, session.owner)) return reply({ error: 'Administrator access required.' }, 403);
+        if (!session || session.guest || !administrator(env, session.owner)) {
+          return page ? adminRefusal(403) : reply({ error: 'Administrator access required.' }, 403);
+        }
         const asset = await env.ASSETS.fetch(new URL('/admin', url));
         return new Response(asset.body, { status: asset.status, headers: { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'private,no-store' } });
       }

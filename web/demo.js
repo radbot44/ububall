@@ -200,7 +200,8 @@
       const dropText = p.hasSignatureDrop ? `★ ${p.signatureDrop} (gate 31/31)` : `inactive (${p.signatureGate}/31)`;
       $('voice-summary').textContent = `Instrument: ${p.instrument} (#${p.instrumentIndex}) · Root: ${p.rootName} (${Math.round(p.rootFreq)} Hz) · Decay: ${p.decaySeconds.toFixed(2)}s · Timbre: ${p.timbreMod} · Scale: ${p.scale} · Tempo: ${p.tempoBpm} BPM · Groove: ${p.groove} · Form: ${p.phraseForm} · Band: ${p.backingTexture} · Rhythm: ${p.drumBass} · Harmony: ${p.harmonyProg} · Lead: ${p.leadExpr} · Stage: ${p.acousticStage} · Signature Drop: ${dropText}`;
       const makeRow = (label, list, isAnswer) => {
-        const row = node('div', { class: 'fanfare-bar-row' }, node('span', { class: 'fanfare-bar-tag' }, label));
+        const row = node('div', { class: 'fanfare-bar-row' });
+        row.append(node('span', { class: 'fanfare-bar-tag' }, label));
         list.forEach((note, i) => {
           const chip = node('button', {
             type: 'button',

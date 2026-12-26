@@ -121,6 +121,8 @@
 
 /* Avatars take the room beside the score, so what else there is to say goes under it. */
 @container art (min-aspect-ratio: 8 / 5) {
+  /* Keep the line clear of the front ubu when type reaches its minimum on a short screen. */
+  #summary-title { top: clamp(0px, 62 * var(--u) - 1.2em, 30 * var(--u)); }
   .poster-words:has(.summary-avatars:not([hidden])):has(.cut-slab) {
     & > #summary-winner > .block { --size: 272; }
     & > #summary-honours { grid-column: 1 / -1; grid-row: 3; display: flex; margin: 0 0 0 calc(20 * var(--u)); }

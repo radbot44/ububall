@@ -235,7 +235,8 @@ globalThis.ububallBlueprint = (() => {
       for (const part of grips) { const big = live?.id === part.id && live.goal?.end === part.goal?.end ? 1.18 : 1; stamp(g, part.x, part.y, size * big, size * big, CREAM, 10 * k, Math.max(3, 6 * k)); }
     }
 
-    $('rules-close').onclick = $('rules-done').onclick = close;
+    $('rules-close').onclick = () => close();
+    $('rules-done').onclick = () => close(true);
     return { redraw: drawMarks };
   }
   return { create };

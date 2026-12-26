@@ -11,6 +11,7 @@
   <script defer src="/ububall-physics.js"></script><script defer src="/admin-designer.js"></script><script defer src="/admin-audio.js"></script>
   <script defer src="/ubu-render.js"></script><script defer src="/admin-art.js"></script>
   <script defer src="/pack-design.js"></script><script defer src="/pack-print.js"></script><script defer src="/pack-scene.js"></script>
+  <script defer src="/ubu-archetype.js"></script><script defer src="/ubu-card.js"></script>
   <script defer src="/admin-workspace.js"></script><script defer src="/pack-studio.js"></script><script defer src="/ububall-mould.js"></script><script defer src="/distribution.js"></script><script defer src="/admin.js"></script>
 </head>
 <body>
@@ -79,6 +80,7 @@
 
     </article>
     <div class="stage">
+      <button type="button" class="quiet" id="back-to-editor" hidden>Back to editor</button>
       <small id="kind"></small><h2 id="preview-name"></h2>
         <div id="portraits"></div>
         <div id="rarity-preview"></div><p id="material-preview"></p>
@@ -94,7 +96,7 @@
     </div>
     <article class="side">
       <div id="designer">
-        <h2>Appearance &amp; sound</h2>
+        <div class="editor-head"><h2>Appearance &amp; sound</h2><button type="button" class="quiet" id="jump-preview">Preview</button></div>
         <p id="trait-help">Auto follows the DNA template or the normal roll. Edit a field to lock it. Click its mode to cycle through Locked, Random per copy and Auto.</p>
         <div class="row"><button id="lock-look" class="quiet">Lock preview</button><button id="clear-look" class="quiet">Reset traits</button></div>
         <details id="materials"><summary>Colors &amp; materials</summary>

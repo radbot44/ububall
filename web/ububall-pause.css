@@ -14,13 +14,14 @@
   &[data-live] #pause-status { color: #ff8ba7; }
   & .word { flex: 0 1 auto; & > .block { --most: calc(424 * var(--u)); } }
   & .word.main { margin-bottom: calc(26 * var(--u)); & > .block { --most: calc(530 * var(--u)); } }
-  & #pause-explain { order: 1; max-width: calc(400 * var(--u)); padding: calc(20 * var(--u)) 0 0 var(--edge); color: #aeb7c9; font: 600 max(.8125rem, calc(24 * var(--u)))/1.35 var(--font-display); &[hidden] { display: none; } }
+  & #pause-explain { max-width: calc(400 * var(--u)); margin-top: calc(-12 * var(--u)); padding: 0 0 calc(20 * var(--u)) var(--edge); color: #aeb7c9; font: 600 max(.8125rem, calc(24 * var(--u)))/1.35 var(--font-display); pointer-events: none; &[hidden] { display: none; } }
   & .pause-extras {
     flex: none; display: grid; justify-items: start; gap: calc(12 * var(--u)); width: calc(400 * var(--u)); padding: calc(14 * var(--u)) 0 0 var(--edge); --row: max(2.5rem, calc(52 * var(--u))); --type: max(.9375rem, calc(26 * var(--u)));
     & .setting { border: 0; }
     & .cut-key { width: auto; min-height: max(2.5rem, calc(56 * var(--u))); padding: 0 calc(22 * var(--u)) var(--depth, 0); font: 700 max(.875rem, calc(24 * var(--u)))/1.1 var(--font-display); white-space: nowrap; }
     & :is(.cut-key, div)[hidden] { display: none; }
     & > div { width: 100%; }
+    & #pause-watch-status:not(:empty) { display: block; color: #ffd0de; font: 650 max(.8125rem, calc(19 * var(--u)))/1.25 var(--font-display); }
   }
   & #pause-context { position: absolute; left: calc(541 * var(--u)); right: calc(27 * var(--u)); bottom: calc(58 * var(--u) + var(--safe-bottom)); margin: 0; color: #aeb7c9; font: italic 700 max(.875rem, calc(27 * var(--u)))/1.4 var(--font-display); text-align: center; white-space: pre-line; }
 }
@@ -33,6 +34,8 @@ body[data-over]:not(.tabletop) {
   & .stadium.stadium > .stadium-stage-area { position: fixed; z-index: 1; inset: calc(var(--over-top) + var(--safe-top)) calc(var(--over-right) + var(--safe-right)) calc(127 * var(--over) + var(--safe-bottom)) calc(var(--over-left) + var(--safe-left)); display: flex; align-items: center; justify-content: center; width: auto; height: auto; margin: 0; }
   & .stadium.stadium > .scoreboard { position: fixed; z-index: 2; inset: var(--safe-top) calc(var(--over-right) + var(--safe-right)) auto calc(var(--over-left) + var(--safe-left)); display: grid; grid-template: none; place-items: center; width: auto; height: var(--over-top); margin: 0; padding: 0; border: 0; translate: none; & > :not(.bug-center) { display: none; } & > .bug-center { grid-area: auto; justify-self: center; } }
   & .stadium[data-bar="row"] > .scoreboard { --m: calc(1.074 * var(--over)); } & .stadium[data-bar="side"] > .scoreboard > .bug-center { width: calc(300 * var(--m)); } & .stadium[data-bar="stack"] > .scoreboard > .bug-center { width: calc(276 * var(--m)); }
+  /* While a sheet is open the score shares the rink's remaining width. */
+  &[data-over="sheet"] .stadium.stadium > .scoreboard { grid-template-columns: minmax(0, 1fr); & > .bug-center { max-width: 100%; } }
 }
 body[data-over] { & .stadium.stadium > :is(.stadium-actions, #game-status), & .team-column, & :is(#first-turn-guide, #skip-goal-replay, .room-banner, .field-banner, .foul-info, #field-spin) { visibility: hidden; } }
 /* Tabletop play keeps the ice and the two bands where they are, so there the score's neighbours only go out of sight. */
@@ -47,6 +50,11 @@ body[data-over].tabletop .stadium.stadium > .scoreboard > :not(.bug-center) { vi
     & #pause-context { left: var(--edge); right: 34%; bottom: calc(40 * var(--u) + var(--safe-bottom)); text-align: left; }
   }
   :is(#b.b, .pause) #pause-mute { top: auto; bottom: calc(30 * var(--u) + var(--safe-bottom)); }
+}
+#pause-menu #pause-copy-watch { min-height: clamp(1.75rem, 9dvh, 2.5rem); }
+@media (orientation: landscape) and (max-height: 26rem) {
+  #pause-menu[data-live] #pause-resume.main { --size: 102; margin-bottom: 0; }
+  #pause-menu[data-live] .pause-list .word { min-height: calc(111 * var(--u)); }
 }
 @media (orientation: portrait) {
   body[data-over]:not(.tabletop) {

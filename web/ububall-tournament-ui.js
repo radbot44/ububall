@@ -83,6 +83,7 @@
       const row = node('button', { type: 'button', className: 't-entry', ariaLabel: `${entry.name} · ${human ? 'You' : 'CPU'}` }, lineup(team, 'medium'),
         node('span', { className: 't-entry-text' }, node('strong', { textContent: entry.name }), node('small', {}, human ? 'You' : 'CPU', node('span', { className: 't-seed' }))), gameUi.icon('chevron-down'));
       row.dataset.key = 'entry-' + n;
+      row.addEventListener?.('click', () => locateEntry?.(n));
       const set = act => () => { act(); remember(); renderSetup(); };
       return dropdown(row, () => [heading(entry.name),
         item('Edit lineup', () => hooks.editEntrant(team, entry.name, edited => { drafts.set(entry, edited); renderSetup(); })),
@@ -97,6 +98,7 @@
     function teamsPanel() {
       const { panelKey, brief, block, lowest, dropdown, heading } = hooks.board, rows = () => setup.entries.map(entryRow), several = setup.entries.length > 1;
       const small = panelKey('teams', null, several ? setup.entries.length + ' teams' : setup.entries[0]?.name ?? 'Teams', null, 'compact');
+      if (!several) small.addEventListener?.('click', () => locateEntry?.(0));
       small.append(gameUi.icon('chevron-down'));
       const list = several ? [node('div', { className: 't-rows fit' }, ...rows())] : rows();
       const trophies = (label, look) => Object.assign(panelKey('trophies', 'trophy', label, () => openTrophies(), 't-trophies ' + look), { ariaLabel: 'Trophies' }), add = look => panelKey('add', null, brief('Add a team', 'Add'), addEntry, look);
@@ -433,10 +435,19 @@
       for (const w of [...liveWorkers]) dropTournamentWorker(w);
     }
     async function finishInstantly() {
-      if (!current) return;
+      const t = current, jobs = [...running.values()];
+      if (!t || !jobs.length) return;
+      const ok = await gameUi.confirm({
+        title: 'Finish instantly?',
+        message: `Replace the scores in ${matchCount(jobs.length)} with instant results? Any game that finishes while you decide keeps its result.`,
+        confirmLabel: 'Finish instantly', cancelLabel: 'Cancel', danger: true
+      });
+      if (!ok || current !== t || watching || !hooks.atBracket()) return;
+      // Real-mode workers can finish or even start another round while the dialog is open.
+      const left = jobs.filter(job => running.get(key(job.at)) === job);
+      if (!left.length) return;
       finishingJobs++;
       try {
-        const left = [...running.values()];
         for (const job of left) {
           running.delete(key(job.at));
           softStopJob(job);
@@ -449,6 +460,26 @@
         releaseIdleWorkers();
       }
     }
+    function replacementWarning(t) {
+      const at = T.pending(t).find(at => hooks.pausedMatchTurn?.(t, at));
+      if (!at) return '';
+      const { scores } = liveInfo(t, at);
+      return `This replaces the game in progress${scores ? ' (' + scores.join('–') + ')' : ''}. `;
+    }
+    const matchCount = n => n === 1 ? '1 match' : n + ' matches';
+    async function playRound(t) {
+      const warning = replacementWarning(t);
+      if (warning) {
+        const ok = await gameUi.confirm({
+          title: 'Play the round?', message: warning + `Simulate ${matchCount(T.pending(t).length)} to finish this round?`,
+          confirmLabel: 'Play the round', cancelLabel: 'Cancel', danger: true
+        });
+        if (!ok || current !== t || watching || !hooks.atBracket()) return;
+      }
+      picked = null;
+      keepWatching = true;
+      return advance({ step: true });
+    }
     // An explicit spectator shortcut. Keep the final undecided on disk so leaving the
     // rink or reloading never converts it into an Instant result.
     async function watchFinal(t) {
@@ -456,9 +487,11 @@
       const final = address(t.rounds.length - 1, 0);
       const left = T.alive(t).length - 2;
       if (left) {
+        const warning = replacementWarning(t);
         const ok = await gameUi.confirm({
           title: 'Skip to the final?',
-          message: `Simulate ${left === 1 ? '1 match' : left + ' matches'} instantly, then watch the final live. These results will count.`,
+          message: warning + `Simulate ${matchCount(left)} instantly, then watch the final live. These results will count.`,
+          danger: !!warning,
           confirmLabel: 'Watch the final', cancelLabel: 'Cancel'
         });
         if (!ok || current !== t || watching || !hooks.atBracket()) return;
@@ -482,6 +515,13 @@
       if (hooks.atBracket() && !watching) watch(final);
     }
     async function simToEnd() {
+      const t = current, left = T.alive(t).length - 1;
+      const ok = await gameUi.confirm({
+        title: 'Sim to the end?',
+        message: replacementWarning(t) + `Simulate ${matchCount(left)} instantly to decide the champion. You can’t undo this.`,
+        confirmLabel: 'Sim to the end', cancelLabel: 'Cancel', danger: true
+      });
+      if (!ok || current !== t || watching || !hooks.atBracket() || T.alive(t).length !== left + 1) return;
       following = null;
       stopReal();
       for (const at of T.pending(current)) hooks.dropMatch?.(current, at);
@@ -504,6 +544,16 @@
       T.record(t, at, { scores, winner, how: how === 'watched' ? 'watched' : 'played', replay });
       if (t === current) { picked = null; fresh.add(k); }
       if (current?.id === t.id) await save(); else { t.updated = Date.now(); await store.put(t); }
+    }
+    async function confirmSimIt(at) {
+      const t = current;
+      if (!t || game(t, at).result) return false;
+      const warning = hooks.pausedMatchTurn?.(t, at) ? replacementWarning(t) : '';
+      const ok = await gameUi.confirm({
+        title: 'Simulate this match?', message: warning + 'The result will count towards the tournament.',
+        confirmLabel: 'Sim it', cancelLabel: 'Cancel', danger: !!warning
+      });
+      return ok && t === current && !game(t, at).result;
     }
     async function simIt(at) {
       if (!current) return;
@@ -605,6 +655,8 @@
       const at = n => [padX + n.x * W, padY + (n.h ? H - yTop(n.k) : yTop(n.k))];
       tree.style.width = `${W + padX * 2}px`; tree.style.height = `${H + padY * 2}px`;
       tree.style.setProperty('--s', `${s}px`);
+      // Extend the preview's touch targets into the spare space within each first-round slot.
+      tree.style.setProperty('--slot', `${W / cols}px`);
       tree.style.setProperty('--peek', peekOf(count));
       const mid = padY + H / 2;
       for (const { n, el, path } of parts) {
@@ -684,7 +736,24 @@
         pop.append(action(following === team ? 'Stop following' : 'Follow team', () => { pop.hidePopover(); follow(team); }, 't-follow', 'heart'));
       }
     }
-    let focusKey = '', sizer = null;
+    let focusKey = '', sizer = null, locateEntry = null;
+    function centreOn(box, point) {
+      box.scrollLeft = point.offsetLeft - box.clientWidth / 2;
+      box.scrollTop = point.offsetTop - box.clientHeight / 2;
+    }
+    function previewEdges(box, tree, first) {
+      const edges = node('div', { className: 't-edges' }, ...['down', 'down', 'left', 'right'].map(dir => gameUi.icon('chevron-' + dir)));
+      tree.append(edges);
+      // Only flag a missing team centre. A few pixels of cropped padding need no cue over the ubus.
+      return () => {
+        const x = box.scrollLeft, y = box.scrollTop;
+        const dx = first.offsetLeft, dy = first.offsetTop;
+        edges.toggleAttribute('data-up', y > dy);
+        edges.toggleAttribute('data-down', tree.offsetHeight - box.clientHeight - y > dy);
+        edges.toggleAttribute('data-left', x > dx);
+        edges.toggleAttribute('data-right', tree.offsetWidth - box.clientWidth - x > dx);
+      };
+    }
     function enablePan(box, fit) {
       const points = new Map();
       let drag = false;
@@ -714,7 +783,10 @@
         box.scrollLeft = x * box.scrollWidth - next.x;
         box.scrollTop = y * box.scrollHeight - next.y;
       };
-      box.onpointerup = box.onpointercancel = box.onlostpointercapture = e => points.delete(e.pointerId);
+      box.onpointerup = box.onpointercancel = e => points.delete(e.pointerId);
+      // Touch starts captured by the stack or line under the finger. Its lost capture bubbles
+      // when the bracket takes over, while the drag is still in progress.
+      box.onlostpointercapture = e => { if (e.target === box) points.delete(e.pointerId); };
       box.onpointerleave = e => { if (!box.hasPointerCapture(e.pointerId)) points.delete(e.pointerId); };
       box.ondragstart = () => false;
       box.onclick = e => { if (drag && e.detail) e.preventDefault(); };
@@ -735,15 +807,18 @@
     function renderBracket(t = current, { busy = null, miniature = false } = {}) {
       const box = $('tournament-bracket');
       sizer?.disconnect(); sizer = null;
+      locateEntry = null;
+      box.onscroll = null;
       box.toggleAttribute('data-preview', t !== null && t !== current);
       if (!t) { box.replaceChildren(); return; }
       const { R, cols, nodes } = layout(t);
       const tree = node('div', { className: 't-tree' });
+      const settingUp = t !== current && !miniature;
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', 't-lines');
       tree.append(svg);
       const parts = [];
-      const next = t === current ? picked ?? target(t) : T.pending(t).find(at => at.human);
+      const next = t === current ? picked ?? target(t) : miniature ? T.pending(t).find(at => at.human) : null;
       const annotate = (el, n) => {
         el.dataset.slot = key(n.at); el.dataset.g = n.g; el.dataset.team = n.team ?? -1;
       };
@@ -803,9 +878,26 @@
       tree.append(centre);
       parts.centre = centre; parts.svg = svg; parts.count = t.teams[0].team.length;
       box.replaceChildren(tree);
-      markRoute(t, next);
+      // Keep the actual entrant in view on rotation. Its menu also locates it after a pan.
+      let entrant;
+      if (settingUp) {
+        focusKey = '';
+        entrant = mine(t)[0] ?? 0;
+        box.onscroll = previewEdges(box, tree, parts[0].el);
+        locateEntry = team => {
+          const slot = parts.find(p => p.n.team === team);
+          if (!slot) return;
+          entrant = team;
+          markRoute(t, slot.n.at);
+          centreOn(box, slot.el);
+        };
+      } else markRoute(t, next);
       const fit = () => {
         fitBracket(box, tree, parts, R, cols);
+        if (settingUp) {
+          locateEntry(entrant);
+          box.onscroll();
+        }
         for (const [id, end] of [['t-zoom-out', zoom <= 1], ['t-zoom-in', zoom >= 4]]) $(id)?.toggleAttribute('disabled', end);
       };
       fit();
@@ -822,14 +914,14 @@
       sizer = new ResizeObserver(() => { const now = `${box.clientWidth}x${box.clientHeight}`; if (now !== size) { size = now; fit(); } });
       sizer.observe(box);
       // Where the bracket is wider than the screen (a phone), it opens on your next match.
+      if (settingUp) return;
       const want = focus ? key(next) : t.champion !== null ? 'cup' : '';
       if (want !== focusKey) {
         focusKey = want;
         if (focus || t.champion !== null) requestAnimationFrame(() => {
           const point = focus ?? centre;
           if (!point.isConnected) return;
-          box.scrollLeft = point.offsetLeft - box.clientWidth / 2;
-          box.scrollTop = point.offsetTop - box.clientHeight / 2;
+          centreOn(box, point);
         });
       }
     }
@@ -862,7 +954,9 @@
     }
     function liveInfo(t, at) {
       const job = running.get(key(at)), turn = job?.live?.turns.at(-1);
-      const number = Math.max(hooks.pausedMatchTurn?.(t, at) || 0, turn ? job.live.turns.length + 1 : 0);
+      const paused = hooks.pausedMatchTurn?.(t, at) || 0, number = turn ? job.live.turns.length + 1 : 0;
+      // Match the turn that Watch live will resume, including ties with a Real-mode worker.
+      if (paused && paused >= number) return { job, number: paused, scores: hooks.pausedMatchScores?.() };
       const scores = turn?.scores?.map((s, i) => s + Number(turn.goal?.team === i));
       return { job, number, scores };
     }
@@ -912,7 +1006,7 @@
       } else if (human && !job) {
         main = act(number ? 'Resume' : 'Play match', () => play(at), number ? 'Resume' : 'Play', number ? 'Turn ' + number : '');
         acts.push(act('Sim it', async () => {
-          if (await gameUi.confirm({ title: 'Simulate this match?', message: 'The result will count towards the tournament.', confirmLabel: 'Sim it', cancelLabel: 'Cancel' }) && t === current && !m.result) void simIt(at);
+          if (await confirmSimIt(at)) void simIt(at);
         }));
       } else if (t.mode === 'instant' && isFinal(t, at) && number < 2) main = watchTheFinal(t);
       else {
@@ -924,7 +1018,7 @@
       else if (next && !T.humansAlive(t).length) {
         const final = t.mode === 'instant' && isFinal(t, next);
         if (t.mode === 'instant' && (!final || at.round !== next.round)) acts.push(watchTheFinal(t));
-        if (!final) acts.push(act('Play the round', () => { picked = null; keepWatching = true; return advance({ step: true }); }, 'Play', 'the round'));
+        if (!final) acts.push(act('Play the round', () => playRound(t), 'Play', 'the round'));
         acts.push(simRest());
       }
       return { main, acts };
@@ -1216,7 +1310,7 @@
     }
 
     return {
-      openSetup, renderSetup, preview, start, simIt, setTeamSize,
+      openSetup, renderSetup, preview, start, confirmSimIt, simIt, setTeamSize,
       teamSize: () => setup.teamSize,
       // The effects catalog (web/effects.js) draws a bracket of its own: resh results land, usy matches pulse.
       drawBracket(t, { fresh: landed = [], busy = [] } = {}) { fresh = new Set(landed); renderBracket(t, { busy: new Set(busy) }); setTimeout(() => { fresh.clear(); }, 2000); }, show, leave, resume, back, openTrophies, matchEnded, going, peek, unpeek,

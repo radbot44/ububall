@@ -598,9 +598,26 @@ body.effects-page {
   text-align: center;
 }
 
+.effects-jumps { display: none; }
+.catalog-guide summary { color: #ffbe88; cursor: pointer; }
+.catalog-guide p { margin-top: .625rem; }
 @media (max-width: 1080px) {
+  html:has(.effects-page) { scroll-padding-top: 3.25rem; }
+  body.effects-page { overflow: clip visible; }
+  .effects-jumps {
+    display: flex; position: sticky; top: 0; z-index: 12; gap: .375rem; padding: .25rem;
+    background: var(--slab); border-radius: .75rem; box-shadow: var(--panel-shadow);
+  }
+  .effects-jumps :is(a, button) {
+    flex: auto; display: grid; place-items: center; padding: 0 .375rem .25rem; min-height: 2.625rem;
+    border-radius: .5rem; font: italic 800 .9375rem var(--font-display); color: var(--text);
+  }
+  .effects-jumps a:first-child { background: var(--print) var(--primary); color: #311906; box-shadow: var(--bevel); }
+  .effects-shell:not(:has(.effect-card.is-active)) #current-effect { display: none; }
   .effects-shell {
     grid-template-columns: minmax(0, 1fr);
+    margin-top: 0;
+    gap: .25rem;
   }
   .effects-stage-column {
     position: static;

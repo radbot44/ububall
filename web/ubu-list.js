@@ -524,7 +524,10 @@
     // Help examples add themselves to the search.
     const helpPanel = el('dl', { className: 'ubu-help' }, ...SEARCH_HELP.flatMap(([example, text]) => {
       const button = el('button', { type: 'button', className: 'ubu-help-example', textContent: example });
-      button.onclick = () => { state.query = (state.query.trim() + ' ' + example.split('  ')[0]).trim(); changed(false); search.focus(); };
+      button.onclick = () => {
+        state.query = (state.query.trim() + ' ' + example.split('  ')[0]).trim();
+        changed(false); helpPanel.hidePopover(); search.focus();
+      };
       return [el('dt', {}, button), el('dd', { textContent: text })];
     }));
     const note = el('p', { className: 'ubu-query-note', hidden: true });

@@ -110,7 +110,7 @@
 
   // Confirm and name dialogs, styled as game panels. Each creates an isolated top-layer dialog
   // removed on close so concurrent alerts or confirmations never collide.
-  function panel({ title, message, input, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
+  function panel({ title, message, preview, input, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
     const safeMsg = message ? errorMessage(message) : '';
     const dlg = document.body.appendChild(el('dialog', { className: 'game-dialog' }));
     const field = input ? el('input', { className: 'game-dialog-input', value: input.value || '', maxLength: input.maxLength || 40, required: true }) : null;
@@ -129,7 +129,7 @@
       shuffle.onclick = () => { field.value = input.random(); field.focus(); field.select(); };
     }
     const fieldRow = shuffle ? el('div', { className: 'game-dialog-field' }, field, shuffle) : field;
-    const form = el('form', { method: 'dialog' }, el('h2', { textContent: title }), ...(safeMsg ? [el('p', { textContent: safeMsg })] : []),
+    const form = el('form', { method: 'dialog' }, el('h2', { textContent: title }), ...(preview ? [preview] : []), ...(safeMsg ? [el('p', { textContent: safeMsg })] : []),
       ...(fieldRow ? [fieldRow] : []), actions);
     dlg.replaceChildren(form);
     dlg.setAttribute('aria-label', title);
@@ -146,7 +146,8 @@
         resolve(answer ?? (field ? null : false));
       }, { once: true });
       dlg.showModal();
-      (field || confirmBtn).focus();
+      // A second Enter from the button that opened a destructive prompt must be safe.
+      (field || (danger && cancelBtn) || confirmBtn).focus();
       field?.select();
     });
   }

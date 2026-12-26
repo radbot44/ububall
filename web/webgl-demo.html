@@ -9,7 +9,8 @@
     body { margin: 0; padding: 24px; max-width: 1640px; margin-inline: auto; }
     h1 { font-size: 25px; margin: 0 0 8px; }
     p { color: #aebbc8; max-width: 960px; line-height: 1.5; margin: 0 0 12px; }
-    nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0; }
+    fieldset { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; min-width: 0; border: 0; padding: 0; }
+    :is(button, input):disabled { opacity: .5; cursor: default; }
     button { background: #26323f; color: #fff; border: 1px solid #4d6074; border-radius: 7px; padding: 8px 14px; font: inherit; cursor: pointer; }
     button:hover { background: #303f50; }
     button[aria-pressed="true"] { border-color: #ffd05b; color: #ffd05b; }
@@ -19,6 +20,11 @@
     article { min-width: 0; background: #191f26; border: 1px solid #283341; border-radius: 12px; overflow: hidden; }
     h2 { font-size: 14px; padding: 11px 16px; margin: 0; border-bottom: 1px solid #242e3b; color: #dbe5f0; }
     .stage-box { position: relative; width: 100%; aspect-ratio: 5 / 3; background: #101112; overflow: hidden; }
+    .stage-box[data-message]::after {
+      content: attr(data-message); position: absolute; inset: 0; z-index: 5; display: grid; place-items: center;
+      padding: 12px; background: #101112ef; color: #ffd05b; text-align: center; overflow-wrap: anywhere;
+    }
+    #gpu-panel[data-fallback] h2 { color: #ffd05b; }
     .stage-box > canvas, .stage-box > .skaters-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
     .stage-box .skater { position: absolute; left: 0; top: 0; width: 5%; aspect-ratio: 1; transform: translate(-50%, -50%); }
     .stage-box .skater canvas, .stage-box .skater img, .stage-box .skater svg { width: 100%; height: 100%; display: block; }
@@ -26,12 +32,17 @@
     #status { color: #ffd05b; margin-top: 14px; }
     small { display: block; color: #95a4b4; line-height: 1.45; max-width: 980px; }
     @media (max-width: 900px) { body { padding: 12px; } .stages { grid-template-columns: 1fr; } }
+    @media (min-width: 540px) and (max-height: 480px) {
+      .stages:not(.solo) { grid-template-columns: 1fr 1fr; gap: 8px; }
+      h2, output { padding: 6px 8px; }
+      h2 span { display: none; }
+    }
   </style>
 </head>
 <body>
-  <h1>WebGL2 vs Canvas 2D Production Renderer Lab</h1>
-  <p>Both panels run the full production <code>createRinkPresenter</code> on identical shared physics, rare-material ubu sprites, super auras, motion trails, feathered warm-umber burn marks, skids, additive flames, badges, and live heat refraction. Use a solo view (`WebGL2` or `Canvas 2D`) when measuring isolated renderer timings.</p>
-  <nav>
+  <h1>WebGL2 vs Canvas 2D</h1>
+  <p id="status" role="status">Preparing both rink presenters…</p>
+  <fieldset id="controls" aria-label="Renderer controls" disabled>
     <button id="pause" type="button">Pause</button>
     <button id="step" type="button">+1 Frame</button>
     <button id="restart" type="button">Restart shot</button>
@@ -40,26 +51,26 @@
     <button id="lose-ctx" type="button">Test context loss</button>
     <label>Warp <input id="strength" type="range" min="0" max="2" step="0.25" value="1"><span id="strength-val">1.0x</span></label>
     <label>Resolution <input id="resolution" type="range" min="1" max="3" step="0.5" value="1.5"><span id="density">1.5x</span></label>
-  </nav>
+  </fieldset>
   <div class="stages">
     <article id="reference">
-      <h2>Canvas 2D / fallback reference (live local-crop heat warp + DOM skaters)</h2>
-      <div id="cpu-wrap" class="stage-box">
+      <h2>Canvas 2D<span> · DOM skaters and local heat warp</span></h2>
+      <div id="cpu-wrap" class="stage-box" data-message="Starting Canvas 2D…">
         <canvas id="cpu" width="1500" height="900"></canvas>
         <div id="cpu-skaters" class="skaters-layer" aria-hidden="true"></div>
       </div>
       <output id="cpu-stats">Initializing Canvas 2D presenter...</output>
     </article>
     <article id="gpu-panel">
-      <h2>WebGL2 / production renderer (batched GPU scene + FBO shader refraction)</h2>
-      <div id="gpu-wrap" class="stage-box">
+      <h2>WebGL2<span> · Batched GPU scene and shader refraction</span></h2>
+      <div id="gpu-wrap" class="stage-box" data-message="Starting WebGL2…">
         <canvas id="gpu" width="1500" height="900"></canvas>
         <div id="gpu-skaters" class="skaters-layer" aria-hidden="true"></div>
       </div>
       <output id="gpu-stats">Initializing WebGL2 presenter...</output>
     </article>
   </div>
-  <p id="status" role="status">Preparing deterministic rare-material ubus and full presenter...</p>
+  <p>Both presenters draw the same shot with the same skaters and effects. Choose a solo view to time one renderer.</p>
   <small>Frame intervals include display refresh waiting. CPU submit measures synchronous JavaScript submission (`drawScene`), separate from asynchronous GPU execution (`EXT_disjoint_timer_query_webgl2` when supported). No `readPixels` or `gl.finish` calls run during live timing.</small>
   <script src="ubu.js"></script>
   <script src="ubu-render.js"></script>

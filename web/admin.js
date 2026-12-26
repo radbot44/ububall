@@ -40,6 +40,7 @@
   }
   function page(id) {
     drafts?.flush(); current=id;
+    back.hidden = true;
     audio.stop(); window.scrollTo(0,0);
     if (id !== 'packs') studio.stop();
     for (const button of document.querySelectorAll('[data-page]')) {
@@ -52,6 +53,27 @@
     if (id === 'codes') history().catch(error => notify(error.message));
   }
   for (const button of document.querySelectorAll('[data-page]')) button.onclick = () => page(button.dataset.page);
+
+  // On a single column the live preview may be several screens above the field being edited.
+  const jump = $('jump-preview'), back = $('back-to-editor');
+  let anchor, anchorTop;
+  jump.onclick = () => {
+    // Anchor to the first visible row so rotating the device keeps the same section in view.
+    const top = jump.getBoundingClientRect().bottom;
+    anchor = [...$('designer').querySelectorAll('summary, .line')].find(row => {
+      const y = row.getBoundingClientRect().top;
+      return y >= top && y < innerHeight;
+    }) || $('designer');
+    anchorTop = anchor.getBoundingClientRect().top;
+    back.hidden = false;
+    back.closest('.stage').scrollIntoView();
+    back.focus({ preventScroll: true });
+  };
+  back.onclick = () => {
+    back.hidden = true;
+    window.scrollBy(0, anchor.getBoundingClientRect().top - Math.min(anchorTop, innerHeight / 2));
+    jump.focus({ preventScroll: true });
+  };
 
   let baseDNA, previewID, shownModel, hideImages = false;
   const designer = createDesigner({ preview: () => { preview(true); designChanged(); }, notify, run });
@@ -313,6 +335,7 @@
     return {name:value('name'),supply:value('supply'),...artwork(),rule:rule(),dna:value('dna')};
   }
   function loadDraft(type,data) {
+    back.hidden = true;
     if (type.startsWith('packs')) {
       if (type==='packs') {
         $('release-name').value=data?.name || '';
@@ -624,8 +647,14 @@
     E.name(spec.name);
     if (!lastDNA || document.querySelector('#designer input:invalid, #stats input:invalid, #supply:invalid')) throw Error('Check the DNA and stat ranges.');
     const warnings = E.warnings(ubu.decode(ubu.fromCode(lastDNA)));
-    if (!await gameUi.confirm({ title: 'Publish ' + spec.name + '?', confirmLabel: 'Publish',
-      message: [size(spec.supply) + ' copies · ' + (spec.rule.mode === 'random' ? 'Random Stats' : 'Set Stats'),
+    const model = { ...shownModel, parts: { ...shownModel.parts, fullName: spec.name },
+      edition: { ...shownModel.edition, name: spec.name, number: 1, supply: spec.supply } };
+    const sample = node('div', '');
+    sample.className = 'card-stage character-card';
+    sample.inert = true;
+    sample.append(ubuCard.tradingCard({ model, rarity: rarity.scoreRarity(model) }, { playSound: false }));
+    if (!await gameUi.confirm({ title: 'Publish ' + spec.name + '?', confirmLabel: 'Publish', preview: sample,
+      message: ['Sample card · ' + size(spec.supply) + ' copies · ' + (spec.rule.mode === 'random' ? 'Random Stats' : 'Set Stats'),
         ...warnings, 'The name, supply and DNA rules will be permanent. You can revise appearance and audio later.'].join('. ') })) return;
     $('studio').inert=true;
     let result;

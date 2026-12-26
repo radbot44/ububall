@@ -128,7 +128,7 @@
   const SPLITS = { 0: [], 1: [], 2: [.393], 3: [.24, .47], 4: [.18, .35, .53] }, TALL_SPLITS = { ...SPLITS, 2: [.36], 3: [.25, .49], 4: [.19, .37, .55] }, TABS = [{ 0: [], 1: [], 2: [.42], 3: [.35, .59] }, { 0: [], 1: [], 2: [.52], 3: [.38, .69] }];
   // `tabs` stand on the shelf, and `about` under the ice at `parts`. `acts` end with the main one. `clear` is what else the
   // shelf keeps out of the way of.
-  function halfWide(f, { shelf, tabs = [], about, parts, acts, icon, clear = [] }) {
+  function halfWide(f, { shelf, tabs = [], about, parts, acts, actParts = SPLITS[acts.length], icon, clear = [] }) {
     const { u, side, mid, L, R } = f, Y = through([72.6, f.T], [757, f.y1], [961, f.B]), wall = V(mid, 0, 0), y = Y(875);
     const past = side ? { left: wall } : { right: wall }, low = H(side ? (L + mid) / 2 : (mid + R) / 2, Y(808), -.05), lid = tabs.length ? H(0, f.T + Math.max(87 * u, 42)) : null;
     // Under the ice, the row climbs beside its corner if that is round.
@@ -136,7 +136,7 @@
     return { shelf: { host: shelf, ...past, free: true, below: lid, above: low, not: [{ circle: [mid, f.cy, f.reach + 3] }, ...(lid || side ? [] : clear)], at: [side ? L + 90 * u : R - 90 * u, Y(600)] },
       ...pieces('tab', along(tabs, side ? L : mid, side ? mid : R, TABS[side][tabs.length], Y(116), side ? [null, wall] : [wall, V(mid + (R - mid) * .8, Y(116))], { free: true, above: lid, words: [.12, .84] })),
       ...pieces('about', along(about, L, mid, parts, y, [null, wall], { below: under, even: true }).map(piece => ({ ...piece, words: side || piece.host.matches('button') ? [.33, .73] : [.16, .9] }))),
-      ...pieces('act', along(acts, mid, R, SPLITS[acts.length], y, [wall, null], { below: foot, words: [.24, .8] }).map((piece, i, all) => i < all.length - 1 ? piece : { ...piece, art: startArt(u, icon) })) };
+      ...pieces('act', along(acts, mid, R, actParts, y, [wall, null], { below: foot, words: [.24, .8] }).map((piece, i, all) => i < all.length - 1 ? piece : { ...piece, art: startArt(u, icon) })) };
   }
   // Upright, a column beside the ice has four places, two on either side of the centre circle's middle. A tab takes one, and
   // the last thing takes what is left.
@@ -163,9 +163,26 @@
   // ---- Your team: who plays on the ice, and who could on the shelf. ----
   const step = sheet.querySelector('.team-step'), teamHosts = [...step.querySelectorAll(':scope > .cut')];
   const tabs = () => on('tab-collection', 'tab-bench', 'tab-supers'), extra = () => on('lobby-panel', 'team-size', 'team-random', 'guest-reroll'), acts = () => on('lobby-leave', 'lobby-rules', 'team-once', 'team-keep', 'start-match');
+  function teamWide(f) {
+    const lobby = !$('lobby-panel').hidden, bar = $('team-bar'), keys = acts();
+    const common = { shelf: $('team-shelf'), tabs: tabs(), icon: 'check', clear: f.notch };
+    if (!lobby) return halfWide(f, { ...common, about: [bar, ...extra()], acts: keys,
+      parts: extra().length ? [$('team-size').hidden ? .545 : f.u < .55 ? .56 : .58] : [] });
+    if (Math.min(f.mid - f.L, f.R - f.mid) >= 310) return halfWide(f, { ...common, about: [...extra(), bar], parts: [.68], acts: keys });
+    // Use the longer shelf edge for Leave, Rules and any team controls. A guest needs no team picker.
+    const teamKeys = bar.querySelector('.cut-key:not([hidden])'), about = [$('lobby-panel')];
+    if (teamKeys) keys.unshift(bar);
+    if (!f.side) return halfWide(f, { ...common, about, parts: [], acts: keys,
+      actParts: teamKeys ? keys.length === 4 ? [.27, .46, .65] : [.35, .58] : SPLITS[keys.length] });
+    const ready = keys.pop();
+    about.push(...keys);
+    const parts = teamKeys ? keys.length === 3 ? [.42, .68, .84] : [.5, .8]
+      : keys.length === 1 ? [.68] : f.mid - f.L < 330 ? [.58, .79] : [.5, .75];
+    return halfWide(f, { ...common, about, parts, acts: [ready] });
+  }
   ububallPanels.add({ name: 'team', watch: [step], ice: () => sheet.dataset.side === '1' ? 'right' : 'left', shown: () => body.dataset.shot === 'team', variant: () => visible(teamHosts),
     pieces: f => upright.matches ? halfTall(f, { shelf: $('team-shelf'), tabs: tabs(), extra: extra(), head: $('team-bar'), acts: acts(), icon: 'check' })
-      : halfWide(f, { shelf: $('team-shelf'), tabs: tabs(), about: $('lobby-panel').hidden ? [$('team-bar'), ...extra()] : [...extra(), $('team-bar')], parts: !$('lobby-panel').hidden ? [.68] : extra().length ? [$('team-size').hidden ? .545 : f.u < .55 ? .56 : .58] : [], acts: acts(), icon: 'check', clear: f.notch }),
+      : teamWide(f),
     lists: [$('roster-options'), $('team-bench'), $('roster-super-grid')], also: () => [$('cancel-roster')], all: teamHosts });
   new MutationObserver(ububallPanels.refresh).observe(sheet, { attributeFilter: ['data-side'] });
 

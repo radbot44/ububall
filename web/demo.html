@@ -32,6 +32,10 @@
     .favorite-toggle { position: absolute; top: 12px; left: 12px; width: 40px; min-height: 40px; border-radius: 50%; padding: 0; color: var(--muted); font-size: 22px; }
     .is-saved { color: #ff7197; }
     .oomark { display: block; width: 250px; height: 250px; flex: none; }
+    @media (max-height: 22rem) {
+      .name-box { padding-top: .5rem; }
+      .oomark { max-width: calc(100dvh - 4.5rem); max-height: calc(100dvh - 4.5rem); }
+    }
     .oomark-notes { color: var(--muted); font-size: 12px; text-align: center; }
     .name-line { display: flex; align-items: baseline; justify-content: center; gap: .34em; white-space: nowrap; font-size: 51px; font-weight: 700; line-height: 1.2; letter-spacing: -.025em; }
     .part { position: relative; }
@@ -100,13 +104,19 @@
     .voice-demo-panel { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
     .voice-demo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .fanfare-notes-strip { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-    .fanfare-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .fanfare-bar-row { display: grid; width: min(100%, 29rem); grid-template-columns: auto repeat(8, minmax(0, 1fr)); align-items: center; gap: 6px; }
     .fanfare-bar-tag { font-size: 11px; font-weight: 700; color: var(--muted); min-width: 42px; text-transform: uppercase; letter-spacing: .05em; }
     .fanfare-note-chip { padding: 4px 10px; border-radius: 6px; background: #202225; border: 1px solid var(--border); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); cursor: pointer; transition: all .1s ease; }
     .fanfare-note-chip:hover { border-color: #777; color: var(--text); }
     .fanfare-note-chip.is-rest { opacity: .45; font-style: italic; }
     .fanfare-note-chip.is-playing-note { background: #ff7197; color: #121315; font-weight: 700; border-color: #fff; transform: scale(1.1); box-shadow: 0 0 8px rgba(255, 113, 151, 0.6); }
     .fanfare-note-chip.is-answer.is-playing-note { background: #ff9954; box-shadow: 0 0 8px rgba(255, 153, 84, 0.65); }
+    @media (max-width: 34rem) {
+      .fanfare-notes-strip { gap: 14px; }
+      .fanfare-bar-row { width: min(100%, 18rem); grid-template-columns: auto repeat(4, minmax(0, 1fr)); }
+      .fanfare-bar-tag { grid-row: 1 / span 2; }
+      .fanfare-note-chip { padding-inline: 2px; }
+    }
     .demo-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 24px; flex-wrap: wrap; }
     .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
     .brand img { width: 140px; height: auto; display: block; }
@@ -126,7 +136,7 @@
       <a href="/collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5 4.8 H13.2 A2.2 2.2 0 0 1 15.4 7 V19.2 A2.2 2.2 0 0 1 13.2 21.4 H5 A2.2 2.2 0 0 1 2.8 19.2 V7 A2.2 2.2 0 0 1 5 4.8 Z M12.05 7 H6.15 A1.15 1.15 0 0 0 5 8.15 V13.65 A1.15 1.15 0 0 0 6.15 14.8 H12.05 A1.15 1.15 0 0 0 13.2 13.65 V8.15 A1.15 1.15 0 0 0 12.05 7 Z M12.4 16.8 H5.8 A1 1 0 0 0 5.8 18.8 H12.4 A1 1 0 0 0 12.4 16.8 Z M16.05 4.42 L20.32 5.41 A2.1 2.1 0 0 1 21.89 7.93 L19.19 19.62 A2.1 2.1 0 0 1 16.68 21.19 L16.5 21.15 A3.7 3.7 0 0 0 17 19.3 V6.9 A3.7 3.7 0 0 0 16.05 4.42 Z"/></svg><span>Collection</span></a>
       <button type="button" class="nav-more active" popovertarget="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 9.95 A2.05 2.05 0 1 1 3.15 12 A2.05 2.05 0 0 1 5.2 9.95 Z M12 9.95 A2.05 2.05 0 1 1 9.95 12 A2.05 2.05 0 0 1 12 9.95 Z M18.8 9.95 A2.05 2.05 0 1 1 16.75 12 A2.05 2.05 0 0 1 18.8 9.95 Z"/></svg><span>More</span></button>
     </nav>
-    <div id="more-menu" class="more-menu" popover><a href="/demo.html" aria-current="page">Designer</a><a href="/voice.html">Voice Demo</a></div>
+    <div id="more-menu" class="more-menu" popover><div role="group" class="more-tools" aria-label="Tools"><strong aria-hidden="true">Tools</strong><a href="/demo.html" aria-current="page">Designer</a><a href="/voice.html">Voice Demo</a></div></div>
     <div class="site-header-actions">
       <button id="login" class="button primary" type="button" hidden>Sign in with Discord</button>
       <button id="identity" class="button quiet" type="button" aria-haspopup="dialog" aria-controls="account-dialog" aria-label="Account settings" title="Account settings" hidden>
@@ -136,7 +146,10 @@
     </div>
   </header>
   <main>
-    
+    <nav class="tool-nav" aria-label="Designer">
+      <a href="/">Back to Play</a>
+      <button type="button" id="tool-jump" aria-controls="name-box">Preview</button>
+    </nav>
     <section aria-label="Ubu generator">
       <div class="name-box" id="name-box" aria-live="polite">
         <button class="favorite-toggle" id="favorite-toggle" type="button" aria-label="Save to Ubu Storage" aria-pressed="false">♡</button>

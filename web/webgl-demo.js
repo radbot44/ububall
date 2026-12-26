@@ -4,6 +4,7 @@
 
   const $ = id => document.getElementById(id);
   const P = ububallPhysics;
+  const rules = ububallRules.builtIn('standard');
   const { createEffectsState, createMaterialEmitters, MATERIAL_STYLES, mountSkaterSprites, createRinkPresenter } = ububallPresentation;
 
   // Shared benchmark flag bag so Heat Mirage toggle applies identically to both renderers
@@ -60,7 +61,7 @@
       badgeCtx: badgeCanvas.getContext('2d'),
       bodies: P.kickoff(),
       entries,
-      mode: 'standard',
+      rules,
       portrait: false,
       anonymous: false,
       castHidden: false,
@@ -94,7 +95,7 @@
       isReducedMotion: () => false,
       clockNow: () => clockMs,
       gameAudio: () => null,
-      onAssetLoad: () => { if (paused) renderOnce(); }
+      onAssetLoad: () => { if (paused) { renderOnce(); updateReadouts(); } }
     });
 
     skaters = mountSkaterSprites($(skatersId), entries, ubuRender, () => { if (paused) renderOnce(); });
@@ -134,7 +135,7 @@
     const coords = [[300, 245], [335, 355], [245, 300], [700, 250], [665, 350], [755, 300]];
     simBodies.slice(0, 6).forEach((b, i) => {
       b.x = coords[i][0]; b.y = coords[i][1];
-      ububallMatch.applyStats(P, b, stats[i], ububallRules.builtIn('standard'));
+      ububallMatch.applyStats(P, b, stats[i], rules);
       b.meter = 100;
       b.equippedSuper = entries[i].equippedSuper;
     });
@@ -295,6 +296,8 @@
     return s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(2);
   }
 
+  const gpuHeading = $('gpu-panel').querySelector('h2'), gpuLabel = [...gpuHeading.childNodes];
+  let lastBackend;
   function updateReadouts() {
     const w = Math.round(1000 * density), h = Math.round(600 * density);
     const f50 = pct(frameIntervals, 0.5), f95 = pct(frameIntervals, 0.95);
@@ -302,6 +305,17 @@
       `Submit p50 ${pct(cpuSide.submitSamples, 0.5)} ms (p95 ${pct(cpuSide.submitSamples, 0.95)} ms) | ` +
       `Frame p50 ${f50} ms / p95 ${f95} ms | ${w}x${h} (Canvas 2D + DOM skaters)`;
     const rInfo = gpuSide.presenter.getRendererInfo();
+    const backend = rInfo.contextLost ? 'lost' : rInfo.backend;
+    if (backend !== lastBackend) {
+      lastBackend = backend;
+      const live = backend === 'webgl2';
+      $('gpu-panel').toggleAttribute('data-fallback', !live);
+      if (live) gpuHeading.replaceChildren(...gpuLabel);
+      else gpuHeading.textContent = (rInfo.contextLost ? 'WebGL2 context lost' : 'WebGL2 unavailable') + ' · Canvas 2D fallback';
+      $('status').textContent = live ? 'Canvas 2D and WebGL2 ready.' : gpuHeading.textContent;
+      $('lose-ctx').disabled = !gpuSide.view._webgl;
+      $('mode').disabled = !live && mode === 0;
+    }
     const gpuStr = rInfo.gpuMs != null ? ` | GPU timer ${rInfo.gpuMs.toFixed(2)} ms` : '';
     $('gpu-stats').textContent =
       `Submit p50 ${pct(gpuSide.submitSamples, 0.5)} ms (p95 ${pct(gpuSide.submitSamples, 0.95)} ms)${gpuStr} | ` +
@@ -326,7 +340,7 @@
     requestAnimationFrame(frame);
   }
 
-  try {
+  async function start() {
     cpuSide = makeSide('cpu', 'cpu-wrap', 'cpu-skaters', true);
     gpuSide = makeSide('gpu', 'gpu-wrap', 'gpu-skaters', false);
     await Promise.all([
@@ -401,18 +415,10 @@
         isSimLost = true;
         lostExt.loseContext();
         $('lose-ctx').textContent = 'Restore context';
-        $('status').textContent = 'Simulated WebGL2 context loss: Canvas 2D fallback active while awaiting restoration.';
-        renderOnce();
-        updateReadouts();
       } else {
         isSimLost = false;
         lostExt.restoreContext();
         $('lose-ctx').textContent = 'Test context loss';
-        setTimeout(() => {
-          renderOnce();
-          updateReadouts();
-          $('status').textContent = 'WebGL2 context restored cleanly; GPU scene rendering resumed.';
-        }, 80);
       }
     };
 
@@ -421,7 +427,8 @@
       gpuSide.presenter.dispose();
     }, { once: true });
 
-    $('status').textContent = 'Ready · Full production presenter running identically in Canvas 2D and WebGL2.';
+    for (const box of document.querySelectorAll('.stage-box')) delete box.dataset.message;
+    $('controls').disabled = false;
     requestAnimationFrame(frame);
 
     window.webglDemo = {
@@ -435,8 +442,14 @@
       render: renderOnce,
       resetShot
     };
-  } catch (err) {
-    $('status').textContent = err.message;
-    console.error(err);
   }
-})();
+  await start();
+})().catch(err => {
+  const message = 'Could not start the comparison. ' + err.message;
+  document.getElementById('status').textContent = message;
+  for (const box of document.querySelectorAll('.stage-box')) {
+    box.dataset.message = message;
+    box.nextElementSibling.textContent = 'Renderer stopped';
+  }
+  console.error(err);
+});

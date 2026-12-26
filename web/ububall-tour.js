@@ -120,6 +120,21 @@
     const card = $('tour-card'), words = card.querySelector('.tour-words'), strip = $('tour-strip'), ask = $('tour-ask');
     const els = { chapter: $('tour-card-chapter'), title: $('tour-card-title'), text: $('tour-card-text'), figure: $('tour-card-figure'), status: $('tour-card-status') };
     const cardKeys = { back: $('tour-back'), show: $('tour-show'), alt: $('tour-alt'), next: $('tour-next') }, stripKeys = { show: $('tour-strip-show'), skip: $('tour-strip-skip') };
+    const examples = $('tour-examples');
+    let firstExample = 0;
+    function showExamples() {
+      const panels = els.figure.querySelectorAll('.tour-panel'), last = Math.min(firstExample + 2, panels.length);
+      panels.forEach((panel, i) => { panel.hidden = i < firstExample || i >= last; });
+      const range = last === firstExample + 1 ? 'Example ' + last : 'Examples ' + (firstExample + 1) + '–' + last;
+      const count = range + ' of ' + panels.length;
+      examples.querySelector('span').textContent = count;
+      examples.ariaLabel = count + (last === panels.length ? '. Show first examples' : '. Show more examples');
+    }
+    examples.onclick = () => {
+      firstExample = firstExample + 2 < current.figure.panels.length ? firstExample + 2 : 0;
+      showExamples();
+      furnish(card, unit());
+    };
 
     // ---- Progress ----
     const isDone = step => progress.done.includes(step.id), chapterDone = c => c.steps.every(isDone), tourDone = () => chapters.every(chapterDone);
@@ -175,6 +190,7 @@
       set(card, { k, tall: area.bottom - area.top - (docked && upright.matches ? 2.4 * you.r + clear : 0) });
       const how = { most: 230 * k }, look = [0, 0], fits = () => words.scrollHeight <= words.clientHeight + 1, find = () => root.ububallSpeech.place({ w: card.offsetWidth, h: card.offsetHeight }, area, things, to, k, how);
       let things = [], to = null, spot;
+      card.removeAttribute('data-compact');
       set(card, { wider: '1' });
       if (stop) {
         // It keeps clear of what it is about, and of the key that closes the page.
@@ -189,9 +205,29 @@
           if (cost < least) { least = cost; wide = wider; }
         }
         set(card, { wider: String(wide) });
+        // No clear placement. Try a shorter sheet, keeping its keys outside the scrolling words.
+        if (least >= 1000 && spots.length && cardKeys.show.hidden) {
+          const above = Math.min(...spots.map(r => r.top)) - area.top - 24 * k;
+          card.dataset.compact = vw > vh ? 'across' : 'stack';
+          if (vw <= vh && above >= 200) set(card, { tall: above });
+          if (find().cost >= least) {
+            card.removeAttribute('data-compact');
+            set(card, { tall: area.bottom - area.top });
+          }
+        }
       }
-      // Its figures get smaller until it all fits.
-      for (let shrink = 1; shrink > .45; shrink -= .11) { set(card, { shrink: String(shrink) }); if (fits()) break; }
+      // On a short phone keep comparisons in pairs if the whole set would scroll out of sight.
+      examples.hidden = true;
+      card.removeAttribute('data-paged');
+      for (const panel of els.figure.querySelectorAll('.tour-panel[hidden]')) panel.hidden = false;
+      set(card, { shrink: '1' });
+      if (sideways.matches && !els.figure.hidden && current.figure.panels.length > 2 && !fits()) {
+        card.setAttribute('data-paged', '');
+        examples.hidden = false;
+        showExamples();
+      } else {
+        for (let shrink = .89; shrink > .45 && !fits(); shrink -= .11) set(card, { shrink: String(shrink) });
+      }
       furnish(card, k);
       const w = card.offsetWidth, h = card.offsetHeight, boxOf = (p, dx = 0, dy = 0) => ({ left: p.x + dx - p.r, right: p.x + dx + p.r, top: p.y + dy - p.r, bottom: p.y + dy + p.r, weight: p === you ? 5 : p.weight });
       if (docked) {
@@ -242,6 +278,7 @@
       els.status.hidden = !status; els.status.dataset.tone = tone;
       setKeys(cardKeys, keys);
       place();
+      els.text.scrollTop = words.scrollTop = 0;
       if (root.gameUi.byKeys()) cardKeys.next.focus();
     }
     // The controls and the rink are back where they were.
@@ -365,6 +402,7 @@
       const step = steps.find(s => s.id === id), c = step.chapter;
       put();
       current = step; misses = 0; phase = 'intro';
+      firstExample = 0;
       progress.at = step.id; saveProgress(progress);
       const mine = run, n = c.steps.findIndex(s => s.id === step.id);
       body.dataset.lesson = step.kind;

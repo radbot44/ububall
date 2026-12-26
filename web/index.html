@@ -34,6 +34,11 @@
   <script src="site-header.js" defer></script><script src="starter.js" defer></script><script src="game-ui.js" defer></script><script src="ubu.js" defer></script><script src="ubu-file.js" defer></script><script src="ubu-render.js" defer></script><script src="ubu-audio.js" defer></script><script src="rarity.js" defer></script><script src="editions.js" defer></script><script src="ubu-archetype.js" defer></script><script src="ubu-avatar.js" defer></script><script src="ububall-arcade.js" defer></script><script src="ububall-lobby.js" defer></script><script src="ububall-live.js" defer></script><script src="ububall-share.js" defer></script><script src="ububall-screens.js" defer></script><script src="ububall-cuts.js" defer></script><script src="ububall-blueprint.js" defer></script><script src="ububall-speech.js" defer></script><script src="ububall-tour-map.js" defer></script><script src="ububall-mint.js" defer></script><script src="ububall-match.js" defer></script><script src="ububall-physics.js" defer></script><script src="ububall-replay.js" defer></script><script src="ububall-team-words.js" defer></script><script src="ububall-tournament.js" defer></script><script src="ububall-tournament-store.js" defer></script><script src="ububall-cpu-client.js" defer></script><script src="ububall-online.js" defer></script><script src="ubu-list.js" defer></script><script src="ububall-webgl.js" defer></script><script src="ububall-material-trails.js" defer></script><script src="ububall-presentation.js" defer></script><script src="ububall-playback.js" defer></script><script src="ububall-rules-editor.js" defer></script><script src="ububall-board.js" defer></script><script src="ububall-tournament-ui.js" defer></script><script src="ububall-analysis.js" defer></script><script src="ububall-stats.js" defer></script><script src="ububall-paper.js" defer></script><script src="ububall-replays.js" defer></script><script src="ububall-results.js" defer></script><script src="ububall-viewer.js" defer></script><script src="ububall-theater.js" defer></script><script src="ububall-tour-sim.js" defer></script><script src="ububall-minirink.js" defer></script><script src="ububall-tour-lessons.js" defer></script><script src="ububall-tour.js" defer></script><script src="ububall-hud.js" defer></script><script src="ububall-pause.js" defer></script><script src="ububall.js" defer></script><script src="app.js" defer></script>
 </head>
 <body data-shot="home">
+  <dialog id="boot-error" class="game-dialog" aria-labelledby="boot-title">
+    <img src="assets/ububall-logo.svg" alt="ububall">
+    <h2 id="boot-title">The game couldn’t load.</h2>
+    <button type="button" class="primary" autofocus>Retry</button>
+  </dialog>
 <canvas id="arena-lights" aria-hidden="true"></canvas>
   <svg id="icon-sprite" style="display:none" aria-hidden="true">
     <defs>
@@ -91,7 +96,7 @@
       <a href="/collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5 4.8 H13.2 A2.2 2.2 0 0 1 15.4 7 V19.2 A2.2 2.2 0 0 1 13.2 21.4 H5 A2.2 2.2 0 0 1 2.8 19.2 V7 A2.2 2.2 0 0 1 5 4.8 Z M12.05 7 H6.15 A1.15 1.15 0 0 0 5 8.15 V13.65 A1.15 1.15 0 0 0 6.15 14.8 H12.05 A1.15 1.15 0 0 0 13.2 13.65 V8.15 A1.15 1.15 0 0 0 12.05 7 Z M12.4 16.8 H5.8 A1 1 0 0 0 5.8 18.8 H12.4 A1 1 0 0 0 12.4 16.8 Z M16.05 4.42 L20.32 5.41 A2.1 2.1 0 0 1 21.89 7.93 L19.19 19.62 A2.1 2.1 0 0 1 16.68 21.19 L16.5 21.15 A3.7 3.7 0 0 0 17 19.3 V6.9 A3.7 3.7 0 0 0 16.05 4.42 Z"/></svg><span>Collection</span></a>
       <button type="button" class="nav-more" popovertarget="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 9.95 A2.05 2.05 0 1 1 3.15 12 A2.05 2.05 0 0 1 5.2 9.95 Z M12 9.95 A2.05 2.05 0 1 1 9.95 12 A2.05 2.05 0 0 1 12 9.95 Z M18.8 9.95 A2.05 2.05 0 1 1 16.75 12 A2.05 2.05 0 0 1 18.8 9.95 Z"/></svg><span>More</span></button>
     </nav>
-    <div id="more-menu" class="more-menu" popover><button type="button" id="more-settings">Settings</button><button type="button" id="more-help">How to play</button><label class="file-btn">Open .ubu file<input id="more-import" type="file" accept=".ubu,application/json"></label><hr><a href="/demo.html">Designer</a><a href="/voice.html">Voice Demo</a><hr><a href="/terms" data-legal="terms">Terms</a><a href="/privacy" data-legal="privacy">Privacy</a></div>
+    <div id="more-menu" class="more-menu" popover><button type="button" id="more-settings">Settings</button><button type="button" id="more-help">How to play</button><label class="file-btn">Open .ubu file<input id="more-import" type="file" accept=".ubu,application/json"></label><hr><div role="group" class="more-tools" aria-label="Tools"><strong aria-hidden="true">Tools</strong><a href="/demo.html">Designer</a><a href="/voice.html">Voice Demo</a></div><hr><a href="/terms" data-legal="terms">Terms</a><a href="/privacy" data-legal="privacy">Privacy</a></div>
     <div class="site-header-actions">
       <button id="login" class="button primary" type="button" hidden>Sign in with Discord</button>
       <button id="identity" class="button quiet" type="button" aria-haspopup="dialog" aria-controls="account-dialog" aria-label="Account settings" title="Account settings" hidden>
@@ -111,14 +116,21 @@
           <div class="activity-friend-actions"><button id="activity-challenge-accept" class="primary" type="button">Accept</button><button id="activity-challenge-decline" type="button">Decline</button><button id="activity-challenge-cancel" type="button">Cancel challenge</button></div>
         </section>
         <button id="online-friends" class="primary" type="button" disabled>Ready to play</button>
-        <p id="activity-status" role="alert" hidden></p>
         <div class="activity-friend-actions">
           <button class="cabinet" id="activity-team" type="button">Team match</button>
           <button class="cabinet" id="online-invite-friends" type="button">Invite a friend</button>
           <button id="activity-cancel" class="cabinet quiet" type="button" hidden>Leave queue</button>
         </div>
-        <div id="activity-rooms" class="activity-rooms fades"></div>
-        <div id="activity-users" class="activity-users fades" aria-label="Players in this Activity"></div>
+        <div class="activity-directory">
+          <div class="activity-notice">
+            <p id="activity-status" role="alert" hidden></p>
+            <button id="activity-dismiss" type="button" aria-label="Dismiss message"><i data-icon="x"></i></button>
+          </div>
+          <div class="activity-roster fades" role="region" aria-label="Rooms and players in this Activity">
+            <div id="activity-rooms" class="activity-rooms"></div>
+            <div id="activity-users" class="activity-users"></div>
+          </div>
+        </div>
       </section>
       <div class="activity-other">
         <button class="cabinet" id="activity-cpu" type="button">Local match</button>
@@ -128,6 +140,7 @@
     <!-- The menu (docs/rink-stage.md, decisions 16 and 23): each button starts what it names, and hovering or
          focusing one previews it on the rink. ububall-home.js cuts them to fit around the rink. -->
     <nav id="lobby-menu" class="lobby-menu" aria-label="Play">
+      <button id="home-new-match" class="lobby-bar cut" type="button" data-lobby="match"><strong class="block fit">Match</strong><small class="block sub fit">Set up<span class="spare"> vs CPU or friend</span></small></button>
       <div class="lobby-row">
         <button id="home-play" class="lobby-bar cut" type="button" data-lobby="quick">
           <strong class="block fit" id="home-play-label">Quick play</strong>
@@ -135,15 +148,14 @@
         <button id="home-end-match" class="lobby-bar lobby-end" type="button" data-lobby="end" hidden><strong>End</strong><small>match</small></button>
       </div>
       <button id="lobby-pulse" class="lobby-bar cut" type="button" data-lobby="pulse"><strong class="block fit">Pulse</strong><small class="block sub fit">1-second turns</small></button>
-      <button id="home-new-match" class="lobby-bar cut" type="button" data-lobby="match"><strong class="block fit">Match</strong><small class="block sub fit">CPU or local<span class="spare"> multiplayer</span></small></button>
       <button id="lobby-tournament" class="lobby-bar cut" type="button" data-lobby="tournament"><strong class="block fit">Tournament</strong><small class="block sub fit" id="lobby-tournament-sub">8 to 64 teams</small></button>
-      <button id="online-open" class="lobby-bar cut" type="button" data-lobby="online"><strong class="block fit" id="online-open-label">Online</strong><small class="block sub fit" id="online-open-note">Friends or 1v1</small></button>
       <button id="replays-open" class="lobby-bar cut" type="button" data-lobby="replays"><strong class="block fit">Replays</strong><small class="block sub fit"><span class="spare">Saved </span>matches and clips</small></button>
+      <button id="online-open" class="lobby-bar cut" type="button" data-lobby="online"><strong class="block fit" id="online-open-label">Online</strong><small class="block sub fit" id="online-open-note">Friends or 1v1</small></button>
       <button id="tour-open" class="lobby-bar cut" type="button" data-lobby="tour"><strong class="block fit">Tour</strong><small class="block sub fit">Learn the moves</small></button>
       <p id="quick-play-status" class="on-ice ice-note" role="status"></p>
     </nav>
     <div id="home-team" class="home-team cut">
-      <div class="home-team-head"><h1 id="home-title" class="block fit">Your team</h1><button id="new-match" class="cabinet cut-cover" type="button"><i data-icon="arrows-left-right"></i>Change team</button></div>
+      <div class="home-team-head"><h1 id="home-title" class="block fit">Edit team</h1><button id="new-match" class="cabinet cut-cover" type="button"><i data-icon="arrows-left-right"></i>Change team</button></div>
       <div id="home-lineup" class="home-lineup"></div>
       <div id="home-pack" class="home-pack" hidden><button class="candy-pack" type="button" aria-label="Open your Bonus Pack"><canvas aria-hidden="true"></canvas></button></div>
     </div>
@@ -194,7 +206,7 @@
         <div id="mint-ubus" hidden></div>
       </div>
       <header class="mint-title"><h1 id="pack-title"><b class="block"></b> <span class="block">Ubu Mint</span></h1><p id="pack-subtitle"></p></header>
-      <p id="daily-next" role="timer" hidden>Next Bonus Pack in <b></b></p>
+      <p id="daily-next" role="timer" hidden>Daily Bonus Pack in <b></b></p>
       <div id="mint-reveal" role="region" aria-label="Pack reveal" hidden>
         <button id="prev-ubu" class="cut-key" type="button" aria-label="Previous ubu"><i data-icon="chevron-left"></i></button>
         <div id="card-stage" class="card-stage"></div>
@@ -211,12 +223,14 @@
   </main>
   <dialog class="game-dialog" id="redeem-dialog" aria-labelledby="redeem-title">
     <form id="redeem-form">
-      <h2 id="redeem-title">Redeem a pack</h2>
-      <input id="redeem-input" class="game-dialog-input" aria-label="Pack code" placeholder="Enter a code" maxlength="128" required autocomplete="off" autocapitalize="off" spellcheck="false">
-      <div id="redeem-wrapper" hidden><img alt="" hidden><strong>Special Edition</strong></div>
-      <canvas id="redeem-print" hidden aria-label="Pack preview"></canvas>
-      <a class="button quiet" href="/collection" id="redeem-collection" hidden>View collection</a>
-      <p id="redeem-note" role="status"></p>
+      <div class="redeem-details">
+        <h2 id="redeem-title">Redeem a pack</h2>
+        <input id="redeem-input" class="game-dialog-input" aria-label="Pack code" placeholder="Enter a code" maxlength="128" required autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div id="redeem-wrapper" hidden><img alt="" hidden><strong>Special Edition</strong></div>
+        <canvas id="redeem-print" hidden aria-label="Pack preview"></canvas>
+        <a class="button quiet" href="/collection" id="redeem-collection" hidden>View collection</a>
+        <p id="redeem-note" role="status"></p>
+      </div>
       <div class="game-dialog-actions"><button class="button quiet" type="button" id="redeem-close">Cancel</button>
         <button class="primary" id="redeem-submit">Check code</button></div>
     </form>
@@ -237,6 +251,7 @@
           <label id="import-wrap" class="cut-key plain" data-tip="Open .ubu"><svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg><input id="import" type="file" accept=".ubu,application/json" aria-label="Open .ubu"></label>
         </div>
         <p id="collection-status" class="shelf-note" role="status" aria-live="polite"></p>
+        <p id="import-error" class="shelf-note" role="status"></p>
         <div id="collection-scroll" class="grow fill shelf-list"><div id="ubus" class="ubu-grid"></div></div>
       </div>
     </section>
@@ -252,17 +267,17 @@
     <canvas class="bp-paper" aria-hidden="true"></canvas>
     <h2 id="blueprint-title" class="block fit">Custom</h2>
     <div id="rules-tabs" class="fades-x" role="tablist" aria-label="Kinds of rules"></div>
-    <button id="rules-close" class="cut-key board-close" type="button" aria-label="Close"><i data-icon="x"></i></button>
+    <button id="rules-close" class="cut-key board-close" type="button" aria-label="Cancel rule edits"><i data-icon="x"></i></button>
     <div class="bp-area"><canvas class="bp-marks" aria-hidden="true"></canvas></div>
     <div class="bp-panel">
       <div id="rules-list" class="fades" role="tabpanel" aria-label="Settings"></div>
       <div class="bp-keys">
         <button id="rules-load" class="cut-key" type="button"><span class="fit">Load<span class="spare"> preset</span></span></button>
-        <button id="rules-save" class="cut-key" type="button"><span class="fit">Save<span class="spare"> preset</span></span></button>
+        <button id="rules-save" class="cut-key" type="button" aria-label="Save preset or share rules"><span class="fit">Save<span class="spare"> preset</span></span></button>
         <button id="rules-reset" class="cut-key" type="button"><span class="fit">Reset<span class="spare" id="rules-reset-what"></span></span></button>
         <button id="rules-changes" class="cut-key" type="button"><span class="fit"></span></button>
       </div>
-      <button id="rules-done" class="cut-key" type="button"><strong class="block fit">Done</strong></button>
+      <button id="rules-done" class="cut-key" type="button"><strong class="block fit">Apply</strong></button>
     </div>
     <p id="rules-note" role="status"></p>
     <div id="rules-load-menu" class="list-menu"></div>
@@ -292,7 +307,7 @@
     <button id="tour-map-close" class="cut-key board-close" type="button" aria-label="Close"><i data-icon="x"></i></button>
   </section>
   <div class="arena-layout">
-    <aside class="team-column home-column" aria-label="Your team">
+    <aside class="team-column home-column fades" aria-label="Your team">
       <div class="column-heading"><span class="home" id="home-heading">Your team</span></div>
       <div id="team" class="team"></div>
     </aside>
@@ -318,10 +333,13 @@
         </div>
         <div class="bug-right">
           <div class="bug-status"><span class="bug-turn"><b>Turn <span id="turn-label">1</span></b><span id="blitz-clock" hidden></span></span><span class="bug-note"><span id="phase">Plan</span><span id="match-progress" hidden></span></span><span class="bug-clock" id="clock-strip" aria-hidden="true" hidden><i></i></span></div>
-          <div id="hud-others" class="fades-x" aria-label="Other skaters"></div>
+          <div class="other-skaters">
+            <div id="hud-others" class="fades-x" aria-label="Other skaters"></div>
+            <button id="hud-more" type="button" aria-controls="hud-others" hidden></button>
+          </div>
           <div class="match-tools">
             <button id="match-stats" class="cut-key" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg></button>
-            <button id="replay-export-open" class="cut-key" type="button" aria-label="Share" data-tip="Share"><i data-icon="share"></i></button>
+            <button id="replay-export-open" class="cut-key" type="button" aria-label="Share" data-tip="Share"><i data-icon="share"></i><span>Share</span></button>
             <button id="pause" class="cut-key" type="button" aria-label="Pause" aria-haspopup="dialog" title="Pause"><svg class="icon" aria-hidden="true"><use href="#icon-player-pause"/></svg></button>
             <button id="replay-exit" class="cut-key" type="button" aria-label="Exit replay"><i data-icon="x"></i></button>
             <button id="tour-exit" class="cut-key" type="button" aria-label="Back to the map"><i data-icon="x"></i></button>
@@ -331,7 +349,10 @@
       </div>
       <div class="stadium-stage-area">
         <div id="cover-tabs" hidden></div>
-        <div id="room-banner" class="room-banner" role="status" aria-live="polite" hidden></div>
+        <div id="room-banner" class="room-banner" hidden>
+          <span id="room-message" role="status" aria-live="polite"></span>
+          <button class="cabinet" id="online-forfeit" type="button" hidden>Claim win</button>
+        </div>
         <div id="mate-tags" class="mate-tags" aria-hidden="true"></div>
       <div id="you-marker" class="you-marker" hidden aria-hidden="true"><span>You</span></div>
       <div class="spin-control" id="field-spin" hidden>
@@ -355,7 +376,7 @@
             <strong class="preview-caption"></strong>
             <div class="preview-track"><div></div></div>
           </div>
-          <button id="demo-play" class="demo-play" type="button" aria-label="Play vs CPU"><span class="demo-hook">3v3 turn-based hockey</span><span class="demo-cta"><span class="block">Click or tap to play</span></span></button>
+          <button id="demo-play" class="demo-play" type="button" aria-label="Quick play"><span class="demo-hook">3v3 turn-based hockey</span><span class="demo-cta"><span class="block">Quick play</span></span></button>
           <svg id="demo-finger" class="demo-finger" viewBox="0 0 24 24" aria-hidden="true" hidden><use href="#icon-hand-finger-down"/></svg>
         </div>
         <div id="first-turn-guide" class="first-turn-guide" hidden>
@@ -379,7 +400,6 @@
         <div class="online-match-actions">
           <button id="online-change-rules" class="primary" type="button" hidden>Change rules</button>
           <button id="online-rematch" class="primary" hidden>Rematch</button>
-          <button class="cabinet" id="online-forfeit" hidden>Claim forfeit</button>
         </div>
         <!-- Nobody here is playing: both teams, and the way out between them. -->
         <div id="watch-bar" class="cut-slab">
@@ -419,7 +439,7 @@
         </div>
       </div>
     </section>
-    <aside class="team-column away-column" aria-label="CPU team">
+    <aside class="team-column away-column fades" aria-label="CPU team">
       <div class="column-heading"><span class="away" id="opponent-heading">CPU team</span></div>
       <div id="cpu-team" class="team cpu-team"></div>
     </aside>
@@ -436,7 +456,7 @@
       <button type="button" id="pause-lobby" class="word cut-key" data-on-page="root" hidden><span class="block fit">Lobby</span></button>
       <button type="button" id="pause-leave" class="word cut-key" data-on-page="root"><span class="block fit">Leave</span></button>
       <button type="button" id="pause-home" class="word cut-key" data-on-page="leave"><span class="block fit">Back to home</span></button>
-      <small id="pause-explain" hidden>You can resume this match later on this device.</small>
+      <small id="pause-explain" hidden>Resume later on this device.</small>
       <button type="button" id="pause-restart" class="word cut-key" data-on-page="leave"><span class="block fit">New match</span></button>
       <button type="button" id="pause-end-match" class="word danger cut-key" data-on-page="leave"><span class="block fit">End match</span></button>
       <div class="pause-extras">
@@ -444,6 +464,7 @@
         <div id="pause-watch-controls" hidden>
           <button id="pause-allow-watch" class="setting" type="button" role="switch" aria-checked="false"><span>Allow spectators</span><span class="switch-rail" aria-hidden="true"></span></button>
           <button class="cut-key plain" id="pause-copy-watch" type="button" hidden>Copy watch link</button>
+          <small id="pause-watch-status" role="status"></small>
         </div>
       </div>
     </div>
@@ -470,7 +491,7 @@
         <button id="setting-reveal" class="setting" type="button" role="switch" aria-checked="true" title="Show both teams' arrows before each turn plays"><span>Reveal moves</span><span class="switch-rail" aria-hidden="true"></span></button>
         <button id="guide-moves" class="setting" type="button" role="switch" aria-checked="false" title="Turn on or off each ubu's launch arrow while a turn plays"><span>Show moves</span><span class="switch-rail" aria-hidden="true"></span></button>
         <button id="guide-trails" class="setting" type="button" role="switch" aria-checked="false" title="Turn on or off the path each ubu and the ball takes in a turn"><span>Show trails</span><span class="switch-rail" aria-hidden="true"></span></button>
-        <button id="setting-motion" class="setting" type="button"><span>Motion</span><span class="setting-pill"><span class="setting-seg" data-value="full">Full</span><span class="setting-seg" data-value="reduced">Reduced</span></span></button>
+        <button id="setting-motion" class="setting" type="button"><span>Motion <small id="motion-source" hidden>Set by device</small></span><span class="setting-pill"><span class="setting-seg" data-value="full">Full</span><span class="setting-seg" data-value="reduced">Reduced</span></span></button>
       </section>
       <section>
         <h3>Audio</h3>
@@ -502,19 +523,26 @@
   </dialog>
   <!-- Replays: a wall of goals (ububall-replays.js). -->
   <div id="replay-options" class="list-menu">
-    <div><button id="moment-prev" type="button"><i data-icon="chevron-left"></i>Previous play</button><button id="moment-next" type="button">Next play<i data-icon="chevron-right"></i></button></div>
-    <div><button id="frame-prev" type="button"><i data-icon="chevron-left"></i>Previous frame</button><button id="frame-next" type="button">Next frame<i data-icon="chevron-right"></i></button></div>
-    <button id="option-again" type="button"><i data-icon="rotate-clockwise"></i>Watch again</button>
-    <button id="option-loop" type="button" aria-pressed="false"><i data-icon="check"></i>Loop this play</button>
-    <button id="replay-moves" type="button" aria-pressed="false"><i data-icon="check"></i>Show moves</button>
-    <button id="replay-trails" type="button" aria-pressed="false"><i data-icon="check"></i>Ubu trails</button>
-    <button id="replay-ball" type="button" aria-pressed="false"><i data-icon="check"></i>Ball trail</button>
-    <button id="option-cinema" type="button" aria-pressed="false"><i data-icon="check"></i>Cinema</button>
-    <button id="viewer-clean" type="button" aria-pressed="false"><i data-icon="check"></i>Hide score in cinema</button>
-    <button id="replay-rules" type="button" aria-haspopup="dialog"><i data-icon="info-circle"></i>Rules</button>
-    <button id="option-share" type="button"><i data-icon="share"></i>Share</button>
-    <button id="option-settings" type="button">Settings</button>
-    <button id="replay-take-over" type="button"><i data-icon="player-play"></i>Play from here</button>
+    <section aria-labelledby="playback-heading">
+      <strong id="playback-heading">Playback</strong>
+      <div><button id="moment-prev" type="button"><i data-icon="chevron-left"></i>Previous play</button><button id="moment-next" type="button">Next play<i data-icon="chevron-right"></i></button></div>
+      <div><button id="frame-prev" type="button"><i data-icon="chevron-left"></i>Previous frame</button><button id="frame-next" type="button">Next frame<i data-icon="chevron-right"></i></button></div>
+      <button id="option-again" type="button"><i data-icon="rotate-clockwise"></i>Watch again</button>
+      <button id="option-loop" type="button" aria-pressed="false">Loop this play</button>
+    </section>
+    <section class="replay-view" aria-labelledby="view-heading">
+      <strong id="view-heading">View</strong>
+      <button id="replay-moves" type="button" aria-pressed="false">Show moves</button>
+      <button id="replay-trails" type="button" aria-pressed="false">Ubu trails</button>
+      <button id="replay-ball" type="button" aria-pressed="false">Ball trail</button>
+      <button id="option-cinema" type="button" aria-pressed="false">Cinema</button>
+      <button id="viewer-clean" type="button" aria-pressed="false">Hide score in cinema</button>
+    </section>
+    <section aria-labelledby="match-heading">
+      <strong id="match-heading">Match</strong>
+      <div><button id="replay-rules" type="button" aria-haspopup="dialog"><i data-icon="info-circle"></i>Rules</button><button id="option-settings" type="button">Settings<i data-icon="chevron-right"></i></button></div>
+      <button id="replay-take-over" type="button"><i data-icon="player-play"></i>Play from here</button>
+    </section>
   </div>
   <div id="replay-export-menu" class="list-menu">
     <button id="replay-export-video" type="button"><i data-icon="movie"></i>Export video</button>
@@ -577,10 +605,11 @@
   <section id="tour-card" class="speech" aria-live="polite" aria-labelledby="tour-card-title" hidden>
     <div class="tour-head"><small id="tour-card-chapter"></small><button id="tour-card-exit" class="cut-key" type="button" aria-label="Back to the map"><i data-icon="x"></i></button></div>
     <h2 id="tour-card-title" class="block fit"></h2>
-    <div class="tour-words fades"><p id="tour-card-text"></p><div id="tour-card-figure" class="tour-figure" hidden></div></div>
+    <div class="tour-words fades"><p id="tour-card-text" class="fades"></p><div id="tour-card-figure" class="tour-figure" hidden></div></div>
     <p id="tour-card-status" hidden></p>
     <div class="tour-keys">
       <button id="tour-back" class="cut-key" type="button" aria-label="Back"><i data-icon="arrow-left"></i></button>
+      <button id="tour-examples" class="cut-key" type="button" aria-controls="tour-card-figure" hidden><span></span><i data-icon="chevron-right"></i></button>
       <button id="tour-show" class="cut-key" type="button"><span>Show me</span></button>
       <button id="tour-alt" class="cut-key" type="button"><span>Try it</span></button>
       <button id="tour-next" class="cut-key" type="button"><span class="block">Next</span></button>
@@ -663,7 +692,10 @@
         <canvas id="stats-paper" class="screen-print" aria-hidden="true"></canvas>
         <header class="paper-head">
           <div id="stats-score"><div class="cut-slab" data-team="0"><span class="fit"></span><b></b></div><div class="cut-slab" data-team="1"><b></b><span class="fit"></span></div></div>
-          <div class="paper-title"><h2 id="stats-headline" class="fit" tabindex="-1" autofocus></h2><p id="stats-line"></p></div>
+          <div class="paper-title">
+            <h2 id="stats-headline" class="fit" tabindex="-1" autofocus></h2><p id="stats-line"></p>
+            <button id="stats-switch" type="button"><span></span><i data-icon="arrow-narrow-right"></i></button>
+          </div>
         </header>
         <section class="paper-picture" aria-label="The play">
           <div id="stats-stage">
@@ -723,8 +755,8 @@
           <button id="size-more" class="cut-key plain" type="button" aria-label="More players on both sides"><i data-icon="plus"></i></button>
         </div>
       </div>
-      <button class="cut" id="goal-pick" type="button"><span class="words"><small class="block sub">First to</small><strong id="goal-value" class="block"></strong></span></button>
-      <button class="cut" id="rink-pick" type="button"><span class="words"><strong id="rink-value" class="block fit"></strong><small class="block sub">rink</small></span></button>
+      <button class="cut" id="goal-pick" type="button"><span class="words"><small class="block sub">First to</small><strong id="goal-value" class="block"></strong><small id="goal-auto" class="block auto">Auto</small></span></button>
+      <button class="cut" id="rink-pick" type="button"><span class="words"><strong id="rink-value" class="block fit"></strong><small id="rink-label" class="block sub">rink</small></span></button>
       <button class="cut" id="custom-edit" type="button" hidden><span class="words"><strong class="block fit"></strong><small class="block sub">Edit rules</small></span></button>
       <button class="cut" id="custom-clear" type="button" hidden><span class="words"><strong class="block fit">Use defaults</strong></span></button>
       <label class="cut" data-rule="pulse"><input type="checkbox" class="cut-cover" id="rule-pulse"><span class="words"><strong class="block fit">Pulse</strong><small class="block sub">1-second turns</small></span></label>
@@ -737,12 +769,14 @@
       <button class="cut" id="sheet-next" type="button"><span class="words"><strong class="block fit">Choose team</strong></span></button>
       <button class="cut-key on-ice" id="room-last" type="button" hidden>Last game</button>
       <p id="board-summary" class="visually-hidden" aria-live="polite"></p>
+      <p id="duel-details" class="on-ice" aria-hidden="true"><strong class="block"></strong><span></span></p>
       <p id="mode-summary" class="visually-hidden" role="status"></p>
       <p id="rules-status" class="on-ice ice-note" role="status"></p>
     </section>
     <!-- The team board (docs/rink-stage.md, decision 5): your ubus on their half of the ice, and a shelf of who else could play. -->
     <section class="team-step" aria-labelledby="team-title">
       <h2 id="team-title" class="visually-hidden">Your team</h2>
+      <p id="team-action" class="shelf-note" role="status"></p>
       <button class="cut shelf-tab" id="tab-collection" type="button"><span class="words"><strong class="block fit">Collection</strong></span></button>
       <button class="cut shelf-tab" id="tab-bench" type="button"><span class="words"><strong class="block fit">Bench</strong><small class="block sub" id="bench-count"></small></span></button>
       <button class="cut shelf-tab" id="tab-supers" type="button"><span class="words"><strong class="block fit">Supers</strong></span></button>
@@ -753,7 +787,8 @@
             <button id="team-compare" class="cut-key plain" type="button" aria-label="Compare" data-tip="Compare"><b>VS</b></button>
           </div>
           <p id="roster-status" class="shelf-note" role="status"></p>
-          <p id="roster-hint" class="shelf-note"></p>
+          <p id="roster-hint" class="shelf-note" role="status"></p>
+          <p id="roster-picked" class="shelf-note"></p>
           <div id="roster-scroll" class="grow fill shelf-list">
             <div id="roster-yours">
               <p id="roster-collection-status" class="shelf-empty" role="status"></p>
@@ -832,6 +867,7 @@
   </dialog>
   </div>
   <section id="signed-out-panel" aria-label="Sign in" hidden>
+    <button class="button quiet" id="open-another" type="button" hidden>Open another .ubu</button>
     <p id="signed-out-message" role="status"></p>
     <div class="availability-actions">
       <a id="signed-out-signin" class="cut-key" aria-label="Sign in with Discord" hidden><b class="block fit">Sign in</b></a>

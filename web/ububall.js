@@ -112,7 +112,12 @@
     if (!el) return;
     const segs = el.querySelectorAll('.setting-seg');
     if (segs.length) {
-      for (const seg of segs) seg.classList.toggle('active', seg.dataset.value === value);
+      // This is one cycling button. Only its current value belongs in its accessible name.
+      for (const seg of segs) {
+        const active = seg.dataset.value === value;
+        seg.classList.toggle('active', active);
+        seg.setAttribute('aria-hidden', String(!active));
+      }
       return;
     }
     const badge = el.querySelector('.setting-value');
@@ -986,6 +991,25 @@
   // control, not side: one planner can own ubus on both sides, or just one in a room.
   let rosterKey, lastPick, lastPhase;
   const hudOwn = $('hud-own'), hudOthers = $('hud-others');
+  // The second line of an upright score fits whole faces. Reserve one place to page through any more.
+  const moreSkaters = $('hud-more');
+  function fitOthers() {
+    const room = hudOthers.parentElement.clientWidth, cell = hudOthers.firstElementChild?.offsetWidth;
+    if (!room || !cell) { moreSkaters.hidden = true; return; }
+    const count = hudOthers.childElementCount, places = Math.floor(room / cell);
+    const shown = count > places ? Math.max(1, places - 1) : count;
+    hudOthers.style.setProperty('--shown', shown);
+    moreSkaters.hidden = count === shown;
+    if (!moreSkaters.hidden) {
+      moreSkaters.textContent = '+' + (count - shown);
+      moreSkaters.ariaLabel = `Show more skaters, ${count - shown} out of view`;
+    }
+  }
+  new ResizeObserver(fitOthers).observe(hudOthers.parentElement);
+  moreSkaters.onclick = () => {
+    const end = hudOthers.scrollWidth - hudOthers.clientWidth;
+    hudOthers.scrollLeft = hudOthers.scrollLeft >= end - 1 ? 0 : hudOthers.scrollLeft + hudOthers.clientWidth;
+  };
   function arrangeHud(own, cpuWatch) {
     const active = !state.demo && !state.theater && !state.online?.spectating && !cpuWatch && own.length > 0;
     const key = active ? own.join(',') : '';
@@ -1000,6 +1024,7 @@
       dest?.append(pill);
     });
     fitHud();
+    fitOthers();
   }
   function markOverflow() {
     const box = $('hud-team');
@@ -1016,9 +1041,11 @@
   function followPick() {
     const pill = $(`portrait-pill-${state.selected}`);
     if (pill?.parentNode !== hudOwn || !hudOwn.clientWidth) return;
-    const left = pill.offsetLeft, right = left + pill.offsetWidth;
-    if (left < hudOwn.scrollLeft) hudOwn.scrollLeft = left;
-    else if (right > hudOwn.scrollLeft + hudOwn.clientWidth) hudOwn.scrollLeft = right - hudOwn.clientWidth;
+    // Snap to the middle if the selected face would sit in either edge fade.
+    const width = hudOwn.clientWidth, cell = pill.offsetWidth, left = pill.offsetLeft - hudOwn.scrollLeft;
+    if (hudOwn.scrollWidth > width && (left < cell || left + 2 * cell > width)) {
+      hudOwn.scrollLeft = pill.offsetLeft + (cell - width) / 2;
+    }
     markOverflow();
   }
   hudOwn.addEventListener('scroll', markOverflow);
@@ -1602,22 +1629,31 @@
       rinkWrap.style.transform = '';
     }
   }
-  // A mixed lineup: a bright ring and a tag follow each of the planner's ubus, turn and play alike. With a friend,
+  // A mixed lineup: a bright ring follows each of the planner's ubus, turn and play alike. With a friend,
   // only the ubus being planned wear them. A side that is all one player's (every tournament match, a hand-over
   // game of whole teams) wears none: there is nothing to tell apart.
   const youMarkers = [];
   function updateYouMarker() {
     const live = state.mixed && state.shot === 'match' && !state.cameraMove && (!state.hotseat || state.phase === 'plan');
-    let bodies = live ? plannerIndices().map(i => state.fieldView.bodies[i]).filter(Boolean) : [];
-    const side = bodies[0]?.team;
-    if (bodies.length && bodies.length === state.fieldView.bodies.filter(b => b.team === side).length) bodies = [];
+    const rink = state.fieldView.bodies;
+    const bodies = live ? plannerIndices().map(i => rink[i]).filter(Boolean) : [], owned = bodies.length;
+    // On a crowded side, name the few CPU teammates and the skater picked instead of repeating the same name.
+    if (owned && bodies.every(b => b.team === bodies[0].team)) {
+      const rest = rink.filter(b => b.team === bodies[0].team && !bodies.includes(b));
+      if (!rest.length) bodies.length = 0;
+      else if (owned >= 4 && rest.length < owned) bodies.push(...rest);
+    }
     const name = state.hotseat ? hotseatPlanner()?.name ?? '' : 'You';
     const frame = bodies.length ? ububallMatch.physics(P, state.fieldView.rules).rink.frame : null, box = state.fieldBox;
     bodies.forEach((body, n) => {
       const marker = youMarkers[n] ||= Object.assign($('you-marker').cloneNode(true), { id: '' });
       if (!marker.isConnected) $('you-marker').after(marker);
       if (marker.hidden) marker.hidden = false;
-      if (marker.textContent !== name) marker.firstElementChild.textContent = name;
+      const cpu = n >= owned, picked = body === rink[state.selected];
+      const label = cpu ? 'CPU' : bodies.length > owned && !picked ? '' : name;
+      marker.classList.toggle('cpu', cpu);
+      marker.classList.toggle('below', picked && !body.team && state.fieldView.portrait && state.firstTurnStep === 'aim');
+      if (marker.textContent !== label) marker.firstElementChild.textContent = label;
       const center = stagePoint(body), radius = body.radius * (state.fieldView.portrait ? box.height : box.width) / frame.w;
       marker.style.transform = `translate(${center.x}px, ${center.y}px)`;
       marker.style.setProperty('--ubu-size', `${radius * 2}px`);
@@ -1817,7 +1853,7 @@
     playback: { ...ububallPlayback, runPlaybackTicks, syncViewBodies },
     actions: {
       viewFouls: (f, seat) => viewFouls(f, seat),
-      openViewer: session => ububallViewer.open({ $, session, gameUi, statsController, replays, theaterController, P, draw, dress: hud.dress, openSettings: () => pauseUI.openSheet('settings') }),
+      openViewer: session => ububallViewer.open({ $, session, statsController, replays, theaterController, P, draw, dress: hud.dress, openSettings: () => pauseUI.openSheet('settings') }),
       leaveReplay: () => leaveReplay(),
       replayEvents: (turnObj, tick, sim) => replayEvents(turnObj, tick, sim),
       getReplayFx: () => replayFx,
@@ -2278,14 +2314,34 @@
     const slots = [...box.querySelectorAll('.formation-slot')], w = box.clientWidth, { ice, zoom } = ububallPanels;
     if (!slots.length || !w) return;
     const at = standing(box, slots), foot = (ice.y + ice.h / ice.frameH) * box.clientHeight, most = Math.max(.107 * w / Math.max(1, zoom), Math.min(72, .14 * w));
+    const keyHeight = (matchMedia('(any-pointer: coarse)').matches ? 36 : 24) / zoom;
     const fit = ([size, plates]) => {
-      const art = most * size, type = Math.max(11 / zoom, art * .14), text = [0, 1.75, 3.35][plates] * type, plate = plateRoom(at, art, text, art * .2).map(room => Math.min(type * 10.5, room));
+      const art = most * size, type = Math.max(11 / zoom, art * .14);
+      const text = [0, 1.75 * type, 1.9 * type + Math.max(type * 1.45, keyHeight)][plates];
+      const plate = plateRoom(at, art, text, art * .2).map(room => Math.min(type * 10.5, room));
       return { art, type, plates, plate, crowded: touching(at, art) || at.some(a => a.y + art / 2 + text > foot - type * .4) || plates && Math.min(...plate) < type * 6.2 };
     };
     const { art, type, plates, plate } = SLOT_ROOM.map(fit).find(({ crowded }) => !crowded) ?? fit(SLOT_ROOM.at(-1));
     box.dataset.plates = plates;
-    ububallPanels.set(box, { art, type });
-    slots.forEach((slot, n) => ububallPanels.set(slot, { plate: plate[n] }));
+    // Separate a short lineup's super keys from the faces. Keep them on the open
+    // side of each skater, mirrored for the visiting team. In a crowd the small
+    // badges only show equipment; the Supers tab edits the selected skater.
+    const side = state.setupSide ? -1 : 1, key = (art * zoom < 44 ? 36 : 40) / zoom;
+    const offset = (art + key) / 2 + 4 / zoom;
+    const beside = at.map(({ x }) => x + (Math.abs(x - w / 2) > w * .27 ? -side : side) * offset);
+    const paired = plates < 2 && slots.length <= 3 && beside.every((x, i) =>
+      x > key / 2 && x < w - key / 2 && (w / 2 - x) * side >= key / 2 &&
+      at.every((p, j) => i === j || (Math.abs(x - p.x) >= offset || Math.abs(at[i].y - p.y) >= offset) &&
+        (Math.abs(x - beside[j]) >= key || Math.abs(at[i].y - p.y) >= key)));
+    box.toggleAttribute('data-paired', paired);
+    ububallPanels.set(box, { art, type, 'super-key': key, 'plate-height': keyHeight });
+    slots.forEach((slot, n) => {
+      ububallPanels.set(slot, { plate: plate[n] });
+      const button = slot.querySelector('.formation-super');
+      if (!button) return;
+      button.inert = !paired && plates < 2;
+      ububallPanels.set(button, { beside: beside[n] - at[n].x });
+    });
     // A name wider than its plate gets a little smaller, and past that says only its first word.
     const names = slots.map(slot => slot.querySelector('.formation-name'));
     for (const name of names) { name.style.removeProperty('--fit'); name.removeAttribute('data-short'); }
@@ -2555,7 +2611,7 @@
       node('small', { textContent: label }), ubuRender.spriteImg(entry.model, 'bench-art', 128),
       node('strong', { textContent: entry.model.parts.fullName }), node('span', { textContent: archetypeOfModel(entry.model) }),
       node('b', { textContent: resolveEquippedSuper(entry, rosterSlot).displayName }));
-    const stats = node('div', { className: 'versus-stats fades' });
+    const stats = node('div', { className: 'versus-stats' });
     const row = (label, a, b, color) => {
       const line = node('div', {}, node('b', { textContent: a }), node('span', { textContent: label }), node('b', { textContent: b }));
       line.style.setProperty('--stat', color);
@@ -2568,12 +2624,25 @@
       row(ubuList.METRICS[key].label, current.model.stats[key], candidate.model.stats[key], color);
     }
     const swap = state.draft.includes(candidate) || benchOf().includes(candidate);
-    dialog.replaceChildren(node('div', { className: 'versus-head' }, heading(current, slotLabel(rosterSlot)), heading(candidate, 'Challenger')), stats,
+    const more = node('button', { type: 'button', className: 'versus-more', hidden: true }, node('span'), gameUi.icon('chevron-down'));
+    const atEnd = () => stats.scrollTop + stats.clientHeight >= stats.scrollHeight - 1;
+    const updateScroll = () => {
+      more.hidden = stats.scrollHeight <= stats.parentElement.clientHeight + 1;
+      more.classList.toggle('at-end', atEnd());
+      more.firstChild.textContent = atEnd() ? 'Back to top' : 'More stats';
+    };
+    more.onclick = () => { stats.scrollTop = atEnd() ? 0 : stats.scrollTop + stats.clientHeight * .85; };
+    stats.onscroll = updateScroll;
+    dialog.replaceChildren(node('div', { className: 'versus-head' }, heading(current, slotLabel(rosterSlot)), heading(candidate, 'Challenger')),
+      node('div', { className: 'versus-table' }, stats, more),
       node('div', { className: 'versus-actions' },
-        node('button', { type: 'button', textContent: 'Cancel', onclick: () => dialog.close() }),
+        node('button', { type: 'button', autofocus: true, textContent: 'Cancel', onclick: () => dialog.close() }),
         node('button', { type: 'button', className: 'primary', textContent: (swap ? 'Swap with ' : 'Replace ') + slotLabel(rosterSlot),
           onclick: () => { dialog.close(); place(candidate); } })));
     dialog.showModal();
+    const observer = new ResizeObserver(updateScroll);
+    observer.observe(stats);
+    dialog.addEventListener('close', () => observer.disconnect(), { once: true });
   }
   function renderBench(current) {
     const bench = benchOf(), host = $('team-bench');
@@ -2630,6 +2699,7 @@
       $('tab-' + tab).setAttribute('aria-pressed', String(tab === teamTab));
     }
     $('tab-supers').disabled = !current;
+    $('tab-supers').ariaLabel = current && !classic ? `Supers for ${name}` : 'Supers';
     $('bench-count').textContent = benchOf().length || '';
     $('team-tools').hidden = !picking || fixed;
     $('team-compare').disabled = !current;
@@ -2644,9 +2714,12 @@
     $('roster-hint').textContent = locked || $('roster-status').textContent ? '' :
       intent === 'move' ? 'Pick who to swap with.' :
       intent === 'add' ? 'Pick an ubu for the bench.' :
-      intent === 'compare' ? `Pick an ubu to compare with ${name}.` :
+      intent === 'compare' ? `Compare with ${name} · ${slotLabel(rosterSlot)}` :
       teamTab === 'supers' ? `${name}’s supers` :
-      state.setupFillers[setupSideIndex()].has(current?.key) ? 'This extra starter is for this match only.' : '';
+      state.setupFillers[setupSideIndex()].has(current?.key) ? 'This extra starter is for this match only.' :
+      picking && !fixed ? (name ? `Replace ${name} · ${slotLabel(rosterSlot)}` : `Fill ${slotLabel(rosterSlot)}`) : '';
+    $('team-action').textContent = picking && !fixed ? $('roster-hint').textContent : '';
+    $('roster-picked').textContent = !locked && name ? `${slotLabel(rosterSlot)} · ${name}` : '';
     $('team-size').hidden = !managing() || fixed;
     $('team-less').disabled = count <= 1; $('team-plus').disabled = count >= 8;
     $('team-count').textContent = count;
@@ -2949,7 +3022,10 @@
   function updateTeamTitle(entries = state.roster) {
     if (!$('home-pack').hidden) return;
     const team = state.savedTeams?.teams[activeIndex(entries)];
-    $('home-title').replaceChildren(...inTwo(oneGame ? 'Next game' : team?.name ?? 'Your team'));
+    const title = $('home-title');
+    const name = oneGame ? 'Next game' : team?.name;
+    title.replaceChildren(...inTwo(name || 'Edit team'));
+    if (name) (title.firstElementChild ?? title).prepend(gameUi.icon('edit'));
   }
   // Signed-in players start with the team they played last, else their top three favorites.
   async function accountTeam() {
@@ -3027,7 +3103,7 @@
     $('home-lineup').hidden = signup;
     updateHome();
     if (signup) $('home-title').replaceChildren(...inTwo('Your Bonus Pack')); else updateTeamTitle();
-    if (signup) void window.loadMintScripts();
+    if (signup) window.loadMintScripts().catch(() => {}); // Optional preload. Opening the Mint retries and reports failures.
     const adopted = !signup && signedIn() ? ubuList.load({ refresh: true }).then(adoptAccountTeam).catch(() => {}) : null;
     if (window.ubuStarter.known) void Promise.resolve(adopted).then(() => $('home-pack').parentElement.classList.add('settled'));
   }
@@ -3052,12 +3128,7 @@
     if (badge) badge.textContent = `${musicVolume}%`;
   }
   function updateAudioModeUI() {
-    const btn = $('setting-audio-mode');
-    if (btn) {
-      const isSt = audioMode === 'stereo';
-      btn.setAttribute('aria-pressed', isSt ? 'true' : 'false');
-      setSettingPill(btn, audioMode);
-    }
+    setSettingPill($('setting-audio-mode'), audioMode);
   }
   function applyAudioSettings() {
     const mute = $('pause-mute');
@@ -3112,6 +3183,7 @@
   function showMotion() {
     setSettingPill(motionButton, reducedMotion.matches ? 'reduced' : 'full');
     motionButton.disabled = reducedMotion.system;
+    $('motion-source').hidden = !reducedMotion.system;
     motionButton.title = reducedMotion.system ? 'Reduced motion is enabled on this device' : 'Reduce interface motion';
   }
   motionButton.onclick = e => {
@@ -3189,7 +3261,7 @@
     const layoutKey = on ? `${stadium.clientWidth}x${stadium.clientHeight}|${matchLayout().skaters}|${axis}|${portrait}` : '';
     const key = on ? `${layoutKey}|${facing}` : '';
     const body = document.body;
-    if (!force && key === tabletopKey || body.dataset.over === 'pause') return;
+    if (!force && key === tabletopKey) return;
     tabletopKey = key;
     const [score, dock] = [':scope > .scoreboard', ':scope > .stadium-actions'].map(part => stadium.querySelector(part));
     const clear = el => { for (const prop of ['left', 'top', 'width', 'height', 'rotate']) el.style.removeProperty(prop); };
@@ -3573,6 +3645,7 @@
       if (!left || left.done || left.id !== t.id || left.at.round !== at.round || left.at.index !== at.index || !matchInProgress()) return 0;
       return (state.turn || 1) + (state.phase === 'goal' ? 1 : 0);
     },
+    pausedMatchScores: () => state.scores,
     dropMatch(t, at) {
       const left = state.tournamentMatch;
       if (!left || left.id !== t.id || left.at.round !== at.round || left.at.index !== at.index) return;
@@ -3696,7 +3769,10 @@
   if ($('cpu-watch-sim')) {
     $('cpu-watch-sim').onclick = async () => {
       const tm = state.tournamentMatch;
-      if (!tm) return;
+      if (!tm || tm.done) return;
+      const ok = await tournaments.confirmSimIt(tm.at);
+      if (tm !== state.tournamentMatch || tm.done || state.phase === 'over' || state.shot !== 'match') return;
+      if (!ok) { resumeCpuSpectate(); return; }
       cancelAutoCpuTurn();
       exitMatchMode();
       void dropEntries();
@@ -3736,6 +3812,12 @@
     // A custom rink may not fit a newly enlarged lineup. Keep the editor available to fix it.
     try { return ububallRules.withRoster(rules, ...board.counts()); } catch { return null; }
   };
+  function duelInfo(rules) {
+    const view = state.setupFor === 'lobby' ? state.lobbyView?.state : state.online?.state;
+    const names = [0, 1].map(side => view?.occupied[side] ? ububallLobby.label(view, side) : state.setupFor === 'rules' ? sideName(side) : 'Open');
+    // The lobby may still be showing the previous mode while the player edits Blitz.
+    return { names, goal: ububallMatch.goalsToWin(rules), seconds: (ububallMatch.planningMilliseconds(rules) ?? 20000) / 1000 };
+  }
   const modeSummary = () => {
     const rules = chosenRules();
     const fitBad = rules && state.setupFor === 'cpu' ? setupRosterProblems(rules, state.draft).length > 0 : false;
@@ -3743,7 +3825,7 @@
     $('mode-summary').textContent = summary;
     $('custom-edit').querySelector('strong').textContent = rules && !fitBad ? rulesEditor.name || 'Custom rules' : 'Fix the rules';
     $('custom-edit').toggleAttribute('data-broken', !rules || Boolean(fitBad));
-    board.renderRules();
+    board.renderRules(state.setupFor === 'lobby' || state.setupFor === 'rules' ? duelInfo(rules) : null);
     $('sheet-next').disabled = !rules || fitBad;
     $('sheet-start').disabled = !rules || fitBad;
     startLabel();
@@ -3770,8 +3852,13 @@
     const rules = customOn() ? chosenRules() : null;
     if (rules || !customOn()) setupRulesChoice = { mode: chosenMode(), rules };
   }
+  let ruleVisit = null;
   function editRules() {
     if (board.inRoom() || editingRules()) return;
+    // Live roster previews can move skaters between the ice and the bench.
+    const custom = customOn(), restoreSlots = board.saveSlots();
+    const drafts = [0, 1].map(side => sideDraft(side).slice());
+    const bench = state.setupBench.map(list => list.slice()), fillers = state.setupFillers.map(set => new Set(set));
     if (!customOn()) {
       customToggle.checked = true;
       rulesEditor.load(board.rules(chosenMode()));
@@ -3784,7 +3871,19 @@
       }
     }
     // The setup board makes way for a drawing of the rink (ububall-blueprint.js).
-    rulesEditor.open();
+    const visit = rulesEditor.open();
+    ruleVisit = {
+      changed: visit.changed,
+      cancel() {
+        visit.restore();
+        customToggle.checked = custom;
+        restoreSlots();
+        state.setupDrafts = drafts;
+        state.draft = drafts[setupSideIndex()];
+        state.setupBench = bench;
+        state.setupFillers = fillers;
+      }
+    };
     camera(() => { document.body.dataset.blueprint = ''; });
     rulesEditor.show();
     syncSetupLineup();
@@ -3800,14 +3899,34 @@
     if (tournamentSetup()) tournaments.renderSetup();
   };
   // Back to the setup board. True when there was a drawing to put away.
-  function closeRules() {
+  function closeRules(apply = false) {
     if (!editingRules()) return false;
-    keepRules();
+    const visit = ruleVisit;
+    if (apply || !visit?.changed()) finishRules(apply);
+    else if (!visit.asking) {
+      visit.asking = true;
+      void gameUi.confirm({ title: 'Discard rule changes?',
+        message: 'Apply uses these rules for this ' + (tournamentSetup() ? 'tournament' : 'match') + '. Saved presets stay on this device.',
+        confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true }).then(discard => {
+        visit.asking = false;
+        if (discard && ruleVisit === visit && editingRules()) finishRules(false);
+      });
+    }
+    return true;
+  }
+  function finishRules(apply) {
+    if (apply) keepRules();
+    else {
+      ruleVisit?.cancel();
+      board.render();
+      syncSetupLineup();
+      if (tournamentSetup()) tournaments.renderSetup();
+    }
+    ruleVisit = null;
     camera(() => { delete document.body.dataset.blueprint; });
     // Its ubus are menus again.
     rosterSlots();
     if (gameUi.byKeys()) $(customOn() ? 'custom-edit' : 'custom-open').focus();
-    return true;
   }
   function keepRules() {
     if (!editingRules() || !customOn()) return;
@@ -4183,7 +4302,8 @@
         'Covering ' + nameOf(other) + ' · ' + extra + ' extra ' + (extra === 1 ? 'ubu' : 'ubus');
     }
     if (!text && roomNote && now < roomNote.until) text = roomNote.text;
-    if (banner.textContent !== text) banner.textContent = text;
+    const message = $('room-message');
+    if (message.textContent !== text) message.textContent = text;
     if (banner.hidden !== !text) banner.hidden = !text;
   }
   async function showOnlineLobby(view, open) {
@@ -4696,7 +4816,7 @@
     placeFinger, hideFinger, toggleGuard, rememberMove, undoMove, scheduleSaveActiveMatch, chosenMode, chosenRules, targetRinkFor, customOn,
     signedIn, teamSlotsOf, sameSlots, allowDiscard, keepRules, closeRules, loadCollection, loadTeams, rosterSlots, teamLocked, fixedTeam, rememberTeam, boardSetup,
     // A 1v1 online has both people on the board, by name.
-    renderBoard: () => boardSetup() ? board.render() : board.renderDuel([0, 1].map(side => state.lobbyView?.state.occupied[side] ? ububallLobby.label(state.lobbyView.state, side) : state.setupFor === 'rules' ? sideName(side) : 'Open')),
+    renderBoard: () => boardSetup() ? board.render() : board.renderDuel(duelInfo(chosenRules())),
     accountTeam, openStats, openMatchStats, confirmCpuEnd, aimHelp, castTo, castHome, wheelKnob, updateReplayBar,
     isMatchShot, playableShot, openPause, showPause: pauseUI.open, ownsFullscreen, knobValue, setKnob, knobFeedback: ububallArcade.knobFeedback, stagePoint, updateFoulInfo,
     updateFirstTurnGuide, fitOrientation, syncFullscreenButton, updateFullscreenUI, exitOwnedFullscreen, setPortrait,
@@ -5303,7 +5423,7 @@
     const title = state.online?.active ? (watching ? 'Spectating live' : 'Online match in progress')
       : active ? (watching ? 'Spectating · Paused' : 'Match paused')
       : matchLayout().counts.join('v') + ' turn-based hockey';
-    const cta = active ? 'Click or tap to rejoin' : 'Click or tap to play';
+    const cta = active ? 'Click or tap to rejoin' : 'Quick play';
     const changed = action.hasAttribute('data-rejoin') !== active;
     action.toggleAttribute('data-rejoin', active);
     action.querySelector('.demo-hook').textContent = title;
@@ -5555,6 +5675,7 @@
   else if (location.pathname === '/') startDemo();
   openRosterFromLink();
   openRulesFromLink();
+  window.ububallReady = true;
   if (bench) {
     let collectionSeeded = false;
     bench.control = {

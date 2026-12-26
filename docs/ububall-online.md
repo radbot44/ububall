@@ -18,6 +18,8 @@ Completed online play architecture:
 - Unexpected network interruptions reconnect to the current match. Standalone page reloads restore matches via `?match=<id>`; deliberate Activity closure ends its connection and match participation.
 - Comprehensive test coverage in `test/ububall-match.test.js` and `test/worker.integration.mjs`.
 
+In the private player view, `canShareWatch` indicates whether everyone has allowed spectators. Pause uses this signal to show **Copy watch link** or explain that everyone must agree. The server checks consent again when sharing. An Activity can have consent before anyone creates an external link.
+
 ## Rooms
 
 Activity presence caches the public portrait on join and refreshes it when the owner selects, removes or changes the artwork. Without one, the Activity uses the Discord image or initials. A match takes a portrait snapshot on entry. Players receive portraits by seat in setup, the player list and results. Opponent rosters stay hidden until kickoff. Spectator views and replay exports omit profile portraits. Portraits carry no serial, certificate, owner ID, stats or playable DNA.

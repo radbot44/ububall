@@ -18,7 +18,9 @@
       title.prepend(crown);
     }
     const ready = view.ready[i] && view.connected[i];
-    const status = !view.connected[i] ? 'Offline' : view.reviewing?.[i] ? 'Results' : host ? 'Hosting' : ready ? 'Ready' : 'Choosing';
+    // An assigned opponent may still be considering the offer while playing the CPU.
+    const absent = !view.team && view.occupied?.[i] && view.disconnectedAt?.[i] === null ? 'Joining…' : 'Offline';
+    const status = !view.connected[i] ? absent : view.reviewing?.[i] ? 'Results' : host ? 'Hosting' : ready ? 'Ready' : 'Choosing';
     card.dataset.state = status;
     const state = tag('small', '');
     state.append(tag('span', status));

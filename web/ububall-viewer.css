@@ -8,15 +8,19 @@ body[data-shot="replay"] {
   & .stadium-actions { display: block; padding: 0; z-index: 3; transition: opacity .18s, translate .22s; }
   & :is(.stadium-actions > :not(#replay-bar), #field-spin) { display: none !important; }
   & :is(#b.b, .match-tools) > #pause { display: none; }
-  & :is(#b.b, .match-tools) > #replay-exit { display: grid; }
+  & :is(#b.b, .match-tools) > :is(#replay-exit, #replay-export-open) { display: grid; }
   & .team-column { display: none; }
-  & .stadium:not([data-bar="stack"]) :is(#b.b, .match-tools) > #replay-export-open { display: grid; }
+  & .stadium:not([data-bar="stack"]) #replay-export-open > span { display: none; }
   & .stadium[data-bar="stack"] > .stadium-actions { margin-top: calc(17 * var(--m)); /* the tag stands clear of the goal */ }
   /* On two lines the way out has the corner, and the numbers have Pause's. */
   /* Where the keys leave the turn no room, it is on the film's marker. */
   & .stadium:not([data-bar="stack"]) .bug-right { container: viewer-keys / inline-size; }
   @container viewer-keys (width < 12.75rem) { & .bug-status { display: none; } }
   & .stadium[data-bar="stack"] > .scoreboard { & #match-stats { grid-area: pause; justify-self: start; } & #replay-exit { grid-area: stats; justify-self: end; } }
+  & .stadium[data-bar="stack"] :is(#b.b, .match-tools) > #replay-export-open {
+    grid-area: others; justify-self: end; align-self: end; grid-auto-flow: column; justify-content: center; gap: calc(5 * var(--m));
+    --tool-w: 84; --tool-h: 30; --tool-icon: 16; font: 800 max(.6875rem, calc(13 * var(--m)))/1 var(--font-display);
+  }
   & .arena-layout { grid-template-columns: minmax(0, 1fr); padding: 0; }
   & .arena-layout > .stadium { grid-column: 1; grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; & > :is(.scoreboard, .stadium-stage-area, .stadium-actions) { grid-column: 1; } }
 }
@@ -46,8 +50,12 @@ body[data-shot="replay"] {
 }
 .film-veil { position: absolute; inset: 0; background: rgb(7 8 11 / .6); transform-origin: 100% 50%; pointer-events: none; }
 #film-head { position: absolute; z-index: 2; left: calc(-2.5 * var(--m)); top: calc(-27 * var(--high) / 79 * var(--m)); bottom: calc(-27 * var(--high) / 79 * var(--m)); width: calc(5 * var(--m)); background: #fff; pointer-events: none; outline: none; &:focus-visible > .film-tag { outline: calc(4 * var(--m)) solid #fff; outline-offset: calc(3 * var(--m)); } }
+/* The tick follows the exact time. Only the labels stop short of the ends. */
+#film-head, #film-peek { transform: translateX(var(--film-x, 0px)); }
 .film-tag {
-  position: absolute; left: 50%; bottom: calc(100% - 4 * var(--m)); box-sizing: border-box; min-width: calc(90 * var(--m)); padding: calc(7 * var(--m)) calc(16 * var(--m)) calc(11 * var(--m)); border-radius: calc(9 * var(--m)); translate: -50%;
+  --edge: calc(7 * var(--m));
+  translate: clamp(var(--edge) - var(--film-x), -50%, var(--gate-width) - var(--film-x) - 100% - var(--edge));
+  position: absolute; left: 50%; bottom: calc(100% - 4 * var(--m)); box-sizing: border-box; min-width: calc(90 * var(--m)); padding: calc(7 * var(--m)) calc(16 * var(--m)) calc(11 * var(--m)); border-radius: calc(9 * var(--m));
   background: var(--print) #fff8ea; box-shadow: inset 0 calc(-5 * var(--m)) rgb(8 10 24 / .24), inset calc(1 * var(--m)) calc(2 * var(--m)) calc(2 * var(--m)) #fff; color: #0b0c10; font: 800 calc(26 * var(--m))/1 var(--font-display); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap;
 }
 #film-peek { z-index: 1; left: 0; bottom: calc(100% + 23 * var(--m)); background: var(--print-slate) #363e51; box-shadow: inset 0 calc(-5 * var(--m)) rgb(8 10 24 / .4); color: #fff; pointer-events: none; }
@@ -101,8 +109,27 @@ body[data-viewer-idle] {
   & > div { display: grid; grid-template-columns: 1fr 1fr; gap: .125rem; & > button:last-child { justify-content: flex-end; padding: .25rem .625rem .25rem .875rem; } }
 }
 
-/* A window too low for one column of them gets two. */
-@media (max-height: 36rem) { #replay-options:popover-open { grid-template-columns: 1fr 1fr; & > div { grid-column: 1 / -1; } } }
+/* Keep the transport pairs together. In a short window View stands beside the other two groups. */
+#replay-options {
+  & section { display: grid; align-content: start; gap: .125rem; }
+  & strong { display: flex; align-items: center; gap: .5rem; padding: .375rem .625rem .125rem; color: #ffb67e; font: 800 .8rem/1.2 var(--font-display); text-transform: uppercase; }
+  & strong::after { content: ''; flex: 1; height: 1px; background: #ffffff36; }
+  & section > div { display: grid; grid-template-columns: 1fr 1fr; gap: .125rem; & > button:last-child { justify-content: flex-end; } }
+  & button { padding-inline: .625rem; }
+  & [aria-pressed]::after { content: 'Off' / ''; margin-left: auto; padding: .2rem .5rem; border-radius: 1rem; background: #363e51; color: #d5dbe7; font: 800 .8125rem/1 var(--font-display); }
+  & [aria-pressed="true"]::after { content: 'On' / ''; background: #5addbc; color: #09231e; }
+  @media (max-height: 36rem) {
+    & section { gap: 0; }
+  }
+  @media (min-width: 34rem) and (max-height: 38rem) {
+    &:popover-open { grid-template-columns: auto minmax(14rem, 1fr); column-gap: .625rem; }
+    & .replay-view { grid-column: 2; grid-row: 1 / 3; }
+  }
+  @media (max-height: 21rem) {
+    & button { min-height: clamp(2rem, 11.6dvh, 2.5rem); font-size: .875rem; gap: .375rem; }
+    & strong { padding-block: .125rem; }
+  }
+}
 
 /* ---- Whose side to take when playing on from a recording ---- */
 #take-dialog[open] { width: min(34rem, calc(100% - 1.5rem)); padding: min(1.375rem, 5.5vh) 1.375rem; display: grid; justify-items: center; gap: .25rem; text-align: center; & > h2 { margin: 0; font-size: min(2.25rem, 9vw, 9vh); line-height: 1.1; } & > #take-cancel { margin-top: min(.875rem, 3vh); } }

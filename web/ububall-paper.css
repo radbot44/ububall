@@ -29,6 +29,7 @@
   & [data-team="1"] b { border-radius: var(--round) 0 0 var(--round); }
 }
 .paper-title { min-width: 0; flex: 1; }
+#stats-switch { display: none; }
 #stats-headline { --most: calc(852 * var(--u)); margin: 0; outline: none; font: italic 800 calc(76 * var(--u) * var(--fit, 1))/calc(84 * var(--u)) var(--font-display); font-synthesis: style; letter-spacing: -.01em; }
 #stats-line { margin: calc(4 * var(--u)) 0 0; color: var(--soft); font: 700 max(.8125rem, calc(26 * var(--u)))/1.25 var(--font-display); font-variant-numeric: tabular-nums; }
 :is(#b.b, .paper) .paper-sheet > #stats-close { --piece: #222630; position: absolute; z-index: 3; top: calc(28 * var(--u)); right: calc(28 * var(--u)); }
@@ -136,9 +137,9 @@
 }
 .paper :is(.paper-play, .paper-heads button, .paper-round, .paper-item, #stats-person):focus-visible { outline: .1875rem solid #ff9954; outline-offset: -.1875rem; } /* whole at a list's edge */
 
-/* The corner of the page is turned up. Only that and its words can be pressed: what is beside them runs down to its foot. */
+/* The whole corner turns the page, including the space between the words and the fold. */
 #stats-turn {
-  --leaf: calc(88 * var(--u)); position: absolute; z-index: 2; right: 0; bottom: 0; min-height: 0; height: var(--leaf); padding: 0 calc(var(--leaf) + 18 * var(--u)) 0 calc(24 * var(--u)); border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: italic 800 max(.875rem, calc(28 * var(--u)))/1 var(--font-display); cursor: pointer; pointer-events: none; & > span, &::before { pointer-events: auto; }
+  --leaf: calc(88 * var(--u)); position: absolute; z-index: 2; right: 0; bottom: 0; min-height: 0; height: var(--leaf); padding: 0 calc(var(--leaf) + 18 * var(--u)) 0 calc(24 * var(--u)); border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: italic 800 max(.875rem, calc(28 * var(--u)))/1 var(--font-display); cursor: pointer;
   &[hidden] { display: none; }
   & > span { position: relative; top: calc(20 * var(--u)); }
   &::before, &::after { content: ''; position: absolute; right: 0; bottom: 0; width: var(--leaf); height: var(--leaf); transform-origin: 100% 100%; transition: scale .2s cubic-bezier(.3, 1.9, .5, 1); }
@@ -176,6 +177,16 @@
     & > .screen-print { position: fixed; } & > * { flex: none; }
   }
   .paper-head { flex-direction: column; align-items: stretch; gap: calc(18 * var(--u)); margin-bottom: calc(30 * var(--u)); padding-bottom: calc(18 * var(--u)); }
+  /* The folded corner can be a full screen below the headline. */
+  .paper-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: .5rem; }
+  #stats-headline { grid-column: 1 / -1; }
+  #stats-switch:not([hidden]) {
+    display: flex; align-items: center; gap: .25em; min-height: 2.25rem; padding: 0; background: none; border: 0; box-shadow: none;
+    color: var(--ink); font: italic 800 max(.875rem, calc(26 * var(--u)))/1 var(--font-display); cursor: pointer;
+    & span { text-decoration: underline; text-underline-offset: .2em; }
+    & .icon { width: 1.3em; height: 1.3em; }
+    .paper[data-page="log"] & .icon { order: -1; rotate: 180deg; }
+  }
   #stats-score { --tall: calc(88 * var(--u)); width: calc(100% - 3.25rem); & span { --most: calc(150 * var(--u)); } & b { font-size: calc(54 * var(--u)); } }
   #stats-headline { --most: calc(628 * var(--u)); font-size: calc(68 * var(--u) * var(--fit, 1)); line-height: calc(74 * var(--u)); }
   :is(#b.b, .paper) .paper-sheet > #stats-close { top: calc(20 * var(--u) + var(--safe-top)); right: var(--pad, calc(28 * var(--u))); width: 2.625rem; height: 2.625rem; }
@@ -185,6 +196,14 @@
   #stats-strip { align-self: stretch; margin-block: calc(6 * var(--u)) calc(24 * var(--u)); padding-bottom: calc(8 * var(--u)); }
   .paper-play > span { width: min(84%, 86 * var(--u)); }
   #stats-box, #stats-log { contain: none; display: block; } #stats-rows, #stats-events { overflow: visible; } #stats-totals { margin-top: calc(28 * var(--u)); &[data-one] { display: grid; grid-template-columns: repeat(4, auto); gap: calc(14 * var(--u)) calc(16 * var(--u)); } }
+  #stats-totals[data-one] {
+    position: sticky; bottom: calc(-24 * var(--u) - var(--safe-bottom)); padding: .5rem 0 calc(24 * var(--u) + var(--safe-bottom));
+    background: #f3ead3; border-top: 2px solid var(--ink);
+    &::before { content: ''; position: absolute; inset: auto 0 100%; height: .75rem; background: linear-gradient(#f3ead300, #f3ead3); pointer-events: none; }
+  }
+  /* Keep the last column heading below Close as a long roster scrolls. */
+  #stats-rows { overflow: clip; }
+  .paper-heads { top: 2.75rem; &::before { content: ''; position: absolute; inset: auto 0 100%; height: calc(3rem + 20 * var(--u) + var(--safe-top)); background: #f3ead3; } }
   .paper-heads button { font-size: max(.625rem, calc(18 * var(--u))); }
   .paper-ubu { --beside: calc(14 * var(--u)); padding: 0; } .paper-who { display: grid; justify-items: start; gap: 0; font-size: calc(max(.875rem, 26 * var(--u)) * var(--fit, 1)); & > small { font-size: .75em; } }
   .paper-tug { & > span { height: calc(68 * var(--u)); } & b { padding: 0 calc(8 * var(--u)); } }

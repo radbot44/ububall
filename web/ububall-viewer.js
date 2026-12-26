@@ -20,7 +20,7 @@ const ububallViewer = (() => {
       ({ start: s.start + i * each(s), end: s.start + (i + 1) * each(s), goal: i === s.frames - 1 ? s.goal : undefined })));
   }
 
-  function open({ $, session: th, gameUi, statsController, replays, theaterController: theater, P, draw, dress, openSettings }) {
+  function open({ $, session: th, statsController, replays, theaterController: theater, P, draw, dress, openSettings }) {
     const { replay, starts, total } = th, { turns } = replay, { seekReplay, updateReplayBar, replayClock } = theater, { body } = document;
     const lifetime = new AbortController(), { signal } = lifetime;
     const on = (el, type, fn) => el.addEventListener(type, fn, { signal }), click = (id, fn) => on($(id), 'click', fn);
@@ -49,6 +49,7 @@ const ububallViewer = (() => {
       const height = gate.clientHeight, step = height * .9;
       wide = gate.clientWidth;
       if (!wide || !height) return;
+      film.style.setProperty('--gate-width', wide + 'px');
       // A finger pulls a long film along. A mouse points anywhere on it, so the whole match is in view.
       const fits = Math.floor(wide / step), next = cut(replay, starts, total, finger.matches ? Math.max(fits, Math.min(24, Math.round(total * P.DT / 4))) : fits);
       long = Math.max(wide, next.length * step);
@@ -107,7 +108,7 @@ const ububallViewer = (() => {
         slide(placed);
       } else slide(0);
       veil.style.transform = `scaleX(${1 - x / wide})`;
-      head.style.transform = `translateX(${x}px)`;
+      head.style.setProperty('--film-x', x + 'px');
       const k = turnOf(tick);
       if (k !== tagged) { tagged = k; tag.textContent = 'T' + turns[k].turn; }
     }
@@ -153,7 +154,7 @@ const ububallViewer = (() => {
         const { left } = film.getBoundingClientRect(), k = turnOf(tickAt(partAt(event.clientX)));
         peek.hidden = k === tagged;
         peek.textContent = 'T' + turns[k].turn;
-        peek.style.transform = `translateX(${event.clientX - left}px)`;
+        peek.style.setProperty('--film-x', event.clientX - left + 'px');
         return;
       }
       if (!drag.moved && Math.abs(event.clientX - drag.x) < 5 || running() && event.pointerType !== 'mouse') return;
@@ -306,8 +307,10 @@ const ububallViewer = (() => {
       else tapped = { now, dir, x: event.clientX, y: event.clientY };
     });
     const hideMenu = id => { if ($(id).matches(':popover-open')) $(id).hidePopover(); };
+    // Both menus move with their controls when the screen turns.
+    const closeMenus = () => { for (const id of ['replay-options', 'replay-export-menu']) hideMenu(id); };
+    on(window, 'resize', closeMenus);
     for (const id of ['replay-more', 'replay-export-open']) click(id, pause);
-    click('replay-more', () => { $('option-share').hidden = $('replay-export-open').checkVisibility(); });
     on($('replay-options'), 'click', event => {
       const button = event.target.closest('button');
       if (button && !button.matches('[id^="frame-"], [id^="moment-"], [aria-pressed]:not(#option-loop, #option-cinema)')) hideMenu('replay-options');
@@ -321,7 +324,6 @@ const ububallViewer = (() => {
     click('option-loop', loop);
     click('option-cinema', () => setCinema(!cinema));
     click('option-settings', openSettings);
-    click('option-share', () => { $('replay-export-menu').showPopover(); gameUi.place($('replay-export-menu'), $('replay-more'), 'end'); });
     click('replay-take-over', () => theater.askTakeOver({}));
     click('viewer-clean', () => { prefs.clean = !prefs.clean; store(); pressed('viewer-clean', prefs.clean); setCinema(cinema); });
     click('replay-ball', () => { prefs.ball = !prefs.ball; store(); pressed('replay-ball', prefs.ball); th.guide.ballTrail = prefs.ball; draw(); });
@@ -372,7 +374,7 @@ const ububallViewer = (() => {
       clearTimeout(settled);
       for (const attr of ['data-viewer-idle', 'data-cinema', 'data-clean-score']) body.removeAttribute(attr);
       for (const el of [peek, $('viewer-note'), $('viewer-finish')]) el.hidden = true;
-      for (const id of ['replay-options', 'replay-export-menu']) hideMenu(id);
+      closeMenus();
       reel.replaceChildren();
     }
     if ([.25, .5, 1, 2, 4].includes(prefs.speed)) {

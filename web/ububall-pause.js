@@ -68,6 +68,8 @@ window.ububallPause = (() => {
       $('pause-restart').disabled = $('new-match').disabled;
       $('pause-end-match').hidden = !local() || !matchInProgress() || state.touring;
       $('pause-explain').hidden = !local() || !matchInProgress() || state.inDiscord || state.touring;
+      if ($('pause-explain').hidden) $('pause-home').removeAttribute('aria-describedby');
+      else $('pause-home').setAttribute('aria-describedby', 'pause-explain');
       show('root', false);
       status();
       makeRoom('pause');
@@ -152,7 +154,8 @@ window.ububallPause = (() => {
         if (event.isTrusted && setting?.matches('[role=switch]:not(#pause-allow-watch)')) ububallArcade.switchFeedback(setting.getAttribute('aria-checked') === 'true');
       });
     }
-    addEventListener('resize', () => { if (sheets.settings.open) showViewSettings(); });
+    // The rink follows the orientation media query after the window's resize event.
+    addEventListener('resize', () => { if (sheets.settings.open) requestAnimationFrame(showViewSettings); });
     return { open, openSheet };
   }
   return { create };

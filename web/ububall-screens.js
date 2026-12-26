@@ -30,6 +30,9 @@ globalThis.ububallScreens = (() => {
     furnish(screen, u);
   }
   const sized = new ResizeObserver(entries => { for (const { target } of entries) dress(target); });
+  // The replay choices resize with the viewport in a dialog outside the full screens.
+  const choices = document.getElementById('take-choices');
+  if (choices) sized.observe(choices);
   const stale = new Set(), ours = n => n.matches?.('.cut-face, .cut-ring');
   const changed = new MutationObserver(records => {
     for (const r of records) if (r.type !== 'childList' || [...r.addedNodes, ...r.removedNodes].some(n => !ours(n))) {

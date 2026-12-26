@@ -119,11 +119,16 @@ function ububallOnline(hooks) {
     }
     return result;
   }
-  function updateWatchControls(next) {
+  const watchConsent = 'All players must allow spectators.';
+  function updateWatchControls(next, before) {
     $('pause-watch-controls').hidden = !next || Boolean(next.spectator);
     const toggle = $('pause-allow-watch');
     toggle.setAttribute('aria-checked', String(Boolean(next?.watchAllowed)));
-    $('pause-copy-watch').hidden = !next?.watchAllowed;
+    // Activity matches only mint a key on explicit sharing, even with unanimous consent.
+    $('pause-copy-watch').hidden = !next?.canShareWatch;
+    if (!before || before.watchAllowed !== next.watchAllowed || before.canShareWatch !== next.canShareWatch) {
+      $('pause-watch-status').textContent = next?.watchAllowed && !next.canShareWatch ? watchConsent : '';
+    }
   }
   function isOutdatedState(next) {
     if (!next || typeof next !== 'object') return false;
@@ -185,7 +190,7 @@ function ububallOnline(hooks) {
     const before = state; state = next; offset = next.now - Date.now();
     $('online-change-rules').hidden = !next.quickStart || !next.canChangeRules || next.spectator;
     if (before && before.gameNumber !== next.gameNumber) { lastDraft = ''; hooks.onNewGame(); }
-    updateWatchControls(next);
+    updateWatchControls(next, before);
     if (next.spectator) {
       if (next.game) { $('online-dialog').close(); hooks.onState(next); }
       else if (!before) { open(); status(''); }
@@ -275,7 +280,7 @@ function ububallOnline(hooks) {
       connecting = false; stopped = true; showLoading(); hooks.onDisconnect(false);
       const message = code === 4001 ? 'Match opened in another tab.' : code === 4002 ? 'Match expired.' :
         watchKey ? 'Spectating has ended.' : 'You left this match.';
-      if (watchKey) void leave().then(() => status(message, true));
+      if (watchKey) void leave().then(() => ububallLobby.notice(message));
       else if (activity && code === 4003) { dispose(); activity.dispose(); }
       else { status(message, true); hooks.onError(message); }
       return true;
@@ -314,7 +319,7 @@ function ububallOnline(hooks) {
               return;
             }
             stopped = true; connecting = false; showLoading();
-            if (watchKey) void leave().then(() => status(error.message, true));
+            if (watchKey) void leave().then(() => ububallLobby.notice(error.message));
             else { status(error.message, true); hooks.onError(error.message); }
             return;
           }
@@ -914,18 +919,25 @@ function ububallOnline(hooks) {
   };
   $('online-supers').onclick = () => $('new-match').click();
   $('online-invite-friends').onclick = async () => {
+    status('');
     try { await activity.invite(); }
     catch (error) { status(error.message, true); }
+  };
+  $('activity-dismiss').onclick = () => {
+    $('activity-status').hidden = true;
+    $('activity-status').textContent = '';
+    $('online-invite-friends').focus({ preventScroll: true });
   };
   async function toggleWatch(button) {
     if (!state || watchKey) return;
     button.disabled = true;
+    $('pause-watch-status').textContent = '';
     const allowed = !state.watchAllowed;
     try {
       receive(await api('/api/ububall/' + encodeURIComponent(id) + '/allow-watch', { allowed }));
       if (state?.watchAllowed === allowed) ububallArcade.switchFeedback(allowed);
     }
-    catch (error) { status(error.message, true); hooks.onError(error.message); }
+    catch { $('pause-watch-status').textContent = 'Couldn’t update. Retry.'; }
     finally { button.disabled = false; }
   }
   function flashCopied(button, message = 'Copied!') {
@@ -951,9 +963,14 @@ function ububallOnline(hooks) {
   }
   $('pause-allow-watch').onclick = () => toggleWatch($('pause-allow-watch'));
   $('pause-copy-watch').onclick = async () => {
-    if (!state?.watchAllowed) return;
+    if (!state?.canShareWatch) return;
+    $('pause-watch-status').textContent = '';
     try { receive(await api('/api/ububall/' + encodeURIComponent(id) + '/share-watch', {})); }
-    catch (error) { status(error.message, true); return; }
+    catch {
+      $('pause-watch-status').textContent = state?.canShareWatch ? 'Share failed. Retry.' : watchConsent;
+      return;
+    }
+    if (!state?.watchKey) return;
     const link = new URL('/', publicOrigin());
     link.searchParams.set('watch', id + '.' + state.watchKey);
     try { await navigator.clipboard.writeText(link.href); flashCopied($('pause-copy-watch'), 'Copied!'); }

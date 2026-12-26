@@ -66,7 +66,9 @@ const ububallResults = (() => {
     function print() {
       const { winner, scores, counts, names, forfeit, t, flags, turns, title } = poster;
       dialog.dataset.team = winner ?? 'draw';
-      $('summary-title').textContent = [forfeit ? 'Forfeit' : 'Final', poster.s && !poster.s.room ? names.join(' vs ') : counts.join('v'), plural(turns, 'turn')].join('  ·  ');
+      const matchup = poster.s && !poster.s.room ? names.join(' vs ') : counts.join('v');
+      $('summary-title').textContent = poster.wonByForfeit ? 'Won by forfeit  ·  ' + matchup :
+        [forfeit ? 'Forfeit' : 'Final', matchup, plural(turns, 'turn')].join('  ·  ');
       const cut = title.lastIndexOf(' ');
       $('summary-winner').ariaLabel = title;
       $('summary-winner').replaceChildren(...(cut < 0 ? [title] : [title.slice(0, cut), title.slice(cut + 1)]).map((line, i) => {
@@ -127,7 +129,8 @@ const ububallResults = (() => {
       poster = { s, tm, rules, t, counts, winner, forfeit, turns, mvp, scores: [...scores], names: [0, 1].map(sideName), entries: state.fieldView.entries,
         won: awards(t, mvp), replay: s?.spectator || forfeit ? null : state.lastCompletedReplay,
         title: winner === null ? 'Draw' : s && !s.spectator && winner === s.seat ? 'You win!' : sideWins(winner) };
-      poster.flags = flagsFor(poster);
+      poster.wonByForfeit = forfeit && !s.room && !s.spectator && s.matchKind === 'online' && winner === s.seat;
+      poster.flags = poster.wonByForfeit ? [] : flagsFor(poster);
       poster.share = () => ububallShare.match({ entries: poster.entries, counts, winner, t, forfeit }, poster.scores, turns);
       previous = s?.room && !s.spectator ? { poster, id: state.online.matchId } : null;
       const mine = winner != null && !forfeit && (s ? !s.spectator && winner === s.seat : sideName(winner) === 'You');

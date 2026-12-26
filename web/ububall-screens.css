@@ -77,6 +77,8 @@ body[data-over]:not(.tabletop) .sheet::backdrop { background: none; }
   &:disabled { opacity: .5; cursor: default; }
   & > small { flex: none; color: #8f9ab1; font-size: .85em; }
 }
+#setting-motion:disabled { opacity: 1; & .setting-pill { opacity: .64; } }
+#motion-source:not([hidden]) { display: block; font-size: .8em; color: #aeb7ca; }
 .setting-pill { flex: none; display: inline-flex; padding: calc(var(--type) * .13); border-radius: calc(var(--type) * .42); background: #0b0d13; box-shadow: var(--well); }
 .setting-seg {
   padding: calc(var(--type) * .24) calc(var(--type) * .66) calc(var(--type) * .34); border-radius: calc(var(--type) * .32); color: #aeb7ca; font-size: .84em; line-height: 1.1; white-space: nowrap;

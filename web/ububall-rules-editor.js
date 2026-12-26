@@ -79,18 +79,25 @@ globalThis.ububallRulesEditor = (() => {
     const clamp = (f, v) => Math.min(f.max, Math.max(f.min, v));
     function setLegal(f, target) {
       const from = get(f.key), step = integral(f) ? f.step || 1 : (f.max - f.min) / 1000;
+      // Describe the setting that survived the edit, not a problem with a discarded draft.
+      const limited = () => `${label(f)} limited to ${format(f, get(f.key))}`;
+      const outside = target < f.min || target > f.max;
       blocked = '';
       if (typeof target === 'number') target = clamp(f, integral(f) ? Math.round(target / step) * step : target);
-      if (target === from || tryEdit(() => set(f.key, target)) || from === null || typeof target !== 'number') return;
+      if (target === from || tryEdit(() => set(f.key, target))) {
+        if (outside) blocked = limited();
+        return;
+      }
+      if (from === null || typeof target !== 'number') return;
       // The furthest legal value between the current one and the target, in the setting's own steps.
-      const why = blocked, dir = Math.sign(target - from);
+      const dir = Math.sign(target - from);
       let lo = 0, hi = Math.round(Math.abs(target - from) / step);
       while (hi - lo > 1) {
         const mid = (lo + hi) >> 1, saved = structuredClone(settings);
         if (tryEdit(() => set(f.key, clamp(f, from + dir * mid * step)))) { lo = mid; settings = saved; } else hi = mid;
       }
       if (lo) tryEdit(() => set(f.key, clamp(f, from + dir * lo * step)));
-      blocked = why;
+      blocked = limited();
     }
 
     // ---- How a setting reads ----
@@ -183,8 +190,17 @@ globalThis.ububallRulesEditor = (() => {
       // As wide as its longest whole value, with room for decimals where it has any.
       input.style.setProperty('--chars', Math.max(2, ...[f.min, f.max].map(v => String(Math.round(v * scale)).length + (integral(f) && !f.show ? 0 : 3))));
       const take = (value, live) => { if (value === '' || !Number.isFinite(Number(value))) return; setLegal(f, stored(f, Number(value))); refresh(live); note(blocked); };
-      input.oninput = () => { const v = Number(input.value); if (input.value !== '' && v >= f.min * scale && v <= f.max * scale) take(input.value, true); };
-      input.onchange = () => { take(input.value, false); refresh(); };
+      input.onfocus = () => note();
+      input.oninput = () => {
+        const v = Number(input.value);
+        if (input.value !== '' && v >= f.min * scale && v <= f.max * scale) take(input.value, true);
+        else note();
+      };
+      input.onchange = () => {
+        if (input.value === '') note(`${label(f)} restored to ${format(f, get(f.key))}`);
+        else take(input.value, false);
+        refresh();
+      };
       input.onkeydown = event => { if (event.key === 'Enter') input.blur(); };
       const value = node('label', { className: 'rule-value' }, input, unitOf(f) ? node('small', { textContent: unitOf(f) }) : null), off = node('span', { className: 'rule-off', textContent: f.nullLabel ?? 'Off' }), set1 = node('div', { className: 'rule-set' });
       line.append(set1);
@@ -223,7 +239,7 @@ globalThis.ububallRulesEditor = (() => {
       s.body = node('div', { className: 'rule-rows' }, ...rows.filter(r => r !== main).map(r => r.line));
       if (!title) { s.el = s.body; return s; }
       s.count = node('i', { className: 'rule-count' });
-      s.toggle = node('button', { type: 'button', onclick: () => { s.open = !s.open; paint(); } }, icon('chevron-right'), node('span', { textContent: title }), s.count);
+      s.toggle = node('button', { type: 'button', onclick: () => { note(); s.open = !s.open; paint(); } }, icon('chevron-right'), node('span', { textContent: title }), s.count);
       s.el = node('section', { className: 'rule-fold' }, node('h3', {}, s.toggle, main?.toggle), s.body);
       if (main) s.main = main;
       return s;
@@ -333,6 +349,7 @@ globalThis.ububallRulesEditor = (() => {
     const item = (text, run, sprite) => node('button', { type: 'button', onclick: event => { event.target.closest('[popover]').hidePopover(); run(); } }, sprite ? icon(sprite) : null, node('span', { textContent: text }));
     const heading = text => node('p', { textContent: text });
     dropdown($('rules-changes'), $('rules-changes-menu'), { prepare: () => {
+      note();
       const b = getBase();
       $('rules-changes-menu').replaceChildren(...changes().map(f => node('button', { type: 'button', onclick: () => { $('rules-changes-menu').hidePopover(); reveal(f.key, true); } },
         node('span', { textContent: label(f) }), node('b', { textContent: format(f, get(f.key)) }), node('small', { textContent: format(f, baseValue(f.key)) }))),
@@ -367,8 +384,8 @@ globalThis.ububallRulesEditor = (() => {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
-    dropdown($('rules-save'), $('rules-save-menu'));
-    $('rules-save-menu').replaceChildren(item('On this device', savePreset, 'pin'), item('Copy link', copyLink, 'share'), item('As a file', saveFile, 'download'));
+    dropdown($('rules-save'), $('rules-save-menu'), { prepare: () => note() });
+    $('rules-save-menu').replaceChildren(item('Save preset on this device', savePreset, 'pin'), item('Copy link', copyLink, 'share'), item('Save rules file', saveFile, 'download'));
     $('rules-file').onchange = async () => {
       const file = $('rules-file').files?.[0];
       $('rules-file').value = '';
@@ -376,6 +393,7 @@ globalThis.ububallRulesEditor = (() => {
       try { const back = Rules.fromFile(await file.text()); load(back.rules, back.name); note(`Loaded ${back.name || 'rules'}`); } catch (error) { note(error.message || 'This is not a rules file.'); }
     };
     dropdown($('rules-load'), $('rules-load-menu'), { prepare: () => {
+      note();
       const list = readPresets(), rows = list.map((file, i) => {
         let preset;
         try { preset = Rules.fromFile(file); } catch { return null; }
@@ -441,11 +459,20 @@ globalThis.ububallRulesEditor = (() => {
     }
     return {
       load, rebase, refresh, reveal, spots, moveUbu, radii: radiiNow, rules: current, settings: () => settings, get name() { return name; }, get linked() { return linked; }, get tab() { return view?.tab.name; },
-      open() { if (!view) build(); note(); paint(); },
+      open() {
+        if (!view) build();
+        note(); paint();
+        // The Changes list compares against the mode. Cancel goes back to this visit's starting point.
+        const original = { settings: structuredClone(settings), name, linked, sameTeams };
+        return {
+          changed: () => Rules.FIELDS.some(f => !Rules.sameValue(get(f.key), Rules.get(original.settings, f.key))),
+          restore() { ({ settings, name, linked, sameTeams } = original); }
+        };
+      },
       // Once the page is up, its tab may be out of sight.
       show() { view.tab.key.scrollIntoView({ block: 'nearest', inline: 'center' }); },
       // Drags on the rink: as near to `value` as the rules allow.
-      set(key, value, live) { setLegal(Rules.FIELD[key], value); refresh(live); note(blocked, live); },
+      set(key, value, live) { setLegal(Rules.FIELD[key], value); refresh(live); note(blocked); },
       // A measurement on the drawing was picked: its number, ready to type over.
       edit(key) { reveal(key, true); const input = view.rows.get(key)?.r.line.querySelector('.rule-number'); input?.focus({ preventScroll: true }); input?.select(); }
     };

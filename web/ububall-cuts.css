@@ -20,6 +20,11 @@
     &:has(> .icon) > .block { --most: calc(var(--iw) - 34 * var(--u) - max(1.75rem, 34 * var(--u))); }
   }
   & .stack > .cut-key { width: var(--iw); }
+  & .stack [data-key="cpu"] > .fit:has(.line) {
+    display: block;
+    &[data-tight] { font-size: min(calc(.36 * var(--key-h)), calc(max(.9375rem, 31 * var(--u)) * var(--fit, 1))); }
+    &[data-cut] .optional { display: none; }
+  }
   & .cut .cut-key.plain { --piece: #4a546c; --slope: 0; --key-lean: 0; flex: none; display: grid; width: max(2.125rem, calc(58 * var(--u))); height: max(2rem, calc(50 * var(--u))); & .icon { width: max(1.125rem, 24 * var(--u)); height: max(1.125rem, 24 * var(--u)); rotate: none; } }
   & .wing .cut-key.plain { --piece: #363e51; }
   & .cut .wing-team > .cut-key.plain { width: var(--key); }
@@ -71,6 +76,13 @@
   & #rink-pick, & #custom-edit, & #custom-clear {
     & strong { --most: calc(var(--ww) - 130 * var(--u)); font-size: calc(max(1.125rem, 52 * var(--u)) * var(--fit, 1)); }
     & .sub { color: #c6cddb; font-size: max(.875rem, 30 * var(--u)); }
+  }
+  & :is(#goal-pick, #rink-pick) .auto { color: #8ef4d7; font-size: max(.75rem, 28 * var(--u)); }
+  & #goal-pick .auto[hidden] { display: none; }
+  @media (orientation: landscape) and (width < 56rem) {
+    & #goal-pick:has(.auto:not([hidden])) .sub { font-size: min(1rem, 2.05vw); }
+    & #goal-pick .words { gap: .16rem; }
+    & #board-size .block { --most: calc(var(--ww) - 4.25rem - .75rem); }
   }
   & #custom-edit { --piece: #2fbf9b; --piece-ink: #06251d; & .words { flex-direction: column; gap: 0; } & strong { --most: calc(var(--ww) - 50 * var(--u)); } & .sub { color: #fff; } }
   & #custom-edit[data-broken] { --piece: #e5484d; --piece-ink: #fff; }
@@ -243,6 +255,16 @@
   /* Something to say takes the place of what else stands at the ice's foot. */
   &:has(#online-notice:not([hidden], :empty)) { & :is(.demo-cta, .preview-caption) { visibility: hidden; } @media (orientation: portrait) { & :is(.bug-center, .demo-hook) { visibility: hidden; } } }
   & #room-last { --piece: #363e51; --key-lean: .1; top: calc(var(--rink-y) + 14 * var(--u)); height: max(2.25rem, calc(50 * var(--u))); padding-inline: calc(26 * var(--u)); font: italic 800 max(.875rem, 24 * var(--u)) var(--font-display); }
+  & #duel-details { display: none; }
+  &[data-board="setup"] #roster-dialog:is([data-for="lobby"], [data-for="rules"]) {
+    & #board-size button { display: none; }
+    & #duel-details {
+      display: grid; gap: .25rem; top: calc(var(--rink-y) + .5 * var(--rink-h)); translate: -50% -50%;
+      text-align: center; white-space: nowrap; font: italic 800 max(1rem, 38 * var(--u))/1.1 var(--font-display); color: #c6cddb;
+      & strong { color: var(--text); font-size: max(1.625rem, 78 * var(--u)); }
+      @media (orientation: portrait) { & span::before { content: '1v1 · '; } }
+    }
+  }
 
   &:is([data-boards~="setup"], [data-boards~="team"]) #roster-dialog, &[data-boards~="setup"] .mode-step, &[data-boards~="team"] .team-step, &[data-boards~="bracket"] .tournament-panel, &[data-boards~="online"] .online-board, &[data-boards~="collection"] :is(main[data-screen="collection"], .shelf-tabs) { display: contents !important; }
   /* On the way out only the pieces are left. */
@@ -346,6 +368,15 @@
   & .shelf .ubu-toolbar-row .game-select.plain { display: flex; align-items: center; justify-content: center; gap: calc(8 * var(--u)); width: auto; max-width: max(11rem, 260 * var(--u)); padding-inline: calc(16 * var(--u)); font: 800 max(.8125rem, 23 * var(--u)) var(--font-display); & .icon { width: 1em; height: 1em; } }
   & :is(.shelf-note, .ubu-query-note) { margin: 0; color: #dfe4ee; font: 700 max(.875rem, 22 * var(--u))/1.3 var(--font-display); &:empty { display: none; } }
   & .ubu-query-note { margin-top: .375rem; color: var(--secondary); }
+  & #team-action { display: none; }
+  @media (orientation: landscape) and (max-height: 25rem) {
+    /* Leave a whole row of cards on the shelf. */
+    &[data-board="team"] #team-action:not(:empty) {
+      display: block; position: fixed; z-index: 34; top: var(--close-y); line-height: var(--close-h);
+      left: 21%; right: 15%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    & #team-tools:not([hidden]) ~ #roster-hint { display: none; }
+  }
   & .shelf-list { overflow: hidden auto; padding-bottom: calc(84 * var(--u)); overscroll-behavior: contain; @media (hover: none) { scrollbar-width: none; &::-webkit-scrollbar { display: none; } } }
   & .shelf-empty:empty { display: none; }
   /* With nothing to list, why is said in the middle. */
@@ -423,6 +454,15 @@
     & #team-size { & > .words { gap: .25rem; } & .team-count { translate: -.125rem; & .sub { display: none; } } & .cut-key { width: 1.875rem; } }
     & #lobby-panel { --slope: -.03; } & #lobby-players { gap: .375rem; & > .block { font-size: 1.375rem; } }
     & #roster-dialog:not([data-side="1"]) #lobby-players > .block { display: none; } /* a name needs that room under the left half */
+    & #roster-dialog[data-for="lobby"] #team-bar:has(.cut-key:not([hidden])) {
+      & .words { flex-flow: row; gap: 0; }
+      & #team-name { display: none; }
+      & .team-now, & .team-keys { display: contents; }
+    }
+    @media (height < 22rem) {
+      & #lobby-players > .block, & #lobby-panel .seat-card :is(.seat-icon, .ubu-avatar) { display: none; }
+      & #lobby-panel .seat-card { display: flex; gap: .5rem; align-items: baseline; & small { flex: none; } }
+    }
     & #lobby-help { width: 1.5rem; padding: 0; clip-path: none; & > .cut-face { display: none; } }
   }
 

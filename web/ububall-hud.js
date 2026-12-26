@@ -13,10 +13,12 @@ globalThis.ububallHud = (() => {
     const benched = () => roomy.matches && !body.classList.contains('sidebars-hidden') && !body.classList.contains('tabletop');
 
     // ---- The arrangement: `row` on one line, `stack` on two on an upright phone, or `side` down one side of a sideways one. ----
+    // Tabletop measures and paints the two bands as seats change, even under Settings.
+    const covered = () => body.dataset.over && !body.classList.contains('tabletop');
     let unit = 1;
     function fit() {
       const { shot } = body.dataset, playing = shot === 'match';
-      if (body.dataset.over) return;
+      if (covered()) return;
       if (!playing && shot !== 'replay') {
         if (stadium.dataset.bar) { delete stadium.dataset.bar; stadium.style.removeProperty('--m'); }
         return;
@@ -56,7 +58,7 @@ globalThis.ububallHud = (() => {
     }
     function dress(again = false) {
       const how = stadium.dataset.bar;
-      if (!how || body.dataset.over) return;
+      if (!how || covered()) return;
       const now = keys.map(el => [el.hidden, el.disabled, el.ariaPressed, el.textContent].join()).join('|') + names.map(el => el.textContent);
       if (!again && now === looks) return;
       looks = now;
@@ -104,7 +106,7 @@ globalThis.ububallHud = (() => {
       hung.style.top = plate.bottom + 'px';
       // Where the logo, turn or other skaters sit in a row under the score, the tab covers that row while it shows.
       const foot = plate.bottom + hung.offsetHeight;
-      for (const part of board.querySelectorAll('.bug-left, .bug-status, #hud-others')) {
+      for (const part of board.querySelectorAll('.bug-left, .bug-status, .other-skaters, #hud-others')) {
         const box = boxOf(part);
         part.classList.toggle('under-tab', box.height > 0 && box.top < foot && box.bottom > plate.bottom);
       }

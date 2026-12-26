@@ -3526,6 +3526,9 @@
         const at = stagePoint(b), edge = stagePoint({ x: b.x + b.radius, y: b.y }), r = Math.hypot(edge.x - at.x, edge.y - at.y) * 1.2 + 6;
         spots.push({ ...at, r, weight: own.includes(i) || b.team === -1 ? 2 : 1 });
         if (!own.includes(i)) return;
+        // The name and the pointing hand extend above the skater, even on a very short rink.
+        if (state.mixed) spots.push({ x: at.x, y: at.y - r - 10, r: 12, weight: 1 });
+        if (i === state.selected && state.firstTurnStep === 'aim') spots.push({ x: at.x, y: at.y - 20, r: 20, weight: 2 });
         const plan = state.plans?.[i]?.power > 0 ? state.plans[i]
           : i === state.selected && state.firstTurnStep === 'aim' ? { angle: b.team === 1 ? Math.PI : 0, power: 0.65 } : null;
         if (!plan) return;
@@ -3552,7 +3555,7 @@
       if (!offer && !state.drag && plannerIndices(state).some(i => state.plans?.[i]?.power > 0)) state.firstTurnStep = 'launch';
       const tip = offer ? 'Nice! Want to learn the moves? The tour has short drills, and finishing it earns a free Bonus Pack.'
         : state.firstTurnStep === 'launch'
-        ? plannerIndices(state).length === 1 ? 'Press Launch. Everyone moves together.' : 'Aim any other ubus, then press Launch team. Both teams move together.'
+        ? plannerIndices(state).length === 1 ? 'Press Launch. Everyone moves together.' : 'Aim any other ubus, then press Launch. Both teams move together.'
         : state.pullBehind ? 'Pull back from an ubu to aim. Pull farther for more power.'
           : 'Drag from an ubu to aim. Drag farther for more power.';
       const tipEl = $('first-turn-tip');
@@ -3615,8 +3618,9 @@
     const skipFirstTurn = $('skip-first-turn-guide');
     if (skipFirstTurn && !skipFirstTurn.onclick) {
       skipFirstTurn.onclick = () => {
+        // Give Space back to the rink (next skater) instead of arming a button.
+        skipFirstTurn.blur();
         closeFirstTurnGuide(true);
-        $('launch')?.focus?.();
       };
     }
 
