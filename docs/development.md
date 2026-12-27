@@ -4,6 +4,8 @@ Start with [README.md](../README.md) for local use and [worker.md](worker.md) fo
 
 ## Local verification
 
+For Mint navigation, material reveals and scrolling, see [UI performance](ui-performance.md) for the local browser benchmark and reference results.
+
 - `npm test` runs unit/integration suites (dot reporter). `npm run test:worker` runs isolated Worker storage; it must never target production. Use a detailed reporter only to diagnose a failure.
 - Target Node **22.13+**. In isolated Node 18 Linux sandboxes, `globalThis.crypto` may require `node --experimental-global-webcrypto --test`; `test/mint.test.js` requires Node 22+ for `node:sqlite`.
 - Without `devDependencies` (`esbuild`, `wrangler`), the packaging script and Worker integration suite cannot run. Run zero-dependency suites directly with `node --test`, and report unavailable tests rather than claiming a pass. Eight PowerShell installer subtests are expected to skip on Linux.

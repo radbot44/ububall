@@ -192,8 +192,10 @@ globalThis.ubuCard = (() => {
     card.style.setProperty('--float-dur', `${(3.0 + Math.random() * 1.2).toFixed(2)}s`);
     card.style.setProperty('--float-delay', `${dur.toFixed(2)}s`);
     const cardEffects = [];
+    let lightX = 0, lightY = 0;
     // Share the renderer's smoothed light source with every printed foil surface.
     cardEffects.push((x, y) => {
+      lightX = x; lightY = y;
       card.style.setProperty('--foil-angle', `${125 + x * 30 - y * 20}deg`);
       card.style.setProperty('--foil-shadow-x', `${(-x * 1.5 / 16).toFixed(4)}rem`);
       card.style.setProperty('--foil-shadow-y', `${((2 - y) / 16).toFixed(4)}rem`);
@@ -226,7 +228,18 @@ globalThis.ubuCard = (() => {
     // Replay the finish and its sound on every opening. Score callouts stay first-only.
     const materialUbu = isMaterialItem(item);
     const reveal = materialUbu && ubuRender.reveal(item.model, card, cardEffects);
-    ubuArt.append(reveal?.svg || ubuRender(item.model, 'oomark', card, cardEffects), ubuRender.back(item.model, cardEffects));
+    ubuArt.append(reveal?.svg || ubuRender(item.model, 'oomark', card, cardEffects));
+    // Only a dance can expose the reverse. Load custom images up front, but leave the
+    // stamped back's paths and masks out of the card swap until the first dance.
+    let back = null;
+    const prepareBack = () => {
+      if (back) return;
+      const start = cardEffects.length;
+      back = ubuRender.back(item.model, cardEffects);
+      if (lightX || lightY) for (let i = start; i < cardEffects.length; i++) cardEffects[i](lightX, lightY);
+      ubuArt.append(back);
+    };
+    if (item.model.edition?.back) prepareBack();
     if (reveal) {
       // The coin arrives while the finish lights up. Never hold a swipe for the animation.
       const start = performance.now();
@@ -244,6 +257,7 @@ globalThis.ubuCard = (() => {
     let lastDance = -1, dancing = null;
     const dance = () => {
       if (dancing || motionOff()) return;
+      prepareBack();
       let pick;
       do pick = Math.floor(Math.random() * UBU_DANCES.length); while (pick === lastDance);
       lastDance = pick;

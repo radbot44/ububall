@@ -102,13 +102,19 @@ function mosaic({ light, space, r, ry, hex, add, draw, ease }) {
     if (bright) add(row, 'path', { d: bright, fill: '#fff', opacity: .32 });
     if (dark) add(row, 'path', { d: dark, fill: '#000', opacity: .32 });
     const peak = .36 + .19 * (y - space.y) / reach + .028 * step;
+    let lastFlip;
     draw.push(t => {
       const flip = ease(peak - .14, peak + .14, t);
+      // Before and after its turn a row holds the same pose, including when scrubbing backwards.
+      if (flip === lastFlip) return;
       const height = Math.abs(Math.cos(flip * Math.PI));
       row.setAttribute('transform', `translate(0 ${y * (1 - height)}) scale(1 ${height})`);
-      faces.setAttribute('fill', flip < .5 ? '#263146' : hex);
       faces.setAttribute('stroke-opacity', .14 + .86 * Math.sin(flip * Math.PI));
-      row.setAttribute('opacity', flip < .5 ? .7 : 1);
+      if (lastFlip === undefined || (lastFlip < .5) !== (flip < .5)) {
+        faces.setAttribute('fill', flip < .5 ? '#263146' : hex);
+        row.setAttribute('opacity', flip < .5 ? .7 : 1);
+      }
+      lastFlip = flip;
     });
   }
   draw.push(t => bed.setAttribute('opacity', 1 - ease(.57, .78, t)));

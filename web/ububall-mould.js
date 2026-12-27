@@ -189,19 +189,25 @@ globalThis.ububallMould = (() => {
     tones(g, w, h, u, bright, (x, y) => -across(x, y));
   }
   // Dots of one colour on the same grid, each as big as `tone(x, y)` says, from 0 to 1.
-  function tones(g, w, h, u, color, tone) {
+  function tones(g, w, h, u, color, tone, individual = false) {
     const pitch = 12.5 * u, n = Math.ceil((w + h) / pitch);
+    // Clip the two diagonals before visiting dots. Keep the same grid, order and edge test.
+    const rx = Math.ceil((w / 2 + pitch) / (pitch * Math.SQRT1_2)), ry = Math.ceil((h / 2 + pitch) / (pitch * Math.SQRT1_2));
     g.fillStyle = color;
     g.beginPath();
-    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+    for (let i = -n; i <= n; i++) for (let j = Math.max(-n, i - rx, -i - ry), end = Math.min(n, i + rx, -i + ry); j <= end; j++) {
       const x = w / 2 + (i - j) * pitch * Math.SQRT1_2, y = h / 2 + (i + j) * pitch * Math.SQRT1_2;
       if (x < -pitch || y < -pitch || x > w + pitch || y > h + pitch) continue;
       const v = tone(x, y);
       if (v <= .01) continue;
       const r = pitch * dotSize(v);
-      g.moveTo(x + r, y); g.arc(x, y, r, 0, 7);
+      // The mint animates thousands of disjoint dots. A circle by itself takes the
+      // browser's oval fast path and avoids tessellating a screen-sized path every frame.
+      if (individual) g.beginPath(); else g.moveTo(x + r, y);
+      g.arc(x, y, r, 0, 7);
+      if (individual) g.fill();
     }
-    g.fill();
+    if (!individual) g.fill();
   }
   // The same dots under the pointer. A ring of ink runs out from (x, y), and behind it the dots keep swelling in
   // slow waves. `front` is how far the ring has gone, `held` how much of the panel was already moving.

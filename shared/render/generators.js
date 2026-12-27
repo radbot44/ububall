@@ -8,14 +8,21 @@ const DESIGNED = new Set(['metallic', 'glossy', 'iridescent', 'crystalline', 'pe
   'velvet', 'frosted', 'woodgrain', 'holographic', 'terrazzo', 'crackle', 'plush', 'opalescent', 'granite', 'satin', 'sandstone', 'starfield', 'quartz', 'obsidian', 'mosaic', 'hammered-metal', 'kintsugi', 'leather', 'carbon-fiber', 'denim', 'bubbled', 'lava', 'circuitry', 'liquid']);
 let liquidTones = null;
 let liquidShades = null;
-const fmt = n => {
-  const s = n.toFixed(1);
-  return s.endsWith('.0') ? s.slice(0, -2) : s.replace(/^(-?)0\./, '$1.');
-};
-const fmt2 = n => {
-  const s = n.toFixed(2).replace(/\.?0+$/, '');
-  return s.replace(/^(-?)0\./, '$1.') || '0';
-};
+// Dense SVG paths repeat the same 100 fractional suffixes many thousands of times.
+const fractions = Array.from({ length: 100 }, (_, i) => String(i / 100).slice(1));
+function coordinate(n, scale) {
+  const scaled = Math.abs(n) * scale, rounded = Math.round(scaled);
+  // Multiplication can round onto a half (e.g. 1.15 * 10). Resolve ties from the
+  // original double. Keep the same fallback where half steps stop being exact.
+  if (rounded - scaled === .5 || !(scaled < 2 ** 52)) {
+    const s = scale === 10 ? n.toFixed(1).replace(/\.0$/, '') : n.toFixed(2).replace(/\.?0+$/, '');
+    return s.replace(/^(-?)0\./, '$1.');
+  }
+  const whole = rounded > 0 && rounded < scale ? '' : Math.floor(rounded / scale);
+  return (n < 0 ? '-' : '') + whole + fractions[(rounded % scale) * (100 / scale)];
+}
+const fmt = n => coordinate(n, 10);
+const fmt2 = n => coordinate(n, 100);
 const getAttr = (el, k) => typeof el.getAttribute === 'function' ? el.getAttribute(k) : (el.attrs ? el.attrs[k] : undefined);
 const tagOf = el => (el.tagName || el.tag || '').toLowerCase();
 

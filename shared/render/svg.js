@@ -322,7 +322,7 @@ function watchLightingBody(cb) {
     sharedBodyObserver = new env.MutationObserver(() => {
       for (const fn of [...lightingWatchers]) fn();
     });
-    sharedBodyObserver.observe(env.document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] });
+    sharedBodyObserver.observe(env.document.body, { childList: true, subtree: true });
   }
 }
 function unwatchLightingBody(cb) {
@@ -336,14 +336,14 @@ function attachLighting(svg, effects, surface) {
   surfaceControllers.get(surface)?.();
   const reduced = env.matchMedia('(prefers-reduced-motion: reduce)');
   let frame = 0, x = 0, y = 0, targetX = 0, targetY = 0, rect = null, lastPaint = 0;
-  let wasConnected = Boolean(surface.isConnected), disposed = false;
+  let wasConnected = Boolean(surface.isConnected), disposed = false, inView = true;
   const idle = effects.idle || [];
   function visible() {
     if (surface.isConnected) wasConnected = true;
     else if (wasConnected) { cleanup(); return false; }
-    const dialog = typeof surface.closest === 'function' ? surface.closest('dialog') : null;
-    const bounds = surface.getBoundingClientRect();
-    return bounds.bottom > 0 && bounds.right > 0 && bounds.top < env.innerHeight && bounds.left < env.innerWidth && surface.isConnected && !env.document.hidden && (!dialog || dialog.open) && surface.getClientRects().length > 0;
+    // The intersection observer already tracks the viewport and display changes. Measuring
+    // here would force layout in the middle of a card swap or an animated SVG update.
+    return surface.isConnected && inView && !env.document.hidden && !surface.closest?.('[hidden], dialog:not([open])');
   }
   svg.style.filter = 'drop-shadow(0px 8px 9px #0005)';
   function paint(time) {
@@ -367,9 +367,7 @@ function attachLighting(svg, effects, surface) {
   }
   const schedule = () => {
     if (disposed) return;
-    if (surface.isConnected) wasConnected = true;
-    else if (wasConnected) { cleanup(); return; }
-    if (!frame && visible()) frame = env.requestAnimationFrame(paint);
+    if (visible() && !frame) frame = env.requestAnimationFrame(paint);
   };
   const invalidateRect = () => { rect = null; };
   function reset() { targetX = targetY = 0; schedule(); }
@@ -413,9 +411,14 @@ function attachLighting(svg, effects, surface) {
     if (reduced.matches) targetX = targetY = x = y = 0;
     schedule();
   }
-  watchLightingBody(schedule);
+  // Unrelated DOM changes need only retire a removed controller, never relight a settled card.
+  function checkMount() {
+    if (surface.isConnected !== wasConnected) schedule();
+  }
+  watchLightingBody(checkMount);
   const intersection = new env.IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) schedule();
+    inView = entries[entries.length - 1].isIntersecting;
+    if (inView) schedule();
     else { env.cancelAnimationFrame(frame); frame = 0; }
   });
   intersection.observe(surface);
@@ -441,7 +444,7 @@ function attachLighting(svg, effects, surface) {
     if (mountTimer && typeof env.clearTimeout === 'function') { env.clearTimeout(mountTimer); mountTimer = 0; }
     if (surfaceControllers.get(surface) === cleanup) surfaceControllers.delete(surface);
     env.cancelAnimationFrame(frame); frame = 0;
-    unwatchLightingBody(schedule); intersection.disconnect();
+    unwatchLightingBody(checkMount); intersection.disconnect();
     if (typeof env.document.removeEventListener === 'function') env.document.removeEventListener('visibilitychange', schedule);
     surface.removeEventListener('pointerenter', enter);
     surface.removeEventListener('pointerdown', down);

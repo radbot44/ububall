@@ -35,11 +35,18 @@ globalThis.ububallMint = (() => {
       g.quadraticCurveTo(x, y + .514 * r, x - .536 * r, foot); g.closePath(); g.fill();
     }
     g.globalAlpha = .95;
+    // Only the annulus of a light needs a distance. Inside it the light is level, outside it contributes nothing.
+    const pools = lit.map(({ x, y, r, alpha }) => ({ x, y, r, alpha, core: (.47 * r) ** 2 }));
     ububallMould.tones(g, w, h, 1.6 * u, DARK, (px, py) => {
       let dark = 1;
-      for (const { x, y, r, alpha } of lit) dark = Math.min(dark, 1 - alpha * (1 - clamp(0, Math.hypot(px - x, (py - y) * 1.1) / r / .47 - 1, 1)));
+      for (const { x, y, r, alpha, core } of pools) {
+        if (1 - alpha >= dark) continue;
+        const dx = px - x, dy = (py - y) * 1.1, d2 = dx * dx + dy * dy;
+        if (d2 >= 4 * core) continue;
+        dark = Math.min(dark, d2 <= core ? 1 - alpha : 1 - alpha * (2 - Math.hypot(dx, dy) / r / .47));
+      }
       return dark;
-    });
+    }, true);
     g.globalAlpha = 1;
   }
 
@@ -116,11 +123,11 @@ globalThis.ububallMint = (() => {
     return { x: card.x - p.x * z, y: card.y - p.y * z, z };
   }
   function show() {
-    const { x, y, z } = cam, { cx, cy, u, lamp } = frame, home = z === 1 && !x && !y, scale = sharpness();
+    const { x, y, z } = cam, { cx, cy, u, lamp, w, h } = frame, home = z === 1 && !x && !y, scale = sharpness();
     world.style.transform = home ? '' : `matrix(${z}, 0, 0, ${z}, ${x}, ${y})`;
     // The ice moves with what stands on it. It turns around its own middle, which is the stage's.
     ice.style.transform = home ? '' : `translate(${cx * z + x - cx}px, ${cy * z + y - cy}px) scale(${z})`;
-    const w = sheet.clientWidth, h = sheet.clientHeight, g = canvas.getContext('2d');
+    const g = canvas.getContext('2d');
     if (!w || !h) return;
     if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); }
     g.setTransform(scale, 0, 0, scale, 0, 0);
@@ -193,12 +200,15 @@ globalThis.ububallMint = (() => {
       stand(); cut();
     } else stand();
   }
-  ububallPanels.add({ name: 'mint', watch: [sheet], shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], placed, after,
+  // Only these controls have fitted words or cut keys. Swapping card art and removing reveal
+  // layers must not trigger another measurement of the board.
+  const controls = [$('mint'), $('prev-ubu'), $('next-ubu'), $('pause-reveal'), $('reveal-fav'), $('edition-actions'), $('signed-out-panel')];
+  ububallPanels.add({ name: 'mint', watch: controls, shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], placed, after,
     place(page) {
       // Close enough that the centre circle is bigger than the packs, and there is ice under the whole window however far
       // the camera goes.
       const f = place(page), s = Math.max(5.1 * f.pack / 786, page.vh / 300, page.vw / 520), close = { w: Math.max(44, 60 * f.u), h: Math.max(38, 52 * f.u) };
-      return { ...f, open: Math.min(1.25 * f.q, .96 * page.vw / 570), lip: 11 * f.u, foot: 0, close: { ...close, x: page.vw - f.right - close.w, y: f.top + (f.shape === 'wide' ? 26 * f.u : 8) },
+      return { ...f, w: page.vw, h: page.vh, open: Math.min(1.25 * f.q, .96 * page.vw / 570), lip: 11 * f.u, foot: 0, close: { ...close, x: page.vw - f.right - close.w, y: f.top + (f.shape === 'wide' ? 26 * f.u : 8) },
         rink: { x: f.cx - 440 * s, y: f.cy - 240 * s, w: 880 * s, h: 480 * s, corner: 100 * s, s, cy: f.cy } };
     } });
 

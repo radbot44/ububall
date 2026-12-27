@@ -1,0 +1,198 @@
+'use strict';
+// Local browser benchmark. Bring Playwright via NODE_PATH; no browser code or fixtures ship.
+// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|sweep|collection|home] [desktop|phone|square|low] [repeats]
+const { chromium, firefox, webkit } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createBenchServer } = require('./serve-bench.cjs');
+const ubu = require('../shared/ubu.js');
+const file = require('../shared/ubu-file.js');
+const [suite = 'mixed', layout = 'desktop', repeats = 1] = process.argv.slice(2);
+const layouts = {
+  desktop: [1920, 1080, 1], phone: [390, 844, 3], square: [900, 900, 1], low: [740, 280, 2]
+};
+if (!Object.hasOwn(layouts, layout) || !Number.isSafeInteger(+repeats) || +repeats < 1) throw Error('Expected desktop, phone, square or low and a positive repeat count');
+const [width, height, deviceScaleFactor] = layouts[layout];
+const channel = process.env.BROWSER || 'chromium';
+const engine = channel === 'firefox' ? firefox : channel === 'webkit' ? webkit : chromium;
+if (engine !== chromium && (process.env.SLOW || process.env.PROFILE)) throw Error('CPU throttling and profiling require Chromium');
+const mint = 'A'.repeat(22), owner = 'benchmark';
+const output = path.resolve(__dirname, '../bench-results');
+const label = process.env.LABEL?.replace(/[^a-zA-Z0-9_-]/g, '_') || Date.now();
+const name = [label, suite, layout].join('-');
+const round = n => Math.round(n * 10) / 10;
+
+async function fixtures(selectors) {
+  const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
+  const key = 'bench', keys = { [key]: (await crypto.subtle.exportKey('jwk', pair.publicKey)).x };
+  let state = 7359;
+  const ubus = [];
+  for (const selector of selectors) {
+    // Use repeatable, non-issued test DNA. Set the five gates explicitly.
+    const dna = Buffer.from(Uint8Array.from({ length: 128 }, () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state >>> 24;
+    }));
+    for (let i = 0; i < 5; i++) {
+      const n = Array.isArray(selector) ? selector[i] : i === 0 ? selector : null;
+      const value = n == null ? 0 : 992 + n;
+      for (let j = 0; j < 10; j++) {
+        const bit = 72 + 18 * i + j, mask = 128 >> (bit % 8);
+        if (value & (512 >> j)) dna[bit >> 3] |= mask;
+        else dna[bit >> 3] &= ~mask;
+      }
+    }
+    const index = ubus.length + 1;
+    const serial = String(index).padStart(12, '0'), id = Buffer.alloc(16, index).toString('base64url');
+    const certificate = await file.sign({ mint, key, id, serial, issuedAt: 1792700000, dna: dna.toString('base64url') }, pair.privateKey);
+    ubus.push({ serial, certificate, favorite: false });
+  }
+  return { config: { ready: true, login: true, mint, keys }, session: { owner, csrf: 'local' },
+    starter: { seconds: 3600 }, ubus: { ubus, next: null }, teams: { teams: [] } };
+}
+
+function measure({ action, ms }) {
+  const byId = id => document.getElementById(id);
+  const deltas = [], mounts = [];
+  const observer = new MutationObserver(() => mounts.push(performance.now() - start));
+  const stage = byId('card-stage');
+  if (stage) observer.observe(stage, { childList: true });
+  let start, last, next = 0, scrolled = 0;
+  return new Promise(resolve => {
+    function step() {
+      const now = performance.now();
+      if (last) deltas.push(now - last);
+      else start = now;
+      last = now;
+      const elapsed = now - start;
+      if (elapsed >= ms) {
+        observer.disconnect();
+        resolve({ deltas, mounts, actions: next, scrolled, index: byId('reveal-progress')?.textContent,
+          nodes: stage?.getElementsByTagName('*').length });
+        return;
+      }
+      if (action === 'scroll') {
+        const host = byId('collection-scroll');
+        host.scrollTop = Math.round((host.scrollHeight - host.clientHeight) * (.5 - .5 * Math.cos(2 * Math.PI * elapsed / ms)));
+        scrolled = Math.max(scrolled, host.scrollTop);
+      } else if (action === 'rapid') {
+        if (next < 8 && elapsed >= 330 * next) byId(next++ < 4 ? 'prev-ubu' : 'next-ubu').click();
+      } else if (action && !next) {
+        byId(action).click();
+        next++;
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+async function run(browser, base, selectors, run) {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor, hasTouch: deviceScaleFactor > 1 });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const data = await fixtures(selectors);
+  const certificates = data.ubus.ubus.map(u => u.certificate);
+  if (suite === 'bonus') { data.starter.signup = true; data.ubus.ubus = []; }
+  await page.route('**/api/**', route => {
+    const endpoint = new URL(route.request().url()).pathname.slice(5);
+    if (endpoint === 'starter' && route.request().method() === 'POST') {
+      data.starter.signup = false;
+      return route.fulfill({ json: { certificates } });
+    }
+    return route.fulfill({ json: data[endpoint] || {} });
+  });
+  const pack = !['collection', 'home'].includes(suite);
+  if (pack && suite !== 'bonus') await page.addInitScript(({ key, certificates }) => {
+    localStorage.setItem(key, JSON.stringify({ certificates, seen: 0 }));
+  }, { key: 'ubumint:reveal:' + mint + ':' + owner, certificates });
+  const cdp = engine === chromium ? await page.context().newCDPSession(page) : null;
+  await cdp?.send('Performance.enable');
+  const metrics = async () => cdp ? Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value])) : {};
+  if (process.env.SLOW) await cdp.send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW });
+  await page.goto(base + (pack ? '/mint' : suite === 'collection' ? '/collection' : '/?nobench=1'));
+  try {
+    if (pack) await page.waitForSelector('#mint-stage[data-show=' + (suite === 'bonus' ? 'bonus' : 'half') + '] #mint', { timeout: 8000 });
+    if (suite === 'collection') await page.waitForSelector('#ubus .ubu-tile', { timeout: 8000 });
+  } catch (error) {
+    console.error(errors, await page.locator('body').innerText());
+    throw error;
+  }
+  await page.waitForTimeout(1100);
+  const info = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    return { gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), ready: performance.getEntriesByType('navigation')[0].loadEventEnd };
+  });
+  if (run === 1) console.log(browser.version(), info.gpu);
+  const samples = [];
+  async function sample(phase, action, ms, material, index) {
+    const before = await metrics();
+    const result = await page.evaluate(measure, { action, ms });
+    const after = await metrics();
+    const gaps = [...result.deltas].sort((a, b) => a - b);
+    const total = gaps.reduce((a, b) => a + b, 0);
+    const row = { run, phase, material, fps: round(1000 * gaps.length / total),
+      p95: round(gaps[Math.ceil(gaps.length * .95) - 1]), max: round(gaps.at(-1)),
+      over25: gaps.filter(x => x > 25).length, over50: gaps.filter(x => x > 50).length,
+      task: cdp ? round(1000 * (after.TaskDuration - before.TaskDuration)) : null,
+      layout: cdp ? round(1000 * (after.LayoutDuration - before.LayoutDuration)) : null,
+      mount: round(result.mounts[0] || 0), nodes: result.nodes };
+    console.log(Object.values(row).join(' '));
+    if (index != null && parseInt(result.index) !== index) throw Error('Expected card ' + index + ', got ' + result.index);
+    if (action === 'rapid' && result.mounts.length !== 8) {
+      console.warn('Rapid navigation mounted %d of 8 cards from %d clicks. Check interruptions before comparing FPS.', result.mounts.length, result.actions);
+    }
+    if (action === 'scroll' && !result.scrolled) throw Error('Collection did not scroll');
+    samples.push({ ...row, ...result, heap: after.JSHeapUsedSize, dom: after.Nodes });
+  }
+  if (process.env.PROFILE) {
+    await cdp.send('Profiler.enable');
+    await cdp.send('Profiler.start');
+  }
+  if (pack) {
+    await sample('rest', null, 600);
+    const finishes = selectors.map(s => [s].flat().map(n => ubu.TEXTURES[n] || 'matte').join('+'));
+    for (let i = 0; i < selectors.length; i++) {
+      const opening = !i && suite === 'bonus';
+      await sample(opening ? 'unwrap' : 'first', i ? 'next-ubu' : 'mint', opening ? 5200 : suite === 'stress' ? 1900 : 1300, finishes[i], i + 1);
+    }
+    if (suite !== 'sweep' && selectors.length === 5) {
+      await sample('rapid', 'rapid', 3100, null, 5);
+      for (let i = 3; i >= 0; i--) await sample('again', 'prev-ubu', 1150, finishes[i], i + 1);
+    }
+  } else if (suite === 'collection') {
+    await sample('scroll', 'scroll', 3400);
+    await sample('repeat', 'scroll', 3400);
+  } else await sample('home', null, 5000);
+  if (process.env.PROFILE) {
+    const { profile } = await cdp.send('Profiler.stop');
+    fs.writeFileSync(path.join(output, name + '-' + run + '.cpuprofile'), JSON.stringify(profile));
+  }
+  if (errors.length) throw Error(errors.join('\n'));
+  await page.close();
+  return { info, samples };
+}
+
+(async () => {
+  fs.mkdirSync(output, { recursive: true });
+  const server = createBenchServer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await engine.launch({ channel: engine === chromium ? channel : undefined, headless: true });
+    const groups = {
+      mixed: [[null, 9, 31, 30, 27]], matte: [Array(5).fill(null)],
+      bonus: [[9, null, 24]], stress: [[26, [9, 31], [null, 11, 14, 28, 30], [24, 6, 29], [15, 17]]],
+      sweep: Array.from({ length: 7 }, (_, i) => ubu.TEXTURES.map((_, n) => n).slice(i * 5, i * 5 + 5)),
+      collection: [Array.from({ length: 150 }, (_, i) => i % 4 ? null : (i / 4) % 32)], home: [[]]
+    }[suite];
+    if (!Array.isArray(groups)) throw Error('Unknown UI benchmark suite: ' + suite);
+    const results = { suite, width, height, deviceScaleFactor, channel, browser: browser.version(), throttle: +process.env.SLOW || 1, runs: [] };
+    console.log('run phase material fps p95 max >25 >50 task layout mount nodes');
+    for (let i = 0; i < +repeats; i++) for (const group of groups) {
+      results.runs.push(await run(browser, 'http://127.0.0.1:' + server.address().port, group, results.runs.length + 1));
+      fs.writeFileSync(path.join(output, name + '.json'), JSON.stringify(results, null, 2) + '\n');
+    }
+  } finally { await browser?.close(); server.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

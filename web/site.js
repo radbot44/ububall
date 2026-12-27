@@ -133,13 +133,22 @@
     const done = scene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
     if (scene?.awaitingTap()) button.setAttribute('aria-label', 'Crack it');
     syncMintStage();
+    // The wrapper already has its own animation. Build each verified face between frames,
+    // so several cold procedural finishes don't all land on the handoff to the ice.
+    const prepared = [], openingPack = pack;
+    function prepareFace() {
+      if (opening !== view || openingPack !== pack || !onMintShot()) return;
+      prepared.push(ubuRender(pack.items[prepared.length].model, 'mint-ubu-svg'));
+      if (prepared.length < pack.items.length) requestIdleCallback(prepareFace);
+    }
+    if (done && !motionOff() && window.requestIdleCallback) requestIdleCallback(prepareFace);
     await done;
-    if (opening !== view) return; // Signed out meanwhile.
+    if (opening !== view || openingPack !== pack) return; // Signed out or changed packs meanwhile.
     const from = motionOff() ? null : scene?.ubusOut(pack.items.length);
     revealIndex = 0;
     status('');
     busy = false; opening = null;
-    const revealed = onMintShot() ? beginStageReveal({ fresh: true, from }) : syncMintStage();
+    const revealed = onMintShot() ? beginStageReveal({ fresh: true, from, prepared }) : syncMintStage();
     host.classList.remove('is-opening');
     scene?.reset();
     await revealed;
@@ -224,7 +233,8 @@
   };
   function syncFaces(show = stage.dataset.show) {
     const open = show === 'reveal';
-    if (show === 'open' || show === 'half') return; // It is out of sight.
+    // Don't spend a frame drawing the previous pack while a saved reveal is still loading.
+    if (show === 'wait' || show === 'open' || show === 'half') return;
     const items = open ? pack.items : session?.owner ? lastPack() : [], serialOf = item => item.serial ?? item.result.certificate.serial, host = $('pack-faces'), key = items.map(serialOf).join();
     $('pack-strip').hidden = !items.length;
     if (host.dataset.pack !== key) {
@@ -238,6 +248,7 @@
     [...host.children].forEach((face, i) => {
       const { model } = items[i], seen = !open || i < pack.seen;
       if (seen && !face.firstElementChild) face.append(ubuRender.spriteImg(model, '', 128));
+      else if (!seen && face.firstElementChild) face.replaceChildren(); // Same serials can already be in the collection.
       face.disabled = open && i > pack.seen;
       face.setAttribute('aria-label', seen ? `Show ${model.parts.fullName}` : `Reveal ubu ${i + 1}`);
       if (open && i === revealIndex) face.setAttribute('aria-current', 'true'); else face.removeAttribute('aria-current');
@@ -314,7 +325,7 @@
     return { items, seen };
   }
   // ---- The open pack's ubus on the stage, and going through their cards one by one. ----
-  function renderStageUbus() {
+  function renderStageUbus(prepared) {
     const host = $('mint-ubus'), count = pack.items.length, id = pack.items[0].result.certificate.serial;
     if (host.childElementCount !== count || host.dataset.packId !== id) {
       host.dataset.packId = id;
@@ -327,7 +338,7 @@
         const charged = isChargedItem(item), material = isMaterialItem(item);
         btn.classList.toggle('is-charged', charged);
         btn.classList.toggle('is-material', material);
-        btn.append(ubuRender(item.model, 'mint-ubu-svg'));
+        btn.append(prepared?.[i] ?? ubuRender(item.model, 'mint-ubu-svg'));
         if (charged) btn.append(createPackScene.makeElectricArcs('ubu-charge-fx'));
         if (material) btn.append(makeMaterialSparkles('ubu-material-fx'));
         btn.addEventListener('click', () => {
@@ -363,7 +374,12 @@
     $('reveal-progress').textContent = `${index + 1} / ${pack.items.length}`;
     // It is in the collection first, so the hearts know it is yours.
     showMintedItem(item);
-    display(item.text, item.result, false);
+    // Inspect builds the viewer on demand. Don't decode and lay out its hidden copy on every swipe.
+    if (viewer.open) display(item.text, item.result);
+    else {
+      current = null; // Keep the Collection pick, but replay its card when returning there.
+      window.ubuAudio?.stop();
+    }
     syncStageUbus(index);
     lightUbus(index);
     const cardStage = $('card-stage');
@@ -382,15 +398,17 @@
     const seq = ++revealSeq, current = () => seq === revealSeq && pack && revealOpen;
     mint.film({ index: revealIndex, count: pack.items.length });
     lightUbus(revealIndex);
+    // Start the strip thumbnail during the pan. syncFaces still reveals it only after savePack succeeds.
+    if (revealIndex >= pack.seen && !motionOff()) void ubuRender.sprite(pack.items[revealIndex].model, 128);
     await waitMs(delay);
     if (!current()) return;
     try { mountRevealCard(revealIndex); } catch (error) { status(`Could not save your place: ${error.message}`, true); }
   }
   // `fresh` ubus have just come out of their wrapper, from the places in `from`.
-  async function beginStageReveal({ fresh = false, from = null } = {}) {
+  async function beginStageReveal({ fresh = false, from = null, prepared } = {}) {
     const seq = ++revealSeq;
     revealOpen = true;
-    renderStageUbus();
+    renderStageUbus(prepared);
     syncStageUbus();
     syncMintStage();
     if (fresh) {
@@ -686,7 +704,6 @@
       if (ice) { syncCollection(); if (dir) deal(dir); }
       else if (!viewer.open) viewer.showModal();
     }
-    // Pack navigation also updates current, but only the visible stage needs a card.
     if (open || viewer.open) setViewerView(viewNow());
 
     syncAvatarChoice();
