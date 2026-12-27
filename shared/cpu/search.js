@@ -366,6 +366,10 @@ module.exports = function build(K) {
 
     const canDecide = !advancedVictory && !pulse && !state.fouls?.crease?.[team] && !state.fouls?.crease?.[1 - team] && state.fouls?.corner === null;
 
+    // An unavailable team cannot change the outcome of a first-turn shot.
+    // Aim checks can find wins that never enter the finalist pool.
+    const unopposed = M.teamUnavailable(state.bodies, 1 - team);
+    let winningMoves = null;
     function runRollout(unpinned, response, evalOpp = false) {
       const moves = pin(unpinned);
       let toucher = null, touches = 0, boards = 0;
@@ -405,6 +409,7 @@ module.exports = function build(K) {
       const comp = boards + Math.max(0, touches - 1);
       const endBall = endBodies[tr.ball];
       const goal = result.replay.goal;
+      if (unopposed && !winningMoves && goal === team && result.state.winner === team) winningMoves = unpinned;
       const speedShare = goal === null ? 0 : Math.max(0, 1 - ticksDone / fullTurnTicks);
       const terminal = advancedVictory && result.state.phase === 'over';
       const outcome = side => result.state.winner === null ? 0 : result.state.winner === side ? 1 : -1;
@@ -1442,9 +1447,14 @@ module.exports = function build(K) {
       finalPool = distinctPool;
     }
 
-    const chosen = choose(finalPool, settings.temperature, random, style);
+    let chosen = choose(finalPool, settings.temperature, random, style);
+    if (winningMoves && rolloutMeta.get(planKey(chosen.moves, 0))?.goalScored !== team) {
+      chosen = { moves: winningMoves, value: weights.goal };
+      if (lineage && !lineage.has(winningMoves)) lineage.set(winningMoves, ['finish']);
+    }
     const policy = policyTrace && { proposals: policyTrace.proposals, selectedFrom: policyTrace.lineage.get(chosen.moves) ?? null };
     if (policy && config.traceFinalists) {
+      if (!finalPool.some(entry => entry.moves === chosen.moves)) finalPool.push(chosen);
       policy.finalists = finalPool.map(entry => ({
         plans: M.validatePlans(entry.moves, ownCount), lineage: policyTrace.lineage.get(entry.moves) ?? null
       }));
