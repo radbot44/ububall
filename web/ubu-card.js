@@ -180,6 +180,8 @@ globalThis.ubuCard = (() => {
     const card = document.createElement('article');
     card.className = 'trading-card';
     card.dataset.finish = item.model.grade;
+    // Prepare the foil at the renderer's resting position.
+    card.style.setProperty('--light-y', '50%');
     const signX = Math.random() < .5 ? -1 : 1, signY = Math.random() < .5 ? -1 : 1;
     const dur = 0.58 + Math.random() * 0.14, rest = 20 + Math.random() * 4;
     card.style.setProperty('--wobble-rx', `${((7 + Math.random() * 5) * signX).toFixed(1)}deg`);
@@ -245,7 +247,7 @@ globalThis.ubuCard = (() => {
     // Keep the real arrival, highlights and callouts for the visible card. The Mint
     // advances this iterator only while idle and may call open() after any step.
     function* warm(host) {
-      pending = [...card.querySelectorAll(':scope > *, .card-stats, .card-fanfare, .card-fanfare > svg, .card-stat, .ubu-coin > svg')];
+      pending = [...card.querySelectorAll(':scope > *, .card-stats, .card-fanfare, .ubu-coin > svg')];
       for (const part of pending) part.style.visibility = 'hidden';
       host.append(card);
       yield;
@@ -258,6 +260,8 @@ globalThis.ubuCard = (() => {
         yield;
       }
       host.classList.add('arriving');
+      reveal?.frame(.065, true);
+      yield;
       reveal?.frame(.35, true);
       yield;
     }

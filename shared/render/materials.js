@@ -142,7 +142,7 @@ function sparkleStarPath(x, y, r) {
   return `M${fmt(x - r)} ${fmt(y)}l${fmt2(r * .8)} ${fmt2(-r * .2)}l${fmt2(r * .2)} ${fmt2(-r)}l${fmt2(r * .2)} ${fmt2(r)}l${fmt2(r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .8)} ${fmt2(r * .2)}l${fmt2(-r * .2)} ${fmt2(r)}l${fmt2(-r * .2)} ${fmt2(-r)}Z`;
 }
 
-function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth, pack = false } = {}, revealPart) {
+function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, mouth, pack = false, passes, intersects } = {}, revealPart) {
   // Card reveals follow the actual paths, including nested eye and tile transforms.
   function trace(node) { revealPart?.paths.push(node); return node; }
   // Packs share the face center, but their corners reach r=255. Keep the full
@@ -246,7 +246,18 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     return `url(#${key})`;
   }
   function lighting(name, stops, radial = false, attrs = {}) {
-    cover(lightFill(name, stops, radial, attrs, attribute.texture === 'matte' ? 15 : 65));
+    const fill = lightFill(name, stops, radial, attrs, attribute.texture === 'matte' ? 15 : 65);
+    // A moving gradient in the same pattern invalidates even the static turbulence,
+    // displacement and blur passes. Keep the original tile mapping and paint order.
+    if (passes && attribute.texture !== 'starfield') {
+      const side = pattern.firstChild ? 'above' : 'below';
+      if (!passes[side]) {
+        const light = passes[side] = pattern.cloneNode(false);
+        light.id = id + '-' + side;
+        defs.append(light);
+      }
+      passes[side].append(svgNode('rect', { ...box, fill }));
+    } else cover(fill);
   }
   // Fixed procedural detail never consumes DNA or the naming stream.
   if (attribute.texture === 'metallic') {
@@ -643,12 +654,13 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     const contrast = circles ? 1.38 : 1;
     if (effects) {
       for (const item of data.facets) {
-        if (isUbu && !item.inUbu) continue;
+        if ((isUbu && !item.inUbu) || (intersects && !intersects(item.cx, item.cy, item.radius))) continue;
         const facet = svgNode('polygon', { points: item.ptsStr, fill: item.fill, opacity: item.opacity * contrast });
         planes.append(facet);
         const normal = item.light * Math.PI * 2 + matAngle * Math.PI / 180;
+        const nx = Math.cos(normal), ny = Math.sin(normal);
         effects.push((x, y) => facet.setAttribute('opacity', Math.max(.025,
-          Math.min(.78, item.opacity * contrast + .22 * (x * Math.cos(normal) + y * Math.sin(normal))))));
+          Math.min(.78, item.opacity * contrast + .22 * (x * nx + y * ny)))));
       }
       const ridges = isUbu ? data.ridgesUbu : data.ridgesCard;
       if (ridges) planes.append(svgNode('path', { d: ridges, fill: 'none', stroke: '#fff', 'stroke-width': .65, opacity: .38 }));
@@ -773,7 +785,19 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       svgNode('feColorMatrix',{in:'clouds',type:'matrix',values:'0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 2 -.45',result:'density'}),
       svgNode('feComposite',{in:'SourceGraphic',in2:'density',operator:'in'}));
     defs.append(wisps);far.setAttribute('filter',`url(#${id}-wisps)`);
-    pattern.append(far, near, stars);
+    let sky = [far, near, stars];
+    if (passes) {
+      // A whole card fits in one tile. Rotate the ink once inside each
+      // card-aligned layer, then translate it outside the expensive filter.
+      const transform = `rotate(${passes.angle + matAngle} ${cx} ${cy}) translate(${cx - 180} ${cy - 180})`;
+      sky = passes.sky = sky.map(content => {
+        const layer = svgNode('g'), ink = svgNode('g', { transform });
+        if (content !== stars) layer.style.willChange = 'transform';
+        ink.append(content);
+        layer.append(ink);
+        return layer;
+      });
+    } else pattern.append(...sky);
     // Keep a steady core under each twinkle, including on static sprites.
     const glow = svgNode('radialGradient', { id: id + '-halo' });
     for (const [offset, opacity] of [[0, .84], [.33, .32], [1, 0]])
@@ -781,6 +805,9 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     defs.append(glow);
     function constellation(target, points) {
       for (const [x, y, r] of points) {
+        // Allow the full diagonal parallax excursion. Keep every point in
+        // sparkle() below so each twinkle stays in its original phase.
+        if (intersects && !intersects(x, y, r * 1.42 + 12)) continue;
         target.append(svgNode('circle', { cx: x, cy: y, r: r * 1.42, fill: `url(#${id}-halo)` }),
           svgNode('circle', { cx: x, cy: y, r: r * .32, fill: '#fff' }));
       }
@@ -797,12 +824,18 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       constellation(cluster, [[-6, -4, 9], [12, 7, 4], [-27, 12, 4], [32, -8, 6]]);
       pattern.append(cluster);
     } else constellation(stars, data.glints);
-    if(effects)effects.push((x,y)=>{
-      // Foreground dust moves most; the distant nebula remains almost fixed.
-      far.setAttribute('transform',`translate(${-x*3} ${-y*3})`);
-      near.setAttribute('transform',`translate(${-x*22} ${-y*22})`);
-      stars.setAttribute('transform',`translate(${-x*8} ${-y*8})`);
-    });
+    if (effects) {
+      // Use card-space input for card-space translations. The pattern can
+      // face the opposite direction to its stripes, inverting all three offsets.
+      const direction = passes?.dir ?? 1;
+      const motion = passes ? passes.effects : effects;
+      motion.push((x, y) => {
+        x *= direction; y *= direction;
+        sky[0].setAttribute('transform', `translate(${-x * 3} ${-y * 3})`);
+        sky[1].setAttribute('transform', `translate(${-x * 22} ${-y * 22})`);
+        sky[2].setAttribute('transform', `translate(${-x * 8} ${-y * 8})`);
+      });
+    }
   } else if (attribute.texture === 'quartz') {
     lighting('quartz-body', [[0,'#fff',.16],[.5,'#fff',.02],[1,'#000',.18]],true);
     const crystal=svgNode('linearGradient',{id:id+'-crystal',x1:'0%',y1:'0%',x2:'100%',y2:'25%'});
@@ -1020,7 +1053,9 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
         for (const [x, y, size] of cluster) bubble(eye, x * r, y * r, size * r, side);
       });
     } else {
-      for (const { x, y, r } of getBubbledData(isUbu).bubbles) bubble(pattern, x, y, r);
+      for (const { x, y, r } of getBubbledData(isUbu).bubbles) {
+        if (!intersects || intersects(x, y, r)) bubble(pattern, x, y, r);
+      }
     }
   } else if (attribute.texture === 'lava') {
     lighting('basalt-crust', [[0, '#000', .08], [.5, '#000', .16], [1, '#000', .25]], true);
@@ -1244,8 +1279,9 @@ function appendFuzzPattern(defs, key, plush) {
   return `url(#${key}-fuzz)`;
 }
 
+const stitchDashes = { plush: [7, 4], leather: [9, 5], denim: [5, 3] };
 function appendStitches(seam, seamContours, plush, leather, scaledMark, strokeScale) {
-  const baseDash = plush ? [7, 4] : leather ? [9, 5] : [5, 3];
+  const baseDash = plush ? stitchDashes.plush : leather ? stitchDashes.leather : stitchDashes.denim;
   const dashAttr = scaledMark ? baseDash.map(v => +(v * strokeScale).toFixed(2)).join(' ') : baseDash.join(' ');
   const widthAttr = scaledMark ? +(16 * strokeScale).toFixed(2) : 16;
   for (const shape of seamContours) {
@@ -1282,12 +1318,16 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
     const rawBands = [[0, 0, plush || velvet ? 3 : 2]];
     if (plush || leather) rawBands.push(small ? [1, 1, 3] : plush ? [1, 2, 6] : [1, 3, 5.5]);
     else if (!small && !velvet) rawBands.push([1, 2, 4], [2, 6, 8]);
+    // Both rows of a Denim stripe clip the same dashed stroke to disjoint bands.
+    // The face reveal still needs its two independently animated rows.
+    const secondRow = rects && options?.lightBox && rawBands.length === 3 ? rawBands.pop() : null;
     for (const [index, rawInner, rawOuter] of rawBands) {
       const inner = scaledMark ? +(rawInner * bandScale).toFixed(2) : rawInner;
       const outer = scaledMark ? +(rawOuter * bandScale).toFixed(2) : rawOuter;
       const key = `${id}-seam-${index}`;
       if (rects) {
-        const band = rectBandPath(rects, inner, outer);
+        let band = rectBandPath(rects, inner, outer);
+        if (index && secondRow) band += rectBandPath(rects, secondRow[1], secondRow[2]);
         if (!band) continue;
         if (!index) {
           const seam = svgNode('g', { opacity: velvet ? .48 : plush ? .38 : .2 });
@@ -1383,7 +1423,7 @@ function materialEdge(defs, face, shapes, attribute, id, effects, seamContours =
     if (crumbs && !index) face.append(svgNode('rect', { ...region, fill:crumbs, mask:`url(#${key}-mask)` }));
   }
 }
-  return { svgNode, material, materialEdge, sandstoneEdge, shapeBounds, disjointCircles, annulusPath, disjointRects, rectBandPath };
+  return { svgNode, material, materialEdge, stitchDashes, sandstoneEdge, shapeBounds, disjointCircles, annulusPath, disjointRects, rectBandPath };
 }
 
 module.exports = { createMaterialPainter };

@@ -165,6 +165,9 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
   filter: opacity(0); pointer-events: none;
   &:not(.arriving) *, &:not(.arriving) ::before, &:not(.arriving) ::after { animation: none !important; }
   &.arriving *, &.arriving ::before, &.arriving ::after { animation-play-state: paused !important; animation-delay: -.2s !important; }
+  /* Prime the translucent first frames. Keep the later float from replacing the arrival transform. */
+  &.arriving .trading-card { animation-delay: -.065s !important; }
+  &.arriving .ubu-coin { animation-delay: -.065s, var(--float-delay, .65s) !important; }
   &:not(.rim) .trading-card::before, &:not(.glint) .trading-card::after { visibility: hidden; }
 }
 #mint-stage .card-stage { position: absolute; z-index: 2; left: calc(var(--card-x) - var(--card-w) / 2); top: calc(var(--card-y) - var(--card-w) / 3); width: var(--card-w); margin: 0; transition: opacity .16s, scale .18s; &.panning { opacity: 0; scale: .93; pointer-events: none; interactivity: inert; } }

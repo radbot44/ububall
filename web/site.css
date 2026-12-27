@@ -1151,8 +1151,9 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 1rem; overflow: hidden;
   z-index: 0; will-change: transform;
 }
-/* The SVG artwork has its own lighting. Stop CSS foil changes at its boundary. */
-.card-materials, .ubu-coin, .card-fanfare > svg {
+/* Stop tilt changes at the foil and glass surfaces. The art has its own lights. */
+.card-materials, .card-art, .card-title-stack, .card-top, .card-supers,
+.card-stats > *, .card-fanfare > *, .card-serial > *, .card-rarity > *, .card-ability > * {
   --light-x: initial; --light-y: initial; --foil-angle: initial; --foil-glint: initial;
   --foil-ink: initial; --card-base: initial;
 }

@@ -331,8 +331,9 @@ function getCrystallineData() {
       const ptsStr = `${fmt(tri[0][0])},${fmt(tri[0][1])} ${fmt(tri[1][0])},${fmt(tri[1][1])} ${fmt(tri[2][0])},${fmt(tri[2][1])}`;
       const pathStr = `M${fmt(tri[0][0])} ${fmt(tri[0][1])}L${fmt(tri[1][0])} ${fmt(tri[1][1])}L${fmt(tri[2][0])} ${fmt(tri[2][1])}Z`;
       const inUbu = ptsHitUbu(tri, 194);
-      facets.push({ ptsStr, fill: isWhite ? '#fff' : '#000', opacity: +opacity.toFixed(3), light, inUbu,
-        cx: (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cy: (tri[0][1] + tri[1][1] + tri[2][1]) / 3 });
+      const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3;
+      const radius = Math.max(...tri.map(([x, y]) => Math.hypot(x - cx, y - cy)));
+      facets.push({ ptsStr, fill: isWhite ? '#fff' : '#000', opacity: +opacity.toFixed(3), light, inUbu, cx, cy, radius });
       const bIdx = Math.min(BUCKETS - 1, Math.floor((opacity - .08) / (.47 / BUCKETS)));
       if (isWhite) { whiteCard[bIdx] += pathStr; if (inUbu) whiteUbu[bIdx] += pathStr; }
       else { blackCard[bIdx] += pathStr; if (inUbu) blackUbu[bIdx] += pathStr; }

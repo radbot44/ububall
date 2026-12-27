@@ -9,7 +9,7 @@ const { createMaterialReveal } = require('./reveal.js');
 function createUbuRenderer(rawEnv = globalThis) {
   const env = rawEnv === globalThis ? globalThis : new Proxy(rawEnv, { get: (t, k) => k in t ? t[k] : globalThis[k] });
   let serial = 0;
-  const { svgNode, material, materialEdge, sandstoneEdge, shapeBounds, disjointCircles, annulusPath, disjointRects, rectBandPath } = createMaterialPainter(env);
+  const { svgNode, material, materialEdge, stitchDashes, sandstoneEdge, shapeBounds, disjointCircles, annulusPath, disjointRects, rectBandPath } = createMaterialPainter(env);
 function enamelMetal(defs, prefix, grade, effects) {
   // Match the card lettering's grade palette; ordinary grades use satin nickel.
   const palettes = {
@@ -511,12 +511,21 @@ function renderCardMaterials(m, effects = null) {
 
   const face = svgNode('g', { 'clip-path': `url(#${boundsId})` });
   svg.append(face);
-  let seams;
+  // Reuse the full-size card viewport for each retained surface. Compositing
+  // inside a rotated SVG group softens threads, veins and small stars.
+  const surfaces = [svg];
+  function nextSurface(group) {
+    const sheet = svg.cloneNode(false), clipped = face.cloneNode(false), ink = group.cloneNode(false);
+    clipped.append(ink);
+    sheet.append(clipped);
+    surfaces.push(sheet);
+    return ink;
+  }
 
   const S = 44;
   const span = 420;
   // Rotation about the card centre cannot carry a stripe beyond this radius into view.
-  // Allow room for the stitched edges. Leave the vertical origin alone to preserve dash phase.
+  // Allow room for the stitched edges.
   const reach = Math.hypot(240, 160) + 16;
   // Keep the original generous mask bounds: some browsers clip transformed
   // masks differently when their region is tightened to the card's outline.
@@ -552,7 +561,21 @@ function renderCardMaterials(m, effects = null) {
       layerEffects = [];
       layerEffects.idle = effects.idle;
     }
-    const fill = material(defs, { ...mat, angle: (mat.angle ?? 45) - angle }, patId, layerEffects, { cx: 240, cy: 160 });
+    // Overlapping finishes need their original shared masks and drawing order.
+    const single = layerEffects && layers.length === 1;
+    const turn = (mat.angle ?? 45) - angle, dir = turn % 360 ? -1 : 1;
+    const passes = single && ['marble', 'obsidian', 'sandstone', 'crackle', 'starfield'].includes(mat.texture)
+      ? { angle, effects, dir } : null;
+    const rad = angle * Math.PI / 180, cosA = Math.cos(rad), sinA = Math.sin(rad);
+    // The tile and stripe axes agree up to a half turn. Skip only details
+    // whose bounding circle misses every stripe or the card, including a bleed.
+    function intersects(x, y, radius) {
+      const dx = dir * (x - 180), dy = dir * (y - 180), r = radius + 2;
+      return Math.abs(dx * cosA - dy * sinA) <= 240 + r && Math.abs(dx * sinA + dy * cosA) <= 160 + r &&
+        rects.some(rect => dx + 240 + r >= rect.x && dx + 240 - r <= rect.x + rect.width);
+    }
+    const fill = material(defs, { ...mat, angle: turn }, patId, layerEffects,
+      { cx: 240, cy: 160, passes, intersects: layerEffects && intersects });
 
     const group = svgNode('g', {
       transform: `rotate(${angle} 240 160)`
@@ -578,43 +601,51 @@ function renderCardMaterials(m, effects = null) {
 
     // Compound paths keep the same stripe geometry but rasterize each
     // expensive SVG material pattern once per layer, not once per stripe.
-    group.append(
-      svgNode('path', { d: stripes, fill: mat.hex, opacity: .65 }),
-      svgNode('path', { d: stripes, fill })
-    );
-
-    const rectShapes = rects.map(r => svgNode('rect', { x: r.x, y: r.y, width: r.width, height: r.height }));
-    // Keep the full-size hem and stitches on their own card-aligned surface.
-    // Compositing a rotated SVG group resamples the thread. Overlapping finishes
-    // need their original shared masks and drawing order.
+    group.append(svgNode('path', { d: stripes, fill: mat.hex, opacity: .65 }));
+    face.append(group);
     let edge = group;
-    if (layerEffects && layers.length === 1 && ['denim', 'plush', 'leather', 'velvet'].includes(mat.texture)) {
-      seams = svg.cloneNode(false);
-      const clipped = face.cloneNode(false);
-      edge = group.cloneNode(false);
-      clipped.append(edge);
-      seams.append(clipped);
+    if (passes?.below) {
+      group.append(svgNode('path', { d: stripes, fill: `url(#${passes.below.id})` }));
+      edge = nextSurface(group);
     }
+    edge.append(svgNode('path', { d: stripes, fill }));
+    if (passes?.sky) {
+      // Keep the clip in card space. Rasterizing a rotated clip separately
+      // resamples the tiny glints along with the nebula.
+      const clip = svgNode('clipPath', { id: patId + '-stripes' });
+      const transform = getAttr(group, 'transform');
+      clip.append(svgNode('path', { d: stripes, transform }));
+      defs.append(clip);
+      const field = svgNode('g', { 'clip-path': `url(#${clip.id})` });
+      field.append(...passes.sky);
+      face.append(field);
+    }
+    if (passes?.above || passes?.below || passes?.sky) edge = nextSurface(group);
+    if (passes?.above) edge.append(svgNode('path', { d: stripes, fill: `url(#${passes.above.id})` }));
+
+    // Shorten only the invisible ends of sewn edges. Removing whole dash periods
+    // from both ends preserves the phase on both sides of the rectangle.
+    const dash = stitchDashes[mat.texture], period = dash && dash[0] + dash[1];
+    const trim = period ? Math.floor((span + 160 - reach) / period) * period : 0;
+    const rectShapes = rects.map(r => svgNode('rect', { x: r.x, y: r.y + trim, width: r.width, height: r.height - 2 * trim }));
+    if (single && (dash || mat.texture === 'velvet')) edge = nextSurface(group);
     materialEdge(defs, edge, rectShapes, mat, `${prefix}-edge-${i}`, layerEffects, rectShapes, {
       bounds: region,
       lightBox: { x1: 60, y1: 0, x2: 420, y2: 320, cx: 240, cy: 160, angle: -angle, shift: 30 }
     });
 
     if (effects && layerEffects.length) {
-      const rad = angle * Math.PI / 180, cosA = Math.cos(rad), sinA = Math.sin(rad);
       effects.push((x, y) => {
         const gx = x * cosA + y * sinA, gy = -x * sinA + y * cosA;
         for (const fn of layerEffects) fn(gx, gy);
       });
     }
-
-    face.append(group);
   }
 
-  if (seams) {
-    const pair = env.document.createDocumentFragment();
-    pair.append(svg, seams);
-    return pair;
+  if (surfaces.length > 1) {
+    const fragment = env.document.createDocumentFragment();
+    fragment.append(...surfaces);
+    return fragment;
   }
   return svg;
 }

@@ -1,7 +1,7 @@
 'use strict';
 // Local browser benchmark. Bring Playwright via NODE_PATH; no browser code or fixtures ship.
-// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|crackle|sweep|tilt|collection|home] [desktop|wide|phone|square|low] [repeats]
-// COLD=1 restarts the browser for each mixed or bonus opening. MATERIAL selects the cold or tilt finish.
+// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|crackle|sweep|tilt|collection|home] [desktop|wide|4k|phone|square|low] [repeats]
+// COLD=1 relaunches for each mixed, bonus or single tilt run. MATERIAL=all sweeps every finish in tilt.
 const { chromium, firefox, webkit } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,16 +11,17 @@ const file = require('../shared/ubu-file.js');
 const [suite = 'mixed', layout = 'desktop', repeats = 1] = process.argv.slice(2);
 // A fresh page still shares the previous page's GPU process and shader cache.
 const cold = process.env.COLD === '1';
-if (cold && !['mixed', 'bonus'].includes(suite)) throw Error('COLD=1 expects mixed or bonus');
 const tilt = suite === 'tilt';
 const finish = process.env.MATERIAL || (tilt ? 'denim' : 'crackle');
-const texture = finish === 'matte' ? null : ubu.TEXTURES.indexOf(finish);
+const all = tilt && finish === 'all';
+if (cold && (all || !['mixed', 'bonus', 'tilt'].includes(suite))) throw Error('COLD=1 expects mixed, bonus or single-material tilt');
+const texture = all || finish === 'matte' ? null : ubu.TEXTURES.indexOf(finish);
 if (texture === -1 || (process.env.MATERIAL && !cold && !tilt)) throw Error('MATERIAL needs a known finish and COLD=1 or tilt');
 const layouts = {
-  wide: [3840, 2029, 1],
+  wide: [3840, 2029, 1], '4k': [3840, 2160, 1],
   desktop: [1920, 1080, 1], phone: [390, 844, 3], square: [900, 900, 1], low: [740, 280, 2]
 };
-if (!Object.hasOwn(layouts, layout) || !Number.isSafeInteger(+repeats) || +repeats < 1) throw Error('Expected desktop, wide, phone, square or low and a positive repeat count');
+if (!Object.hasOwn(layouts, layout) || !Number.isSafeInteger(+repeats) || +repeats < 1) throw Error('Expected desktop, wide, 4k, phone, square or low and a positive repeat count');
 const [width, height, deviceScaleFactor] = layouts[layout];
 const channel = process.env.BROWSER || 'chromium';
 const engine = channel === 'firefox' ? firefox : channel === 'webkit' ? webkit : chromium;
@@ -37,6 +38,7 @@ async function fixtures(selectors) {
   let state = 7359;
   const ubus = [];
   for (const selector of selectors) {
+    if (all) state = 7359; // Only the material varies across the 32 cards.
     // Use repeatable, non-issued test DNA. Set the five gates explicitly.
     const dna = Buffer.from(Uint8Array.from({ length: 128 }, () => {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -51,7 +53,7 @@ async function fixtures(selectors) {
         else dna[bit >> 3] &= ~mask;
       }
     }
-    if (tilt && !ubus.length) dna[8] = 30 * 8 + 3; // Gunmetal, diagonal stripes at 135 degrees.
+    if (tilt && (all || !ubus.length)) dna[8] = 30 * 8 + 3; // Gunmetal, diagonal stripes at 135 degrees.
     const index = ubus.length + 1;
     const serial = String(index).padStart(12, '0'), id = Buffer.alloc(16, index).toString('base64url');
     const certificate = await file.sign({ mint, key, id, serial, issuedAt: 1792700000, dna: dna.toString('base64url') }, pair.privateKey);
@@ -169,7 +171,7 @@ async function run(browser, base, selectors, run) {
       task: cdp ? round(1000 * (after.TaskDuration - before.TaskDuration)) : null,
       layout: cdp ? round(1000 * (after.LayoutDuration - before.LayoutDuration)) : null,
       mount: round(result.mounts[0] || 0), nodes: result.nodes };
-    if (cold && index != null) {
+    if ((cold || tilt) && (phase === 'first' || phase === 'unwrap')) {
       if (result.mounts.length !== 1) throw Error('Expected one card mount');
       let elapsed = 0;
       row.before = 0;
@@ -179,6 +181,7 @@ async function run(browser, base, selectors, run) {
         elapsed += gap;
         // Charge the interval containing the mount to the reveal as well as those after it.
         const key = elapsed < result.mounts[0] ? 'before' : 'reveal';
+        if (key === 'reveal' && row.firstFrame == null) row.firstFrame = round(elapsed);
         row[key] = Math.max(row[key], round(gap));
         if (key === 'reveal' && elapsed <= result.mounts[0] + 920) row.frames920++;
       }
@@ -188,6 +191,8 @@ async function run(browser, base, selectors, run) {
       if (changes.length < 2) throw Error('Card did not tilt');
       row.tiltFps = round(1000 * changes.length / total);
       row.tiltP95 = round(changes[Math.ceil(changes.length * .95) - 1]);
+      row.tiltMax = round(changes.at(-1));
+      row.tiltOver50 = changes.filter(gap => gap > 50).length;
     }
     console.log(Object.values(row).join(' '));
     if (index != null && parseInt(result.index) !== index) throw Error('Expected card ' + index + ', got ' + result.index);
@@ -201,7 +206,14 @@ async function run(browser, base, selectors, run) {
     await cdp.send('Profiler.enable');
     await cdp.send('Profiler.start');
   }
-  if (tilt) {
+  if (all) {
+    for (let i = 0; i < selectors.length; i++) {
+      const material = ubu.TEXTURES[selectors[i]];
+      await sample('first', i ? 'next-ubu' : 'mint', 2200, material, i + 1);
+      await sample('still', null, 1000, material, i + 1);
+      await sample('tilt', 'tilt', 4000, material, i + 1);
+    }
+  } else if (tilt) {
     await sample('first', 'mint', 2200, finish, 1);
     await sample('still', null, 1000, finish, 1);
     await sample('tilt', 'tilt', 4000, finish, 1);
@@ -238,16 +250,18 @@ async function run(browser, base, selectors, run) {
   try {
     const launch = () => engine.launch({ channel: engine === chromium ? channel : undefined, headless: true });
     browser = await launch();
+    const sweep = Array.from({ length: Math.ceil(ubu.TEXTURES.length / 5) }, (_, i) =>
+      ubu.TEXTURES.map((_, n) => n).slice(i * 5, i * 5 + 5));
     const groups = {
-      tilt: [[texture, null, null, null, null]],
+      tilt: all ? sweep : [[texture, null, null, null, null]],
       mixed: [[null, texture, 31, 30, 27]], matte: [Array(5).fill(null)], crackle: [[null, 9, 9, 9, 9]],
       bonus: [[texture, null, 24]], stress: [[26, [9, 31], [null, 11, 14, 28, 30], [24, 6, 29], [15, 17]]],
-      sweep: Array.from({ length: 7 }, (_, i) => ubu.TEXTURES.map((_, n) => n).slice(i * 5, i * 5 + 5)),
+      sweep,
       collection: [Array.from({ length: 150 }, (_, i) => i % 4 ? null : (i / 4) % 32)], home: [[]]
     }[suite];
     if (!Array.isArray(groups)) throw Error('Unknown UI benchmark suite: ' + suite);
     const results = { suite, width, height, deviceScaleFactor, channel, browser: browser.version(), throttle: +process.env.SLOW || 1, runs: [] };
-    console.log('run phase material fps p95 max >25 >50 task layout mount nodes' + (cold ? ' before reveal frames920' : tilt ? ' tiltFPS tiltP95' : ''));
+    console.log('run phase material fps p95 max >25 >50 task layout mount nodes' + (tilt ? ' [first: before reveal frames920 firstFrame] [tilt: tiltFPS tiltP95 tiltMax tiltOver50]' : cold ? ' before reveal frames920 firstFrame' : ''));
     for (let i = 0; i < +repeats; i++) for (const group of groups) {
       if (cold && i) { await browser.close(); browser = await launch(); }
       results.runs.push(await run(browser, 'http://127.0.0.1:' + server.address().port, group, results.runs.length + 1));

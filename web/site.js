@@ -454,6 +454,14 @@
     lightUbus(revealIndex);
     // Start the strip thumbnail during the pan. syncFaces still reveals it only after savePack succeeds.
     if (revealIndex >= pack.seen && !motionOff()) void ubuRender.sprite(pack.items[revealIndex].model, 128);
+    // Creating the audio context can block the first card. Start it during
+    // the pan, leaving the actual sound synchronized to the saved reveal.
+    if (!paintedCard && onMintShot() && !motionOff() && (revealIndex >= pack.seen || isMaterialItem(pack.items[revealIndex]))) {
+      window.requestIdleCallback?.(() => {
+        if (!current() || paintedCard || !onMintShot()) return;
+        try { window.ubuAudio?.getAudioContext?.(); } catch { /* Sound is optional. */ }
+      });
+    }
     await waitMs(delay);
     if (!current()) return;
     try { mountRevealCard(revealIndex); } catch (error) { status(`Could not save your place: ${error.message}`, true); }

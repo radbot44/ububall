@@ -21,7 +21,7 @@ node scripts/bench-ui.cjs home desktop 3
 ```
 
 - Each command launches a fresh headless browser. By default, repeats use a fresh page and storage within the same browser process. For a comparison across revisions, run the same script with different labels in each tree.
-- Layouts are `desktop` (1920 × 1080, DPR 1), `wide` (3840 × 2029, DPR 1), `phone` (390 × 844, DPR 3), `low` (740 × 280, DPR 2) and `square` (900 × 900, DPR 1). High-DPI layouts enable touch. Timed navigation activates the real controls programmatically.
+- Layouts are `desktop` (1920 × 1080, DPR 1), `4k` (3840 × 2160, DPR 1), `wide` (3840 × 2029, DPR 1), `phone` (390 × 844, DPR 3), `low` (740 × 280, DPR 2) and `square` (900 × 900, DPR 1). High-DPI layouts enable touch. Timed navigation activates the real controls programmatically.
 - `BROWSER` selects a Chromium channel, `firefox` or `webkit`. Chromium also supports `SLOW=4` for synthetic CPU throttling and `PROFILE=1` for CPU profiles. Use separate profiling runs to avoid affecting timings.
 - Raw results go to `bench-results/<label>-<suite>-<layout>.json`. Without a label the file uses a timestamp. Reusing a label overwrites that suite and layout. Inspect individual frame gaps, card mounts, final pack position, scroll distance and, on Chromium, main-thread task time, layout time and heap samples.
 
@@ -32,6 +32,107 @@ FPS is the number of animation-frame intervals divided by the actual elapsed tim
 The mixed pack starts at Continue with five unseen cards. Each first visit gets 1.3 seconds including the camera pan and reveal. Rapid navigation takes 3.1 seconds with four previous and four next clicks spaced 330 ms apart. Each revisit gets 1.15 seconds. Mount time includes the deliberate pan of 240 ms for a new neighbour or 140 ms for a revisit. Check the number of mounts because a later navigation can cancel a pending one.
 
 The sweep visits all 32 background finishes in order across seven packs. The stress pack combines up to four finishes on one ubu and allows 1.9 seconds per first visit. The crackle pack starts with a matte control and then uses the same finish on four different ubus. Bonus runs the wrapper and first reveal together for 5.2 seconds. Collection scrolls down and back twice, 3.4 seconds per trip, with 150 items. Home runs for five seconds.
+
+## 4K movement across all 32 finishes
+
+The `4k` layout uses a 3840 × 2160 viewport at DPR 1. `wide` matches the 3840 × 2029 Denim screenshot. The full tilt run changes only the background finish on a grade B Gunmetal card with 135° stripes. It opens 32 cards in seven packs in texture order. Each gets a 2.2-second opening, one second at rest and four seconds of continuous tilt. A single-material tilt run puts the selected finish on the first card of its own pack.
+
+```powershell
+$env:LABEL = 'candidate'
+$env:MATERIAL = 'all'
+node scripts/bench-ui.cjs tilt 4k
+$env:MATERIAL = 'starfield'
+$env:COLD = '1'
+node scripts/bench-ui.cjs tilt 4k 5
+$env:MATERIAL = 'denim'
+node scripts/bench-ui.cjs tilt wide 5
+Remove-Item Env:COLD
+Remove-Item Env:MATERIAL
+```
+
+Both sweeps ran on Windows with an i9-14900KF, RTX 4090 and Chromium 156.0.8078.4 using D3D11. The first number in each pair uses the JS and CSS at `4eb0082`. The second uses the changes described here. Only Lava and Starfield changed after the first optimized sweep. Their rows use the first rerun of that same two-card pack on the final code. The other 30 rows use the original six packs. The movement columns below count actual changes to the card transform, sampled on the browser's animation clock. They cannot measure frames presented by the display. The comparison excludes the first reveal and the pause at rest.
+
+The median tilt rate rose from **62.5 to 66.5 updates/s**. Of the 32 finishes, 26 updated faster, 21 improved their p95 gap and 21 averaged at least 60 updates/s, up from 19. The number of gaps over 33.3 ms fell from 320 to 217. Gaps over 50 ms fell from 118 to 91, including 14 → 11 over 100 ms. Pooled main-thread task time fell from 6.05 to 4.44 ms per update. The median JS heap sample rose from 10.7 to 11.1 MiB. Extra full-size surfaces also consume graphics memory outside this sample.
+
+Most of the improvement in long gaps was on Marble. Excluding Marble and Starfield, gaps over 33.3 ms fell from 189 to 160 while gaps over 50 ms increased from 49 to 68. On individual finishes the worst frame is sensitive to short bursts of load. The table includes the slower runs.
+
+| Finish | Tilt updates/s | p95 gap (ms) | Worst gap (ms) | Gaps over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| marble | 13.9 → 73.5 | 107.4 → 24.2 | 129.6 → 70.5 | 51 → 2 |
+| starfield | 24.2 → 35.5 | 66.3 → 74.2 | 120.2 → 114.9 | 18 → 21 |
+| bubbled | 36.5 → 50.5 | 38.2 → 29.9 | 55 → 51 | 2 → 2 |
+| lava | 41.4 → 42.7 | 34.4 → 34.5 | 114.3 → 159.8 | 1 → 1 |
+| sandstone | 41.6 → 53.4 | 37.5 → 33.1 | 58.8 → 127.8 | 2 → 2 |
+| obsidian | 44.7 → 53.5 | 36.3 → 54.2 | 81.3 → 115.1 | 3 → 13 |
+| crystalline | 48.9 → 58 | 32.1 → 29.6 | 62.2 → 99.9 | 1 → 2 |
+| crackle | 50.5 → 72.6 | 31.6 → 24.7 | 147.5 → 74.1 | 2 → 2 |
+| mosaic | 53.7 → 58.4 | 32.8 → 31 | 115.2 → 108.4 | 3 → 4 |
+| quartz | 55.4 → 59.6 | 29.8 → 32.3 | 157.8 → 117.9 | 2 → 7 |
+| kintsugi | 57.1 → 59.2 | 26.5 → 25.6 | 59.3 → 62.4 | 1 → 1 |
+| circuitry | 58.5 → 56.8 | 29.1 → 28.4 | 76.9 → 102.9 | 2 → 4 |
+| frosted | 59.1 → 66.2 | 29.1 → 26.9 | 106.1 → 95 | 3 → 3 |
+| denim | 60.7 → 64.3 | 28.2 → 27.7 | 53.6 → 94.3 | 1 → 2 |
+| damascus | 61.8 → 66.2 | 25.2 → 25.5 | 101 → 54.5 | 2 → 1 |
+| woodgrain | 62.4 → 58 | 25 → 26.8 | 39.2 → 113.8 | 0 → 2 |
+| leather | 62.6 → 66.5 | 29.1 → 25.6 | 81.4 → 74.3 | 3 → 3 |
+| velvet | 62.7 → 68.1 | 29.7 → 25.6 | 69.9 → 56.4 | 4 → 1 |
+| plush | 63.5 → 63.4 | 26.8 → 28.7 | 56 → 86.9 | 1 → 4 |
+| satin | 63.8 → 66.5 | 25.4 → 25 | 110.2 → 72.8 | 2 → 3 |
+| terrazzo | 64.7 → 73.2 | 25.5 → 24.1 | 95.1 → 99.9 | 1 → 2 |
+| opalescent | 65.5 → 67.3 | 26.1 → 25.5 | 53 → 55.6 | 1 → 1 |
+| glossy | 66.7 → 74.7 | 25.4 → 23.9 | 92.8 → 66.7 | 2 → 2 |
+| metallic | 67.6 → 68.7 | 25.1 → 24.9 | 73.9 → 63.7 | 1 → 1 |
+| granite | 67.7 → 73.3 | 23.3 → 21 | 72.7 → 66.6 | 3 → 1 |
+| liquid | 68.4 → 75.9 | 22 → 20.9 | 50.1 → 29.7 | 1 → 0 |
+| carbon-fiber | 69.2 → 70.1 | 25 → 24.6 | 54.8 → 60.6 | 1 → 1 |
+| iridescent | 69.3 → 77.4 | 24.7 → 20.5 | 61 → 72.3 | 1 → 1 |
+| holographic | 69.7 → 67.5 | 24.1 → 24.9 | 58.9 → 54.1 | 2 → 1 |
+| hammered-metal | 71.6 → 72.7 | 21.3 → 24.1 | 51 → 40.6 | 1 → 0 |
+| pearlescent | 78.8 → 68.7 | 20 → 22.5 | 32.3 → 49.4 | 0 → 0 |
+| lacquered | 119.6 → 74.6 | 20.8 → 21.7 | 48.9 → 63.5 | 0 → 1 |
+
+### Repeat checks
+
+A separate 4K mouse test used 160 browser-delivered events per run with hit testing. In three runs per version, median Starfield tilt rose from **27.1 to 72.1 updates/s**. Its p95 gap fell from **57.2 to 29.0 ms**. The median count over 50 ms fell from 16 to two, though the median worst gap was similar at 78.8 → 80.3 ms. The new runs ranged from 39.5 to 103.3 updates/s. This is a fixed number of mouse steps, so elapsed times differ.
+
+The synthetic test delivers input every animation frame for a fixed duration. The following medians use three 4K runs per version of two short packs, with Starfield immediately after Lava. Starfield reached 64.8 updates/s in a separate single-card test. Its timing after Lava was more uneven. The three new runs had 21, four and 17 pauses over 50 ms. Lacquered's unusually fast 119.6 baseline in the full sweep did not repeat, though its p95 still worsened.
+
+| Finish | Tilt updates/s | p95 gap (ms) | Gaps over 50 ms |
+| --- | ---: | ---: | ---: |
+| Pearlescent | 78.9 → 75.7 | 20.5 → 20.5 | 1 → 1 |
+| Lacquered | 71.5 → 67.3 | 21.5 → 25.3 | 2 → 4 |
+| Obsidian | 52.3 → 73.7 | 26.5 → 25.4 | 0 → 1 |
+| Lava | 42.0 → 41.0 | 34.7 → 34.5 | 1 → 2 |
+| Starfield | 24.2 → 38.1 | 66.7 → 68.9 | 21 → 17 |
+
+### Opening latency
+
+The previous Denim comparison used three new pages sharing one browser at 3840 × 2029. Repeating that test took the median click-to-mount from 298.0 to **269.8 ms**, including the 260 ms camera pan. The median worst gap in the 2.2-second opening fell from 149.8 to **98.0 ms**. The individual gaps were 244.7, 149.8 and 130.0 ms before, then 215.1, 98.0 and 79.4 ms. The fresh process still had the longest pause.
+
+These are separate medians of five fresh browser launches per version and finish. Each starts on Continue with 1.1 seconds for the page to settle. Times in the first four columns after the finish are milliseconds. The first callback is the first sampled animation frame after DOM insertion. A display can present it later. The reveal gap includes the interval crossing the mount. More callbacks in the first 920 ms means more opportunities to show the effect.
+
+| Finish | Click to mount | Click to first callback | Worst gap before mount | Worst reveal gap | Callbacks in first 920 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Denim, wide | 339.4 → 274.5 | 340.3 → 301.7 | 33.2 → 68.2 | 199.3 → 163.5 | 65 → 70 |
+| Starfield, 4K | 333.9 → 278.8 | 335.1 → 297.6 | 47.9 → 93.8 | 130.3 → 121.3 | 48 → 85 |
+| Marble, 4K | 338.9 → 273.6 | 339.8 → 278.5 | 77.0 → 83.0 | 141.9 → 167.6 | 62 → 70 |
+
+The mount and first callback arrived earlier in all three cold cases. Some work moved into the pan. A cold audio context can still block even when started during idle time. Marble's biggest post-mount pause grew and generally began 58–86 ms after it mounted. Across all 32 openings, including subsequent cards, the median worst reveal gap fell from 75.6 to 63.1 ms. These results do not imply smooth cold starts or a locked 60 FPS.
+
+### Rendering changes and limits
+
+- Starfield draws the moving sky directly through a clip in card coordinates. Its dense background, filtered nebula, foreground dust, parallax distances, star cores, halos and six twinkle phases still use the original artwork and timing. No tilt throttling was added.
+- On single-finish Marble, Obsidian, Sandstone and Crackle cards, the browser can retain the fixed detail between the moving light and edge passes. Each pass uses the full card viewport. Compositing individual rotated groups softened small details in a prototype, so that approach was discarded. Cards with overlapping materials keep their shared masks and drawing order. Lava kept its original pattern after a split version changed the contrast of the grit.
+- The renderer checks conservative bounds before constructing off-card crystal facets, bubbles and halos. Halo bounds include diagonal travel. The complete sparkle list preserves phase assignments. Denim clips one set of dashes to both thread rows. Hidden ends of sewn stripes are trimmed in whole dash periods. The coin's animated stitching stays separate.
+- CSS light variables stop at the surfaces that consume them. Idle preparation starts with the foil centered and samples a translucent arrival before the later pop-out. When available, an idle callback starts the gesture-gated audio context during the camera pan. Sound and visible animation still begin with the saved reveal.
+
+### Fidelity and controls
+
+Compared 3840 × 2160 captures at rest and two opposing tilts with light positions matched and unrelated animation held still. Across those three poses the largest mean absolute RGB channel differences in the card area were 0.18/255 on Starfield, 0.16/255 on Marble and under 0.001/255 on Denim. Individual pixels can differ more, up to 109/255 on Starfield. The moving sky now uses a direct vector clip, which changes antialiasing.
+
+A separate check compared the printed layer of 12 finishes at each of the eight stripe orientations, with the pointer at its extremes. With pattern tiles loaded, all 96 comparisons averaged under 0.31/255 per RGB channel. The Lava, Velvet and Crystalline prints matched exactly. The check used 480 × 320 samples arranged in a 4K viewport.
+
+Chromium checks covered keyboard navigation, touch tilt and swipe, canceling a pan, resuming, saved progress, the face strip, dancing, stat flips, inspection, Collection and reduced motion. A 1080p Bonus Pack check reached all three cards. These tests used synthetic packs on desktop hardware. They do not predict mobile GPU or in-game display performance.
 
 ## Moving the pointer over an open card
 
@@ -52,7 +153,7 @@ The output filename includes the finish. Compare `tiltFps` (changes to the card'
 
 The light moves through the weave while the hem and stitches stay fixed. Painting them in one SVG repeatedly rasterized the clipped dashes. With the coin hidden the problem persisted. Isolating the stitches inside a rotated SVG group softened the threads, so the card now draws its original edge paths in a second full-size SVG aligned with the card. This applies to single fabric finishes. Multi-material cards retain their original masks and stacking order. The CSS foil variables stop at the artwork, which has its own light source. Animated finishes still pace their idle effects, but active tilt no longer waits for the 32 ms idle interval.
 
-### Tilt results
+### Earlier tilt results through `4eb0082`
 
 Each pair compares `4df0e1b` and the new version on a Windows desktop with a Core i9-14900KF, RTX 4090 and Chromium 156.0.8078.4 using D3D11. The baseline served a snapshot of the committed JS and CSS. Results are medians of three four-second runs per version for wide Denim and two for desktop Denim. Other rows are single runs. Gaps below measure time between changes to the tilt.
 
