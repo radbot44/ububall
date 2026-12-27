@@ -828,17 +828,28 @@
       const rolls = crypto.getRandomValues(new Uint8Array(13));
       starterTear = Array.from(rolls, (roll, i) => ({ x: -STARTER_W + 48 + roll / 255 * 12, y: -STARTER_H + i * STARTER_H * 2 / 12 }));
     }
-    function starterShape(target) {
+    function starterShape(target, piece) {
       const teeth = 11, step = STARTER_H * 2 / teeth;
-      target.beginPath(); target.moveTo(-STARTER_W, -STARTER_H); target.lineTo(STARTER_W, -STARTER_H);
-      for (let i = 0; i < teeth; i++) { target.lineTo(STARTER_W - 6, -STARTER_H + (i + .5) * step); target.lineTo(STARTER_W, -STARTER_H + (i + 1) * step); }
-      target.lineTo(-STARTER_W, STARTER_H);
-      for (let i = teeth; i > 0; i--) { target.lineTo(-STARTER_W + 6, -STARTER_H + (i - .5) * step); target.lineTo(-STARTER_W, -STARTER_H + (i - 1) * step); }
+      // Trace the torn edge in the same outline as the teeth. A second intersecting
+      // clip makes the GPU build another mask for every piece on every frame.
+      target.beginPath();
+      if (piece === 'strip') {
+        for (const point of starterTear) target.lineTo(point.x, point.y);
+      } else {
+        target.moveTo(STARTER_W, -STARTER_H);
+        for (let i = 0; i < teeth; i++) { target.lineTo(STARTER_W - 6, -STARTER_H + (i + .5) * step); target.lineTo(STARTER_W, -STARTER_H + (i + 1) * step); }
+      }
+      if (piece === 'body') {
+        for (let i = starterTear.length - 1; i >= 0; i--) target.lineTo(starterTear[i].x, starterTear[i].y);
+      } else {
+        target.lineTo(-STARTER_W, STARTER_H);
+        for (let i = teeth; i > 0; i--) { target.lineTo(-STARTER_W + 6, -STARTER_H + (i - .5) * step); target.lineTo(-STARTER_W, -STARTER_H + (i - 1) * step); }
+      }
       target.closePath();
     }
-    function starterFace() {
+    function starterFace(piece) {
       ctx.save();
-      starterShape(ctx); ctx.clip();
+      starterShape(ctx, piece); ctx.clip();
       ctx.fillStyle = gradient(ctx, -STARTER_W, -STARTER_H, STARTER_W, STARTER_H, [[0, tint(color, -.35)], [.3, color], [.48, tint(color, .34)], [.6, color], [1, tint(color, -.48)]]);
       ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
       ink(ctx);
@@ -869,11 +880,6 @@
       ctx.fillStyle = '#fff'; ctx.fillText(starterLabel, pointer * 5, 77 + pointerY * 3);
       ctx.restore();
     }
-    function starterSide(strip) {
-      ctx.beginPath(); ctx.moveTo(strip ? -STARTER_W - 8 : STARTER_W + 8, -STARTER_H - 8);
-      for (const point of starterTear) ctx.lineTo(point.x, point.y);
-      ctx.lineTo(strip ? -STARTER_W - 8 : STARTER_W + 8, STARTER_H + 8); ctx.closePath(); ctx.clip();
-    }
     function renderStarter(t) {
       const rip = ease(currentType.separationStart, .3, t), slide = ease(.28, .72, t);
       if (!rip) {
@@ -883,12 +889,14 @@
         return;
       }
       // The end strip tears away, then the open pack drops to let the ubus out.
-      ctx.save(); ctx.globalAlpha = 1 - ease(.25, .5, t);
-      ctx.translate(-rip * 70, -rip * 90); ctx.rotate(-rip * .45);
-      starterSide(true); starterFace(); ctx.restore();
+      if (t < .5) {
+        ctx.save(); ctx.globalAlpha = 1 - ease(.25, .5, t);
+        ctx.translate(-rip * 70, -rip * 90); ctx.rotate(-rip * .45);
+        starterFace('strip'); ctx.restore();
+      }
       ctx.save(); ctx.globalAlpha = 1 - ease(.62, .78, t);
       ctx.translate(0, slide * 300);
-      starterSide(false); starterFace(); ctx.restore();
+      starterFace('body'); ctx.restore();
     }
 
     // Compact-support metaballs merge into one surface, then pinch apart.
@@ -1561,7 +1569,7 @@
       { id: 'cookie', separationStart: .26, name: 'Fortune Cookie', setup: setupCookie, render: renderCookie, duration: 3200, reveal: .68, end: .96 },
       { id: 'envelope', separationStart: .18, name: 'Wax-Sealed Envelope', setup: setupEnvelope, render: renderEnvelope, duration: 3000, reveal: null, end: 1 },
       { id: 'booster', separationStart: .05, setup: setupStarter, render: renderBooster, duration: 2600, reveal: .26, end: .96, sound: 'foil' },
-      { id: 'starter', separationStart: .05, name: 'Starter Pack', setup: setupStarter, render: renderStarter, duration: 2600, reveal: .26, end: .96, sound: 'foil' }
+      { id: 'starter', separationStart: .05, name: 'Starter Pack', setup: setupStarter, render: renderStarter, duration: 2600, reveal: .26, end: .78, sound: 'foil' }
     ];
 
     function settlePending() {
@@ -1699,6 +1707,7 @@
       ctx.restore();
     }
 
+    let fanDrawn = false;
     function paint(now) {
       frame = 0;
       paintClock = reduced.matches ? 1200 : now;
@@ -1724,6 +1733,12 @@
         return;
       }
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+      else if (fanDrawn && finish && progress >= .78 && progress < 1) {
+        // The fan is stationary and the foil has vanished. Keep the last pixels until handoff.
+        requestPaint();
+        return;
+      }
+      fanDrawn = finish && !print && silhouetteReveal && currentType?.id === 'starter' && progress >= .78;
       ctx.resetTransform(); ctx.clearRect(0, 0, width, height);
       // Centre on the button the canvas is in, even when it runs over its edges to give the opening's pieces room.
       const scale = poster ? Math.min(width / (print.d.shape === 'starter' ? 600 : 400),height / 400) : (host ? host.clientWidth * dpr : width) / (across ?? 600);
@@ -1854,7 +1869,7 @@
         if (reduced.matches || generation !== ticket) return;
         const custom = print?.clip && await ubuAudio.prepareClip(print.clip);
         if (generation !== ticket) return;
-        started = performance.now(); progress = 0;
+        started = performance.now(); progress = 0; fanDrawn = false;
         // The opening sounds share this start, so each lands on its step of the animation.
         if (navigator.userActivation?.hasBeenActive && print?.d.sound !== 'silent') {
           const sound = print?.d.sound;

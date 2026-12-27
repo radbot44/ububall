@@ -142,6 +142,9 @@
       if (prepared.length < pack.items.length) requestIdleCallback(prepareFace);
     }
     if (done && !motionOff() && window.requestIdleCallback) requestIdleCallback(prepareFace);
+    // Wait for the Bonus foil to start fading. Most of the work then falls in
+    // the stationary part of the fan, clear of both the tear and the camera pan.
+    if (done) prepareOpening(view === bonusPack ? scene.durationMs * .64 : 0);
     await done;
     if (opening !== view || openingPack !== pack) return; // Signed out or changed packs meanwhile.
     const from = motionOff() ? null : scene?.ubusOut(pack.items.length);
@@ -213,7 +216,7 @@
     else if (was === 'bare' && show !== 'bare') status('', true);
     syncFaces(show);
 
-    if (show === 'half') { renderStageUbus(); lightUbus(); }
+    if (show === 'half') { renderStageUbus(); lightUbus(); prepareOpening(); }
     else if (show === 'pick' && offer) lightChoices();
     else if (show !== 'open' && show !== 'reveal') mint.light([{ id: 'packs', alpha: show === 'bonus' || show === 'in' ? 1 : .45 }]);
     if (show !== 'open' && show !== 'reveal') mint.film();
@@ -365,6 +368,53 @@
     });
   }
 
+  function makeCard(item, firstOpen) {
+    return ubuCard.prepareCard(item, { firstOpen, swiped: () => performance.now() - lastSwipeAt < 90,
+      inspect: () => display(item.text, item.result, true) });
+  }
+
+  // Paint one verified card in small steps. The first material covers the shared foil
+  // and glass too, even if a matte card comes first. Never make the reveal wait for it.
+  let preparing = null, paintedCard = false, paintedMaterial = false;
+  function cancelPreparation() {
+    preparing?.host.remove();
+    preparing = null;
+  }
+  function prepareOpening(delay = 0) {
+    if (paintedMaterial || !pack || !onMintShot() || motionOff() || !window.requestIdleCallback) return;
+    const from = Math.max(0, pack.seen - 1);
+    const item = pack.items.slice(from).find(isMaterialItem) || (!paintedCard && pack.items[from]);
+    if (!item || preparing?.item === item) return;
+    cancelPreparation();
+    const host = document.createElement('div');
+    host.className = 'card-stage mint-preparing';
+    host.inert = true;
+    host.setAttribute('aria-hidden', 'true');
+    const job = preparing = { host, item, pack };
+    function schedule() {
+      if (preparing === job) requestIdleCallback(next);
+    }
+    function next() {
+      if (preparing !== job) return;
+      if (job.pack !== pack || !onMintShot() || motionOff()) return cancelPreparation();
+      try {
+        if (!job.card) {
+          job.card = makeCard(item, pack.items.indexOf(item) >= pack.seen);
+          job.steps = job.card.warm(host);
+          stage.append(host);
+        }
+        // Multiple idle callbacks can land in the same frame. Space out the raster work.
+        if (job.steps.next().done) host.remove();
+        else setTimeout(schedule, 16);
+      } catch {
+        // Discard a partial render. Mounting can still build the card the usual way.
+        cancelPreparation();
+      }
+    }
+    if (delay) setTimeout(schedule, delay);
+    else schedule();
+  }
+
   function mountRevealCard(index) {
     const previousSeen = pack.seen, firstOpen = index >= previousSeen, item = pack.items[index], { serial } = item.result.certificate;
     if (firstOpen) {
@@ -384,7 +434,11 @@
     lightUbus(index);
     const cardStage = $('card-stage');
     cardStage.classList.remove('panning');
-    cardStage.replaceChildren(tradingCard(item, { firstOpen, playSound: onMintShot(), swiped: () => performance.now() - lastSwipeAt < 90, inspect: () => display(item.text, item.result, true) }));
+    const prepared = preparing?.item === item && preparing.card;
+    if (preparing?.item === item) cancelPreparation();
+    cardStage.replaceChildren((prepared || makeCard(item, firstOpen)).open(onMintShot()));
+    paintedCard = true;
+    paintedMaterial ||= isMaterialItem(item);
     cardAt = performance.now();
     $('reveal-fav').dataset.serial = serial;
     $('reveal-fav').setAttribute('aria-label', `Favorite ${ubuList.serialLabel(serial)}`);
@@ -503,6 +557,7 @@
     $('card-stage').replaceChildren();
   }
   function forgetPack() {
+    cancelPreparation();
     localStorage.removeItem(packKey);
     pack = offer = null;
     $('mint-ubus').replaceChildren();
@@ -530,6 +585,7 @@
   }
   // Leaving the page puts it all away at once.
   function closeRevealImmediate() {
+    cancelPreparation();
     mint.film(null, { now: true });
     if (!revealOpen) return;
     dropCard();
@@ -1343,6 +1399,7 @@
     resetChoiceCards();
   }
   function resetAccountState() {
+    cancelPreparation();
     redeemDialog.close();
     clearCoinTimer();
     dropCard();

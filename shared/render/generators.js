@@ -402,11 +402,12 @@ function getCrackleData(isUbu = false) {
         const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
         for (let j = 0; j < steps; j++) {
           const x = a[0] + (b[0] - a[0]) * j / steps, y = a[1] + (b[1] - a[1]) * j / steps;
-          const rx = +(x + 3.5 * Math.sin(y / 7 + x / 19) + .9 * Math.sin(y * 1.7 + x)).toFixed(1);
-          const ry = +(y + 3.5 * Math.sin(x / 8 - y / 23) + .9 * Math.sin(x * 1.5 - y)).toFixed(1);
+          const sx = fmt(x + 3.5 * Math.sin(y / 7 + x / 19) + .9 * Math.sin(y * 1.7 + x));
+          const sy = fmt(y + 3.5 * Math.sin(x / 8 - y / 23) + .9 * Math.sin(x * 1.5 - y));
+          const rx = +sx, ry = +sy;
           roughNum.push([rx, ry]);
           if (j === 0) ubuSet.junctions.push([rx, ry]);
-          rough.push(fmt(rx) + ',' + fmt(ry));
+          rough.push((rx ? sx : '0') + ',' + (ry ? sy : '0'));
         }
       }
       const inUbu = ptsHitUbu(roughNum, 196);

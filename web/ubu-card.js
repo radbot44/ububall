@@ -174,7 +174,9 @@ globalThis.ubuCard = (() => {
     svg.setAttribute('aria-label', `Fanfare in ${parsed.scale}: ${notes.map(n => n.isRest ? 'rest' : n.name).join(', ')}`);
     return svg;
   }
-  function tradingCard(item, { firstOpen = false, playSound = true, inspect = null, swiped } = {}) {
+  // A verified pack can prepare the artwork before it is shown. Start all the clocks
+  // together on open, even if the player left the pack waiting for a long time.
+  function prepareCard(item, { firstOpen = false, inspect = null, swiped } = {}) {
     const card = document.createElement('article');
     card.className = 'trading-card';
     card.dataset.finish = item.model.grade;
@@ -192,6 +194,7 @@ globalThis.ubuCard = (() => {
     card.style.setProperty('--float-dur', `${(3.0 + Math.random() * 1.2).toFixed(2)}s`);
     card.style.setProperty('--float-delay', `${dur.toFixed(2)}s`);
     const cardEffects = [];
+    cardEffects.deferLighting = true;
     let lightX = 0, lightY = 0;
     // Share the renderer's smoothed light source with every printed foil surface.
     cardEffects.push((x, y) => {
@@ -225,7 +228,7 @@ globalThis.ubuCard = (() => {
     }
     // Replay the finish and its sound on every opening. Score callouts stay first-only.
     const materialUbu = isMaterialItem(item);
-    const reveal = materialUbu && ubuRender.reveal(item.model, card, cardEffects);
+    const reveal = materialUbu ? ubuRender.reveal(item.model, card, cardEffects) : null;
     ubuArt.append(reveal?.svg || ubuRender(item.model, 'oomark', card, cardEffects));
     // Only a dance can expose the reverse. Load custom images up front, but leave the
     // stamped back's paths and masks out of the card swap until the first dance.
@@ -238,7 +241,36 @@ globalThis.ubuCard = (() => {
       ubuArt.append(back);
     };
     if (item.model.edition?.back) prepareBack();
-    if (reveal) {
+    let pending;
+    // Keep the real arrival, highlights and callouts for the visible card. The Mint
+    // advances this iterator only while idle and may call open() after any step.
+    function* warm(host) {
+      pending = [...card.querySelectorAll(':scope > *, .card-stats, .card-fanfare, .card-fanfare > svg, .card-stat, .ubu-coin > svg')];
+      for (const part of pending) part.style.visibility = 'hidden';
+      host.append(card);
+      yield;
+      host.classList.add('rim');
+      yield;
+      host.classList.add('glint');
+      yield;
+      while (pending.length) {
+        pending.shift().style.visibility = '';
+        yield;
+      }
+      host.classList.add('arriving');
+      reveal?.frame(.35, true);
+      yield;
+    }
+    function open(playSound = true) {
+      if (pending) {
+        for (const part of pending) part.style.visibility = '';
+        reveal?.frame(0);
+      }
+      cardEffects.startLighting?.();
+      if (playSound && (firstOpen || materialUbu)) {
+        window.ubuAudio?.playPack('reveal', { charged: chargedUbu, material: materialUbu, textures: reveal?.textures });
+      }
+      if (!reveal) return card;
       // The coin arrives while the finish lights up. Never hold a swipe for the animation.
       const start = performance.now();
       const paint = now => {
@@ -250,6 +282,7 @@ globalThis.ubuCard = (() => {
       };
       if (motionOff()) reveal.frame(Infinity);
       else requestAnimationFrame(paint);
+      return card;
     }
     art.append(ubuArt);
     let lastDance = -1, dancing = null;
@@ -360,9 +393,6 @@ globalThis.ubuCard = (() => {
       });
     }
     if (reveal) card.classList.add('has-material-reveal');
-    if (playSound && (firstOpen || materialUbu)) {
-      window.ubuAudio?.playPack('reveal', { charged: chargedUbu, material: materialUbu, textures: reveal?.textures });
-    }
     let abilityEl = null;
     if (abilityRes) {
       abilityEl = document.createElement('div'); abilityEl.className = 'card-ability';
@@ -458,7 +488,10 @@ globalThis.ubuCard = (() => {
       }
     });
     card.append(top, ...(serialEl ? [serialEl] : []), badge, art, nameStack, side, ...(abilityEl ? [abilityEl] : []), rarityEl, supers);
-    return card;
+    return { warm, open };
   }
-  return { tradingCard, motionOff, isMaterialItem, makeMaterialSparkles, editionNumber };
+  function tradingCard(item, options) {
+    return prepareCard(item, options).open(options?.playSound);
+  }
+  return { tradingCard, prepareCard, motionOff, isMaterialItem, makeMaterialSparkles, editionNumber };
 })();

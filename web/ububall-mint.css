@@ -159,6 +159,14 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
 
 /* ---- One ubu's card, with the camera on it. ---- */
 #mint-reveal { display: contents; &[hidden] { display: none; } }
+/* Keep the layers paintable but fully transparent. Sample the arrival while
+   paused, then let the live card start normally in #card-stage. */
+.mint-preparing {
+  filter: opacity(0); pointer-events: none;
+  &:not(.arriving) *, &:not(.arriving) ::before, &:not(.arriving) ::after { animation: none !important; }
+  &.arriving *, &.arriving ::before, &.arriving ::after { animation-play-state: paused !important; animation-delay: -.2s !important; }
+  &:not(.rim) .trading-card::before, &:not(.glint) .trading-card::after { visibility: hidden; }
+}
 #mint-stage .card-stage { position: absolute; z-index: 2; left: calc(var(--card-x) - var(--card-w) / 2); top: calc(var(--card-y) - var(--card-w) / 3); width: var(--card-w); margin: 0; transition: opacity .16s, scale .18s; &.panning { opacity: 0; scale: .93; pointer-events: none; interactivity: inert; } }
 :is(#b.b, #mint-reveal) > :is(#prev-ubu, #next-ubu) { --piece: #363e51; --side: calc(76 * var(--u)); z-index: 3; position: absolute; top: calc(var(--card-y) - .63 * var(--side)); width: var(--side); height: calc(1.26 * var(--side)); & .icon { width: 58%; height: auto; } &:disabled { opacity: 0; visibility: hidden; } }
 :is(#b.b, #mint-reveal) > #prev-ubu { left: calc(var(--card-x) - var(--card-w) / 2 - 24 * var(--u) - var(--side)); }

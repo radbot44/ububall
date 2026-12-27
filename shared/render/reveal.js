@@ -65,13 +65,13 @@ function createMaterialReveal(model, svgNode) {
     temporary.push(node);
     return node;
   }
-  function frame(time) {
+  function frame(time, preparing = false) {
     if (time >= duration) {
       for (const el of temporary) el.remove();
       temporary.length = frames.length = 0;
       return false;
     }
-    for (const draw of frames) draw(time);
+    for (const draw of frames) draw(time, preparing);
     return true;
   }
 
@@ -333,9 +333,13 @@ function createMaterialReveal(model, svgNode) {
       const glint = key === 'damascus' || key === 'hammered-metal' || key === 'crystalline';
       if (onSurface) animateSurface(part, role, defs, prefix + '-light-' + role);
       const draw = [];
-      frames.push(time => {
+      const early = glint || key === 'plush' || key === 'liquid' || key === 'bubbled';
+      frames.push((time, preparing) => {
+        // These bursts show their original geometry from 30 to 60 ms, before their
+        // first particle update. Sampling them ahead would overwrite that first pose.
+        if (preparing && early) return;
         const t = time - offset;
-        field.setAttribute('opacity', glint || key === 'plush' || key === 'liquid' || key === 'bubbled'
+        field.setAttribute('opacity', early
           ? ease(.03, .11, t) * (1 - ease(.76, .91, t)) : pulse(t, .06, .24, .91));
         if (t > .06 && t < .91) for (const fn of draw) fn(t);
       });

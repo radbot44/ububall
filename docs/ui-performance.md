@@ -20,7 +20,7 @@ node scripts/bench-ui.cjs collection desktop 3
 node scripts/bench-ui.cjs home desktop 3
 ```
 
-- Each command launches a fresh headless browser. Repeats use a fresh page and storage within the same browser process. Compare the first run separately when investigating cold starts. For a comparison across revisions, run the same script with different labels in each tree.
+- Each command launches a fresh headless browser. By default, repeats use a fresh page and storage within the same browser process. For a comparison across revisions, run the same script with different labels in each tree.
 - Layouts are `desktop` (1920 × 1080, DPR 1), `phone` (390 × 844, DPR 3), `low` (740 × 280, DPR 2) and `square` (900 × 900, DPR 1). High-DPI layouts enable touch. Timed navigation activates the real controls programmatically.
 - `BROWSER` selects a Chromium channel, `firefox` or `webkit`. Chromium also supports `SLOW=4` for synthetic CPU throttling and `PROFILE=1` for CPU profiles. Use separate profiling runs to avoid affecting timings.
 - Raw results go to `bench-results/<label>-<suite>-<layout>.json`. Without a label the file uses a timestamp. Reusing a label overwrites that suite and layout. Inspect individual frame gaps, card mounts, final pack position, scroll distance and, on Chromium, main-thread task time, layout time and heap samples.
@@ -32,6 +32,68 @@ FPS is the number of animation-frame intervals divided by the actual elapsed tim
 The mixed pack starts at Continue with five unseen cards. Each first visit gets 1.3 seconds including the camera pan and reveal. Rapid navigation takes 3.1 seconds with four previous and four next clicks spaced 330 ms apart. Each revisit gets 1.15 seconds. Mount time includes the deliberate pan of 240 ms for a new neighbour or 140 ms for a revisit. Check the number of mounts because a later navigation can cancel a pending one.
 
 The sweep visits all 32 background finishes in order across seven packs. The stress pack combines up to four finishes on one ubu and allows 1.9 seconds per first visit. The crackle pack starts with a matte control and then uses the same finish on four different ubus. Bonus runs the wrapper and first reveal together for 5.2 seconds. Collection scrolls down and back twice, 3.4 seconds per trip, with 150 items. Home runs for five seconds.
+
+## First material and Bonus Pack openings
+
+The browser can reuse compiled graphics programs across page reloads. To measure the first encounter, restart the browser on every repeat. The cold mixed case opens the matte card and its first material neighbour. The cold Bonus case runs through the wrapper and first reveal. Both default to crackle.
+
+```powershell
+$env:LABEL = 'candidate'
+$env:COLD = '1'
+node scripts/bench-ui.cjs mixed desktop 4
+node scripts/bench-ui.cjs bonus desktop 4
+node scripts/bench-ui.cjs mixed phone
+node scripts/bench-ui.cjs bonus phone
+$env:MATERIAL = 'mosaic'
+node scripts/bench-ui.cjs bonus desktop
+Remove-Item Env:MATERIAL,Env:COLD
+```
+
+Cold filenames include `cold-<finish>`. Each run records 1.1 seconds of settling and 600 ms of rest before the click. The `before` column measures the largest frame gap ending before the card enters the stage. The `reveal` column includes the gap containing that insertion and every later gap in the sample. The `frames920` count covers animation callbacks in the first 920 ms after insertion, the duration of a single material effect. A reveal can almost finish during one long frame even when the full opening averages over 150 FPS.
+
+### What changed
+
+In cold Chromium traces several expensive GPU raster operations ran together just after card insertion. Building the SVG in memory alone left those operations for the first visible frame. Painting an entire hidden card in one step caused a 504 ms stall during preparation, so that approach was dropped.
+
+The Mint now prepares one verified card in sections during idle time, prioritizing the first material. A fully transparent, inert layer lets the browser paint the artwork without showing or announcing it. The player can interrupt at any point. Progress is still saved before the card appears. The live animation clock, pointer lighting and sound start on open. Account changes and leaving the Mint clear the pending card. Reduced motion and browsers without idle callbacks use the normal on-demand path.
+
+The wrapper traces each piece's teeth and torn seam as one outline, skips pieces once transparent and reuses the stationary silhouette fan until handoff. The opening still lasts 2.6 seconds before the ubus emerge. Crackle rounds its coordinates once. Both generated geometry variants matched `b756729` exactly.
+
+### Cold results
+
+Each pair compares `b756729` with the changes above on the same Windows PC (Core i9-14900KF, RTX 4090, Chromium 156.0.8078.4, D3D11). Desktop figures are medians of four fresh browser processes per version. Portrait is a single run per version at 390 × 844, DPR 3 on that same GPU. The baseline served a snapshot of the committed assets. Timing starts once the controls appear, so these figures exclude navigation and download time.
+
+| Scenario | Longest reveal gap (ms) | Callbacks in first 920 ms | Full sample FPS | Full sample p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Resume, matte | 404.6 → 71.8 | 77 → 187.5 | 103.3 → 189.1 | 25.6 → 6.4 |
+| Next, first crackle | 167.1 → 62.2 | 44.5 → 72.5 | 79.4 → 107.8 | 45.1 → 27.3 |
+| Bonus Pack, crackle | 461.3 → 113.9 | 7.5 → 64.5 | 157.8 → 157.4 | 5.7 → 16.4 |
+| Portrait resume, matte | 235.6 → 70.8 | 100 → 178 | 105.8 → 169.5 | 26.9 → 17.3 |
+| Portrait next, first crackle | 147.5 → 43.9 | 76 → 97 | 106.9 → 131.2 | 26.4 → 18.9 |
+| Portrait Bonus Pack, crackle | 336.8 → 81.2 | 33 → 111 | 165.5 → 175.8 | 5.8 → 10.8 |
+
+The desktop Bonus Pack's longest gap before the card appeared fell from 161.8 to 103.1 ms. The card appeared at 3.66 seconds versus 3.62 seconds. Preparing layers while the wrapper is still on screen traded a few very long gaps for more moderately slow frames, visible in the higher p95. Across the full opening including setup, time spent beyond 50 ms per frame fell from 958 to 321 ms. This measure sums the amount by which each gap exceeded 50 ms. Peak sampled JS heap rose from 10.8 to 13.6 MiB. Main-thread task time fell from 1,552 to 1,382 ms.
+
+With a resumed pack, more work now happens while Continue is available. The longest gap there grew from 77.7 to 122.4 ms. Across setup and both cards, the count of gaps over 50 ms rose from 11 to 13 while the total time beyond 50 ms dropped from 704 to 348 ms. Peak sampled JS heap fell from 15.3 to 14.1 MiB and main-thread task time rose from 1,723 to 1,839 ms. Opening immediately can interrupt preparation. First audio setup alone took about 70 ms in separate traces. The remaining hitches are still visible on a 60 Hz display.
+
+### Navigation and other finishes
+
+Each of these additional desktop samples starts a fresh browser with the named material on the first Bonus Pack card. These are single observations per version.
+
+| Finish | Longest reveal gap (ms) | Callbacks in first 920 ms | Full sample FPS | Full sample p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Metallic | 477.6 → 94.9 | 11 → 154 | 163.8 → 178.9 | 4.8 → 9.3 |
+| Mosaic | 496.9 → 138.9 | 14 → 102 | 168.2 → 157.2 | 5.3 → 15.7 |
+| Starfield | 434.9 → 105.5 | 8 → 119 | 152.5 → 168.7 | 8.3 → 12.6 |
+| Lava | 477.8 → 124.9 | 8 → 61 | 156.3 → 154.0 | 7.0 → 16.8 |
+
+Two desktop rapid-navigation runs per version averaged 106.4 → 121.6 FPS. The p95 fell from 29.1 to 24.9 ms and the longest gap averaged 94.3 → 91.7 ms. All eight swaps completed in each run. Use these same-session comparisons for the cold changes. The previous round below used different runs.
+
+Across one sweep of all 32 finishes per version, the median first-visit rate was 168.3 → 173.7 FPS and the median p95 was 12.3 → 11.1 ms. The total count of gaps over 50 ms fell from 37 to 29. The single largest gap fell from 423.8 to 153.0 ms. Some finishes still stalled, including glossy (134.7 → 153.0 ms) and lava (121.2 → 146.8 ms). A single visit per finish cannot establish a trend.
+
+### Visual and interaction checks
+
+Compared 50 card captures at controlled reveal times from 45 ms to 1.5 seconds, with unrelated animation held still, and 34 wrapper frames with matching grain and tear geometry. The largest frame-average absolute channel differences were 0.044/255 for cards (RGB) and 0.0039/255 for wrapping (RGBA, rounded up). Individual pixels can differ, particularly at the antialiased tear. Resolution, foil, lighting, particle counts, audio and animation lengths are unchanged. Separate live checks covered interruption, waiting five seconds, reduced motion, sign-out, reveal timing, keyboard and touch navigation, resuming, inspection and collection entry.
 
 ## Mint results after batching the halftone dots
 

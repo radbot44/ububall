@@ -1,6 +1,7 @@
 'use strict';
 // Local browser benchmark. Bring Playwright via NODE_PATH; no browser code or fixtures ship.
 // node scripts/bench-ui.cjs [mixed|matte|bonus|stress|crackle|sweep|collection|home] [desktop|phone|square|low] [repeats]
+// COLD=1 restarts the browser for each mixed or bonus opening. MATERIAL selects the first finish.
 const { chromium, firefox, webkit } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,6 +9,12 @@ const { createBenchServer } = require('./serve-bench.cjs');
 const ubu = require('../shared/ubu.js');
 const file = require('../shared/ubu-file.js');
 const [suite = 'mixed', layout = 'desktop', repeats = 1] = process.argv.slice(2);
+// A fresh page still shares the previous page's GPU process and shader cache.
+const cold = process.env.COLD === '1';
+if (cold && !['mixed', 'bonus'].includes(suite)) throw Error('COLD=1 expects mixed or bonus');
+const finish = process.env.MATERIAL || 'crackle';
+const texture = finish === 'matte' ? null : ubu.TEXTURES.indexOf(finish);
+if (texture === -1 || (process.env.MATERIAL && !cold)) throw Error('MATERIAL needs a known finish and COLD=1');
 const layouts = {
   desktop: [1920, 1080, 1], phone: [390, 844, 3], square: [900, 900, 1], low: [740, 280, 2]
 };
@@ -19,7 +26,7 @@ if (engine !== chromium && (process.env.SLOW || process.env.PROFILE)) throw Erro
 const mint = 'A'.repeat(22), owner = 'benchmark';
 const output = path.resolve(__dirname, '../bench-results');
 const label = process.env.LABEL?.replace(/[^a-zA-Z0-9_-]/g, '_') || Date.now();
-const name = [label, suite, layout].join('-');
+const name = [label, ...(cold ? ['cold', finish] : []), suite, layout].join('-');
 const round = n => Math.round(n * 10) / 10;
 
 async function fixtures(selectors) {
@@ -118,14 +125,15 @@ async function run(browser, base, selectors, run) {
     console.error(errors, await page.locator('body').innerText());
     throw error;
   }
-  await page.waitForTimeout(1100);
+  const samples = [];
+  if (cold) await sample('settle', null, 1100);
+  else await page.waitForTimeout(1100);
   const info = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
     return { gpu: ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), ready: performance.getEntriesByType('navigation')[0].loadEventEnd };
   });
   if (run === 1) console.log(browser.version(), info.gpu);
-  const samples = [];
   async function sample(phase, action, ms, material, index) {
     const before = await metrics();
     const result = await page.evaluate(measure, { action, ms });
@@ -138,6 +146,20 @@ async function run(browser, base, selectors, run) {
       task: cdp ? round(1000 * (after.TaskDuration - before.TaskDuration)) : null,
       layout: cdp ? round(1000 * (after.LayoutDuration - before.LayoutDuration)) : null,
       mount: round(result.mounts[0] || 0), nodes: result.nodes };
+    if (cold && index != null) {
+      if (result.mounts.length !== 1) throw Error('Expected one card mount');
+      let elapsed = 0;
+      row.before = 0;
+      row.reveal = 0;
+      row.frames920 = 0;
+      for (const gap of result.deltas) {
+        elapsed += gap;
+        // Charge the interval containing the mount to the reveal as well as those after it.
+        const key = elapsed < result.mounts[0] ? 'before' : 'reveal';
+        row[key] = Math.max(row[key], round(gap));
+        if (key === 'reveal' && elapsed <= result.mounts[0] + 920) row.frames920++;
+      }
+    }
     console.log(Object.values(row).join(' '));
     if (index != null && parseInt(result.index) !== index) throw Error('Expected card ' + index + ', got ' + result.index);
     if (action === 'rapid' && result.mounts.length !== 8) {
@@ -156,8 +178,9 @@ async function run(browser, base, selectors, run) {
     for (let i = 0; i < selectors.length; i++) {
       const opening = !i && suite === 'bonus';
       await sample(opening ? 'unwrap' : 'first', i ? 'next-ubu' : 'mint', opening ? 5200 : suite === 'stress' ? 1900 : 1300, finishes[i], i + 1);
+      if (cold && (opening || i === 1)) break;
     }
-    if (suite !== 'sweep' && selectors.length === 5) {
+    if (!cold && suite !== 'sweep' && selectors.length === 5) {
       await sample('rapid', 'rapid', 3100, null, 5);
       for (let i = 3; i >= 0; i--) await sample('again', 'prev-ubu', 1150, finishes[i], i + 1);
     }
@@ -180,17 +203,19 @@ async function run(browser, base, selectors, run) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;
   try {
-    browser = await engine.launch({ channel: engine === chromium ? channel : undefined, headless: true });
+    const launch = () => engine.launch({ channel: engine === chromium ? channel : undefined, headless: true });
+    browser = await launch();
     const groups = {
-      mixed: [[null, 9, 31, 30, 27]], matte: [Array(5).fill(null)], crackle: [[null, 9, 9, 9, 9]],
-      bonus: [[9, null, 24]], stress: [[26, [9, 31], [null, 11, 14, 28, 30], [24, 6, 29], [15, 17]]],
+      mixed: [[null, texture, 31, 30, 27]], matte: [Array(5).fill(null)], crackle: [[null, 9, 9, 9, 9]],
+      bonus: [[texture, null, 24]], stress: [[26, [9, 31], [null, 11, 14, 28, 30], [24, 6, 29], [15, 17]]],
       sweep: Array.from({ length: 7 }, (_, i) => ubu.TEXTURES.map((_, n) => n).slice(i * 5, i * 5 + 5)),
       collection: [Array.from({ length: 150 }, (_, i) => i % 4 ? null : (i / 4) % 32)], home: [[]]
     }[suite];
     if (!Array.isArray(groups)) throw Error('Unknown UI benchmark suite: ' + suite);
     const results = { suite, width, height, deviceScaleFactor, channel, browser: browser.version(), throttle: +process.env.SLOW || 1, runs: [] };
-    console.log('run phase material fps p95 max >25 >50 task layout mount nodes');
+    console.log('run phase material fps p95 max >25 >50 task layout mount nodes' + (cold ? ' before reveal frames920' : ''));
     for (let i = 0; i < +repeats; i++) for (const group of groups) {
+      if (cold && i) { await browser.close(); browser = await launch(); }
       results.runs.push(await run(browser, 'http://127.0.0.1:' + server.address().port, group, results.runs.length + 1));
       fs.writeFileSync(path.join(output, name + '.json'), JSON.stringify(results, null, 2) + '\n');
     }

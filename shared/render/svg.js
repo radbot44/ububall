@@ -333,6 +333,12 @@ function unwatchLightingBody(cb) {
   }
 }
 function attachLighting(svg, effects, surface) {
+  svg.style.filter = 'drop-shadow(0px 8px 9px #0005)';
+  // A prepared card is inert. No global observers or idle animation until it opens.
+  if (effects.deferLighting) effects.startLighting = () => startLighting(svg, effects, surface);
+  else startLighting(svg, effects, surface);
+}
+function startLighting(svg, effects, surface) {
   surfaceControllers.get(surface)?.();
   const reduced = env.matchMedia('(prefers-reduced-motion: reduce)');
   let frame = 0, x = 0, y = 0, targetX = 0, targetY = 0, rect = null, lastPaint = 0;
@@ -345,7 +351,6 @@ function attachLighting(svg, effects, surface) {
     // here would force layout in the middle of a card swap or an animated SVG update.
     return surface.isConnected && inView && !env.document.hidden && !surface.closest?.('[hidden], dialog:not([open])');
   }
-  svg.style.filter = 'drop-shadow(0px 8px 9px #0005)';
   function paint(time) {
     frame = 0;
     if (disposed || !visible()) return;
