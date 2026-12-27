@@ -5,6 +5,11 @@ const ububallAnalysis = (() => {
   const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const lower = text => text[0].toLowerCase() + text.slice(1);
+  const modeLabel = name => (name || 'Standard').replace(/ ububall| rules| · .*/g, '');
+  function goalLabel(rules) {
+    const goals = ububallMatch.goalsToWin(rules);
+    return goals ? (ububallMatch.victoryActive(rules) ? 'Target ' : 'First to ') + goals : '';
+  }
 
   // ---- Who played well. `t` is a tally or a recording's stats, both in the order the ubus are shown. ----
   const rating = (t, i) => t.goals[i] * 3 + t.assists[i] * 2 + t.saves[i] * 2 + (t.bigSaves?.[i] || 0) + (t.checks?.[i] || 0) * .5 + ((t.topShot ?? t.topSpeed)?.[i] || 0) / 10000;
@@ -150,5 +155,5 @@ const ububallAnalysis = (() => {
     return say(winner, 'win ', 'wins ') + board;
   }
 
-  return { plural, matchMvp, lineup, facts, awards, eventKey, inView, endScores, winnerOf, keyPlays, ubuPlays, partners, leadIn, clipOf, playName, ending, deficitOf, endingOf, headline };
+  return { plural, modeLabel, goalLabel, matchMvp, lineup, facts, awards, eventKey, inView, endScores, winnerOf, keyPlays, ubuPlays, partners, leadIn, clipOf, playName, ending, deficitOf, endingOf, headline };
 })();

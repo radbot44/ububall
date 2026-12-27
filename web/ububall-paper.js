@@ -98,7 +98,13 @@ const ububallPaper = (() => {
         return;
       }
       const shots = [0, 1].map(side => (t.shots || []).slice(side ? counts[0] : 0, side ? undefined : counts[0]).reduce((a, b) => a + b, 0));
-      const share = pair => { const sum = pair[0] + pair[1], a = Math.round(100 * pair[0] / sum); return sum ? [a, 100 - a] : null; };
+      // A few ticks at centre can otherwise award both teams a misleading 100%.
+      const share = pair => {
+        const sum = pair[0] + pair[1];
+        if (sum * ububallPhysics.DT < 1) return null;
+        const a = Math.round(100 * pair[0] / sum);
+        return [a, 100 - a];
+      };
       box.replaceChildren(...[['Shots', shots, ''], ['Possession', stats && share(stats.control), '%'], ['Time on side', stats && share(stats.side), '%']].map(([label, pair, unit]) => {
         const bar = el('span', 'paper-tug', label, el('span', '', ...(pair || ['', '']).map((n, side) => { const b = el('b', '', pair ? n + unit : '–'); b.dataset.team = side; return b; })));
         const sum = pair ? pair[0] + pair[1] : 0;
@@ -110,6 +116,8 @@ const ububallPaper = (() => {
     // ---- The plays ----
     // What a log calls it: a goal by how it went in, and anything else by how it ended.
     function logged(e) {
+      if (e.type === 'Super') return 'Activated ' + (story.entries[e.actor].equippedSuper?.displayName || e.label);
+      if (e.knockouts) return e.knockouts === 2 ? 'Double Knockout' : 'Knockout';
       const extra = e.outcome || e.label;
       return e.type === 'Goal' || !extra || extra.toLowerCase() === e.type.toLowerCase() ? e.type : e.type + ', ' + lower(extra).replace(/!$/, '');
     }
@@ -121,7 +129,7 @@ const ububallPaper = (() => {
       plays = keyPlays(replay, stats);
       partner = partners(stats);
       const known = new Map(plays.map(p => [eventKey(p.e), p]));
-      every = [...stats.events].reverse().sort((a, b) => b.tick - a.tick || Number(b.type === 'Goal') - Number(a.type === 'Goal')).map(e => {
+      every = [...stats.events].reverse().sort((a, b) => b.tick - a.tick || b.turnIndex - a.turnIndex || Number(b.type === 'Goal') - Number(a.type === 'Goal')).map(e => {
         const play = known.get(eventKey(e));
         if (play) return play;
         const scores = inView(replay, replay.turns[e.turnIndex].scores);
@@ -141,6 +149,28 @@ const ububallPaper = (() => {
         return button;
       }), ...(strip.length || actor == null ? [] : [el('p', '', 'No key plays')]));
     }
+    // Keep every touch in the player and map. Fold only quick back-and-forth
+    // contacts within one ball radius, without crossing turns or other events.
+    function contestRows(rows) {
+      const result = [];
+      for (let i = 0; i < feed.length;) {
+        const first = feed[i].e;
+        let j = i + 1;
+        if (first.type === 'Touch') {
+          for (; j < feed.length; j++) {
+            const prev = feed[j - 1].e, e = feed[j].e;
+            if (e.type !== 'Touch' || e.turnIndex !== first.turnIndex || e.team === prev.team ||
+                prev.tick - e.tick > 12 || Math.hypot(e.x - first.x, e.y - first.y) > 12) break;
+          }
+        }
+        if (j - i >= 4) {
+          const title = el('summary', 'paper-contest', 'T' + first.turn, el('b', '', 'Contested ball'), el('span', '', (j - i) + ' touches'), gameUi.icon('chevron-down'));
+          result.push(el('details', '', title, ...rows.slice(i, j)));
+        } else result.push(...rows.slice(i, j));
+        i = j;
+      }
+      return result;
+    }
     function log() {
       const list = $('stats-events'), rounds = $('stats-rounds'), person = $('stats-person');
       if (!view.filter || (!view.sifted && !every.some(p => FILTERS[view.filter](p.e)))) view.filter = every.some(p => FILTERS.key(p.e)) ? 'key' : 'all';
@@ -157,31 +187,61 @@ const ububallPaper = (() => {
         return button;
       }));
       feed = every.filter(({ e }) => FILTERS[view.filter](e) && ((view.round ?? -1) < 0 || view.round === e.round) && (view.actor == null || e.actor === view.actor || partner(e) === view.actor));
-      list.replaceChildren(...feed.map(play => {
+      const rows = feed.map(play => {
         const { e, scores } = play, seconds = e.tick * ububallPhysics.DT;
+        const title = playName(play) + (e.knockouts ? (e.knockouts === 2 ? ' with ' : ' on ') + name(e.target) : '');
         const row = press('paper-item', () => choose(play, true), el('i', '', 'T' + e.turn), e.actor == null ? gameUi.icon('world') : face(e.actor),
-          el('span', '', el('b', '', playName(play)), el('small', '', e.actor == null ? story.names[e.team] : name(e.actor))), el('span', 'paper-after', scores.join('–')), el('small', '', Math.floor(seconds / 60) + ':' + String(Math.floor(seconds) % 60).padStart(2, '0')));
+          el('span', '', el('b', e.knockouts || e.type === 'Super' ? 'paper-super' : '', title), el('small', '', e.actor == null ? story.names[e.team] : name(e.actor))), el('span', 'paper-after', scores.join('–')), el('small', '', Math.floor(seconds / 60) + ':' + String(Math.floor(seconds) % 60).padStart(2, '0')));
         if (e.team != null) row.dataset.team = e.team;
         return row;
-      }), ...(feed.length || !story.stats ? [] : [el('p', '', every.length ? 'No matching plays' : 'No plays yet')]));
+      });
+      list.replaceChildren(...contestRows(rows), ...(feed.length || !story.stats ? [] : [el('p', '', every.length ? 'No matching plays' : 'No plays yet')]));
     }
 
     // ---- The picture ----
     const trails = () => ({ ball: view.ball ?? true, ubus: view.ubus ?? false }), speed = () => view.slow ? .35 : 1;
     function picture() {
       if (player || !story.stats || !story.replay || !plays.length) return;
-      player = theater.createMomentPlayer(story.replay, { speed: speed(), trails: trails(), onChange: playing => dialog.toggleAttribute('data-playing', playing) });
+      player = theater.createMomentPlayer(story.replay, { speed: speed(), trails: trails(), onChange: playing => {
+        dialog.toggleAttribute('data-playing', playing);
+        $('stats-watch').ariaLabel = playing ? 'Pause' : 'Watch';
+      } });
       stage.style.setProperty('--aspect', player.aspect);
       stage.prepend(player.canvas);
     }
     function drop() {
+      frozen = false;
       player?.dispose();
       player?.canvas.remove();
       player = null;
       dialog.removeAttribute('data-playing');
     }
+    // This inspection only reads completed turns in the newspaper's replay.
+    // Plans are stored in rink order. The paper can be facing the other way.
+    const closest = $('stats-closest');
+    let frozen = false;
+    function comparison() {
+      const e = chosen?.e;
+      if (!story.stats || !player || !e || view.map || view.page !== 'log') return null;
+      if (e.type === 'Goal' && e.actor != null && e.closest) return { ...e.closest, shooter: e.actor };
+      if (e.type === 'Save' && partner(e) != null) return { tick: e.tick, turnIndex: e.turnIndex, shooter: partner(e), defender: e.actor };
+      return null;
+    }
+    closest.onclick = () => {
+      const point = comparison();
+      if (!point) return;
+      if (frozen) { choose(chosen); return; }
+      frozen = true;
+      const { turnIndex, tick, shooter, defender } = point;
+      view.ball = view.ubus = true;
+      player.set({ trails: trails() });
+      player.show({ ...leadIn(story.replay, story.stats.trails, point), turnIndex, tick, involved: [shooter, defender] });
+      tools();
+      caption();
+    };
     function choose(play, run = false) {
-      if (run && chosen === play && player && !view.map) { player.toggle(); return; }
+      if (!frozen && run && chosen === play && player && !view.map) { player.toggle(); return; }
+      frozen = false;
       chosen = play;
       if (run) view.key = eventKey(play.e);
       mark();
@@ -194,17 +254,39 @@ const ububallPaper = (() => {
     }
     function mark() {
       const list = view.page === 'log' ? feed : strip, box = $(view.page === 'log' ? 'stats-events' : 'stats-strip'), at = list.indexOf(chosen);
-      for (const [buttons, own] of [[$('stats-strip').children, strip], [$('stats-events').children, feed]]) [...buttons].forEach((b, n) => { if (own[n]) pressed(b, own[n] === chosen); });
+      const rows = $('stats-events').querySelectorAll('.paper-item');
+      for (const [buttons, own] of [[$('stats-strip').children, strip], [rows, feed]]) [...buttons].forEach((b, n) => { if (own[n]) pressed(b, own[n] === chosen); });
       // Bring it into view inside its own list only, never by moving the page.
-      const button = at < 0 ? null : box.children[at];
+      let button = at < 0 ? null : (view.page === 'log' ? rows : box.children)[at];
+      const group = button?.closest('details');
+      if (group && !group.open) button = group.firstElementChild;
       if (button) box.scrollTo({ left: button.offsetLeft - (box.clientWidth - button.offsetWidth) / 2, top: Math.min(Math.max(box.scrollTop, button.offsetTop + button.offsetHeight - box.clientHeight), button.offsetTop) });
       $('stats-prev').disabled = at < 0 || at === feed.length - 1;
       $('stats-next').disabled = at <= 0;
     }
+    function describe(play) {
+      const { e } = play, other = partner(e), who = e.actor == null ? null : name(e.actor), what = playName(play);
+      if (e.type === 'Super') return who + ' ' + lower(what);
+      if (e.knockouts === 2) return `${who} and ${name(other)} hit each other with Knockout`;
+      if (e.knockouts) return `${who}’s Knockout stunned ${name(other)} for ${ububallAnalysis.plural(story.rules.settings.supers.knockout.stunTurns, 'turn')}`;
+      const main = who ? who + ', ' + lower(what) : what;
+      if (other == null) return main;
+      if (e.type === 'Check') return main + ' on ' + name(other);
+      return WITH[e.type] ? `${main}. ${WITH[e.type]} ${name(other)}` : main;
+    }
     function caption() {
-      const e = chosen?.e, other = e && partner(e), who = e?.actor == null ? null : name(e.actor), what = e && lower(playName(chosen));
-      write($('stats-caption'), !e ? '' : [`Turn ${e.turn}.`, `${who ? who + ', ' + what : playName(chosen)}${e.type === 'Check' && other != null ? ' on ' + name(other) : ''}.`,
-        WITH[e.type] && other != null && `${WITH[e.type]} ${name(other)}.`].filter(Boolean).join(' '));
+      const e = chosen?.e;
+      const point = comparison();
+      closest.hidden = !point;
+      pressed(closest, frozen);
+      closest.textContent = frozen ? 'Back' : e?.type === 'Save' ? 'At save' : 'At closest';
+      closest.title = frozen ? 'Return to play' : 'Freeze the play and compare launch power';
+      if (point && frozen) {
+        const turn = story.replay.turns[point.turnIndex];
+        const plans = ububallPlayback.onlineOrder(turn.plans, story.stats.seat, story.stats.simLayout);
+        const power = i => plans[i].guard ? 'Guard' : Math.round(plans[i].power * 100) + '%';
+        write($('stats-caption'), `T${turn.turn} · ${name(point.shooter)} ${power(point.shooter)} vs ${name(point.defender)} ${power(point.defender)}`);
+      } else write($('stats-caption'), e ? `Turn ${e.turn}. ${describe(chosen)}.` : '');
       $('stats-after').replaceChildren(...(e ? chosen.scores : []).map((n, side) => { const b = el('b', '', n); b.dataset.team = side; return b; }));
       for (const id of ['stats-watch', 'stats-save', 'stats-more']) $(id).hidden = !e;
       $('stats-save').hidden ||= !story.keep;
@@ -237,6 +319,7 @@ const ububallPaper = (() => {
       if (chosen?.e.x != null) { dot(chosen.e.x, chosen.e.y, 18, color(chosen.e), true); dot(chosen.e.x, chosen.e.y, 7, text); }
     }
     function tools() {
+      closest.hidden = !comparison();
       map.hidden = !view.map;
       dialog.toggleAttribute('data-map', Boolean(view.map));
       for (const [id, on] of [['slow', view.slow], ['overview', view.map], ['ball', view.map ? view.mapBall : trails().ball], ['ubus', view.map ? view.mapUbus : trails().ubus]]) pressed($('stats-' + id), on);
@@ -288,7 +371,8 @@ const ububallPaper = (() => {
       dialog.querySelector('.paper-page').scrollTop = 0;
       ububallScreens.dress(dialog);
       mark();
-      $('stats-headline').focus({ preventScroll: true });
+      if (view.actor != null && story.stats && view.page === 'front') pick(view.actor);
+      else $('stats-headline').focus({ preventScroll: true });
     }
     // The match has moved on, or its recording has been read.
     function update(changes) {
@@ -296,13 +380,17 @@ const ububallPaper = (() => {
       const moved = 'replay' in changes && changes.replay !== story.replay;
       Object.assign(story, changes);
       if (moved) drop();
-      if (moved || 'stats' in changes || 'empty' in changes) lay(); else head();
+      if (moved || 'stats' in changes || 'empty' in changes) {
+        lay();
+        if (view.actor != null && story.stats && view.page === 'front') pick(view.actor);
+      } else head();
     }
     function close() { if (dialog.open) dialog.close(); }
     dialog.addEventListener('close', () => { if (!dialog.open) { drop(); story = null; } });
     $('stats-close').onclick = close;
 
     $('stats-turn').onclick = $('stats-switch').onclick = () => {
+      if (frozen) choose(chosen);
       view.page = view.page === 'log' ? 'front' : 'log';
       page();
       dialog.querySelector('.paper-page').scrollTo({ top: 0 });
@@ -310,12 +398,13 @@ const ububallPaper = (() => {
       if ((view.page === 'log' ? feed : strip).includes(chosen) || !chosen) mark(); else choose((view.page === 'log' ? feed : [opening()])[0] || chosen);
     };
     $('stats-watch').onclick = () => {
+      if (frozen) { choose(chosen, true); return; }
       if (view.map) { view.map = false; tools(); }
       player?.toggle();
     };
     stage.onclick = event => {
       if (!player || event.target.closest('button')) return;
-      if (event.target !== map) { player.toggle(); return; }
+      if (event.target !== map) { $('stats-watch').click(); return; }
       const { crop } = player, k = crop.w / map.clientWidth, a = event.offsetX * k + crop.x, b = event.offsetY * k + crop.y, list = view.page === 'log' ? feed : strip;
       const near = list.filter(({ e }) => e.x != null && Math.hypot(a - e.x, b - e.y) < 15 * k), spot = near.sort((p, q) => Math.hypot(a - p.e.x, b - p.e.y) - Math.hypot(a - q.e.x, b - q.e.y))[0];
       if (!spot) return;
@@ -333,6 +422,7 @@ const ububallPaper = (() => {
     });
     $('stats-slow').onclick = () => { view.slow = !view.slow; player?.set({ speed: speed() }); tools(); };
     $('stats-overview').onclick = () => {
+      if (frozen) choose(chosen);
       view.map = !view.map;
       view.mapBall ??= false; view.mapUbus ??= false;
       player?.pause();

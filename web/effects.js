@@ -177,7 +177,7 @@
           id: 'plan-hud',
           title: 'Selection, Guard and super readiness',
           when: 'Pick an ubu or start a turn with a newly charged super in a live match.',
-          visual: 'The dock bounces the selected face and its move badge. A white ring closes on the selected skater, pink on a newly ready super. The turn label lights up as planning returns. The launch button presses in and the controls dim during play. Reduced motion leaves the state changes in place without the pulses. Pause and switch aim styles in Controls to see the drag direction. Display previews the moves and trails settings. The game log plays recorded movement on a miniature rink, with separate ball and ubu trail controls in playback and Overview.',
+          visual: 'The dock bounces the selected face and its move badge. A white ring closes on the selected skater, pink on a newly ready super. In local play the orange Launch! lands on the key while the controls dim. The turn label lights up when planning returns and the planner’s name appears by the scoreboard in hot-seat. Reduced motion leaves the state changes in place without the pulses. Pause and switch aim styles in Controls to see the drag direction. Display previews the moves and trails settings. The game log plays recorded movement on a miniature rink, with separate ball and ubu trail controls in playback and Overview.',
           sound: 'A single soft high spin tick when one or more of your supers become available. Mute in the pause menu silences music and effects together and restores their previous levels on unmute.',
           duration: 2,
           run: ctx => {
@@ -394,7 +394,7 @@
           id: 'plan-prediction',
           title: 'Trajectory, Wall Stamps, Stop Marks & Pulse Ticks',
           when: 'Planning moves with board bounces, stops, or Pulse 1-second turns (`paintPrediction`).',
-          visual: 'Round-capped 4-tick skater/ball dashes whose length tracks speed, smoothly fading toward the horizon, translucent wall-impact stamps, settled `x` stop marks, and Pulse 1s turn-end ticks. While Pulse is frozen, pink dots gather at the center circle and breathe (`updateRecharge`); they hold still under reduced motion.',
+          visual: 'Round-capped 4-tick skater/ball dashes whose length tracks speed, smoothly fading toward the horizon, translucent wall-impact stamps, settled `x` stop marks, and Pulse turn-end ticks. A white ring marks the ball at the tick and later dashes fade to a quarter strength. While Pulse is frozen, pink dots gather at the center circle and breathe (`updateRecharge`); they hold still under reduced motion.',
           variants: [
             { id: 'pulse', label: 'Pulse 1s Ticks + Recharge' },
             { id: 'standard', label: 'Standard Full Horizon' }
@@ -1952,7 +1952,7 @@
           id: 'goal-celebration',
           title: 'Goal Halftone Sweep, Scorer Burst, Fireworks & Fanfare',
           when: 'Ball crosses a goal line (`celebrate`, `drawGoalSweep`, `drawGoalCall`, `playFanfare`, `playFirework`).',
-          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim, the same dots standing up in a ring round the scorer, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s portrait over its edge. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
+          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim, the same dots standing up in a ring round the scorer, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s goal face over its edge. The plate holds the pose in replay stills and reduced motion, then returns to the resting portrait in regular play. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
           soundLabel: 'Play goal fanfare',
           variants: GOAL_CALL_VARIANTS,
           duration: 4.5,

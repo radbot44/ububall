@@ -338,7 +338,7 @@
             <button id="hud-more" type="button" aria-controls="hud-others" hidden></button>
           </div>
           <div class="match-tools">
-            <button id="match-stats" class="cut-key" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg></button>
+            <button id="match-stats" class="cut-key" type="button" aria-label="Match stats" aria-haspopup="dialog" title="Match stats"><svg class="icon" aria-hidden="true"><use href="#icon-chart-bar"/></svg><span class="replay-cue-label">Watch</span></button>
             <button id="replay-export-open" class="cut-key" type="button" aria-label="Share" data-tip="Share"><i data-icon="share"></i><span>Share</span></button>
             <button id="pause" class="cut-key" type="button" aria-label="Pause" aria-haspopup="dialog" title="Pause"><svg class="icon" aria-hidden="true"><use href="#icon-player-pause"/></svg></button>
             <button id="replay-exit" class="cut-key" type="button" aria-label="Exit replay"><i data-icon="x"></i></button>
@@ -411,15 +411,15 @@
           <div id="hud-team" aria-label="Your skaters"><div id="hud-own" class="fades-x"></div></div>
           <div class="knob-row" role="group" aria-label="Shot controls"></div>
           <div class="shot-buttons">
-            <button id="shot-guard" class="cut-key" type="button" aria-label="Guard" aria-pressed="false" data-tip="Guard makes your ubu brake and brace for hits this turn."><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg><span>Guard</span></button>
+            <button id="shot-guard" class="cut-key" type="button" aria-label="Guard" aria-pressed="false" data-tip="Brake and brace for hits. Guard stays on until kickoff. Tap again or aim to clear it."><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg><span>Guard</span></button>
             <button id="shot-undo" class="cut-key" type="button" aria-label="Undo" disabled data-tip="Undo last adjustment (Ctrl+Z)"><svg class="icon" aria-hidden="true"><use href="#icon-arrow-back-up"/></svg><span>Undo</span></button>
             <button id="shot-reset" class="cut-key" type="button" aria-label="Reset" data-tip="Clear this ubu’s plan"><svg class="icon" aria-hidden="true"><use href="#icon-rotate"/></svg><span>Reset</span></button>
           </div>
           <div class="super-tile">
-            <button id="stadium-super-btn" class="cut-key" type="button" aria-label="Arm super for selected ubu"><i id="super-charge"></i><small id="super-action"></small><b id="super-title" class="block fit"></b></button>
+            <button id="stadium-super-btn" class="cut-key" type="button" aria-label="Arm super for selected ubu"><i id="super-charge"></i><small id="super-action"><span id="super-rank"></span><span id="super-status"></span></small><b id="super-title" class="block fit"></b></button>
             <button id="super-info" type="button" aria-label="About this super"></button>
+            <small id="super-ready-hint" class="visually-hidden" role="status" hidden></small>
             <div id="super-info-panel" class="super-info-panel" popover="auto"><strong id="super-info-name"></strong><p id="super-info-description"></p><p>Charge your meter by striking the ball, checking opponents, and making saves. At 100%, arm your super before launching. Its effect starts on launch or when its trigger happens during the turn.</p></div>
-            <small id="super-ready-hint" role="status" hidden></small>
           </div>
         </div>
         <button class="cut-key" id="launch" type="button"><b id="launch-label" class="block fit">Launch</b><small id="launch-plan" hidden></small></button>
@@ -572,6 +572,7 @@
   <dialog id="take-dialog" class="game-dialog" aria-labelledby="take-title">
     <h2 id="take-title"></h2>
     <p id="take-turn"></p>
+    <p id="take-plan"></p>
     <div id="take-choices"><button type="button" class="cut-key" data-team="0"><span class="block fit">Saffron</span></button><button type="button" class="cut-key" data-team="1"><span class="block fit">Amethyst</span></button><button type="button" class="cut-key"><span class="block fit">Both</span></button></div>
     <button id="take-cancel" type="button" class="quiet">Cancel</button>
   </dialog>
@@ -618,7 +619,7 @@
   <div id="handoff" class="screen pass" role="group" aria-labelledby="handoff-note handoff-title" hidden>
     <canvas class="screen-print" aria-hidden="true"></canvas>
     <i data-icon="arrows-left-right"></i>
-    <div class="pass-words"><p id="handoff-note" class="block fit"></p><h2 id="handoff-title" class="block fit" style="--i:1"></h2></div>
+    <div class="pass-words"><p id="handoff-note" class="block fit"></p><h2 id="handoff-title" class="block fit" style="--i:1"></h2><p id="handoff-next" class="block fit" style="--i:2" hidden>You start the next turn too!</p></div>
     <button id="handoff-ready" class="cut-key" type="button" style="--i:2"><span class="block fit"></span></button>
   </div>
   <dialog id="print-dialog" aria-labelledby="print-title">
@@ -701,10 +702,11 @@
           <div id="stats-stage">
             <canvas id="stats-map" hidden></canvas>
             <div class="paper-blank"><img src="assets/ububall-logo.svg" alt=""><p id="stats-blank"></p></div>
-            <button id="stats-watch" class="cut-key" type="button"><i data-icon="player-play"></i><i data-icon="player-pause"></i><span class="block">Watch</span></button>
           </div>
           <div class="paper-caption">
+            <button id="stats-watch" aria-label="Watch" class="cut-key" type="button"><i data-icon="player-play"></i><i data-icon="player-pause"></i><span class="block">Watch</span></button>
             <p id="stats-caption" aria-live="polite"></p><span id="stats-after" class="paper-after"></span>
+            <button id="stats-closest" class="cut-key" type="button" aria-pressed="false" hidden>At closest</button>
             <button id="stats-save" class="cut-key" type="button" aria-label="Save video" data-tip="Save video"><i data-icon="download"></i></button>
             <button id="stats-more" class="cut-key" type="button" aria-label="More"><i data-icon="dots"></i></button>
           </div>
@@ -761,7 +763,7 @@
       <button class="cut" id="custom-clear" type="button" hidden><span class="words"><strong class="block fit">Use defaults</strong></span></button>
       <label class="cut" data-rule="pulse"><input type="checkbox" class="cut-cover" id="rule-pulse"><span class="words"><strong class="block fit">Pulse</strong><small class="block sub">1-second turns</small></span></label>
       <label class="cut" data-rule="blitz"><input type="checkbox" class="cut-cover" id="rule-blitz"><span class="words"><strong class="block fit">Blitz</strong><small class="block sub">5s to plan</small></span></label>
-      <label class="cut" data-rule="classic"><input type="checkbox" class="cut-cover" id="rule-classic"><span class="words"><strong class="block fit">Classic</strong><small class="block sub">No supers</small></span></label>
+      <label class="cut" data-rule="classic"><input type="checkbox" class="cut-cover" id="rule-classic" aria-label="Classic · Equal stats · No supers"><span class="words"><strong class="block fit">Classic</strong><small class="block sub">Equal stats · No supers</small></span></label>
       <button class="cut" id="custom-open" type="button" aria-pressed="false"><span class="words"><strong class="block fit">Custom</strong><small class="block sub">Your rules</small></span></button>
       <input id="rule-custom" type="checkbox" hidden>
       <button class="cut" id="sheet-start" type="button"><span class="words"><strong id="sheet-start-label" class="block fit">Start</strong></span></button>

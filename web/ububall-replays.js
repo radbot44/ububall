@@ -38,7 +38,7 @@ const ububallReplays = (() => {
     const session = [], deleted = [], pictures = new Map();
     const forget = id => { URL.revokeObjectURL(pictures.get(id)?.src); pictures.delete(id); };
     // The mode alone: the rink goes with the team size, which a tile already gives.
-    const modeName = e => (e.rulesName || 'Standard').replace(/ ububall| rules| · .*/g, '');
+    const modeName = e => ububallAnalysis.modeLabel(e.rulesName);
     function outcomeOf(e) {
       if (e.clip) return '';
       if (!e.final) return 'Unfinished';
@@ -142,10 +142,13 @@ const ububallReplays = (() => {
 
     // ---- The wall ----
     function tileOf(e, first) {
-      const names = inView(e, e.names), scores = inView(e, e.scores), size = [e.size, modeName(e) !== 'Standard' && modeName(e)].filter(Boolean).join(' ') || 'Standard';
-      const rival = !e.clip && (e.result != null || names[0] === 'You') && names[1] !== 'CPU' ? 'vs ' + names[1] : '', main = e.title || rival || size;
+      const names = inView(e, e.names), scores = inView(e, e.scores);
+      const size = [e.size, modeName(e) !== 'Standard' && modeName(e)].filter(Boolean).join(' ') || 'Standard';
+      const details = [e.cpu, size].filter(Boolean).join(' · ');
+      const rival = !e.clip && (e.result != null || names[0] === 'You') && names[1] !== 'CPU' ? 'vs ' + names[1] : '', main = e.title || rival || details;
       // A narrow tile shows just the first detail. A clip or unfinished game is not a final score.
-      const when = [e.clip ? 'Clip' : !e.final && 'Unfinished', main !== size && size, e.ephemeral ? 'Not saved' : ago(e.recorded)].filter(Boolean);
+      const when = [e.retry && 'Retry T' + e.retry.turn, e.clip ? 'Clip' : !e.final && 'Unfinished',
+        (e.title || rival) && details, !e.clip && e.target, e.ephemeral ? 'Not saved' : ago(e.recorded)].filter(Boolean);
       const chips = scores.map((n, side) => { const b = el('b', '', n); b.dataset.team = side; b.toggleAttribute('data-behind', n < scores[1 - side]); return b; });
       const photo = el('span', 'tile-photo'), open = press('tile-watch', () => watch(e), photo, el('span', 'tile-bar', ...chips, el('span', 'tile-name', el('span', '', main), el('small', '', ...when.map(part => el('span', '', part))))));
       open.ariaLabel = `Watch ${main}, ${scores.join('–')}, ${when.join(', ')}`;
@@ -216,7 +219,9 @@ const ububallReplays = (() => {
       }, gameUi.icon(icon), text);
       const change = async next => { if (e.ephemeral) session[session.indexOf(e)] = next; else await replayStore.put(next); await refresh(); };
       const rename = async title => change({ ...e, title, file: await ububallReplay.write({ ...await read(e), title }) });
+      const sources = e.retry ? catalog.filter(other => other !== e && !other.clip && other.recorded === e.retry.source) : [];
       box.replaceChildren(...[
+        sources.length === 1 && item('movie', 'Watch original', () => watch(sources[0])),
         !e.final && !e.clip && item('player-play', 'Keep playing', async () => theater.askTakeOver({ replay: await read(e), index: e.turns - 1, onward: true, begin: () => watch(e, false) })),
         item('chart-bar', 'Box score', async () => {
           const replay = await read(e);

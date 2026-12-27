@@ -105,6 +105,7 @@ window.ububallPause = (() => {
       };
       const keys = n > 1 ? ' Space cycles skaters. Keys 1–' + n + ' select them.' : '';
       lesson('hand-finger-down', 'Aim and power', aimHelp() + (touch ? '' : ' A/D aim, W/S change power.' + keys));
+      if (touch) lesson('arrows-left-right', 'Spin on the ice', 'Hold your aim. Slide a second finger left or right to curve the shot. Undo cancels the drag.');
       lesson('rotate-clockwise', 'Fine adjustments', touch ? 'Drag a knob up or right to increase it. Hold a second finger down for finer control. Tap for ± steps.' :
         'Scroll over the rink or press Q/E for spin. Drag a knob with Shift for finer control.');
       if (rules.settings.mechanics?.guard.enabled !== false) lesson('shield', 'Guard', 'Tap the selected ubu or ' +

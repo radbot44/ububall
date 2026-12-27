@@ -1475,6 +1475,7 @@
       let next = null;
       if (onward) try { next = continuation(replay); } catch { /* The last turn it has will do. */ }
       const turn = next || replay.turns[index], names = replay.seat ? [1, 0] : [0, 1];
+      $('take-plan').textContent = 'Plans start blank.' + (replay.rules.settings.mechanics?.guard.enabled === false ? '' : ' Set Guard again to keep defending.');
       $('take-title').textContent = next ? 'Keep playing' : 'Play from here';
       $('take-turn').textContent = `Turn ${turn.turn}  ·  ${names.map(side => turn.scores[side]).join('–')}`;
       $('take-choices').querySelectorAll('button').forEach((button, side) => { button.onclick = async () => {
@@ -1539,6 +1540,7 @@
         fouls: nextFouls,
         roundTurns: next?.roundTurns ?? (index - roundStart),
         progress: t.progress,
+        retry: next ? null : { turn: t.turn, source: th.replay.recorded },
         recording: nextRecording
       });
       showTeamLabels(); buildTeam(); resetPlans(); saveActiveMatch?.(); say('Playing from the replay. Plan your launches.'); draw();

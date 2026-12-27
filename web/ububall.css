@@ -256,6 +256,7 @@ body[data-shot] #lobby-sheet .activity-friends { padding: 0; border-radius: 0; b
 .stat-drawer::backdrop { background: rgb(0 0 0 / .35); }
 @keyframes drawer-in-left { from { translate: -100% 0; } }
 @keyframes drawer-in-right { from { translate: 100% 0; } }
+.stat-drawer .scout-daze { color: #ffba63; font-size: .9375rem; }
 .stat-drawer-head { display: flex; align-items: center; gap: .625rem; margin-bottom: .25rem; }
 .stat-drawer-art { flex: none; width: 4rem; height: 4rem; }
 .stat-drawer-super {
@@ -569,6 +570,7 @@ button.card-guard { background: transparent; border: 0; box-shadow: none; paddin
   user-select: none;
   will-change: transform;
 }
+.aim-loupe.above { width: 4rem; height: 4rem; }
 .aim-loupe-lens {
   position: relative;
   width: 100%;
@@ -714,6 +716,9 @@ body:is([data-shot="collection"], [data-shot="tour"], [data-shot="mint"]) :is(#s
   border-radius: .75rem; box-shadow: 0 1rem 2.5rem rgb(0 0 0 / .45); font: .8125rem/1.45 var(--font-body);
 }
 .foul-info[hidden] { display: none; }
+/* A short rink can be shallower than the rule card. Use the space over the dock. */
+.stadium .stadium-stage-area:has(> .foul-info:not([hidden])) { overflow: visible; z-index: 45; }
+@media (max-height: 420px) { .stadium-stage-area .foul-info { padding: .625rem .875rem; } }
 .foul-info h3 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .5rem; font: 700 1.125rem/1.2 var(--font-display); }
 .foul-info h3 svg { flex: none; width: 1.25rem; height: 1.25rem; color: #ffb020; fill: currentColor; fill-rule: evenodd; stroke: none; }
 .foul-info p { margin: 0 0 .5rem; color: var(--muted); }
@@ -732,6 +737,22 @@ body:is([data-shot="collection"], [data-shot="tour"], [data-shot="mint"]) :is(#s
 .mate-tag .icon { flex: none; width: .75rem; height: .75rem; color: var(--primary); }
 .mate-tag[data-away] { color: var(--muted); }
 .field-banner.show { animation: field-banner var(--banner-ms, 1200ms) ease both; }
+/* The count-in owns centre ice. Keep planning calls near the scoreboard and punch Launch into its key. */
+.field-banner.field-banner[data-tone^="plan"] {
+  top: 13%; font-size: clamp(1.125rem, 5.4cqmin, 2.625rem); overflow-wrap: anywhere;
+  &[data-tone="plan-home"] { color: var(--team-home); }
+  &[data-tone="plan-away"] { color: #c677ec; }
+  .portrait-mode & { top: 3.5%; }
+  body[data-tabletop-turn="180"] & { top: 87%; }
+  body[data-tabletop-turn="90"] & { left: 93%; top: 50%; }
+  body[data-tabletop-turn="-90"] & { left: 7%; top: 50%; }
+}
+body[data-shot="match"] .field-banner[data-tone="launch"] { display: none; }
+.stadium[data-phase="play"]:has(.field-banner.show[data-tone="launch"]) #launch #launch-label {
+  color: var(--primary); opacity: 1; transform-origin: center;
+  &::after { content: "!"; }
+  @media (prefers-reduced-motion: no-preference) { animation: field-banner 800ms ease both; }
+}
 @keyframes field-banner {
   0% { opacity: 0; transform: scale(.6); }
   12% { opacity: 1; transform: scale(1.08); }
@@ -913,7 +934,7 @@ body[data-cpu-watch][data-shot="match"] #field-spin { display: none !important; 
 .versus-player b { color: var(--secondary); font-size: .8125rem; }
 .versus-player .bench-art { margin-block: .3125rem; }
 @media (max-height: 42rem) {
-  .versus-stats div { font-size: .8125rem; line-height: 1.25; }
+  .versus-stats button { font-size: .8125rem; line-height: 1.25; }
   #team-versus[open] { gap: .625rem; }
 }
 .versus-head, .versus-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; text-align: center; }
@@ -925,7 +946,9 @@ body[data-cpu-watch][data-shot="match"] #field-spin { display: none !important; 
 .versus-more { flex: none; display: flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2rem; padding: 0; font-size: .875rem; color: var(--primary); }
 .versus-more.at-end .icon { rotate: 180deg; }
 .versus-stats { display: grid; align-content: start; gap: .25rem; overflow: hidden auto; scrollbar-width: thin; overscroll-behavior: contain; }
-.versus-stats div { display: grid; grid-template-columns: 1fr 7rem 1fr; text-align: center; font-size: .875rem; line-height: 1.5; }
+.versus-hint { flex: none; min-height: 3.2em; font: 700 .8125rem/1.25 var(--font-display); text-align: center; color: var(--secondary); text-wrap: balance; }
+.versus-stats button.selected span { color: var(--stat); }
+.versus-stats button.plain { padding: 0; min-height: 1.5rem; background: none; border: 0; box-shadow: none; gap: 0; display: grid; grid-template-columns: 1fr 7rem 1fr; text-align: center; font-size: .875rem; line-height: 1.5; }
 .versus-stats b { background: linear-gradient(to left, color-mix(in srgb,var(--stat) 35%,transparent) var(--score), #111218 var(--score)); border-radius: .25rem; }
 .versus-stats b:last-child { background-image: linear-gradient(to right, color-mix(in srgb,var(--stat) 35%,transparent) var(--score), #111218 var(--score)); }
 @media (orientation: landscape) and (max-height: 36rem) {
@@ -933,7 +956,7 @@ body[data-cpu-watch][data-shot="match"] #field-spin { display: none !important; 
   #team-versus[open] { grid-template: "one numbers other" minmax(0, 1fr) "act act act" auto / 9rem minmax(0, 1fr) 9rem; }
   .versus-head { display: contents; & > .versus-player { grid-area: one; align-self: center; &:last-child { grid-area: other; } } }
   .versus-table { grid-area: numbers; }
-  .versus-stats { gap: .125rem; & div { font-size: .75rem; line-height: 1.3; } }
+  .versus-stats { gap: .125rem; & button.plain { font-size: .75rem; line-height: 1.3; } }
   .versus-actions { grid-area: act; }
 }
 /* A mixed lineup: which ubus are yours. */

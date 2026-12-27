@@ -14,7 +14,16 @@
   position: absolute; inset: 0; display: flex; justify-content: space-evenly; padding-left: calc(40 * var(--u));
   [data-team="1"] & { --on-sheet: #180722; }
 }
-#summary-title { position: absolute; z-index: 1; right: calc(50 * var(--u)); top: calc(30 * var(--u)); color: var(--on-sheet); font: italic 800 max(.8125rem, calc(28 * var(--u)))/1.2 var(--font-display); white-space: pre; }
+#summary-title { position: absolute; z-index: 1; right: calc(50 * var(--u)); top: calc(30 * var(--u)); color: var(--on-sheet); font: italic 800 max(.8125rem, calc(28 * var(--u)))/1.2 var(--font-display); white-space: nowrap; max-width: 95cqw; overflow: hidden; text-overflow: ellipsis; }
+.poster .poster-foot > #summary-stats:has(.poster-award) { clip-path: none; z-index: 1; }
+.poster-award {
+  position: absolute; top: 0; right: 0; translate: 0 -55%; rotate: -5deg;
+  display: flex; align-items: center; gap: .25em; padding: .12em .48em .12em .18em;
+  background: #fff8ea; color: #171821; border-radius: 1em .2em .2em 1em;
+  font: italic 900 max(.75rem, calc(25 * var(--u)))/1 var(--font-display);
+  box-shadow: 0 .16em #101112; pointer-events: none;
+  & img { width: 1.55em; height: 1.55em; }
+}
 
 /* The verdict and the score, on one slant. */
 .poster-words {
@@ -147,7 +156,7 @@
 /* An upright one: the verdict over the score over the faces. */
 @container art (max-aspect-ratio: 1) {
   .poster-art { --u: min(100cqw / 696, 100cqh / 1170); display: block; padding: 0; }
-  #summary-title { left: calc(50cqw - 312 * var(--u)); right: auto; top: calc(26 * var(--u)); }
+  #summary-title { left: calc(50cqw - 312 * var(--u)); right: auto; max-width: calc(50cqw + 295 * var(--u)); top: calc(26 * var(--u)); }
   /* The verdict climbs, so it starts clear of the line over it. */
   .poster-words { position: absolute; left: calc(50cqw - 318 * var(--u)); top: calc(62 * var(--u) + 1.2 * max(.8125rem, 28 * var(--u))); width: calc(640 * var(--u)); margin: 0; gap: calc(22 * var(--u)) calc(30 * var(--u)); }
   #summary-winner > .block { --size: 226; --most: calc(590 * var(--u)); }

@@ -120,6 +120,7 @@ body[data-over]:not(.tabletop) .sheet::backdrop { background: none; }
   & > .icon { right: 6%; top: 15%; width: calc(700 * var(--u)); height: calc(700 * var(--u)); color: #0b0c10; opacity: .15; rotate: -12deg; stroke-width: 2.6; }
   & > .pass-words { inset: 0 var(--edge) calc(124 * var(--u)); display: grid; align-content: center; justify-items: start; & > .block { margin: 0; --size: 150; --most: calc(var(--w) - 2.4 * var(--edge)); font-size: calc(var(--size) * var(--u) * var(--fit, 1)); transform-origin: 0 100%; } }
   & #handoff-title { --size: 356; }
+  & #handoff-next { --size: 72; margin-top: calc(36 * var(--u)); }
 }
 :is(#b.b, .pass) > #handoff-ready {
   --piece: #ff9954; --slope: -.058; --key-wall: calc(17 * var(--u)); --key-round: calc(16 * var(--u)); --key-impact: medium; position: absolute; right: var(--edge); bottom: calc(66 * var(--u)); width: calc(660 * var(--u)); height: calc(186 * var(--u));

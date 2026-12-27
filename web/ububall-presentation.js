@@ -3210,7 +3210,23 @@
       if (name) mould.lettering(target, name, 6, 112, 44, { width: 560, tilt: -2 });
       if (assist) mould.lettering(target, assist, 6, name ? 158 : 112, 30, { width: 560, tilt: -2 });
     }
+    // The plate and replay stills share a held goal pose. Keep it separate
+    // from the skater's live collision sprite and the resting collectible.
+    function goalPortrait(call, face) {
+      if (call.scorer < 0 || (!isReducedMotion() && call.t > 1.1)) return face;
+      const model = getView().entries?.[call.scorer]?.model, sheet = impactSheets.get(model);
+      if (sheet?.faces) return sheet.faces.get(root.ubuEditions.reaction(model.edition.expressions, 'goal')) || face;
+      if (!sheet?.canvas) return face;
+      if (!sheet.goal) {
+        const art = doc.createElement('canvas');
+        art.width = art.height = FACE_SIZE;
+        paintImpactFace(art.getContext('2d'), sheet, model, 0, 0, { kind: 'goal', dx: 0, dy: 0 });
+        sheet.goal = art;
+      }
+      return sheet.goal;
+    }
     function goalCallBadge(call, color, face, pxScale) {
+      face = goalPortrait(call, face);
       const fx = getEffects(), text = goalCallText(call);
       const key = `${text.label}\0${text.name}\0${text.assist}\0${color}\0${pxScale}`;
       const cached = fx.goalCallCache?.key === key && fx.goalCallCache.face === face ? fx.goalCallCache : null;
@@ -3482,8 +3498,20 @@
       return fieldFouls.corner > 1 ? 600 - inset : inset;
     }
 
-    // A tap on a warned zone's lamp opens its explanation.
+    function warningPosition(b) {
+      const offset = b.radius * .8;
+      return { x: b.x + offset, y: b.y + (getView().portrait ? offset : -offset) };
+    }
+    // The badge on a skater opens the same rule as the lamp on the boards.
     function warningAt(point, fieldFouls = getFouls()) {
+      for (const b of offenders(fieldFouls)) {
+        if (b.carded) continue;
+        const { x, y } = warningPosition(b);
+        if (Math.hypot(point.x - x, point.y - y) > 16) continue;
+        if (fieldFouls.crease[b.team] && isCreasing(b, b.team)) return { kind: 'crease', team: b.team };
+        if (stalling(fieldFouls) && cornerTeams(fieldFouls).some(list => list.includes(b))) return { kind: 'corner' };
+        return { kind: 'delay' };
+      }
       const spot = foulLampSpots(fieldFouls).find(s => Math.hypot(point.x - s.x, point.y - s.y) < 34);
       return spot ? (spot.kind === 'crease' ? { kind: 'crease', team: spot.team } : { kind: spot.kind }) : null;
     }
@@ -3639,7 +3667,25 @@
       return dashPaths;
     }
 
+    function pulseMarks(pen, prediction, end, home, away) {
+      const view = getView();
+      prediction.paths.forEach((points, index) => {
+        const k = points.findIndex(p => p.tick >= end);
+        if (k < 1) return;
+        const from = points[k - 1], to = points[k], dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
+        if (!d) return;
+        const t = (end - from.tick) / (to.tick - from.tick), x = from.x + dx * t, y = from.y + dy * t;
+        const isBall = view.bodies[index].team === -1, half = isBall ? 6 : 8, nx = -dy / d * half, ny = dx / d * half;
+        if (isBall) {
+          pen.ring(x, y, 10, '#0b0c10', 5, .95);
+          pen.ring(x, y, 10, '#fff', 2.5, 1);
+        }
+        pen.line(x - nx, y - ny, x + nx, y + ny, isBall ? '#fff' : view.bodies[index].team === 0 ? home : away, 2.5, isBall ? 1 : .8);
+      });
+    }
+
     function paintPrediction(prediction, home, away) {
+      const end = pulseMode() ? ububallMatch.turnTicks(getView().rules) : 0;
       const view = getView(), ctx = view.ctx;
       const dashPaths = getPredictionDashPaths(prediction, view.bodies);
       const invFade = 1 / 240;
@@ -3664,7 +3710,7 @@
         for (let i = 0; i < segs.length; i += 6) {
           const tMid = 0.5 * (segs[i + 2] + segs[i + 5]);
           const fade = tMid <= fadeStartTick ? 1 : Math.max(0, Math.min(1, (prediction.horizon - tMid) * invFade));
-          const q = Math.round(fade * QUANT);
+          const q = Math.round(fade * QUANT * (end && tMid > end ? .25 : 1));
           if (q <= 0) continue;
           if (q !== curQ) {
             if (hasPath) ctx.stroke();
@@ -3687,18 +3733,7 @@
         ctx.restore();
       });
 
-      const end = pulseMode() ? ububallMatch.turnTicks(view.rules) : 0;
-      prediction.paths.forEach((points, index) => {
-        const k = end ? points.findIndex(p => p.tick >= end) : -1;
-        if (k < 1) return;
-        const from = points[k - 1], to = points[k], dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
-        if (!d) return;
-        const t = (end - from.tick) / (to.tick - from.tick), x = from.x + dx * t, y = from.y + dy * t;
-        const isBall = view.bodies[index].team === -1, half = isBall ? 6 : 8, nx = -dy / d * half, ny = dx / d * half;
-        ctx.save(); ctx.globalAlpha = isBall ? .95 : .8;
-        line(x - nx, y - ny, x + nx, y + ny, isBall ? '#f2efe9' : view.bodies[index].team === 0 ? home : away, 2.5);
-        ctx.restore();
-      });
+      if (end) pulseMarks(penFor2D(ctx), prediction, end, home, away);
 
       if (prediction.ignition) {
         const { x, y, team } = prediction.ignition;
@@ -3915,7 +3950,7 @@
       const skaters = skatersOf(view.bodies);
       for (const b of offenders(fieldFouls)) {
         if (b.carded) continue;
-        const x = b.x + b.radius * .8, y = view.portrait ? b.y + b.radius * .8 : b.y - b.radius * .8;
+        const { x, y } = warningPosition(b);
         if (offenderCleared(b, fieldFouls, predicted)) drawCheck(x, y, 24);
         else drawAlert(x, y, 26, flash);
       }
@@ -6051,6 +6086,7 @@
 
       // 4. Planning trajectories, ignition markers, goal beacons, and pulsing goal glow
       const drawPredictionOverlayWebGL = pred => {
+        const end = pulseMode() ? ububallMatch.turnTicks(view.rules) : 0;
         const dashPaths = getPredictionDashPaths(pred, view.bodies);
         dashPaths.forEach((segs, index) => {
           if (!segs || segs.length < 6) return;
@@ -6058,21 +6094,10 @@
           const col = isBall ? '#f2efe9' : view.bodies[index].team === 0 ? home : away;
           const baseAlpha = isBall ? 0.9 : 0.65;
           const lw = isBall ? 2.5 : 2;
-          gpu.drawFadeSegments(segs, col, lw, baseAlpha, pred.horizon, 240);
+          gpu.drawFadeSegments(segs, col, lw, baseAlpha, pred.horizon, 240, end);
         });
 
-        const endTick = pulseMode() ? ububallMatch.turnTicks(view.rules) : 0;
-        if (endTick) {
-          pred.paths.forEach((points, index) => {
-            const k = points.findIndex(p => p.tick >= endTick);
-            if (k < 1) return;
-            const from = points[k - 1], to = points[k], dx = to.x - from.x, dy = to.y - from.y, d = Math.hypot(dx, dy);
-            if (!d) return;
-            const u = (endTick - from.tick) / (to.tick - from.tick), x = from.x + dx * u, y = from.y + dy * u;
-            const isBall = view.bodies[index].team === -1, half = isBall ? 6 : 8, nx = -dy / d * half, ny = dx / d * half;
-            gpu.strokeLine(x - nx, y - ny, x + nx, y + ny, isBall ? '#f2efe9' : view.bodies[index].team === 0 ? home : away, 2.5, isBall ? 0.95 : 0.8);
-          });
-        }
+        if (end) pulseMarks(penForGL(gpu), pred, end, home, away);
 
         if (pred.ignition) {
           const { x, y, team } = pred.ignition;
@@ -7270,7 +7295,7 @@
         const skaters = skatersOf(view.bodies);
         for (const b of offenders(fieldFouls)) {
           if (b.carded) continue;
-          const ox = b.x + b.radius * 0.8, oy = view.portrait ? b.y + b.radius * 0.8 : b.y - b.radius * 0.8;
+          const { x: ox, y: oy } = warningPosition(b);
           if (offenderCleared(b, fieldFouls, predicted)) drawCheckWebGL(ox, oy, 24);
           else drawAlertWebGL(ox, oy, 26, flash);
         }

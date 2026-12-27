@@ -210,7 +210,7 @@
       state.guide = guide;
     });
     defineSessionMethod(state, 'takeOverFromReplay', (
-      { roster, otherTeam, side = 0, hotseat = false, names = null, leftCount, simBodies, scores, turn, fouls, roundTurns, recording, progress },
+      { roster, otherTeam, side = 0, hotseat = false, names = null, leftCount, simBodies, scores, turn, fouls, roundTurns, recording, progress, retry },
       { ububallMatch, syncViewBodies } = {}
     ) => {
       state.resultsSeries = null;
@@ -245,6 +245,7 @@
       state.accumulator = 0;
       state.phase = 'plan';
       state.recording = recording;
+      state.retry = retry;
     });
     defineSessionMethod(state, 'currentReplay', () => state.activePlayback || state.theater || null);
     defineSessionMethod(state, 'activeOnlineSim', () => {
@@ -376,8 +377,6 @@
       dragClient: null,
       dragPointerType: '',
       dragMoved: false,
-      dragMaxTravel: 0,
-      dragLiftPx: 0,
       spinDrag: null,
       dragMode: null,
       tapGuards: false,
@@ -941,7 +940,7 @@
       const meters = state.dirtyMeters;
       if (!meters) return;
       const setFill = fn('setMeterFill');
-      const hudSuperText = $('super-action');
+      const hudSuperText = $('super-status');
       for (const body of meters) {
         const idx = body.playerIndex;
         const meterVal = Math.max(0, Math.min(100, body.meter || 0));
@@ -952,7 +951,7 @@
           const pctTxt = getMatch().superAvailable(getP(), body) ? 'Ready' : `${Math.floor(meterVal)}%`;
           if (pct.textContent !== pctTxt) pct.textContent = pctTxt;
         }
-        if (hudSuperText && idx === state.selected && !body.carded && !body.stunned && !body.superArm) {
+        if (hudSuperText && idx === state.selected && !body.carded && !body.stunned && !body.superArm && $('stadium-super-btn')?.disabled) {
           const hudTxt = `${Math.floor(meterVal)}%`;
           $('super-charge').style.width = hudTxt;
           if (hudSuperText.textContent !== hudTxt) hudSuperText.textContent = hudTxt;
@@ -1048,7 +1047,9 @@
         const turnDone = state.phase === 'over' || state.phase === 'goal';
         const turns = snapshot ? snapshot.turn - (tick < snapshot.ticks ? 1 : 0) : onlineGame ? onlineGame.turn - 1 : state.turn - (turnDone ? 0 : 1);
         const overtime = snapshot ? (tick >= snapshot.ticks ? root.ububallReplay?.endOfTurn(rules, snapshot)?.outcome.overtime : snapshot.progress?.overtime) : onlineGame ? onlineGame.overtime : state.matchOvertime;
-        const txt = M.victoryActive(rules) ? M.victoryLabels(rules, state.scores, clock, turns, overtime, final).join(' · ') : '';
+        const opening = state.turn === 1 && state.phase === 'plan' && !state.demo && !th && !state.touring;
+        const txt = M.victoryActive(rules) ? M.victoryLabels(rules, state.scores, clock, turns, overtime, final).join(' · ')
+          : opening ? 'First to ' + M.goalsToWin(rules) : '';
         progress.hidden = !txt;
         if (progress.textContent !== txt) progress.textContent = txt;
       }
@@ -1745,7 +1746,7 @@
     if (control._lastXf !== xf) { control._lastXf = xf; control.style.transform = xf; }
   }
 
-  function computeAimLoupeLayout({ pointerX, pointerY, diameter, bounds, fingerGap = 36, margin = 8 } = {}) {
+  function computeAimLoupeLayout({ pointerX, pointerY, diameter, bounds, shooter, fingerGap = 36, margin = 8 } = {}) {
     const d = Math.max(1, Number(diameter) || 108);
     const radius = d / 2;
     const bLeft = Number.isFinite(bounds?.left) ? bounds.left : 0;
@@ -1776,6 +1777,11 @@
       cy = maxY;
     }
 
+    // A short downward bank puts the lens right on the shooter. Slide it to the open side.
+    if (shooter && Math.hypot(cx - shooter.x, cy - shooter.y) < radius + 26) {
+      const side = shooter.x < (minX + maxX) / 2 ? 1 : -1;
+      cx = Math.max(minX, Math.min(maxX, shooter.x + side * (radius + 36)));
+    }
     const angle = Math.atan2(pointerY - cy, pointerX - cx);
     return { cx, cy, left: cx - radius, top: cy - radius, radius, diameter: d, angle };
   }
@@ -1806,23 +1812,6 @@
   function turnPoint(x, y, deg) {
     const r = deg * Math.PI / 180, c = Math.round(Math.cos(r) * 1e9) / 1e9, s = Math.round(Math.sin(r) * 1e9) / 1e9;
     return { x: x * c - y * s, y: x * s + y * c };
-  }
-
-  function computeTouchAimLift({ active, dragMode, arrowScreenY, clientY, maxOffsetPx = 52 } = {}) {
-    if (!active) return 0;
-    const maxOff = Math.max(0, Number(maxOffsetPx) || 0);
-    if (dragMode === 'arrow' && Number.isFinite(arrowScreenY) && Number.isFinite(clientY)) {
-      const existingBelow = Math.max(0, clientY - arrowScreenY);
-      return Math.max(0, maxOff - existingBelow);
-    }
-    return maxOff;
-  }
-
-  function applyTouchAimOffset({ clientX, clientY, liftPx = 0, maxTravel = 0, rampDistance = 36 } = {}) {
-    if (!(liftPx > 0)) return { clientX, clientY, lift: 0 };
-    const ramp = rampDistance > 0 ? Math.min(1, Math.max(0, maxTravel / rampDistance)) : 1;
-    const lift = liftPx * ramp;
-    return { clientX, clientY: clientY - lift, lift };
   }
 
   function computeSecondFingerSpin({ startSpin = 0, startX = 0, clientX = 0, spanPx = 85, zeroSnap = 0.03 } = {}) {
@@ -2370,6 +2359,7 @@
         physics: P.VERSION,
         recorded: r.recorded,
         rulesName: ububallMatch.rulesName(r.rules),
+        target: ububallAnalysis.goalLabel(r.rules),
         size: (r.seat ? [...counts].reverse() : counts).join('v'),
         seat: r.seat,
         title: r.title,
@@ -2388,6 +2378,7 @@
     function saveRecording() {
       const ububallReplay = getReplayMod();
       const r = state.recording;
+      const localMatch = state.recordingOnline || !r ? null : state.localMatchContext?.();
       const localSide = state.recordingOnline && !state.online?.state?.spectator ? state.online?.state?.seat : null;
       state.recording = null; state.recordingOnline = false;
       if (!r) return state.lastSaved;
@@ -2402,8 +2393,9 @@
       // A tournament match's replay is kept with its tournament (docs/tournaments.md), not in the replay list.
       if (state.tournamentMatch) { if (r.final) state.tournamentMatch.recording = r; return state.lastSaved; }
       const store = deps.replayStore ?? state.replayStore;
+      // Device-only history. Keep the source and CPU settings out of exported recordings.
       state.lastSaved = ububallReplay.write(r).then(file => {
-        const entry = libraryEntry(r, file, true);
+        const entry = { ...libraryEntry(r, file, true), ...localMatch };
         if (localSide != null && r.final?.winner != null) entry.result = r.final.winner === localSide ? 'Wins' : 'Losses';
         return store.add(entry);
       })
@@ -2502,6 +2494,7 @@
           cpuDone: launchState ? false : Boolean(state.cpuDone),
           cpuMatchSeed: state.cpuMatchSeed,
           recording: state.recording || null,
+          retry: state.retry,
           // A tournament match finds its bracket again after a reload.
           tournament: state.tournamentMatch && !state.tournamentMatch.done ? { id: state.tournamentMatch.id, at: state.tournamentMatch.at, watched: Boolean(state.tournamentMatch.watched) } : null
         };
@@ -2609,6 +2602,7 @@
         state.fouls = { ...ububallMatch.newFouls(), ...saved.fouls };
         state.tally = saved.tally?.goals?.length === L.skaters ? saved.tally : ububallMatch.newTally(L.skaters);
         state.resultsSeries = null;
+        state.retry = saved.retry;
         state.recording = saved.recording || ububallReplay.create({
           rules: state.fieldView.rules,
           names: [teamLabel(state, 0), teamLabel(state, 1)],
@@ -2731,6 +2725,7 @@
       if (active) {
         state.resultsSeries = null;
         state.lastCompletedReplay = null;
+        state.retry = null;
         state.recording = ububallReplay.create({
           rules: state.fieldView.rules,
           names: [teamLabel(state, 0), teamLabel(state, 1)],
@@ -3427,8 +3422,8 @@
       if (state.foulInfo.kind === 'delay') {
         return ['Delay of game', [
           { text: `The ball has sat for ${state.fouls.deadTurns} turns.` },
-          { text: 'Play it this turn.', act: true },
-          { text: `Otherwise it resets to centre ice, and each side that launches nobody has its ubu nearest the ball yellow-carded: ${CARD_TEXT}.` }
+          { text: 'Get the ball outside the ring this turn to prevent a reset.', act: true },
+          { text: `Launch at least one ubu to avoid a yellow card if the ball resets. Guard alone won’t save your nearest ubu (${CARD_TEXT}).` }
         ]];
       }
       if (state.foulInfo.kind === 'corner') {
@@ -3489,6 +3484,14 @@
       const along = portrait ? (far ? 0.27 : 0.73) : (far ? 0.7 : 0.3);
       const scale = getGameUi()?.scale?.() || 1;
       if (fb && f) {
+        // On short screens the dock can leave less room than the explanation needs.
+        if ((f.stageHeight < 250 * scale || (portrait && f.height < 535 * scale)) && !uiTurn()) {
+          fb.style.width = Math.min(456 * scale, f.stageWidth - 12) + 'px';
+          fb.style.maxHeight = getWin().innerHeight - 24 + 'px';
+          fb.style.left = f.stageWidth / 2 + 'px';
+          fb.style.top = getWin().innerHeight / 2 - f.stageTop + 'px';
+          return;
+        }
         fb.style.width = Math.min(340 * scale, portrait ? f.width - 24 * scale : f.width * 0.46) + 'px';
         fb.style.maxHeight = (portrait ? f.height * 0.5 : f.height) - 12 * scale + 'px';
         fb.style.left = f.left + f.width * (portrait ? 0.5 : along) + 'px';
@@ -3539,11 +3542,10 @@
       return spots;
     }
 
-    // After the guided first turn has played, the guide offers the tour (state.tourOfferTurn, set by the launch
-    // in ububall.js) at the next plan: Take the tour, or Keep playing (also any launch).
+    // After the guided turn, keep the full invitation even if the planner chose to coast.
     function updateFirstTurnGuide() {
-      if (state.tourOfferTurn != null && state.firstTurnStep === null && state.phase === 'plan' && state.turn > state.tourOfferTurn) {
-        state.tourOfferTurn = null; state.firstTurnStep = 'offer';
+      if (state.tourOffer && state.firstTurnStep === null && state.phase === 'plan' && state.turn > state.tourOffer.turn) {
+        state.firstTurnStep = 'offer';
       }
       const visible = state.firstTurnStep !== null && state.shot === 'match' && !state.cameraMove && state.phase === 'plan' && !state.online?.active;
       const guideEl = $('first-turn-guide');
@@ -3553,10 +3555,17 @@
       const tourEl = $('first-turn-tour'), skipEl = $('skip-first-turn-guide');
       if (tourEl) tourEl.hidden = !offer;
       if (skipEl) skipEl.textContent = offer ? 'Keep playing' : 'Skip guide';
-      if (!offer && !state.drag && plannerIndices(state).some(i => state.plans?.[i]?.power > 0)) state.firstTurnStep = 'launch';
-      const tip = offer ? 'Nice! Want to learn the moves? The tour has short drills, and finishing it earns a free Bonus Pack.'
+      const own = plannerIndices(state), key = state.hotseat ? 'Lock in' : 'Launch';
+      const free = own.some(i => !state.plans[i].power && !state.plans[i].guard);
+      if (!offer && state.drag == null) {
+        if (own.some(i => state.plans[i].power > 0)) state.firstTurnStep = 'launch';
+        else if (state.firstTurnStep === 'launch' || own.some(i => state.plans[i].guard)) state.firstTurnStep = 'aim';
+      }
+      const tip = offer ? (state.tourOffer.planned ? 'Nice! ' : '') + 'Want to learn the moves? The tour has short drills, and finishing it earns a free Bonus Pack.'
+        : state.firstTurnStep === 'coast'
+        ? `${own.length === 1 ? 'Your ubu will coast.' : 'All your ubus will coast.'} Drag to aim or press ${key} again.`
         : state.firstTurnStep === 'launch'
-        ? plannerIndices(state).length === 1 ? 'Press Launch. Everyone moves together.' : 'Aim any other ubus, then press Launch. Both teams move together.'
+        ? `Preview assumes opponents coast. ${free ? 'Aim any others, then press' : 'Press'} ${key}. Both teams go at once.`
         : state.pullBehind ? 'Pull back from an ubu to aim. Pull farther for more power.'
           : 'Drag from an ubu to aim. Drag farther for more power.';
       const tipEl = $('first-turn-tip');
@@ -3603,7 +3612,7 @@
     }
 
     function closeFirstTurnGuide(remember = false) {
-      if (!remember) state.tourOfferTurn = null; // Leaving the match drops a pending tour offer.
+      if (!remember || state.firstTurnStep === 'offer') state.tourOffer = null;
       if (remember && state.firstTurnStep !== null) {
         state.firstTurnSeen = true;
         try { getStorage()?.setItem?.(state.firstTurnKey || 'ububall-first-turn-guide', 'seen'); } catch {}
@@ -3681,34 +3690,50 @@
       };
     }
 
-    const TOUCH_AIM_OFFSET_PX = 52;
-    const usesTouchAimOffset = pointerType => Boolean(
-      (state.touchAim ?? 'offset') === 'offset' &&
-      !state.pullBehind &&
-      pointerType === 'touch' &&
-      compactPhoneStage()
-    );
+    // How far along the drag a ray hits a screen or rink edge (1 at the finger).
+    function edgeFraction(start, end, min, max) {
+      if (start === end) return Infinity;
+      return ((end > start ? max : min) - start) / (end - start);
+    }
+
+    // A bank at the edge may run out of glass before the arrow reaches full length.
+    // Compress just that direction's stroke, keeping the tap area and a soft range.
+    function touchPower(arrow, p, travel, tapRadius) {
+      if (!travel) return 0;
+      const start = state.dragStartClient, { x, y } = state.dragClient, win = getWin();
+      const inset = 18; // Leave room for system gestures.
+      const available = travel * Math.min(
+        edgeFraction(start.x, x, inset, win.innerWidth - inset),
+        edgeFraction(start.y, y, inset, win.innerHeight - inset)
+      );
+      const distance = Math.hypot(state.dragStart.x - p.x, state.dragStart.y - p.y);
+      const full = (arrow.ringR + arrow.scale) * travel / distance;
+      if (available >= full) return aimPower(distance, arrow);
+      const span = Math.max(tapRadius + 8, available);
+      const zero = Math.max(tapRadius, span * arrow.ringR / (arrow.ringR + arrow.scale));
+      return Math.max(aimPower(distance, arrow), Math.min(1, (travel - zero) / (span - zero)));
+    }
 
     function fieldTarget(event) {
       const scale = getGameUi()?.scale?.() || 1;
-      const near = (p, extraY = 0, radius = 22) => {
-        const q = screenPoint(p);
-        return Math.hypot(q.x - event.clientX, (q.y + extraY) - event.clientY) <= radius * scale;
-      };
       const bodies = state.fieldView.bodies || [];
       const own = plannerIndices(state).filter(i => bodies[i] && state.plans[i]);
-      const impFn = fn('impulseGeometry');
-      const arrow = own.find(i => { const a = impFn(bodies[i], state.plans[i]); return a.visible && near(a); });
-      if (arrow !== undefined) return { mode: 'arrow', index: arrow };
       const p = point(event);
-      const ubuIndex = own.find(i => { const b = bodies[i]; return !b.stunned && !b.carded && Math.hypot(b.x - p.x, b.y - p.y) < b.radius + 12; });
-      if (ubuIndex !== undefined) return { mode: 'aim', index: ubuIndex };
-      if (usesTouchAimOffset(event.pointerType)) {
-        const offsetPx = TOUCH_AIM_OFFSET_PX * scale;
-        const offsetArrow = own.find(i => { const a = impFn(bodies[i], state.plans[i]); return a.visible && near(a, offsetPx, 26); });
-        if (offsetArrow !== undefined) return { mode: 'arrow', index: offsetArrow };
+      const onSkater = (b, extra) => !b.stunned && !b.carded && Math.hypot(b.x - p.x, b.y - p.y) < b.radius + extra;
+      // Only the actual face outranks a handle. Keep the padding for near misses.
+      if (event.pointerType === 'touch') {
+        const face = own.find(i => onSkater(bodies[i], 0));
+        if (face !== undefined) return { mode: 'aim', index: face };
       }
-      return { mode: 'aim', index: -1 };
+      const impFn = fn('impulseGeometry');
+      const arrow = own.find(i => {
+        const a = impFn(bodies[i], state.plans[i]);
+        if (!a.visible) return false;
+        const q = screenPoint(a);
+        return Math.hypot(q.x - event.clientX, q.y - event.clientY) <= 22 * scale;
+      });
+      if (arrow !== undefined) return { mode: 'arrow', index: arrow };
+      return { mode: 'aim', index: own.find(i => onSkater(bodies[i], 12)) ?? -1 };
     }
 
     function measureField() {
@@ -3723,6 +3748,7 @@
         height: r.height,
         stageWidth: stage.width,
         stageHeight: stage.height,
+        stageTop: stage.top,
         controlWidth: control.offsetWidth,
         controlHeight: control.offsetHeight
       };
@@ -3932,14 +3958,33 @@
     let aimLoupeCanvas = aimLoupeEl?.querySelector?.('canvas') ?? null;
     let aimLoupeCtx = null;
     let aimLoupePointer = aimLoupeEl?.querySelector?.('.aim-loupe-pointer') ?? null;
-    let aimLoupeDiameter = 0;
+    // Store the held aim on the ice. Screen coordinates become stale on rotation.
+    let loupeTarget = null;
+    function loupeFocus(b, target, rink) {
+      // Clip the aim ray against the boards, including rounded corners. Keep the
+      // lens just inside the boards so the contact, rather than the gutter, fills it.
+      const inset = Math.min(b.radius, (rink.right - rink.left) / 4, (rink.bottom - rink.top) / 4);
+      const corner = Math.max(rink.corner, inset);
+      const outside = p => Math.hypot(
+        Math.max(rink.left + corner - p.x, p.x - rink.right + corner, 0),
+        Math.max(rink.top + corner - p.y, p.y - rink.bottom + corner, 0)
+      ) > corner - inset;
+      if (!outside(target)) return target;
+      const along = t => ({ x: b.x + (target.x - b.x) * t, y: b.y + (target.y - b.y) * t });
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (outside(along(mid))) hi = mid; else lo = mid;
+      }
+      return along(lo);
+    }
 
     function shouldShowAimLoupe() {
       return Boolean(
-        state.touchAim === 'magnifier' &&
+        state.touchAim !== 'off' &&
         state.drag !== null &&
         state.dragMoved &&
-        state.dragClient &&
+        loupeTarget &&
         state.shot === 'match' &&
         !state.cameraMove &&
         state.phase === 'plan' &&
@@ -3955,7 +4000,6 @@
       if (!loupe) return;
       if (!shouldShowAimLoupe()) {
         if (!loupe.hidden) loupe.hidden = true;
-        aimLoupeDiameter = 0;
         return;
       }
       const view = state.fieldView;
@@ -3975,32 +4019,31 @@
         return;
       }
 
-      if (loupe.hidden) {
-        loupe.hidden = false;
-        aimLoupeDiameter = 0;
-      }
+      const above = state.touchAim === 'offset';
+      loupe.classList.toggle('above', above);
+      loupe.hidden = false;
       const d = getDoc(), win = getWin();
       const vw = d?.documentElement?.clientWidth || win?.innerWidth || rect.right || 390;
       const vh = d?.documentElement?.clientHeight || win?.innerHeight || rect.bottom || 844;
-      if (!aimLoupeDiameter) {
-        aimLoupeDiameter = loupe.offsetWidth || Math.round(Math.max(96, Math.min(124, Math.min(vw, vh) * 0.28)));
-      }
-      const diameter = aimLoupeDiameter;
+      const diameter = loupe.offsetWidth || Math.round(Math.max(96, Math.min(124, Math.min(vw, vh) * 0.28)));
       const arenaRect = d?.querySelector?.('.arena-layout')?.getBoundingClientRect?.();
       const bounds = arenaRect && arenaRect.width > 0 && arenaRect.height > 0
         ? arenaRect
         : { left: 0, top: 0, right: vw, bottom: vh };
       // In tabletop the loupe sits above the finger as the planner sees it: lay it out in their frame, then turn back.
       const turn = uiTurn();
+      const body = view.bodies[state.selected], shooter = boxPoint(rect, body);
+      const rink = view.rinkOverride ?? matchPhysics(deps.P ?? state.P, view.rules).rink;
+      const focus = boxPoint(rect, loupeFocus(body, loupeTarget, rink));
       let layout;
       if (turn) {
         const cx = (bounds.left + bounds.right) / 2, cy = (bounds.top + bounds.bottom) / 2;
         const half = turnPoint((bounds.right - bounds.left) / 2, (bounds.bottom - bounds.top) / 2, -turn);
-        const hw = Math.abs(half.x), hh = Math.abs(half.y), local = turnPoint(state.dragClient.x - cx, state.dragClient.y - cy, -turn);
-        const lv = computeAimLoupeLayout({ pointerX: local.x, pointerY: local.y, diameter, bounds: { left: -hw, right: hw, top: -hh, bottom: hh } });
+        const hw = Math.abs(half.x), hh = Math.abs(half.y), local = turnPoint(focus.x - cx, focus.y - cy, -turn);
+        const lv = computeAimLoupeLayout({ pointerX: local.x, pointerY: local.y, diameter, shooter: turnPoint(shooter.x - cx, shooter.y - cy, -turn), bounds: { left: -hw, right: hw, top: -hh, bottom: hh } });
         const centre = turnPoint(lv.cx, lv.cy, turn);
         layout = { ...lv, cx: centre.x + cx, cy: centre.y + cy, left: centre.x + cx - lv.radius, top: centre.y + cy - lv.radius, angle: lv.angle + turn * Math.PI / 180 };
-      } else layout = computeAimLoupeLayout({ pointerX: state.dragClient.x, pointerY: state.dragClient.y, diameter, bounds });
+      } else layout = computeAimLoupeLayout({ pointerX: focus.x, pointerY: focus.y, diameter, shooter, bounds });
 
       const xf = `translate3d(${Math.round(layout.left)}px, ${Math.round(layout.top)}px, 0)`;
       if (loupe.style) {
@@ -4028,14 +4071,13 @@
 
       const portrait = Boolean(view.portrait);
       const sample = computeAimLoupeSample({
-        pointerX: state.dragClient.x,
-        pointerY: state.dragClient.y,
+        pointerX: focus.x, pointerY: focus.y,
         rect,
         portrait,
         srcWidth: srcCanvas.width,
         srcHeight: srcCanvas.height,
         diameter,
-        zoom: 2
+        zoom: above ? 1 : 2
       });
       if (!sample) return;
 
@@ -4170,9 +4212,8 @@
       state.dragStart = null;
       state.dragStartClient = null;
       state.dragClient = null;
+      loupeTarget = null;
       state.dragPointerType = '';
-      state.dragMaxTravel = 0;
-      state.dragLiftPx = 0;
       state.dragMode = null;
       state.dragDirty = false;
       updateAimLoupe();
@@ -4205,7 +4246,6 @@
         const p = point(event);
         const target = fieldTarget(event);
         if (target.index < 0) return;
-        const scale = getGameUi()?.scale?.() || 1;
         state.tapGuards = state.selected === target.index;
         state.selected = target.index;
         state.drag = event.pointerId;
@@ -4215,23 +4255,11 @@
         state.dragClient = { x: event.clientX, y: event.clientY };
         state.dragPointerType = event.pointerType || '';
         state.dragMoved = false;
-        state.dragMaxTravel = 0;
-        let arrowScreen = null;
         if (state.dragMode === 'arrow') {
           const viewBodies = state.fieldView.bodies || [];
           const arrow = fn('impulseGeometry')(viewBodies[state.selected], state.plans[state.selected]);
           state.arrowGrab = { x: p.x - arrow.x, y: p.y - arrow.y, distance: arrow.distance, power: state.plans[state.selected].power };
-          arrowScreen = screenPoint(arrow);
         }
-        // Measured in the planner's frame, so the lift goes up from where they sit.
-        const turn = uiTurn();
-        state.dragLiftPx = computeTouchAimLift({
-          active: usesTouchAimOffset(state.dragPointerType),
-          dragMode: state.dragMode,
-          arrowScreenY: arrowScreen ? turnPoint(arrowScreen.x, arrowScreen.y, -turn).y : undefined,
-          clientY: turnPoint(event.clientX, event.clientY, -turn).y,
-          maxOffsetPx: TOUCH_AIM_OFFSET_PX * scale
-        });
         canvas.setPointerCapture?.(state.drag);
         fn('sync')(); fn('draw')();
       };
@@ -4257,34 +4285,25 @@
         const travel = state.dragStartClient ? Math.hypot(event.clientX - state.dragStartClient.x, event.clientY - state.dragStartClient.y) : Infinity;
         if (!state.dragMoved && travel < tapRadius) return;
         state.dragMoved = true;
-        state.dragMaxTravel = Math.max(state.dragMaxTravel || 0, travel);
+        loupeTarget = p;
         state.dragClient = { x: event.clientX, y: event.clientY };
         if (!state.dragPointerType && event.pointerType) state.dragPointerType = event.pointerType;
         fn('rememberMove')(state.selected, state.dragStart);
         state.plans[state.selected].guard = false;
-        const turn = uiTurn(), seen = turnPoint(event.clientX, event.clientY, -turn);
-        const offsetPt = applyTouchAimOffset({
-          clientX: seen.x,
-          clientY: seen.y,
-          liftPx: state.dragLiftPx || 0,
-          maxTravel: state.dragMaxTravel,
-          rampDistance: 36 * scale
-        });
-        Object.assign(offsetPt, ((p2) => ({ clientX: p2.x, clientY: p2.y }))(turnPoint(offsetPt.clientX, offsetPt.clientY, turn)));
-        const ap = offsetPt.lift > 0 ? point(offsetPt) : p;
         const impFn = fn('impulseGeometry');
         if (state.dragMode === 'arrow') {
-          const dx = ap.x - state.arrowGrab.x - b.x, dy = ap.y - state.arrowGrab.y - b.y;
+          const dx = p.x - state.arrowGrab.x - b.x, dy = p.y - state.arrowGrab.y - b.y;
           const arrow = impFn(b, state.plans[state.selected]);
           const rawAngle = Math.atan2(dy, dx);
           state.plans[state.selected].angle = ((rawAngle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
           state.plans[state.selected].power = Math.max(0, Math.min(1, state.arrowGrab.power + (Math.hypot(dx, dy) - state.arrowGrab.distance) / arrow.scale));
         } else if (state.dragMode === 'aim') {
-          const dx = ap.x - b.x, dy = ap.y - b.y;
+          const dx = p.x - b.x, dy = p.y - b.y;
           const arrow = impFn(b, state.plans[state.selected]);
           const rawAngle = Math.atan2(state.pullBehind ? -dy : dy, state.pullBehind ? -dx : dx);
           state.plans[state.selected].angle = ((rawAngle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-          state.plans[state.selected].power = aimPower(Math.hypot(dx, dy), arrow);
+          state.plans[state.selected].power = state.dragPointerType === 'touch' && !state.pullBehind
+            ? touchPower(arrow, p, travel, tapRadius) : aimPower(Math.hypot(dx, dy), arrow);
         }
         state.dragDirty = true;
       };
@@ -4910,8 +4929,6 @@
     positionSpinControl,
     computeAimLoupeLayout,
     computeAimLoupeSample,
-    computeTouchAimLift,
-    applyTouchAimOffset,
     computeSecondFingerSpin,
     createBannerController,
     bindMatchShortcuts,

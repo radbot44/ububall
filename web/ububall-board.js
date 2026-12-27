@@ -260,14 +260,14 @@
         node('span', { className: 'wing-blocks', ariaHidden: 'true' }, ...list.slice(none).map((_, i) => node('i', { className: i + none <= at ? 'on' : '' }))), step('plus', more, 1)));
     }
     // Both of them: `brain` and `brawn` are { list, value(), set(value) }. Where they don't fit, one key opens them.
-    function cpuGauges(box, title, brain, brawn) {
+    function cpuGauges(box, title, brain, brawn, shuffle) {
       const label = ({ list, value }) => (list.find(l => l.value === value()) ?? list[0]).label;
       // Let the two values stack on a narrow wing. Keep the full names in the menu.
-      const split = brawn.value() !== 'random';
+      const split = !shuffle && brawn.value() !== 'random';
       const names = split ? [node('span', { className: 'line' }, ...brief(label(brain), brain.value() === 'god' ? 'God' : label(brain))),
         node('span', { className: 'spare', textContent: ' · ' }), node('span', { className: 'line', textContent: label(brawn) })] : label(brain);
       const small = panelKey('cpu', null, names, null, 'compact');
-      small.ariaLabel = 'CPU settings · Brain ' + label(brain) + ' · Brawn ' + label(brawn);
+      small.ariaLabel = 'CPU settings · Brain ' + label(brain) + (shuffle ? ' · Equal stats' : ' · Brawn ' + label(brawn));
       if (!split) small.append(gameUi.icon('chevron-down'));
       const again = (dial, value) => {
         dial.set(value);
@@ -275,15 +275,17 @@
         menu.anchor.setAttribute('aria-expanded', 'true');
         menu.replaceChildren(...options());
       };
-      const options = () => [heading(title),
+      const options = () => [heading(shuffle ? hooks.custom() ? 'Equal stats' : 'Equal stats · No supers' : title),
         stepper('Brain', brain.list, brain.value(), value => again(brain, value), 'Easier CPU', 'Harder CPU'),
-        stepper('Brawn', brawn.list, brawn.value(), value => again(brawn, value), 'Weaker CPU ubus', 'Stronger CPU ubus')];
+        shuffle ? item('Shuffle ubus', shuffle) : stepper('Brawn', brawn.list, brawn.value(), value => again(brawn, value), 'Weaker CPU ubus', 'Stronger CPU ubus')];
       return [gauge('brain', brain.list, brain.value(), brain.set, 'Easier CPU', 'Harder CPU'),
-        gauge('brawn', brawn.list, brawn.value(), brawn.set, 'Weaker CPU ubus', 'Stronger CPU ubus'), dropdown(small, options)];
+        shuffle ? panelKey('shuffle', 'shuffle', 'Shuffle', shuffle, 'roomy') : gauge('brawn', brawn.list, brawn.value(), brawn.set, 'Weaker CPU ubus', 'Stronger CPU ubus'), dropdown(small, options)];
     }
     const sideGauges = side => cpuGauges(wing(side), teamNames[side] + ' CPU',
       { list: hooks.levels(), value: () => levelOf(side), set: value => { levels[side] = value; changed(); } },
-      { list: hooks.brawns(), value: () => brawns[side], set: value => { brawns[side] = value; hooks.brawnChanged(side); changed(); } });
+      { list: hooks.brawns(), value: () => brawns[side], set: value => { brawns[side] = value; hooks.brawnChanged(side); changed(); } },
+      (hooks.custom() ? hooks.customStats() : Rules.builtIn(hooks.mode()).settings.stats.mode) === 'equal'
+        ? () => { hooks.brawnChanged(side); changed(); } : null);
     // Things that stand at the foot of a panel.
     const lowest = (...items) => { for (const el of items) el.className += ' low'; return items; };
     // What a side panel says: who plays the side, then what they play with, from the bottom up.

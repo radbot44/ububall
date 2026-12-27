@@ -179,17 +179,21 @@ globalThis.ububallMint = (() => {
     ubus.forEach((el, i) => set(el, { x: at[i].x, y: at[i].y, size: d }));
     [...$('pack-choices').children].forEach((el, i) => set(el, { x: frame.picks[i].x, y: frame.picks[i].y }));
   }
+  // Size the stage before the panel renderer measures the words and cuts the keys.
+  function placed({ frame: f }, moving) {
+    if (moving || frame === f) return;
+    sheet.dataset.shape = f.shape;
+    set(sheet, { u: f.u, k: f.k, t: f.t, q: f.q, 'open-q': f.open, edge: f.edge, right: f.right, top: f.top, floor: f.floor, line: f.line, shelf: f.shelf, 'key-w': f.key.w, 'key-h': f.key.h, cx: f.cx, cy: f.cy, pack: f.pack, 'card-w': f.card.w, 'card-x': f.card.x, 'card-y': f.card.y });
+  }
   function after(f, moving) {
     if (moving) return;
     if (frame !== f) {
       frame = f;
-      sheet.dataset.shape = f.shape;
-      set(sheet, { u: f.u, k: f.k, t: f.t, q: f.q, 'open-q': f.open, edge: f.edge, right: f.right, top: f.top, floor: f.floor, line: f.line, shelf: f.shelf, 'key-w': f.key.w, 'key-h': f.key.h, cx: f.cx, cy: f.cy, pack: f.pack, 'card-w': f.card.w, 'card-x': f.card.x, 'card-y': f.card.y });
       for (const lamp of lamps) lamp.now ??= spotOf(lamp);
       stand(); cut();
     } else stand();
   }
-  ububallPanels.add({ name: 'mint', watch: [sheet], shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], after,
+  ububallPanels.add({ name: 'mint', watch: [sheet], shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], placed, after,
     place(page) {
       // Close enough that the centre circle is bigger than the packs, and there is ice under the whole window however far
       // the camera goes.

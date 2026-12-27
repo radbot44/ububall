@@ -132,4 +132,8 @@ Finishing the whole tour earns a free **Bonus Pack** (the tour kind; see [mint.m
 
 Recorded as decision 15 in [rink-stage.md](rink-stage.md). The bubble stands beside your ubu while you read and folds into a strip in the top bar while you watch or play, so the rink and Launch stay clear. The Tour button is one of Home's panels. Lessons on rules of their own (Supers) read **Tour** on the scorebug instead of Custom.
 
-**First match.** Once the first-turn guide's turn has played, the guide offers **Take the tour** (starts The basics, asking before it ends the match) or **Keep playing** (any launch also dismisses it). It is offered once, only to a player who hasn't begun the tour on this device (`state.tourOfferTurn`, set at that launch in `web/ububall.js`; shown by `updateFirstTurnGuide`).
+**Preview during a match.** Opening the tour from a local match brings up a confirmation. A miniature rink shows the chosen drill, or a demonstration from that chapter if it starts with a card. It uses the drill’s scripted plans and a separate simulation. Keeping the match closes the preview without recording progress. Only confirming the start ends the match.
+
+**First match.** The first-turn guide explains that the preview assumes opponents coast as soon as you aim. On an untimed turn, pressing Launch with no move planned lets you aim or press again to coast. Guard and armed supers count as plans. Skip guide dismisses the guide immediately.
+
+After that turn the guide offers **Take the tour** (starts The basics, asking before it ends the match) or **Keep playing** (any launch also dismisses it). Only a planned move earns “Nice!”. The invitation appears once, only for a player who hasn't begun the tour on this device (`state.tourOffer`, set at launch in `web/ububall.js` and shown by `updateFirstTurnGuide`).

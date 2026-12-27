@@ -211,6 +211,18 @@ body.touring[data-lesson="card"][data-shot="match"] .stadium-actions { visibilit
 /* ---- Figures (ububall-minirink.js): the real rink presenter, cropped by scaling its stage inside a clipping box. ---- */
 .tour-figure { display: grid; align-content: start; grid-template-columns: repeat(var(--panels, 1), minmax(0, 1fr)); gap: calc(14 * var(--k)); &[hidden] { display: none; } &.stack { grid-template-columns: 1fr; gap: calc(8 * var(--k)); } }
 .tour-panel { display: grid; align-content: start; gap: calc(6 * var(--k)); margin: 0; min-width: 0; & figcaption { color: #3f434c; font: 700 max(.75rem, calc(20 * var(--k)))/1.25 var(--font-display); text-align: center; text-wrap: balance; } }
+@media (orientation: landscape) and (max-height: 26rem) {
+  .game-dialog:has(.tour-preview:not(:empty)) {
+    width: min(94vw, 38rem);
+    & form { display: grid; grid-template-columns: 32% 1fr; align-items: center; column-gap: .875rem; }
+    & .tour-preview { grid-area: 1 / 1 / 4 / 2; width: 100%; }
+  }
+}
+.tour-preview {
+  --k: .7px; width: min(100%, 48dvh); margin: .75rem auto;
+  &:empty { display: none; }
+  & figcaption { color: var(--text); }
+}
 .tour-yours { display: inline-block; padding: 0 .375rem; border-radius: .375rem; background: var(--team-home); color: #1d1600; font-size: .85em; font-weight: 800; }
 .tour-figure-note { grid-column: 1 / -1; margin: 0; color: #3f434c; font: 700 max(.75rem, calc(20 * var(--k)))/1.25 var(--font-display); text-align: center; }
 /* At most --figure-max-h tall: a tall crop narrows, keeping its shape, so the keys stay in view. */

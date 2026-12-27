@@ -97,6 +97,9 @@
     &:is(:has(:checked), [aria-pressed="true"]) { --piece: var(--lit); --piece-ink: var(--lit-ink); & .block { color: #fff; } }
   }
   & .cut[data-rule="pulse"] { --lit: #da4db5; --lit-ink: #2c0621; }
+  @media (orientation: landscape) and (min-height: 601px) {
+    & .cut[data-rule="classic"] .sub { font-size: min(18 * var(--u), var(--ww) / 11); }
+  }
   & .cut[data-rule="classic"] { --lit: var(--team-home); --lit-ink: #1d1600; }
   & #custom-open.cut { --lit: #2fbf9b; --lit-ink: #06251d; }
   & #roster-dialog:has(#rule-pulse:checked) #board-size { --piece: #da4db5; --piece-ink: #2c0621; & .cut-key { --piece: #222630; } }

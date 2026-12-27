@@ -382,7 +382,14 @@
 
     // ---- Lessons ----
     async function begin(id = steps[0].id) {
-      if (!await host.startTour()) return;
+      if (!await host.startTour(container => {
+        // A separate miniature runs a real demonstration without advancing the tour or the match.
+        const step = steps.find(s => s.id === id);
+        const drill = step.demo ? step : step.chapter.steps.find(s => s.demo);
+        if (!drill) return;
+        return mountFigure(container, { panels: [{ ...drill, plans: root.ububallTourSim.drillPlans(drill, drill.demo),
+          caption: 'Preview · ' + drill.title, moves: true }] }, host.entries());
+      })) return;
       body.classList.add('touring');
       await show(id);
     }

@@ -1833,7 +1833,7 @@ void main() {
     }
 
     // Batch round-capped dash quads with smooth per-vertex horizon fade (segs = [x1,y1,t1,x2,y2,t2,...])
-    function drawFadeSegments(segs, color, lineWidth = 2, alpha = 1, horizon = 480, fadeTicks = 240) {
+    function drawFadeSegments(segs, color, lineWidth = 2, alpha = 1, horizon = 480, fadeTicks = 240, turnEnd = 0) {
       if (!segs || segs.length < 6 || alpha <= 0.001 || lineWidth <= 0 || contextLost) return;
       const [br, bg, bb, ba] = premul(color, alpha);
       if (ba <= 0.001 && currentBlend !== 'add') return;
@@ -1845,8 +1845,9 @@ void main() {
       for (let i = 0; i < segs.length; i += 6) {
         const x1 = segs[i], y1 = segs[i + 1], t1 = segs[i + 2];
         const x2 = segs[i + 3], y2 = segs[i + 4], t2 = segs[i + 5];
-        const f0 = invFade > 0 ? Math.max(0, Math.min(1, (horizon - t1) * invFade)) : 1;
-        const f1 = invFade > 0 ? Math.max(0, Math.min(1, (horizon - t2) * invFade)) : 1;
+        const later = turnEnd && (t1 + t2) / 2 > turnEnd;
+        const f0 = invFade > 0 ? Math.max(0, Math.min(1, (horizon - t1) * invFade)) * (later ? .25 : 1) : 1;
+        const f1 = invFade > 0 ? Math.max(0, Math.min(1, (horizon - t2) * invFade)) * (later ? .25 : 1) : 1;
         if (f0 <= 0.001 && f1 <= 0.001 && currentBlend !== 'add') continue;
         const dx = x2 - x1, dy = y2 - y1;
         const len = Math.hypot(dx, dy);

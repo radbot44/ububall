@@ -67,8 +67,10 @@ const ububallResults = (() => {
       const { winner, scores, counts, names, forfeit, t, flags, turns, title } = poster;
       dialog.dataset.team = winner ?? 'draw';
       const matchup = poster.s && !poster.s.room ? names.join(' vs ') : counts.join('v');
+      const mode = ububallAnalysis.modeLabel(ububallMatch.rulesName(poster.rules));
+      const target = ububallAnalysis.goalLabel(poster.rules);
       $('summary-title').textContent = poster.wonByForfeit ? 'Won by forfeit  ·  ' + matchup :
-        [forfeit ? 'Forfeit' : 'Final', matchup, plural(turns, 'turn')].join('  ·  ');
+        [forfeit ? 'Forfeit' : 'Final', matchup, mode, target, poster.cpu, plural(turns, 'turn')].filter(Boolean).join(' · ');
       const cut = title.lastIndexOf(' ');
       $('summary-winner').ariaLabel = title;
       $('summary-winner').replaceChildren(...(cut < 0 ? [title] : [title.slice(0, cut), title.slice(cut + 1)]).map((line, i) => {
@@ -86,6 +88,14 @@ const ububallResults = (() => {
       const team = winner == null ? [0, 1].filter(side => counts[side]).map(side => lineup(t, side, counts)[0]) : lineup(t, winner, counts).slice(0, 3);
       $('summary-stars').replaceChildren(...team.map(ubu));
       $('summary-stars').dataset.count = team.length;
+      const key = $('summary-stats'), mvp = poster.mvp;
+      key.querySelector('.poster-award')?.remove();
+      key.removeAttribute('aria-label');
+      if (winner != null && mvp != null && !team.includes(mvp)) {
+        const { model } = poster.entries[mvp];
+        key.append(el('span', 'poster-award', ubuRender.spriteImg(model, '', 80), 'MVP'));
+        key.ariaLabel = 'Box score · MVP ' + model.parts.fullName;
+      }
     }
 
     // ---- What came of it ----
@@ -126,7 +136,7 @@ const ububallResults = (() => {
       const winner = s ? s.winner ?? null : scores[0] === scores[1] ? null : Number(scores[1] > scores[0]);
       const forfeit = Boolean(s && s.game.phase !== 'over'), turns = s ? Math.max(0, s.game.turn - 1) : state.turn;
       const mvp = forfeit ? null : matchMvp(t);
-      poster = { s, tm, rules, t, counts, winner, forfeit, turns, mvp, scores: [...scores], names: [0, 1].map(sideName), entries: state.fieldView.entries,
+      poster = { s, tm, rules, cpu: !s && state.localMatchContext().cpu, t, counts, winner, forfeit, turns, mvp, scores: [...scores], names: [0, 1].map(sideName), entries: state.fieldView.entries,
         won: awards(t, mvp), replay: s?.spectator || forfeit ? null : state.lastCompletedReplay,
         title: winner === null ? 'Draw' : s && !s.spectator && winner === s.seat ? 'You win!' : sideWins(winner) };
       poster.wonByForfeit = forfeit && !s.room && !s.spectator && s.matchKind === 'online' && winner === s.seat;
@@ -206,7 +216,7 @@ const ububallResults = (() => {
 
     dialog.addEventListener('cancel', event => event.preventDefault());
     $('summary-replay').onclick = () => watch();
-    $('summary-stats').onclick = () => paper();
+    $('summary-stats').onclick = () => paper($('summary-stats').querySelector('.poster-award') ? { actor: poster.mvp } : {});
     $('summary-share').onclick = () => poster.share();
     $('summary-play-again').onclick = () => { close(); actions.openSetup(); };
     $('summary-rematch').onclick = () => {

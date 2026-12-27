@@ -475,6 +475,9 @@
       control: [0, 0], side: [0, 0], rounds: [], events: [], trails: [], topShot: engine.topSpeed };
     const counts = { Touch: out.touches, Pass: out.passes };
     let play = M.newPlay({}, skaters), last = null, lastTick = -Infinity, clock = 0, tick, turn, turnIndex, flight = null, lastPost = null;
+    // During the existing stats replay, remember the closest opponent to
+    // the ball since the latest touch. Only completed goals keep the result.
+    let closest = null;
     const where = body => ({ x: body.x, y: body.y, tick, turn, turnIndex });
     const path = (origin, end) => {
       if (!origin || origin.tick >= end.tick) return null;
@@ -504,10 +507,16 @@
       turn = t.turn;
       turnIndex = index;
       const sim = restore(t.bodies, W), ball = sim[ballIdx], fouls = { ...t.fouls, crease: [...t.fouls.crease], spot: { ...t.fouls.spot } };
-      let contact;
+      let contact, knockouts = 0;
       const fx = {
+        // Each Knockout impact precedes the check. Two can land in the same collision.
+        super(key, action) { if (key === 'knockout' && action === 'impact') knockouts++; },
         collide({ a, b, speed, plow, checker }) {
-          if (checker) add('Check', sim.indexOf(checker), where(checker), { target: sim.indexOf(checker === a ? b : a) });
+          if (checker) {
+            const check = add('Check', sim.indexOf(checker), where(checker), { target: sim.indexOf(checker === a ? b : a) });
+            if (knockouts) check.knockouts = knockouts;
+            knockouts = 0;
+          }
           const player = !plow && M.toucher(a, b, speed);
           if (!player) return;
           const actor = sim.indexOf(player);
@@ -523,6 +532,13 @@
         }
       };
       W.startTurn(sim, t.plans);
+      // A Pulse carryover stays active without spending the meter again.
+      tick = clock;
+      for (let i = 0; i < skaters; i++) {
+        if (!t.plans[i].superArm && !t.bodies[i].superArm) continue;
+        const body = sim[i];
+        if (body.superActive && body.equippedSuper?.key === body.superActive) add('Super', i, where(body), { label: body.equippedSuper.name });
+      }
       // Thirty samples per second, including both ends of every turn. Keep turns
       // separate so kickoffs, penalties and resets never draw a connecting line.
       const stride = sim.length * 2, samples = new Float32Array((Math.ceil(t.ticks / 8) + 1) * stride);
@@ -545,7 +561,15 @@
         M.playTick(W, sim, play, fx, engine, false, true);
         const incoming = flight;
         if (k % 8 === 0 || k === t.ticks) sample();
-        if (contact) flight = contact;
+        if (contact) { flight = contact; closest = null; }
+        if (flight) {
+          for (let i = 0; i < skaters; i++) {
+            const b = sim[i];
+            if (b.team === sim[flight.actor].team || b.carded) continue;
+            const distance = (ball.x - b.x) ** 2 + (ball.y - b.y) ** 2;
+            if (!closest || distance < closest.distance) closest = { defender: i, turnIndex, tick, distance };
+          }
+        }
         const tickSaves = [];
         while (t.saves[saveIndex]?.tick === k) tickSaves.push(t.saves[saveIndex++]);
         if (tickSaves.length) {
@@ -572,7 +596,7 @@
         const wasCounted = play.postCounted;
         M.recordGoal(play, engine, scorer, assist);
         if (scorer !== null) shot(scorer, point, 'Goal', wasCounted);
-        add('Goal', scorer, point, { team, label, score: t.scores[team] + 1, path: path(scorer === null ? flight : origins[scorer], point) });
+        add('Goal', scorer, point, { team, label, closest: flight?.actor === scorer ? closest : null, score: t.scores[team] + 1, path: path(scorer === null ? flight : origins[scorer], point) });
         if (assist !== null) add('Assist', assist, where(ball), { target: scorer });
         out.rounds.push({ team, score: t.scores[team] + 1 });
         unscored = false;
@@ -583,7 +607,7 @@
       if (t.goal || faceoff || delayed) {
         play = M.newPlay({}, skaters);
         origins.fill(null);
-        last = flight = lastPost = null;
+        last = flight = lastPost = closest = null;
       }
     }
     if (unscored) out.rounds.push({ team: null });

@@ -44,6 +44,7 @@ const ububallStats = (() => {
       for (const e of s.events) {
         if (e.actor !== null) e.actor = viewIndex(e.actor, seat, layout);
         if (e.target != null) e.target = viewIndex(e.target, seat, layout);
+        if (e.closest) e.closest.defender = viewIndex(e.closest.defender, seat, layout);
         if (e.team !== null) e.team = 1 - e.team;
         e.x = 2 * rink.cx - e.x; e.y = 2 * rink.cy - e.y;
       }
