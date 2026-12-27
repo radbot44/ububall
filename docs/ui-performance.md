@@ -21,7 +21,7 @@ node scripts/bench-ui.cjs home desktop 3
 ```
 
 - Each command launches a fresh headless browser. By default, repeats use a fresh page and storage within the same browser process. For a comparison across revisions, run the same script with different labels in each tree.
-- Layouts are `desktop` (1920 × 1080, DPR 1), `phone` (390 × 844, DPR 3), `low` (740 × 280, DPR 2) and `square` (900 × 900, DPR 1). High-DPI layouts enable touch. Timed navigation activates the real controls programmatically.
+- Layouts are `desktop` (1920 × 1080, DPR 1), `wide` (3840 × 2029, DPR 1), `phone` (390 × 844, DPR 3), `low` (740 × 280, DPR 2) and `square` (900 × 900, DPR 1). High-DPI layouts enable touch. Timed navigation activates the real controls programmatically.
 - `BROWSER` selects a Chromium channel, `firefox` or `webkit`. Chromium also supports `SLOW=4` for synthetic CPU throttling and `PROFILE=1` for CPU profiles. Use separate profiling runs to avoid affecting timings.
 - Raw results go to `bench-results/<label>-<suite>-<layout>.json`. Without a label the file uses a timestamp. Reusing a label overwrites that suite and layout. Inspect individual frame gaps, card mounts, final pack position, scroll distance and, on Chromium, main-thread task time, layout time and heap samples.
 
@@ -32,6 +32,48 @@ FPS is the number of animation-frame intervals divided by the actual elapsed tim
 The mixed pack starts at Continue with five unseen cards. Each first visit gets 1.3 seconds including the camera pan and reveal. Rapid navigation takes 3.1 seconds with four previous and four next clicks spaced 330 ms apart. Each revisit gets 1.15 seconds. Mount time includes the deliberate pan of 240 ms for a new neighbour or 140 ms for a revisit. Check the number of mounts because a later navigation can cancel a pending one.
 
 The sweep visits all 32 background finishes in order across seven packs. The stress pack combines up to four finishes on one ubu and allows 1.9 seconds per first visit. The crackle pack starts with a matte control and then uses the same finish on four different ubus. Bonus runs the wrapper and first reveal together for 5.2 seconds. Collection scrolls down and back twice, 3.4 seconds per trip, with 150 items. Home runs for five seconds.
+
+## Moving the pointer over an open card
+
+The tilt benchmark opens a grade B card with diagonal Gunmetal Denim. It measures the first 2.2 seconds, then one second at rest, then four seconds of continuous movement. The position follows three horizontal and four vertical cycles over the card. A synthetic mouse event goes directly to the card each animation frame. The phone layout uses the same path on the desktop GPU.
+
+```powershell
+$env:LABEL = 'candidate'
+node scripts/bench-ui.cjs tilt wide 3
+node scripts/bench-ui.cjs tilt desktop 2
+$env:MATERIAL = 'starfield'
+node scripts/bench-ui.cjs tilt desktop
+Remove-Item Env:MATERIAL
+```
+
+The output filename includes the finish. Compare `tiltFps` (changes to the card's transform per second) and `tiltP95` (95th percentile time between changes in ms). A high callback rate can hide a low tilt rate. Neither measures physical display refresh.
+
+### Why Denim stuttered
+
+The light moves through the weave while the hem and stitches stay fixed. Painting them in one SVG repeatedly rasterized the clipped dashes. With the coin hidden the problem persisted. Isolating the stitches inside a rotated SVG group softened the threads, so the card now draws its original edge paths in a second full-size SVG aligned with the card. This applies to single fabric finishes. Multi-material cards retain their original masks and stacking order. The CSS foil variables stop at the artwork, which has its own light source. Animated finishes still pace their idle effects, but active tilt no longer waits for the 32 ms idle interval.
+
+### Tilt results
+
+Each pair compares `4df0e1b` and the new version on a Windows desktop with a Core i9-14900KF, RTX 4090 and Chromium 156.0.8078.4 using D3D11. The baseline served a snapshot of the committed JS and CSS. Results are medians of three four-second runs per version for wide Denim and two for desktop Denim. Other rows are single runs. Gaps below measure time between changes to the tilt.
+
+| Finish and viewport | Tilt updates/s | p95 gap (ms) | Worst gap (ms) | Gaps over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Denim, 3840 × 2029 | 18.6 → 58.3 | 83.3 → 27.3 | 139.5 → 85.5 | 41 → 1 |
+| Denim, 1920 × 1080 | 42.6 → 77.0 | 29.0 → 18.2 | 53.4 → 47.5 | 0.5 → 0.5 |
+| Denim, phone layout | 66.9 → 96.9 | 19.6 → 14.2 | 44.2 → 50.3 | 0 → 1 |
+| Leather, 3840 × 2029 | 32.5 → 73.7 | 41.0 → 21.6 | 53.7 → 56.0 | 3 → 1 |
+| Plush, 3840 × 2029 | 29.7 → 67.0 | 45.4 → 24.6 | 54.2 → 54.7 | 3 → 1 |
+| Starfield, 1920 × 1080 | 28.2 → 44.3 | 39.9 → 28.5 | 46.6 → 45.9 | 0 → 0 |
+
+Separate Playwright mouse runs sent 160 movements through the browser's hit testing. At 3840 × 2029, the committed build updated the tilt 18.2 times per second with 89 pauses over 50 ms. Two runs of the new build reached 59.2 and 65.2, with two and one such pauses respectively. At 1920 × 1080 the rate went from 41.3 to 81.7. The elapsed time of the fixed path varied with browser responsiveness.
+
+Some uneven frames remain. The full-size Denim run used 6.6 ms of main-thread task time per tilt update versus 9.8 ms before. Sampled JS heap at the end rose from 9.4 to 9.7 MiB. The extra surface also uses graphics memory outside this measure. The median worst gap during the preceding 2.2-second opening rose from 117.2 to 149.8 ms at full size and fell from 102.9 to 84.4 ms at 1080p. On Starfield the browser delivered fewer callbacks during active movement (94.7 → 44.6 per second) as more of them updated the entire effect.
+
+### Visual and interaction checks for tilt
+
+Compared full-window captures at rest and two opposing angles with unrelated motion held still. The largest frame-average difference in the card area was 0.026 per RGB channel out of 255 for full-size Chromium Denim and 0.042 across the 1080p Leather and Plush samples. Firefox Denim matched pixel for pixel. WebKit did not restore the signed test pack on either build. A separate WebKit check of just the card's fabric SVGs at three light positions returned identical pixels. The speed measurements above are specific to Chromium.
+
+In Chromium, checked touch tilt and release, swiping, keyboard movement, resuming, rapid direction changes, dance, stats, inspection, switching between single and multiple finishes, the Collection card and reduced motion.
 
 ## First material and Bonus Pack openings
 

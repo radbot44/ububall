@@ -354,9 +354,10 @@ function startLighting(svg, effects, surface) {
   function paint(time) {
     frame = 0;
     if (disposed || !visible()) return;
-    if (idle.length && time - lastPaint < 32) { frame = env.requestAnimationFrame(paint); return; }
-    lastPaint = time;
     const moving = x !== targetX || y !== targetY;
+    // Pace autonomous sparkle and wave effects only while the pointer is at rest.
+    if (!moving && idle.length && time - lastPaint < 32) { frame = env.requestAnimationFrame(paint); return; }
+    lastPaint = time;
     x += (targetX - x) * .18; y += (targetY - y) * .18;
     const settled = Math.abs(targetX - x) + Math.abs(targetY - y) < .001;
     if (settled) { x = targetX; y = targetY; }
@@ -510,6 +511,7 @@ function renderCardMaterials(m, effects = null) {
 
   const face = svgNode('g', { 'clip-path': `url(#${boundsId})` });
   svg.append(face);
+  let seams;
 
   const S = 44;
   const span = 420;
@@ -582,7 +584,18 @@ function renderCardMaterials(m, effects = null) {
     );
 
     const rectShapes = rects.map(r => svgNode('rect', { x: r.x, y: r.y, width: r.width, height: r.height }));
-    materialEdge(defs, group, rectShapes, mat, `${prefix}-edge-${i}`, layerEffects, rectShapes, {
+    // Keep the full-size hem and stitches on their own card-aligned surface.
+    // Compositing a rotated SVG group resamples the thread. Overlapping finishes
+    // need their original shared masks and drawing order.
+    let edge = group;
+    if (layerEffects && layers.length === 1 && ['denim', 'plush', 'leather', 'velvet'].includes(mat.texture)) {
+      seams = svg.cloneNode(false);
+      const clipped = face.cloneNode(false);
+      edge = group.cloneNode(false);
+      clipped.append(edge);
+      seams.append(clipped);
+    }
+    materialEdge(defs, edge, rectShapes, mat, `${prefix}-edge-${i}`, layerEffects, rectShapes, {
       bounds: region,
       lightBox: { x1: 60, y1: 0, x2: 420, y2: 320, cx: 240, cy: 160, angle: -angle, shift: 30 }
     });
@@ -598,6 +611,11 @@ function renderCardMaterials(m, effects = null) {
     face.append(group);
   }
 
+  if (seams) {
+    const pair = env.document.createDocumentFragment();
+    pair.append(svg, seams);
+    return pair;
+  }
   return svg;
 }
 

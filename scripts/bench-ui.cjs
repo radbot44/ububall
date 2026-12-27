@@ -1,7 +1,7 @@
 'use strict';
 // Local browser benchmark. Bring Playwright via NODE_PATH; no browser code or fixtures ship.
-// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|crackle|sweep|collection|home] [desktop|phone|square|low] [repeats]
-// COLD=1 restarts the browser for each mixed or bonus opening. MATERIAL selects the first finish.
+// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|crackle|sweep|tilt|collection|home] [desktop|wide|phone|square|low] [repeats]
+// COLD=1 restarts the browser for each mixed or bonus opening. MATERIAL selects the cold or tilt finish.
 const { chromium, firefox, webkit } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,13 +12,15 @@ const [suite = 'mixed', layout = 'desktop', repeats = 1] = process.argv.slice(2)
 // A fresh page still shares the previous page's GPU process and shader cache.
 const cold = process.env.COLD === '1';
 if (cold && !['mixed', 'bonus'].includes(suite)) throw Error('COLD=1 expects mixed or bonus');
-const finish = process.env.MATERIAL || 'crackle';
+const tilt = suite === 'tilt';
+const finish = process.env.MATERIAL || (tilt ? 'denim' : 'crackle');
 const texture = finish === 'matte' ? null : ubu.TEXTURES.indexOf(finish);
-if (texture === -1 || (process.env.MATERIAL && !cold)) throw Error('MATERIAL needs a known finish and COLD=1');
+if (texture === -1 || (process.env.MATERIAL && !cold && !tilt)) throw Error('MATERIAL needs a known finish and COLD=1 or tilt');
 const layouts = {
+  wide: [3840, 2029, 1],
   desktop: [1920, 1080, 1], phone: [390, 844, 3], square: [900, 900, 1], low: [740, 280, 2]
 };
-if (!Object.hasOwn(layouts, layout) || !Number.isSafeInteger(+repeats) || +repeats < 1) throw Error('Expected desktop, phone, square or low and a positive repeat count');
+if (!Object.hasOwn(layouts, layout) || !Number.isSafeInteger(+repeats) || +repeats < 1) throw Error('Expected desktop, wide, phone, square or low and a positive repeat count');
 const [width, height, deviceScaleFactor] = layouts[layout];
 const channel = process.env.BROWSER || 'chromium';
 const engine = channel === 'firefox' ? firefox : channel === 'webkit' ? webkit : chromium;
@@ -26,7 +28,7 @@ if (engine !== chromium && (process.env.SLOW || process.env.PROFILE)) throw Erro
 const mint = 'A'.repeat(22), owner = 'benchmark';
 const output = path.resolve(__dirname, '../bench-results');
 const label = process.env.LABEL?.replace(/[^a-zA-Z0-9_-]/g, '_') || Date.now();
-const name = [label, ...(cold ? ['cold', finish] : []), suite, layout].join('-');
+const name = [label, ...(cold ? ['cold', finish] : tilt ? [finish] : []), suite, layout].join('-');
 const round = n => Math.round(n * 10) / 10;
 
 async function fixtures(selectors) {
@@ -49,6 +51,7 @@ async function fixtures(selectors) {
         else dna[bit >> 3] &= ~mask;
       }
     }
+    if (tilt && !ubus.length) dna[8] = 30 * 8 + 3; // Gunmetal, diagonal stripes at 135 degrees.
     const index = ubus.length + 1;
     const serial = String(index).padStart(12, '0'), id = Buffer.alloc(16, index).toString('base64url');
     const certificate = await file.sign({ mint, key, id, serial, issuedAt: 1792700000, dna: dna.toString('base64url') }, pair.privateKey);
@@ -65,6 +68,16 @@ function measure({ action, ms }) {
   const stage = byId('card-stage');
   if (stage) observer.observe(stage, { childList: true });
   let start, last, next = 0, scrolled = 0;
+  const card = action === 'tilt' && stage?.querySelector('.trading-card');
+  if (action === 'tilt' && !card) throw Error('Expected an open card for tilt');
+  const rect = card && card.getBoundingClientRect();
+  const pointer = (type, x, y) => card.dispatchEvent(new PointerEvent(type, {
+    pointerType: 'mouse', clientX: rect.left + rect.width * x, clientY: rect.top + rect.height * y
+  }));
+  if (card) pointer('pointerenter', .5, .5);
+  // A browser callback doesn't always update the tilt. Count actual pose changes separately.
+  const tiltGaps = [];
+  let transform = card && card.style.transform, lastChange;
   return new Promise(resolve => {
     function step() {
       const now = performance.now();
@@ -72,13 +85,23 @@ function measure({ action, ms }) {
       else start = now;
       last = now;
       const elapsed = now - start;
+      if (card && card.style.transform !== transform) {
+        transform = card.style.transform;
+        tiltGaps.push(now - (lastChange ?? start));
+        lastChange = now;
+      }
       if (elapsed >= ms) {
+        if (card) pointer('pointerleave', 0, 0);
         observer.disconnect();
-        resolve({ deltas, mounts, actions: next, scrolled, index: byId('reveal-progress')?.textContent,
+        resolve({ deltas, mounts, actions: next, scrolled, ...(card && { tiltGaps }), index: byId('reveal-progress')?.textContent,
           nodes: stage?.getElementsByTagName('*').length });
         return;
       }
-      if (action === 'scroll') {
+      if (action === 'tilt') {
+        const t = 2 * Math.PI * elapsed / ms;
+        pointer('pointermove', .5 + .39 * Math.sin(3 * t), .5 + .36 * Math.sin(4 * t));
+        next++;
+      } else if (action === 'scroll') {
         const host = byId('collection-scroll');
         host.scrollTop = Math.round((host.scrollHeight - host.clientHeight) * (.5 - .5 * Math.cos(2 * Math.PI * elapsed / ms)));
         scrolled = Math.max(scrolled, host.scrollTop);
@@ -160,6 +183,12 @@ async function run(browser, base, selectors, run) {
         if (key === 'reveal' && elapsed <= result.mounts[0] + 920) row.frames920++;
       }
     }
+    if (action === 'tilt') {
+      const changes = [...result.tiltGaps].sort((a, b) => a - b);
+      if (changes.length < 2) throw Error('Card did not tilt');
+      row.tiltFps = round(1000 * changes.length / total);
+      row.tiltP95 = round(changes[Math.ceil(changes.length * .95) - 1]);
+    }
     console.log(Object.values(row).join(' '));
     if (index != null && parseInt(result.index) !== index) throw Error('Expected card ' + index + ', got ' + result.index);
     if (action === 'rapid' && result.mounts.length !== 8) {
@@ -172,7 +201,11 @@ async function run(browser, base, selectors, run) {
     await cdp.send('Profiler.enable');
     await cdp.send('Profiler.start');
   }
-  if (pack) {
+  if (tilt) {
+    await sample('first', 'mint', 2200, finish, 1);
+    await sample('still', null, 1000, finish, 1);
+    await sample('tilt', 'tilt', 4000, finish, 1);
+  } else if (pack) {
     await sample('rest', null, 600);
     const finishes = selectors.map(s => [s].flat().map(n => ubu.TEXTURES[n] || 'matte').join('+'));
     for (let i = 0; i < selectors.length; i++) {
@@ -206,6 +239,7 @@ async function run(browser, base, selectors, run) {
     const launch = () => engine.launch({ channel: engine === chromium ? channel : undefined, headless: true });
     browser = await launch();
     const groups = {
+      tilt: [[texture, null, null, null, null]],
       mixed: [[null, texture, 31, 30, 27]], matte: [Array(5).fill(null)], crackle: [[null, 9, 9, 9, 9]],
       bonus: [[texture, null, 24]], stress: [[26, [9, 31], [null, 11, 14, 28, 30], [24, 6, 29], [15, 17]]],
       sweep: Array.from({ length: 7 }, (_, i) => ubu.TEXTURES.map((_, n) => n).slice(i * 5, i * 5 + 5)),
@@ -213,7 +247,7 @@ async function run(browser, base, selectors, run) {
     }[suite];
     if (!Array.isArray(groups)) throw Error('Unknown UI benchmark suite: ' + suite);
     const results = { suite, width, height, deviceScaleFactor, channel, browser: browser.version(), throttle: +process.env.SLOW || 1, runs: [] };
-    console.log('run phase material fps p95 max >25 >50 task layout mount nodes' + (cold ? ' before reveal frames920' : ''));
+    console.log('run phase material fps p95 max >25 >50 task layout mount nodes' + (cold ? ' before reveal frames920' : tilt ? ' tiltFPS tiltP95' : ''));
     for (let i = 0; i < +repeats; i++) for (const group of groups) {
       if (cold && i) { await browser.close(); browser = await launch(); }
       results.runs.push(await run(browser, 'http://127.0.0.1:' + server.address().port, group, results.runs.length + 1));
