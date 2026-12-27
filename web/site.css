@@ -1134,14 +1134,14 @@ input[type=file] { position: absolute; width: .0625rem; height: .0625rem; opacit
 .card-stage, .viewer-card-stage { width: min(45rem, 100%); margin: auto; perspective: 50rem; container-type: inline-size; }
 .viewer-card-stage { width: min(42rem, 100%, calc((100dvh - 10.5rem) * 1.5)); }
 .trading-card {
-  --foil-angle: 125deg; --foil-shadow-x: 0rem; --foil-shadow-y: .125rem;
+  --foil-angle: 125deg;
   --foil-tint: #aab0bc; --foil-ink: linear-gradient(var(--foil-angle), #515b6a 0%, var(--foil-tint) 18%, #697487 32%, #eefaff 48%, var(--foil-tint) 63%, #fff2dd 80%, #626d7e 100%);
   --light-x: 50%; --light-y: 30%; position: relative; overflow: hidden; touch-action: none;
   width: 100%; padding: 3cqw; border: .14cqw solid #777a81; border-radius: 2.22cqw;
   aspect-ratio: 3 / 2; display: grid; grid-template-columns: 15% 46% minmax(0, 1fr);
   grid-template-rows: 6cqw 46cqw minmax(0, 1fr); column-gap: 2%;
   line-height: 1.2;
-  background: var(--card-polish, linear-gradient(transparent, transparent)), var(--card-base, linear-gradient(145deg, #333843, #202530 55%, #2b303c));
+  background: var(--card-base, linear-gradient(145deg, #333843, #202530 55%, #2b303c));
   box-shadow: inset 0 0 0 .25rem #ffffff09, 0 .75rem 1.5rem #0005;
   transform-style: preserve-3d;
   animation: card-arrive var(--wobble-dur, .65s) cubic-bezier(.22, 1, .36, 1); will-change: transform;

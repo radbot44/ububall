@@ -197,8 +197,6 @@ globalThis.ubuCard = (() => {
     cardEffects.push((x, y) => {
       lightX = x; lightY = y;
       card.style.setProperty('--foil-angle', `${125 + x * 30 - y * 20}deg`);
-      card.style.setProperty('--foil-shadow-x', `${(-x * 1.5 / 16).toFixed(4)}rem`);
-      card.style.setProperty('--foil-shadow-y', `${((2 - y) / 16).toFixed(4)}rem`);
       card.style.setProperty('--foil-glint', String(.45 + .5 * Math.abs(x * .7 - y * .3)));
     });
     const cardBg = ubuRender.cardMaterials?.(item.model, cardEffects);
@@ -352,9 +350,15 @@ globalThis.ubuCard = (() => {
     const chargedUbu = Boolean(abilityRes && (window.ability?.isCharged ? ability.isCharged(abilityRes) : abilityRes.percentile >= 90));
     card.classList.toggle('is-charged-ubu', chargedUbu);
     card.classList.toggle('is-material-ubu', materialUbu);
-    if (firstOpen && (chargedUbu || materialUbu)) card.classList.add('is-first-open');
-    if (chargedUbu) art.append(createPackScene.makeElectricArcs('card-art-charge-fx'));
-    if (materialUbu && !reveal) art.append(makeMaterialSparkles('card-art-material-fx', 4));
+    if (firstOpen && (chargedUbu || materialUbu)) {
+      card.classList.add('is-first-open');
+      if (chargedUbu) art.append(createPackScene.makeElectricArcs('card-art-charge-fx'));
+      if (materialUbu && !reveal) art.append(makeMaterialSparkles('card-art-material-fx', 4));
+      // The sparks inside each burst loop. Retire them once their wrapper has faded out.
+      card.addEventListener('animationend', event => {
+        if (event.animationName === 'card-fx-window') event.target.remove();
+      });
+    }
     if (reveal) card.classList.add('has-material-reveal');
     if (playSound && (firstOpen || materialUbu)) {
       window.ubuAudio?.playPack('reveal', { charged: chargedUbu, material: materialUbu, textures: reveal?.textures });

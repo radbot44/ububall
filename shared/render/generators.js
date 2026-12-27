@@ -392,10 +392,12 @@ function getCrackleData(isUbu = false) {
     const make = () => ({ dCells: '', shades: ['', '', '', ''], chips0: '', chips1: '' });
     const ubuSet = make(), cardSet = make();
     ubuSet.junctions = [];
+    const edges = new Map();
     for (const seed of seeds) {
       const cell = clipVoronoiCell(seed, seeds);
-      const rough = [], roughNum = [];
+      const rough = [], roughNum = [], starts = [];
       for (let i = 0; i < cell.length; i++) {
+        starts.push(rough.length);
         const a = cell[i], b = cell[(i + 1) % cell.length];
         const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
         for (let j = 0; j < steps; j++) {
@@ -410,8 +412,17 @@ function getCrackleData(isUbu = false) {
       const inUbu = ptsHitUbu(roughNum, 196);
       const d = 'M' + rough.join('L') + 'Z';
       const bucket = Math.min(3, Math.floor(roll() * 4));
-      cardSet.dCells += d; cardSet.shades[bucket] += d;
-      if (inUbu) { ubuSet.dCells += d; ubuSet.shades[bucket] += d; }
+      cardSet.shades[bucket] += d;
+      if (inUbu) ubuSet.shades[bucket] += d;
+      // Adjacent cells trace the same fracture in opposite directions. Keep their closed
+      // fills, but stroke an edge once if every rounded point agrees. Either side can be visible.
+      for (let i = 0; i < starts.length; i++) {
+        const end = starts[i + 1] ?? rough.length, edge = rough.slice(starts[i], end);
+        edge.push(rough[end] ?? rough[0]);
+        if (edge[0] > edge[edge.length - 1]) edge.reverse();
+        const path = 'M' + edge.join('L');
+        edges.set(path, inUbu || edges.get(path));
+      }
       for (let i = 2; i < roughNum.length; i += 5) {
         const [x, y] = roughNum[i];
         const r = .5 + roll() * 1.8;
@@ -420,6 +431,10 @@ function getCrackleData(isUbu = false) {
         else { cardSet.chips1 += chip; if (inUbu) ubuSet.chips1 += chip; }
         roll();
       }
+    }
+    for (const [path, inUbu] of edges) {
+      cardSet.dCells += path;
+      if (inUbu) ubuSet.dCells += path;
     }
     cachedCrackleData = { ubu: ubuSet, card: cardSet };
   }

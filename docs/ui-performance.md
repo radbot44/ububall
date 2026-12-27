@@ -12,6 +12,7 @@ node scripts/bench-ui.cjs mixed desktop 3
 node scripts/bench-ui.cjs sweep desktop
 node scripts/bench-ui.cjs bonus desktop
 node scripts/bench-ui.cjs stress desktop
+node scripts/bench-ui.cjs crackle desktop 2
 node scripts/bench-ui.cjs matte desktop
 node scripts/bench-ui.cjs mixed phone 2
 node scripts/bench-ui.cjs mixed low 3
@@ -30,9 +31,48 @@ FPS is the number of animation-frame intervals divided by the actual elapsed tim
 
 The mixed pack starts at Continue with five unseen cards. Each first visit gets 1.3 seconds including the camera pan and reveal. Rapid navigation takes 3.1 seconds with four previous and four next clicks spaced 330 ms apart. Each revisit gets 1.15 seconds. Mount time includes the deliberate pan of 240 ms for a new neighbour or 140 ms for a revisit. Check the number of mounts because a later navigation can cancel a pending one.
 
-The sweep visits all 32 background finishes in order across seven packs. The stress pack combines up to four finishes on one ubu and allows 1.9 seconds per first visit. Bonus runs the wrapper and first reveal together for 5.2 seconds. Collection scrolls down and back twice, 3.4 seconds per trip, with 150 items. Home runs for five seconds.
+The sweep visits all 32 background finishes in order across seven packs. The stress pack combines up to four finishes on one ubu and allows 1.9 seconds per first visit. The crackle pack starts with a matte control and then uses the same finish on four different ubus. Bonus runs the wrapper and first reveal together for 5.2 seconds. Collection scrolls down and back twice, 3.4 seconds per trip, with 150 items. Home runs for five seconds.
 
-## Reference measurements
+## Mint results after batching the halftone dots
+
+Rapid navigation through a mixed pack reached **126.0 FPS** at 1920 × 1080, up from 58.7 in the first pass and 29.6 in the original UI. Each of the three runs finished all eight swaps. The median count of gaps over 50 ms fell from 14 to 6 to 4. The longest pauses still happen on a fresh browser's first card.
+
+The three numbers in each cell are the original UI (`9488573`), the first pass and the second pass. All runs used the same Windows desktop, Core i9-14900KF, RTX 4090 and Chromium 156.0.8078.4 with D3D11. Timings are medians within each column, including the median of each sample's longest gap. The second pass used three mixed desktop runs, two stress and portrait runs, and one run of each remaining case.
+
+| Scenario | FPS | p95 gap in ms | Longest gap in ms |
+| --- | ---: | ---: | ---: |
+| Rapid navigation, mixed | 29.6 → 58.7 → 126.0 | 70.2 → 38.5 → 22.2 | 114.0 → 92.9 → 87.4 |
+| First visits, mixed | 65.4 → 96.0 → 148.0 | 41.1 → 23.6 → 15.9 | 105.3 → 78.1 → 54.6 |
+| Revisits, mixed | 60.0 → 101.2 → 146.9 | 40.4 → 25.9 → 12.8 | 71.2 → 50.0 → 41.8 |
+| First matte in a fresh process | 39.1 → 87.7 → 121.5 | 88.1 → 33.0 → 18.5 | 379.7 → 350.9 → 350.4 |
+| First crackle after matte | 21.5 → 62.1 → 88.2 | 157.5 → 41.1 → 36.4 | 473.4 → 225.4 → 156.1 |
+| Bonus wrapper and first crackle | 126.5 → 156.8 → 174.3 | 17.1 → 7.2 → 5.2 | 620.0 → 512.2 → 444.8 |
+| Rapid navigation, stress | 20.9 → 47.0 → 88.1 | 128.4 → 65.9 → 38.0 | 187.3 → 152.5 → 140.2 |
+| Rapid navigation, portrait | 72.7 → 93.4 → 161.0 | 36.0 → 26.3 → 19.6 | 62.0 → 56.2 → 62.6 |
+| Rapid navigation, short landscape | 69.3 → 70.6 → 174.9 | 33.8 → 26.2 → 15.3 | 90.8 → 56.3 → 64.8 |
+| All 32 first visits | 93.2 → 133.6 → 178.9 | 34.0 → 19.3 → 10.2 | 89.3 → 58.0 → 54.0 |
+
+All 32 finishes improved in average FPS compared with the first pass. The p95 gap fell for 31 finishes and rose for bubbled. Eleven materials had a longer single worst gap. The portrait and short landscape cases also saw longer worst frames. Those layouts ran on the desktop GPU with touch enabled. Small differences between single visits are sensitive to browser and GPU state.
+
+The GPU draws the original dot grid in one instanced WebGL2 call. It computes coverage across eight strips of each boundary pixel, then composites the dots at the light canvas's full resolution. The Canvas path uses the same dot generator and handles unsupported or lost contexts. The extra colour buffer holds about 8 MiB of pixels at 1080p, plus browser overhead. It shrinks to one pixel on leaving the Mint. At this refresh rate the browser did more work per second, with median main-thread task time rising from 1.04 to 1.29 seconds per 3.1-second rapid sequence. Task time per frame fell from roughly 5.7 to 3.3 ms.
+
+Crackle keeps all 1,931 distinct face segments and 4,875 card segments. Tracing each shared edge once saves 1,227 and 3,897 duplicate strokes respectively. The renderer also skips off-card stripes, shares their mask paths and groups glints by animation phase. A first starfield card went from 871 to 655 descendants. Only first-open cards create the one-shot bursts and their looping children retire at the end of the fade.
+
+### Second-pass checks and limits
+
+The table uses the original first-pass measurements (`after` and `lowfinal`) and the new `batch` runs. As a control, rerunning the committed first pass (`ebba891`, label `prior`) gave 66.3 FPS for rapid mixed navigation and 45.1 FPS for stress. With four crackle cards, rapid navigation rose from 63.0 to 132.8 FPS, with a p95 gap of 36.8 → 18.6 ms. Both versions completed every swap in two runs apiece.
+
+A final fresh browser (`verified2`) reached 137.2 FPS with a 22.1 ms p95 in rapid mixed navigation. The first matte still stalled for 344.1 ms. The first crackle after matte stalled for 153.3 ms, close to the 155.6 ms in the fresh `prior` control. These cold peaks vary too much to attribute the full reduction in the table to the second pass. Even at the higher average FPS, the slowest frames still interrupt motion.
+
+Card comparisons used four fixed times during each reveal with unrelated animations frozen. Across 60 captures covering crackle in different face regions, starfield, frosted, quartz and overlapping finishes, the mean absolute RGB difference from the first pass was 0.050 out of 255. The highest frame mean was 0.091. Separately, dark and spotlit dot grids in desktop and portrait layouts differed by less than 0.074 per RGB channel on average and 0.131 in alpha. Antialiasing can change individual edge pixels more. The dot positions, sizes, lighting, resolution, motion and effect timings are unchanged.
+
+Browser checks passed with WebGL disabled and with an induced context loss after resizing. Touch and keyboard navigation, interrupted pans, progress and resume, the face strip, dance, stats, inspection and Collection entry passed across the four layouts.
+
+With 4× CPU throttling in portrait, the second pass reached 19.3 FPS with a 149.8 ms p95 and seven completed swaps out of eight. The first pass managed 10.3 FPS with a 229.6 ms p95 and six swaps. These are single runs with different amounts of completed work.
+
+Headless Firefox 157 regressed from 8.3 to 6.9 FPS in the rapid sequence, with seven and eight completed swaps respectively. The p95 gap rose from 224 to 249 ms. Two more Firefox runs compared the second pass with forced Canvas (`ffcanvas`, 6.6 FPS) and verified WebGL2 (`ffinspect`, 6.2 FPS). Both had a 246 ms p95. Neither renderer solved the slowdown in this environment. Foreground Firefox and physical phones remain unmeasured.
+
+## First-pass measurements and controls
 
 Windows, Core i9-14900KF, RTX 4090, D3D11, Chromium 156.0.8078.4. The idle Mint reached roughly 240 callbacks per second. The baseline used the UI at `9488573`. Both builds ran with normal motion, lighting, materials, sounds and drawing resolution. Values are medians of the relevant samples per column. The mixed desktop and short landscape packs ran three times each, the portrait pack twice. Other Mint cases use one pass. The sweep summary is the median across the 32 first visits.
 
@@ -61,48 +101,48 @@ All eight rapid swaps completed in each unthrottled Chromium mixed run. On deskt
 Every finish in the sweep improved in FPS and p95. Glossy, marble, terrazzo, carbon fiber and lava each had a longer single worst frame. The baseline mosaic sample included an unexplained 6.94-second stall. It stayed in the median calculation. The independent stress pack started with mosaic and saw a 702 ms gap before and 439 ms after.
 
 <details>
-<summary>Individual first visits in sweep order</summary>
+<summary>Individual first visits across all three versions in sweep order</summary>
 
-Each cell compares the original and optimized measurements. Gaps and layout time are milliseconds. Each group of five starts a new page, so the first card of each group includes the transition from Continue. The final group has two cards.
+Each cell shows the original UI, first pass and second pass in order. Gaps and layout time are milliseconds. Each group of five starts a new page, so the first card of each group includes the transition from Continue. The final group has two cards.
 
 | Card | FPS | p95 gap | Largest gap | Gaps over 50 ms | Layout time | Card elements |
 | --- | --- | --- | --- | --- | --- | --- |
-| metallic | 12.5 → 35.9 | 671.5 → 124.6 | 671.5 → 401.5 | 7 → 5 | 11.2 → 9.4 | 503 → 317 |
-| glossy | 99.9 → 132.9 | 32.1 → 20.5 | 103.5 → 136.9 | 3 → 2 | 5.3 → 5.5 | 528 → 335 |
-| iridescent | 102.3 → 153.8 | 34.9 → 15.5 | 72.5 → 38.8 | 1 → 0 | 6.5 → 6.7 | 525 → 334 |
-| crystalline | 89 → 123.5 | 34.3 → 21.4 | 113.1 → 83.4 | 2 → 1 | 3.7 → 4.6 | 983 → 698 |
-| pearlescent | 96.6 → 148 | 34.6 → 13.5 | 99 → 49.9 | 1 → 0 | 3.4 → 4.5 | 506 → 320 |
-| marble | 71.3 → 109.8 | 53.7 → 21.8 | 118.2 → 126.8 | 5 → 4 | 10.8 → 12.3 | 503 → 317 |
-| velvet | 88.2 → 120.4 | 40.1 → 19.9 | 155.1 → 113.3 | 1 → 1 | 5.1 → 5.5 | 521 → 328 |
-| frosted | 86.7 → 134.2 | 31 → 16.2 | 61.1 → 34 | 2 → 0 | 6.1 → 6.5 | 647 → 436 |
-| terrazzo | 109.7 → 131.4 | 29.1 → 16.6 | 54.1 → 56.9 | 1 → 1 | 4.9 → 5 | 474 → 296 |
-| crackle | 62.9 → 81.3 | 35.7 → 32.4 | 106.2 → 69.6 | 2 → 2 | 2.8 → 2.7 | 506 → 320 |
-| holographic | 84.4 → 134.6 | 51.3 → 19.6 | 84.3 → 79.6 | 6 → 3 | 13.4 → 13 | 515 → 325 |
-| woodgrain | 103.1 → 138.8 | 28.6 → 14.8 | 81 → 71.1 | 1 → 1 | 7.6 → 8.3 | 480 → 303 |
-| plush | 100.5 → 137.3 | 32.3 → 17.6 | 125.9 → 85.9 | 1 → 1 | 5.7 → 7 | 517 → 330 |
-| lacquered | 116.8 → 158.8 | 22.7 → 13 | 59.7 → 33.1 | 1 → 0 | 4.6 → 5.2 | 504 → 316 |
-| damascus | 107.4 → 152.3 | 24.6 → 15.4 | 58 → 42.4 | 2 → 0 | 4.7 → 5.6 | 509 → 322 |
-| opalescent | 99.7 → 148.8 | 23.7 → 19.1 | 97.7 → 68.8 | 3 → 2 | 14.5 → 14.4 | 1082 → 703 |
-| satin | 98.9 → 146.5 | 42.1 → 12.2 | 64.2 → 59.1 | 2 → 1 | 4.9 → 5.9 | 537 → 341 |
-| leather | 108.9 → 149.6 | 29.3 → 14.5 | 46 → 34.6 | 0 → 0 | 4.4 → 5.1 | 529 → 338 |
-| denim | 95.1 → 120 | 30.4 → 21.1 | 99.8 → 45.9 | 2 → 0 | 3.8 → 4.2 | 552 → 353 |
-| carbon-fiber | 98.2 → 147.3 | 35.9 → 12.4 | 50.9 → 60.7 | 2 → 1 | 4.8 → 5.3 | 524 → 332 |
-| hammered-metal | 102.8 → 143.4 | 29 → 19.5 | 76.3 → 64.9 | 3 → 2 | 12.4 → 14.2 | 473 → 297 |
-| granite | 108.1 → 141.9 | 21.5 → 16.8 | 66.6 → 41.6 | 1 → 0 | 5.3 → 6.3 | 471 → 297 |
-| sandstone | 80.5 → 117.3 | 35.7 → 19.5 | 109.7 → 45.3 | 3 → 0 | 4.6 → 5.2 | 536 → 336 |
-| obsidian | 89.9 → 134.2 | 29.5 → 19.8 | 100.3 → 47.8 | 2 → 0 | 4 → 4.4 | 554 → 357 |
-| liquid | 98.9 → 143.4 | 28.8 → 15.2 | 40.8 → 36.7 | 0 → 0 | 10 → 11.4 | 485 → 306 |
-| bubbled | 69.8 → 132.7 | 38.2 → 15.7 | 92.4 → 88.1 | 4 → 3 | 11.4 → 13.9 | 651 → 443 |
-| mosaic | 4.6 → 108.9 | 93.1 → 30 | 6943.6 → 43.8 | 2 → 0 | 5.8 → 7.7 | 943 → 317 |
-| circuitry | 65.3 → 119.6 | 38.6 → 24.1 | 122.2 → 37.1 | 4 → 0 | 6.4 → 5.3 | 507 → 322 |
-| quartz | 82.1 → 128.8 | 30.6 → 17.3 | 86.1 → 50.3 | 1 → 1 | 4.9 → 7.3 | 661 → 442 |
-| kintsugi | 91.3 → 121.2 | 33.6 → 21.2 | 86.3 → 80 | 3 → 1 | 4.6 → 5.8 | 497 → 314 |
-| lava | 71.5 → 89 | 46.2 → 29.8 | 152 → 167.8 | 4 → 3 | 11.4 → 12.1 | 527 → 339 |
-| starfield | 73.6 → 115 | 35.1 → 21.2 | 54.4 → 50.9 | 1 → 1 | 5.7 → 6.5 | 1233 → 868 |
+| metallic | 12.5 → 35.9 → 56.7 | 671.5 → 124.6 → 70.9 | 671.5 → 401.5 → 359.7 | 7 → 5 → 7 | 11.2 → 9.4 → 10.4 | 503 → 317 → 317 |
+| glossy | 99.9 → 132.9 → 180.4 | 32.1 → 20.5 → 9 | 103.5 → 136.9 → 141.4 | 3 → 2 → 2 | 5.3 → 5.5 → 6 | 528 → 335 → 335 |
+| iridescent | 102.3 → 153.8 → 211.7 | 34.9 → 15.5 → 7.1 | 72.5 → 38.8 → 32.8 | 1 → 0 → 0 | 6.5 → 6.7 → 7.2 | 525 → 334 → 334 |
+| crystalline | 89 → 123.5 → 168.7 | 34.3 → 21.4 → 12.6 | 113.1 → 83.4 → 57.9 | 2 → 1 → 1 | 3.7 → 4.6 → 4.2 | 983 → 698 → 698 |
+| pearlescent | 96.6 → 148 → 206.3 | 34.6 → 13.5 → 5.3 | 99 → 49.9 → 55.1 | 1 → 0 → 1 | 3.4 → 4.5 → 5.3 | 506 → 320 → 320 |
+| marble | 71.3 → 109.8 → 147.2 | 53.7 → 21.8 → 15.9 | 118.2 → 126.8 → 133.4 | 5 → 4 → 4 | 10.8 → 12.3 → 11.2 | 503 → 317 → 317 |
+| velvet | 88.2 → 120.4 → 143.4 | 40.1 → 19.9 → 18.3 | 155.1 → 113.3 → 80.2 | 1 → 1 → 2 | 5.1 → 5.5 → 7.5 | 521 → 328 → 328 |
+| frosted | 86.7 → 134.2 → 176.4 | 31 → 16.2 → 9.3 | 61.1 → 34 → 42 | 2 → 0 → 0 | 6.1 → 6.5 → 7.2 | 647 → 436 → 328 |
+| terrazzo | 109.7 → 131.4 → 184.1 | 29.1 → 16.6 → 9.9 | 54.1 → 56.9 → 26 | 1 → 1 → 0 | 4.9 → 5 → 5.7 | 474 → 296 → 296 |
+| crackle | 62.9 → 81.3 → 130 | 35.7 → 32.4 → 13.8 | 106.2 → 69.6 → 75.1 | 2 → 2 → 2 | 2.8 → 2.7 → 2.8 | 506 → 320 → 320 |
+| holographic | 84.4 → 134.6 → 174.1 | 51.3 → 19.6 → 13.9 | 84.3 → 79.6 → 97.9 | 6 → 3 → 2 | 13.4 → 13 → 13.4 | 515 → 325 → 325 |
+| woodgrain | 103.1 → 138.8 → 191.7 | 28.6 → 14.8 → 8.5 | 81 → 71.1 → 43.1 | 1 → 1 → 0 | 7.6 → 8.3 → 9.5 | 480 → 303 → 303 |
+| plush | 100.5 → 137.3 → 191.7 | 32.3 → 17.6 → 9.1 | 125.9 → 85.9 → 92.2 | 1 → 1 → 1 | 5.7 → 7 → 8.2 | 517 → 330 → 321 |
+| lacquered | 116.8 → 158.8 → 214.7 | 22.7 → 13 → 6.8 | 59.7 → 33.1 → 33.9 | 1 → 0 → 0 | 4.6 → 5.2 → 5.7 | 504 → 316 → 316 |
+| damascus | 107.4 → 152.3 → 207.1 | 24.6 → 15.4 → 5.9 | 58 → 42.4 → 40.8 | 2 → 0 → 0 | 4.7 → 5.6 → 8 | 509 → 322 → 322 |
+| opalescent | 99.7 → 148.8 → 179.2 | 23.7 → 19.1 → 7.5 | 97.7 → 68.8 → 85.4 | 3 → 2 → 2 | 14.5 → 14.4 → 14.1 | 1082 → 703 → 703 |
+| satin | 98.9 → 146.5 → 183.3 | 42.1 → 12.2 → 9.5 | 64.2 → 59.1 → 54.3 | 2 → 1 → 1 | 4.9 → 5.9 → 7 | 537 → 341 → 341 |
+| leather | 108.9 → 149.6 → 189.4 | 29.3 → 14.5 → 8.3 | 46 → 34.6 → 71.9 | 0 → 0 → 1 | 4.4 → 5.1 → 6.1 | 529 → 338 → 329 |
+| denim | 95.1 → 120 → 146.8 | 30.4 → 21.1 → 16.5 | 99.8 → 45.9 → 35.8 | 2 → 0 → 0 | 3.8 → 4.2 → 4.2 | 552 → 353 → 335 |
+| carbon-fiber | 98.2 → 147.3 → 204.8 | 35.9 → 12.4 → 8.5 | 50.9 → 60.7 → 29 | 2 → 1 → 0 | 4.8 → 5.3 → 7.3 | 524 → 332 → 332 |
+| hammered-metal | 102.8 → 143.4 → 181.8 | 29 → 19.5 → 13.5 | 76.3 → 64.9 → 53.7 | 3 → 2 → 2 | 12.4 → 14.2 → 14.1 | 473 → 297 → 297 |
+| granite | 108.1 → 141.9 → 193.3 | 21.5 → 16.8 → 7.7 | 66.6 → 41.6 → 38.4 | 1 → 0 → 0 | 5.3 → 6.3 → 6.8 | 471 → 297 → 297 |
+| sandstone | 80.5 → 117.3 → 150.3 | 35.7 → 19.5 → 15 | 109.7 → 45.3 → 33.2 | 3 → 0 → 0 | 4.6 → 5.2 → 5.8 | 536 → 336 → 336 |
+| obsidian | 89.9 → 134.2 → 186.3 | 29.5 → 19.8 → 8.6 | 100.3 → 47.8 → 43.9 | 2 → 0 → 0 | 4 → 4.4 → 5 | 554 → 357 → 357 |
+| liquid | 98.9 → 143.4 → 205.5 | 28.8 → 15.2 → 6.4 | 40.8 → 36.7 → 68.5 | 0 → 0 → 1 | 10 → 11.4 → 11.4 | 485 → 306 → 306 |
+| bubbled | 69.8 → 132.7 → 152.6 | 38.2 → 15.7 → 18.1 | 92.4 → 88.1 → 79.5 | 4 → 3 → 3 | 11.4 → 13.9 → 13 | 651 → 443 → 443 |
+| mosaic | 4.6 → 108.9 → 158 | 93.1 → 30 → 14.2 | 6943.6 → 43.8 → 39.8 | 2 → 0 → 0 | 5.8 → 7.7 → 8.4 | 943 → 317 → 317 |
+| circuitry | 65.3 → 119.6 → 161.8 | 38.6 → 24.1 → 10.5 | 122.2 → 37.1 → 24.4 | 4 → 0 → 0 | 6.4 → 5.3 → 5.6 | 507 → 322 → 322 |
+| quartz | 82.1 → 128.8 → 178.7 | 30.6 → 17.3 → 13.5 | 86.1 → 50.3 → 34.8 | 1 → 1 → 0 | 4.9 → 7.3 → 8.3 | 661 → 442 → 336 |
+| kintsugi | 91.3 → 121.2 → 164.1 | 33.6 → 21.2 → 13.4 | 86.3 → 80 → 67 | 3 → 1 → 2 | 4.6 → 5.8 → 5.4 | 497 → 314 → 314 |
+| lava | 71.5 → 89 → 121.2 | 46.2 → 29.8 → 20.7 | 152 → 167.8 → 133.5 | 4 → 3 → 1 | 11.4 → 12.1 → 11.4 | 527 → 339 → 339 |
+| starfield | 73.6 → 115 → 169.5 | 35.1 → 21.2 → 13.3 | 54.4 → 50.9 → 36.2 | 1 → 1 → 0 | 5.7 → 6.5 → 7 | 1233 → 868 → 652 |
 
 </details>
 
-## Where time goes
+## First-pass optimizations
 
 - The Mint fills thousands of disjoint halftone circles during camera movement. Drawing them individually avoids rasterizing one enormous path. Clipping the iteration bounds and skipping flat parts of the spotlight calculation preserves grid spacing, radii and light falloff.
 - The moving coin and callouts can now composite separately from the full-resolution material stripes. Lighting uses the existing intersection observer instead of forcing layout on every animated SVG change. The panel measures its controls when needed.
@@ -110,7 +150,7 @@ Each cell compares the original and optimized measurements. Gaps and layout time
 - During a fresh wrapper, idle callbacks prepare the actual verified faces for reuse. Strip thumbnails use the existing bounded cache during the pan and stay hidden until progress is saved. A restored pack skips thumbnail work while loading.
 - Dense paths reuse fractional suffixes with a fallback for rounding ties. Median cold generation time for 27 generators in eight alternating Node process pairs fell from 193 to 132 ms. Both variants of every generator matched exactly, along with 320,022 numeric formatting checks.
 
-## Quality and remaining limits
+## First-pass quality checks and limits
 
 The before and after screenshots covered all 32 settled cards with motion frozen and depth held constant. The mean absolute RGB difference was 0.123 on a 0–255 scale, with the highest per-card mean at 0.190. Compositing produced small pixel differences. The animated runs used full effects. Browser interaction checks covered touch, keyboard, interrupted pans, pause and resume, face visibility, the dance back, stat flip, inspection and Collection entry across all four layouts.
 

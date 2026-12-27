@@ -10,8 +10,126 @@ globalThis.ububallMint = (() => {
   // and the lamps hang at the height of `lamp`. A spot with `glow` has no lamp: what is there shines by itself. ----
   const LAMP = [223, 232, 255], DARK = '#040509';
   const tinted = (hex, part) => LAMP.map((v, i) => Math.round(v + (parseInt(hex.slice(2 * i + 1, 2 * i + 3), 16) - v) * part)).join(' ');
-  function paintLights(g, { w, h, u, lamp }, spots) {
-    const lit = spots.filter(s => s.alpha > .004);
+  // The ink uses the same dot centres and radii on both renderers. Batch the circles into
+  // one full-resolution draw, then composite onto the existing light canvas at 1:1.
+  function dotRenderer() {
+    const layer = document.createElement('canvas');
+    const gl = layer.getContext('webgl2', { alpha: true, premultipliedAlpha: true, depth: false,
+      antialias: false, failIfMajorPerformanceCaveat: true });
+    if (!gl) return null;
+    const program = gl.createProgram(), buffer = gl.createBuffer();
+    if (!program || !buffer) return null;
+    function shader(type, code) {
+      const stage = gl.createShader(type);
+      gl.shaderSource(stage, code);
+      gl.compileShader(stage);
+      gl.attachShader(program, stage);
+      gl.deleteShader(stage);
+    }
+    shader(gl.VERTEX_SHADER, `#version 300 es
+      layout(location=0) in vec3 circle;
+      uniform vec3 viewport;
+      out vec2 offset;
+      flat out float radius;
+      void main() {
+        radius = circle.z * viewport.z;
+        offset = vec2((gl_VertexID & 1) * 2 - 1, (gl_VertexID & 2) - 1) * (radius + .75);
+        vec2 p = (circle.xy * viewport.z + offset) / viewport.xy;
+        gl_Position = vec4(p.x * 2. - 1., 1. - p.y * 2., 0., 1.);
+      }`);
+    shader(gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float;
+      in vec2 offset;
+      flat in float radius;
+      uniform vec3 ink;
+      out vec4 pixel;
+      void main() {
+        float edge = length(offset) - radius;
+        if (edge > .71) discard;
+        float coverage = 1.;
+        // Interior pixels are solid. Integrate the circle's width across eight
+        // narrow strips of the boundary pixel, including subpixel-sized dots.
+        if (edge > -.71) {
+          coverage = 0.;
+          vec2 p = abs(offset);
+          if (p.y > p.x) p = p.yx;
+          for (int i=0; i<8; i++) {
+            float y = p.y + (float(i) - 3.5) / 8.;
+            float halfWidth = sqrt(max(0., radius * radius - y * y));
+            coverage += max(0., min(p.x + .5, halfWidth) - max(p.x - .5, -halfWidth)) / 8.;
+          }
+        }
+        pixel = vec4(ink, 1.) * coverage;
+      }`);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    gl.uniform3fv(gl.getUniformLocation(program, 'ink'), [1, 3, 5].map(i => parseInt(DARK.slice(i, i + 2), 16) / 255));
+    const viewport = gl.getUniformLocation(program, 'viewport');
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(0, 1);
+    let circles = new Float32Array(3 * 8192), n = 0, check = true;
+    function add(x, y, r) {
+      if (n === circles.length) {
+        const more = new Float32Array(n * 2);
+        more.set(circles);
+        circles = more;
+      }
+      circles[n++] = x; circles[n++] = y; circles[n++] = r;
+    }
+    function draw(g, scale) {
+      const { width, height } = g.canvas;
+      if (gl.isContextLost()) return false;
+      if (layer.width !== width || layer.height !== height) {
+        layer.width = width; layer.height = height;
+        gl.viewport(0, 0, width, height);
+        check = true;
+      }
+      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return false;
+      gl.uniform3f(viewport, width, height, scale);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (n) {
+        gl.bufferData(gl.ARRAY_BUFFER, circles, gl.STREAM_DRAW, 0, n);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n / 3);
+        n = 0;
+        // Catch unsupported draws or failed allocations without a GPU round trip every frame.
+        if (check && gl.getError() !== gl.NO_ERROR) return false;
+        check = false;
+      }
+      g.save();
+      try {
+        g.resetTransform();
+        g.drawImage(layer, 0, 0);
+      } finally { g.restore(); }
+      return true;
+    }
+    return { add, draw, shrink() { if (layer.width > 1) layer.width = layer.height = 1; } };
+  }
+  let gpu;
+  function printDots(g, w, h, u, tone, scale) {
+    // The effects workbench supplies its own canvas and transform. Only the live Mint
+    // needs the extra buffer. Keep Canvas for unavailable, lost or undersized contexts.
+    if (scale) {
+      try {
+        if (gpu === undefined) gpu = dotRenderer();
+        if (gpu) {
+          ububallMould.dots(w, h, u, tone, gpu.add);
+          if (gpu.draw(g, scale)) return;
+        }
+      } catch { /* Context creation or copying the layer can fail. Draw this frame below. */ }
+      gpu = null;
+    }
+    g.fillStyle = DARK;
+    ububallMould.dots(w, h, u, tone, (x, y, r) => {
+      g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    });
+  }
+
+  function paintLights(g, { w, h, u, lamp, scale }, spots) {
+    // A beam is narrower than its pool. Keep one pitch of margin for edge dots.
+    const lit = spots.filter(s => s.alpha > .004 && s.x + s.r >= -20 * u && s.x - s.r <= w + 20 * u);
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     g.clearRect(0, 0, w, h);
     g.globalAlpha = .96; g.fillStyle = DARK; g.fillRect(0, 0, w, h);
@@ -37,7 +155,7 @@ globalThis.ububallMint = (() => {
     g.globalAlpha = .95;
     // Only the annulus of a light needs a distance. Inside it the light is level, outside it contributes nothing.
     const pools = lit.map(({ x, y, r, alpha }) => ({ x, y, r, alpha, core: (.47 * r) ** 2 }));
-    ububallMould.tones(g, w, h, 1.6 * u, DARK, (px, py) => {
+    printDots(g, w, h, 1.6 * u, (px, py) => {
       let dark = 1;
       for (const { x, y, r, alpha, core } of pools) {
         if (1 - alpha >= dark) continue;
@@ -46,7 +164,7 @@ globalThis.ububallMint = (() => {
         dark = Math.min(dark, d2 <= core ? 1 - alpha : 1 - alpha * (2 - Math.hypot(dx, dy) / r / .47));
       }
       return dark;
-    }, true);
+    }, scale);
     g.globalAlpha = 1;
   }
 
@@ -127,12 +245,14 @@ globalThis.ububallMint = (() => {
     world.style.transform = home ? '' : `matrix(${z}, 0, 0, ${z}, ${x}, ${y})`;
     // The ice moves with what stands on it. It turns around its own middle, which is the stage's.
     ice.style.transform = home ? '' : `translate(${cx * z + x - cx}px, ${cy * z + y - cy}px) scale(${z})`;
+    // Leaving resets the shared rink above, but the Mint no longer needs a light pass.
+    if (!w || !h || document.body.dataset.shot !== 'mint') return;
     const g = canvas.getContext('2d');
-    if (!w || !h) return;
     if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); }
     g.setTransform(scale, 0, 0, scale, 0, 0);
-    paintLights(g, { w, h, u, lamp }, lamps.map(({ now, color, glow }) => ({ x: now.x * z + x, y: now.y * z + y, r: now.r * z, alpha: now.alpha, color, glow })));
+    paintLights(g, { w, h, u, lamp, scale }, lamps.map(({ now, color, glow }) => ({ x: now.x * z + x, y: now.y * z + y, r: now.r * z, alpha: now.alpha, color, glow })));
   }
+  window.addEventListener('ubu:screen', event => { if (event.detail !== 'mint') gpu?.shrink(); });
   function step(time) {
     queued = 0;
     if (!frame) return;

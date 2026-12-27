@@ -213,10 +213,11 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       if (joined) target.append(svgNode('path', { d: joined, fill: '#fff', opacity, 'data-sparkle': '' }));
       return;
     }
-    const groups = Array.from({ length: 6 }, () => svgNode('g', { fill: '#fff', opacity, 'data-sparkle': '' }));
-    points.forEach(([x, y, r], i) => {
-      groups[i % 6].append(svgNode('path', { d: sparkleStarPath(x, y, r) }));
-    });
+    // Stars in a phase share one fill and opacity. Keep each phase's original index
+    // even when a small eye or mouth has fewer than six highlights.
+    const phases = Array(6).fill('');
+    points.forEach(([x, y, r], i) => { phases[i % phases.length] += sparkleStarPath(x, y, r); });
+    const groups = phases.slice(0, points.length).map(d => svgNode('path', { d, fill: '#fff', opacity, 'data-sparkle': '' }));
     target.append(...groups);
     animate((x, y, time) => groups.forEach((g, i) => {
       const twinkle = Math.max(0, Math.sin(time * (.65 + i * .09) + i * 2.1)) ** 12;
@@ -573,7 +574,8 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     });
     const key = id + '-cells';
     if (revealPart) revealPart.cells = key;
-    defs.append(svgNode('path', { id: key, d: data.dCells, fill: 'none', 'stroke-linejoin': 'round' }));
+    // Shared fracture edges meet at round caps, matching the round joins of the closed cells.
+    defs.append(svgNode('path', { id: key, d: data.dCells, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     glaze.append(
       svgNode('use', { href: '#' + key, stroke: '#e4fcff', opacity: dark ? .85 : .64,
         'stroke-width': circles ? 15 : mouth ? 9 : 5.5 }),
@@ -750,11 +752,14 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     const far=svgNode('g'), near=svgNode('g'), stars=svgNode('g');
     const colors=['#526cbf','#b15add','#408ba8','#d28a9d'];
     const data = getStarfieldData(isUbu);
-    data.nebulae.forEach((p, i) => {
-      const grad=svgNode('radialGradient',{id:id+'-nebula-'+i});
-      for(const [offset,opacity] of [[0,.5],[.35,.23],[1,0]])grad.append(svgNode('stop',{offset,'stop-color':colors[p.colorIdx],'stop-opacity':opacity}));
-      defs.append(grad);far.append(svgNode('ellipse',{cx:p.x,cy:p.y,rx:p.rx,ry:p.ry,transform:`rotate(${p.rot} ${p.x} ${p.y})`,fill:`url(#${id}-nebula-${i})`}));
+    // Gradients use each ellipse's bounding box, so one definition per colour suffices.
+    colors.forEach((color, i) => {
+      const grad = svgNode('radialGradient', { id: id + '-nebula-' + i });
+      for (const [offset, opacity] of [[0, .5], [.35, .23], [1, 0]]) grad.append(svgNode('stop', { offset, 'stop-color': color, 'stop-opacity': opacity }));
+      defs.append(grad);
     });
+    for (const p of data.nebulae) far.append(svgNode('ellipse', { cx: p.x, cy: p.y, rx: p.rx, ry: p.ry,
+      transform: `rotate(${p.rot} ${p.x} ${p.y})`, fill: `url(#${id}-nebula-${p.colorIdx})` }));
     const dust=svgNode('radialGradient',{id:id+'-depth-dust'});
     for(const [offset,opacity] of [[0,.8],[.45,.38],[1,0]])dust.append(svgNode('stop',{offset,'stop-color':'#030511','stop-opacity':opacity}));
     defs.append(dust);

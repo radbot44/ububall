@@ -508,6 +508,9 @@ function renderCardMaterials(m, effects = null) {
 
   const S = 44;
   const span = 420;
+  // Rotation about the card centre cannot carry a stripe beyond this radius into view.
+  // Allow room for the stitched edges. Leave the vertical origin alone to preserve dash phase.
+  const reach = Math.hypot(240, 160) + 16;
   // Keep the original generous mask bounds: some browsers clip transformed
   // masks differently when their region is tightened to the card's outline.
   const region = { x: -span, y: -span, width: span * 2 + 480, height: span * 2 + 320 };
@@ -519,18 +522,22 @@ function renderCardMaterials(m, effects = null) {
     const start = -Math.ceil((span + cycle) / cycle) * cycle;
     const rects = [];
     for (let base = start; base <= span + 480; base += cycle) {
-      rects.push({ x: base + offset, y: -span, width: S, height: span * 2 + 320 });
+      const x = base + offset;
+      if (x + S < 240 - reach || x > 240 + reach) continue;
+      rects.push({ x, y: -span, width: S, height: span * 2 + 320 });
     }
     return rects;
   }
 
   for (let i = 0; i < layers.length; i++) {
-    layers[i].rects = getLayerRects(layers[i]);
+    const layer = layers[i];
+    layer.rects = getLayerRects(layer);
+    layer.stripes = layer.rects.map(r => `M${r.x} ${r.y}h${r.width}v${r.height}h${-r.width}Z`).join('');
   }
 
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i];
-    const { mat, angle, rects } = layer;
+    const { mat, angle, rects, stripes } = layer;
     const patId = `${prefix}-pat-${i}`;
     let layerEffects = null;
     if (effects) {
@@ -545,7 +552,8 @@ function renderCardMaterials(m, effects = null) {
     });
 
     // Mask out upper layers so lower layers are never visible beneath upper translucent stripes
-    const upperLayers = layers.slice(i + 1);
+    // Same-angle stripes occupy separate slots in the cycle and never overlap.
+    const upperLayers = layers.slice(i + 1).filter(upper => upper.angle !== angle);
     if (upperLayers.length > 0) {
       const maskId = `${prefix}-mask-${i}`;
       const mask = svgNode('mask', {
@@ -554,15 +562,8 @@ function renderCardMaterials(m, effects = null) {
       });
       mask.append(svgNode('rect', { ...region, fill: '#fff' }));
       for (const upper of upperLayers) {
-        const upperGroup = svgNode('g', {
-          transform: `rotate(${upper.angle - angle} 240 160)`
-        });
-        for (const r of upper.rects) {
-          upperGroup.append(svgNode('rect', {
-            x: r.x, y: r.y, width: r.width, height: r.height, fill: '#000'
-          }));
-        }
-        mask.append(upperGroup);
+        mask.append(svgNode('path', { d: upper.stripes, fill: '#000',
+          transform: `rotate(${upper.angle - angle} 240 160)` }));
       }
       defs.append(mask);
       group.setAttribute('mask', `url(#${maskId})`);
@@ -570,8 +571,6 @@ function renderCardMaterials(m, effects = null) {
 
     // Compound paths keep the same stripe geometry but rasterize each
     // expensive SVG material pattern once per layer, not once per stripe.
-    const stripes = rects.map(r =>
-      `M${r.x} ${r.y}h${r.width}v${r.height}h${-r.width}Z`).join('');
     group.append(
       svgNode('path', { d: stripes, fill: mat.hex, opacity: .65 }),
       svgNode('path', { d: stripes, fill })

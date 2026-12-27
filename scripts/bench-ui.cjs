@@ -1,6 +1,6 @@
 'use strict';
 // Local browser benchmark. Bring Playwright via NODE_PATH; no browser code or fixtures ship.
-// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|sweep|collection|home] [desktop|phone|square|low] [repeats]
+// node scripts/bench-ui.cjs [mixed|matte|bonus|stress|crackle|sweep|collection|home] [desktop|phone|square|low] [repeats]
 const { chromium, firefox, webkit } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -182,7 +182,7 @@ async function run(browser, base, selectors, run) {
   try {
     browser = await engine.launch({ channel: engine === chromium ? channel : undefined, headless: true });
     const groups = {
-      mixed: [[null, 9, 31, 30, 27]], matte: [Array(5).fill(null)],
+      mixed: [[null, 9, 31, 30, 27]], matte: [Array(5).fill(null)], crackle: [[null, 9, 9, 9, 9]],
       bonus: [[9, null, 24]], stress: [[26, [9, 31], [null, 11, 14, 28, 30], [24, 6, 29], [15, 17]]],
       sweep: Array.from({ length: 7 }, (_, i) => ubu.TEXTURES.map((_, n) => n).slice(i * 5, i * 5 + 5)),
       collection: [Array.from({ length: 150 }, (_, i) => i % 4 ? null : (i / 4) % 32)], home: [[]]
