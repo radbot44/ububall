@@ -403,8 +403,9 @@
     }
   }
   // The ubu behind a real ball contact, or null.
+  const TOUCH_SPEED = 15;
   function toucher(a, b, speed) {
-    if (speed < 15 || (a.team === -1) === (b.team === -1)) return null;
+    if (speed < TOUCH_SPEED || (a.team === -1) === (b.team === -1)) return null;
     return a.team === -1 ? b : a;
   }
   const SAVE = Object.freeze({ range: 300, ticks: 240 });
@@ -594,6 +595,7 @@
       const ps = applyBallPossession(bodies, play, t.ball, i, impulse, getTickPreBallSpeed(t), play.age, t.fx, play.checks?.[i] ? t.deferredPasses : null, repeatTouch, t, snapped);
       if (ps >= 0) t.passSender = ps;
       t.touched.add(i);
+      t.touchMask |= 1 << i;
       if (iron) t.ironSaver = i;
     }
     t.fx.collide?.(contact);
@@ -663,6 +665,7 @@
       while (play.checks.length < skaterEnd) play.checks.push(null);
     }
     if (touched.size) touched.clear();
+    t.touchMask = 0;
     if (t.passSet.size) t.passSet.clear();
     if (t.bumped.size) t.bumped.clear();
     if (t.wallBumped.size) t.wallBumped.clear();
@@ -976,7 +979,7 @@
       });
     }
     t.bodies = t.play = t.ball = t.fx = t.tally = null; spareTick = t;
-    return { goal, saves: tickSaves, struck, snapped, stop, big };
+    return { goal, saves: tickSaves, struck, snapped, stop, big, touchMask: t.touchMask };
   }
   const REBOUND_TICKS = 240;
   function callGoal(P, bodies, play, tally, goal, ace) {
@@ -1023,13 +1026,27 @@
     const dx = ball.x - P.rink.cx - fouls.spot.x, dy = ball.y - P.rink.cy - fouls.spot.y, w = 2 * ball.radius;
     return dx * dx + dy * dy > w * w;
   }
-  // A team launched when any of its ubus has a launch with power (a Guard is not one).
-  function teamLaunched(bodies, plans, team) {
-    if (!plans) return false;
-    const skaterEnd = skaterEndOf(bodies);
+  // Credit a real touch (including banks and curves), or a direct attempt even if an opponent
+  // blocks it. Judge intent on the starting ice, using the launch's straight braking range to
+  // the ordinary touch-speed threshold. A close pass can qualify at much less power than a rush.
+  function teamChallenged(P, start, plans, team, touchMask = 0) {
+    const ball = ballOf(start);
+    if (!ball || !plans) return false;
+    const skaterEnd = skaterEndOf(start);
     for (let i = 0; i < skaterEnd; i++) {
-      const p = plans[i];
-      if (bodies[i].team === team && p && p.power > 0 && !p.guard) return true;
+      const b = start[i], p = plans[i];
+      if (b.team !== team || b.stunned || b.carded || !p?.power || p.guard) continue;
+      const launch = (p.superArm || b.superArm) && superAvailable(P, b) ? { ...b, superActive: b.equippedSuper.key } : b;
+      const speed = P.launchSpeed(launch) * P.carveDriveBoost(launch, p.spin || 0) * p.power;
+      if (speed < TOUCH_SPEED) continue;
+      if (touchMask & (1 << i)) return true;
+      const dx = ball.x - b.x, dy = ball.y - b.y, ux = Math.cos(p.angle), uy = Math.sin(p.angle);
+      const along = dx * ux + dy * uy;
+      if (along <= 0) continue;
+      const friction = (b.baseFriction ?? b.friction) * (launch.superActive === 'stalwart' ? P.SUPER.stalwartFriction : 1);
+      const range = (speed * speed - TOUCH_SPEED * TOUCH_SPEED) / (2 * friction);
+      const travel = Math.min(along, range), reach = Math.max(b.radius, b.baseReach || b.radius) + ball.radius;
+      if ((dx - travel * ux) ** 2 + (dy - travel * uy) ** 2 <= reach * reach) return true;
     }
     return false;
   }
@@ -1119,8 +1136,7 @@
   }
   // Faceoff spots below and above the centre, nearest first, kept on the ice.
   const FACEOFF_DYS = [0, -60, 60, -120, 120, -180, 180, -240, 240, -300, 300, -360, 360];
-  // plans: the turn's moves, which tell delay of game which teams launched.
-  function callFouls(P, bodies, fouls, rules = null, plans = null) {
+  function callFouls(P, bodies, fouls, rules = null, { start = bodies, plans, touchMask } = {}) {
     const ball = ballOf(bodies), skaterEnd = skaterEndOf(bodies);
     let cardMask = 0, creaseMask = 0, delayMask = 0;
     for (let team = 0; team < 2; team++) {
@@ -1161,7 +1177,7 @@
       fouls.deadTurns = dead ? fouls.deadTurns + 1 : 0;
       if (fouls.deadTurns > P.option('mechanics.delay.stallTurns', FOULS.delayTurns)) {
         for (let team = 0; team < 2; team++) {
-          const i = teamLaunched(bodies, plans, team) ? -1 : nearestToBall(bodies, team);
+          const i = teamChallenged(P, start, plans, team, touchMask) ? -1 : nearestToBall(bodies, team);
           if (i >= 0) delayMask |= (1 << i);
         }
         cardMask |= delayMask;
@@ -1239,7 +1255,7 @@
         if (--b.stunTurns === 0) delete b.stunTurns;
       }
     }
-    if (goal === null) callFouls(P, bodies, fouls, rules, bonus.plans);
+    if (goal === null) callFouls(P, bodies, fouls, rules, bonus);
     else {
       fouls.crease[0] = false; fouls.crease[1] = false;
       fouls.corner = null; fouls.cornerTurns = 0;
@@ -1358,10 +1374,16 @@
     let goal = null, ticks = 0, currentTick = 0, hitDecided = false;
     const saved = [], struck = [], stops = [];
     const tally = fastSearch ? null : cloneTally(state.tally, layout.skaters);
+    let touchMask = 0;
     const delayLive = delayOn(P);
     let hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null || (delayLive && next.fouls.deadTurns !== null);
     if (useFastTick) {
+      const warned = delayWarned(P, next.fouls);
       const onCollide = contact => {
+        if (warned && !contact.plow) {
+          const player = toucher(contact.a, contact.b, contact.speed);
+          if (player) touchMask |= 1 << findSkaterIdx(bodies, player);
+        }
         if (!contact.plow) contactMeterSilent(P, bodies, next.stats, contact.a, contact.b, contact.speed, clock + currentTick, classic, contact.passerSlot);
         if (watch?.collide) watch.collide(contact);
       };
@@ -1390,6 +1412,7 @@
         currentTick = tick;
         const result = playTick(P, bodies, play, tickFx, tally, effects, skipSaves);
         goal = result.goal;
+        touchMask |= result.touchMask;
         if (hasFoul) {
           lapseFouls(P, bodies, next.fouls);
           hasFoul = next.fouls.crease[0] || next.fouls.crease[1] || next.fouls.corner !== null || (delayLive && next.fouls.deadTurns !== null);
@@ -1415,7 +1438,7 @@
     if (!partial) {
       const turns = state.turn;
       finishTurn(P, bodies, next.stats, next.scores, goal, rules,
-        { ace: ace && !call.own ? call.scorer : null, assist: call.assist, clock: clock + ticks, turns, overtime: state.overtime, plans }, next.fouls, tally);
+        { ace: ace && !call.own ? call.scorer : null, assist: call.assist, clock: clock + ticks, turns, overtime: state.overtime, start: state.bodies, plans, touchMask }, next.fouls, tally);
       const outcome = victory(rules, next.scores, clock + ticks, turns, state.overtime, goal);
       next.winner = outcome.winner;
       if (victoryActive(rules)) next.overtime = outcome.overtime;
@@ -1427,7 +1450,7 @@
     next.clock = clock + ticks;
     next.play = useFastTick ? null : (goal === null && !next.fouls.faceoff ? play : newPlay({}, layout.skaters));
     next.tally = tally;
-    return { state: next, replay: { version: VERSION, turn: state.turn, plans, ticks, goal, scorer: call.scorer, assist: call.assist,
+    return { state: next, touchMask, replay: { version: VERSION, turn: state.turn, plans, ticks, goal, scorer: call.scorer, assist: call.assist,
       label: call.label, saves: saved, struck, stops, initialBodies } };
   }
   // Change a local game's rules between turns. Identity follows (team, slot), never the
@@ -1548,6 +1571,6 @@
     }
     return next;
   }
-  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, delayWarned, ballMoved, teamLaunched, nearestToBall, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, cloneFastBall, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
+  const api = { VERSION, RULES, MODES, GOAL_REPLAY_DELAY, GOAL_REPLAY_HOLD, SHOT_SURVIVE_TICKS, replaySpeed, postGoalSpeed, replayMilliseconds, validatePlans, rule, modeName, rulesName, builtInId, rulesForSeat, checkRules, physics, rosterLayout, skaterEndOf, ballOf, radiiForStats, kickoffSpots, kickoff, kickoffBodies, resetToKickoff, teamUnavailable, idlePlans, planningMilliseconds, timedTurns, turnTicks, supersOn, equalStats, goalsToWin, superAvailable, startingMeter, victory, victoryActive, victoryLabels, liveTurnTicks, applyStats, METER, meterRules, SAVE, FOULS, newFouls, delayWarned, ballMoved, teamChallenged, nearestToBall, inCrease, attackZoneLine, inAttackZone, camping, cornerBox, inCorner, cornerOf, lapseFouls, callFouls, BIG_SHOT, HIT_STOP, SCREEN_SHAKE, superStat, gainMeter, contactMeter, toucher, saves, credit, responsibleTeam, newPlay, newTally, recordSaves, recordGoal, recordCards, playTick, cloneFastBall, callGoal, noteScore, honours, finishTurn, resolveTurn, reconfigure, advanceTurnState, idlePlan };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.ububallMatch = api;
 })(globalThis);

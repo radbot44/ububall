@@ -208,7 +208,7 @@
           id: 'launch-reveal',
           title: 'Launch Reveal',
           when: 'A local match launches (hot-seat or vs CPU, any rules): `revealPlans` holds the `reveal` phase for 0.5 s before the turn plays, as a count-in.',
-          visual: 'The side already on screen locks in on the first beat; the other side’s arrows grow out of their ubus over 140 ms on the second beat, 250 ms in (`revealPlan`), with their guards and armed supers. The halftone dots around the center circle thump on the first two beats (`countBeat`) and leave as a ring on the third; in Pulse they are pink and the turn’s own ring is the third beat. Two low knocks and a brighter “go” knock as the skaters launch (`playCountIn`, Sound). Reduced motion keeps the knocks, drops the dots and shows each side’s arrows at full length.',
+          visual: 'The side already on screen locks in on the first beat. The other side shows full-length arrows, guards and armed supers on the second beat, 250 ms in (`revealPlan`). The halftone dots around the center circle thump on the first two beats (`countBeat`) and leave as a ring on the third; in Pulse they are pink and the turn’s own ring is the third beat. Two low knocks and a brighter “go” knock as the skaters launch (`playCountIn`, Sound). Reduced motion keeps the knocks, drops the dots and shows each side’s arrows at full length.',
           soundLabel: 'Play count-in',
           duration: 3.2,
           playSound: ctx => { for (const [beat, at] of [[0, 0], [1, 0.25], [2, 0.5]]) ctx.audio()?.playCountIn?.({ beat, at }); },
@@ -1259,6 +1259,24 @@
           }
         },
         {
+          id: 'instant-pinch',
+          title: 'Pinch!',
+          when: 'Both sides touch the ball on the same tick as the turn settles in its first 100 ms.',
+          visual: 'The usual contact flashes with one Pinch! call over the ball.',
+          duration: 1.5,
+          run: ctx => {
+            ctx.resetStage({ phase: 'play', mode: 'classic' });
+            ctx.place(0, 457, 300);
+            ctx.place(3, 543, 300);
+            ctx.place(6, 500, 300);
+            const plans = ctx.idlePlans();
+            plans[0] = { angle: 0, power: 1, spin: 0, guard: false };
+            plans[3] = { angle: Math.PI, power: 1, spin: 0, guard: false };
+            ctx.launchPlans(plans);
+            ctx.presenter.popup(ctx.bodies[6], 'Pinch!', true);
+          }
+        },
+        {
           id: 'snap-one-timer',
           title: 'Snap One-Timer & Tape-to-Tape Redirect (Team Colors)',
           when: 'Non-guarding skater (>=140 px/s) redirects a live teammate pass (>=180 px/s, `snapped = true`, scaled by passer Synergy × shooter Chemistry).',
@@ -1868,7 +1886,7 @@
           id: 'foul-delay-warning',
           title: 'Delay of Game Warning & Ball Inspector',
           when: 'The ball ends 3 turns in a row within its own width of where each began (`fouls.deadTurns`, `delaying()`, `drawFouls`).',
-          visual: 'Amber lamps at both ends of the centre line and a lit circle the ball must leave; each side\'s ubu nearest the ball gets an amber rim and alert. Everything turns green once your plan launches or moves the ball. Tap a lamp for the ball inspector.',
+          visual: 'Amber lamps at both ends of the centre line and a lit circle the ball must leave; each side\'s ubu nearest the ball gets an amber rim and alert. A credible launch at the ball clears your alert. Moving the ball outside the ring clears the whole warning. Tap a lamp for the ball inspector.',
           soundLabel: 'Play warning alert',
           variants: [
             { id: 'warn', label: 'Standing Warning' },
@@ -1952,7 +1970,7 @@
           id: 'goal-celebration',
           title: 'Goal Halftone Sweep, Scorer Burst, Fireworks & Fanfare',
           when: 'Ball crosses a goal line (`celebrate`, `drawGoalSweep`, `drawGoalCall`, `playFanfare`, `playFirework`).',
-          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim, the same dots standing up in a ring round the scorer, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s goal face over its edge. The plate holds the pose in replay stills and reduced motion, then returns to the resting portrait in regular play. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
+          visual: '200ms hit-stop + double shake, full-pocket goal net mesh billow, slanted wave of halftone dots (white crest, scorers\' colour behind) with subtle arena dim, the same dots standing up in a ring round the scorer, 9 comet-tailed peony/ring firework shells with core flashes, glowing star tails, strobe micro-sparks & crisp pyrotechnic crackles, scorer double-ring & the call in block lettering on a moulded team-colour plate, with the scorer\'s goal face over its edge. Small calls clear the plate and credits as it arrives. The plate holds the pose in replay stills and reduced motion, then returns to the resting portrait in regular play. Uboid portraits keep their image overlay. A Special Edition can play a one-shot or looping goal clip with its composed anthem as fallback.',
           soundLabel: 'Play goal fanfare',
           variants: GOAL_CALL_VARIANTS,
           duration: 4.5,
@@ -2589,7 +2607,7 @@
         lines = [
           { text: `The ball has sat for ${fouls.deadTurns} turns.` },
           { text: 'Play it this turn.', act: true },
-          { text: 'Otherwise it resets to centre ice, and each side that launches nobody has its ubu nearest the ball yellow-carded.' }
+          { text: 'Launch an ubu at the ball with enough power to reach it. A blocked attempt counts. Otherwise your nearest ubu risks a yellow card.' }
         ];
       } else if (foulInfo.kind === 'corner') {
         const [home, away] = presenter.cornerTeams(fouls).map(list => list.length);

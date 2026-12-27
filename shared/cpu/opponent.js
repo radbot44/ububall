@@ -26,9 +26,23 @@ module.exports = function build(K) {
     const oppTeam = 1 - team, oppStart = tr.oppStart, oppCount = tr.oppCount, ownStart = tr.start, ownCount = tr.count;
     const ball = state.bodies[tr.ball];
     const opponent = legacy(state, oppTeam);
+    const oppGoal = team ? RINK_RIGHT : RINK_LEFT;
+    // A stationary ball lined up for a point-blank drive can blow through
+    // a keeper. Include that threat even if the usual shooter aims wide.
+    if (!classic && !ball.stickOffset && !ball.vx && !ball.vy) {
+      for (let i = 0; i < oppCount; i++) {
+        const shooter = state.bodies[oppStart + i];
+        if (shooter.carded || shooter.stunned || !K.isPointBlank(shooter, ball)) continue;
+        const dx = ball.x - shooter.x, dy = ball.y - shooter.y;
+        if (dx * (oppGoal - ball.x) <= 0) continue;
+        const lineY = ball.y + (oppGoal - ball.x) * dy / dx;
+        if (lineY < GOALS[team].top + ball.radius || lineY > GOALS[team].bottom - ball.radius) continue;
+        opponent[i] = { ...HOLD, angle: Math.atan2(dy, dx), power: 1 };
+        break;
+      }
+    }
     if (count <= 1) return [opponent];
 
-    const oppGoal = team ? RINK_RIGHT : RINK_LEFT;
     const oppOwnGoal = team ? RINK_LEFT : RINK_RIGHT;
     // The goal the opponent shoots at (ours) and the one it defends.
     const TG = GOALS[team], OOG = GOALS[oppTeam];

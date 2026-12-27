@@ -11,7 +11,7 @@ module.exports = function build(K) {
   const { aim, strike, goalStrike } = K;
   const { canOccupyCrease, goalPocketPoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture } = K;
   const { legacy } = K;
-  const { options, jointTeamPlays, wobble } = K;
+  const { options, jointTeamPlays, superHelpsMove, wobble } = K;
   const { syncSlidesFromBodies, strikeAccess, coneCover, evaluateBodies, planBasinKey } = K;
   const { NN_MAX_INPUT_DIM, encodeState, decodePolicyPlans, getModel, forward, modelSupportsRules, rulesFamiliarityV4 } = K;
   const rootObsBuf = new Float32Array(NN_MAX_INPUT_DIM);
@@ -312,13 +312,16 @@ module.exports = function build(K) {
     if (settings.learn && config.history) {
       const maxLearn = (state.roundTurns || 0) === 0 || settings.opponents >= 4 ? 2 : 1;
       const learnedList = learnedOpponentResponses(state, team, classic, config.history, maxLearn);
-      for (let li = 0; li < learnedList.length; li++) {
-        const learned = learnedList[li];
-        const lKey = planKey(learned, 0);
-        if (!responses.some(r => planKey(r, 0) === lKey)) {
+      // Keep the learner's strongest distinct patterns first. Compare the same
+      // basins used to rank them, so mirrored zero spin or a wrapped heading
+      // doesn't spend two slots on one predicted play.
+      for (const learned of learnedList) {
+        const lKey = planBasinKey(learned);
+        if (!responses.some(r => planBasinKey(r) === lKey)) {
           if (responses.length >= 5) responses[responses.length - 1] = learned;
           else responses.push(learned);
         }
+        if (responses.length >= 5) break;
       }
     }
     if (config.foreseen) {
@@ -348,13 +351,13 @@ module.exports = function build(K) {
         if (!responses.some(r => planKey(r, 0) === pKey)) responses.push(oppPred);
       }
     }
-    // Delay of game is warned: the opponent may coast again, and a side that launches nobody while the ball
+    // Delay of game is warned: the opponent may coast again, and a side that makes no challenge while the ball
     // stays put is carded. A rollout cut off before the turn ends counts those cards here.
     const delayWarned = Boolean(state.fouls) && M.delayWarned(P, state.fouls);
     const launches = list => list.some(m => m.power > 0 && !m.guard);
     if (delayWarned && responses.every(launches)) {
-      const coast = Array.from({ length: tr.oppCount }, () => HOLD);
-      if (responses.length >= 5) responses[responses.length - 1] = coast; else responses.push(coast);
+      // The warning adds a rule-specific case alongside the tactical predictions.
+      responses.push(Array.from({ length: tr.oppCount }, () => HOLD));
     }
     const respCount = responses.length;
 
@@ -363,7 +366,7 @@ module.exports = function build(K) {
     function runRollout(unpinned, response, evalOpp = false) {
       const moves = pin(unpinned);
       let toucher = null, touches = 0, boards = 0;
-      let firstTeamTouch = null, multiTeamTouch = false;
+      let multiTeamTouch = false;
       let aMask = 0;
       for (let k = 0; k < ownCount; k++) if (state.bodies[ownStart + k].holding) aMask |= (1 << k);
       const watch = {
@@ -372,12 +375,10 @@ module.exports = function build(K) {
           if (b.team === team && b.slot >= 0) aMask |= (1 << b.slot);
           const player = M.toucher(a, b, speed);
           if (player && player !== toucher) {
+            // A turnover between two friendly touches is not a pass.
+            if (player.team === team && toucher?.team === team) multiTeamTouch = true;
             toucher = player;
             touches++;
-            if (player.team === team) {
-              if (firstTeamTouch === null) firstTeamTouch = player;
-              else if (firstTeamTouch !== player) multiTeamTouch = true;
-            }
           }
         },
         wall(body, _velocity, type) { if (body.team === -1 && touches && type !== 'net') boards++; }
@@ -411,7 +412,10 @@ module.exports = function build(K) {
           + (goal === 1 - team ? rawWeights.goal * 0.0006 * speedShare : 0)
         : 0;
       let delayCards = 0;
-      if (delayWarned && partial && result.state.fouls.deadTurns !== null) delayCards = (launches(response) ? 0 : 1) - (launches(moves) ? 0 : 1);
+      if (delayWarned && partial && result.state.fouls.deadTurns !== null) {
+        const challenged = side => M.teamChallenged(P, state.bodies, allMoves, side, result.touchMask);
+        delayCards = Number(challenged(team)) - Number(challenged(1 - team));
+      }
       return {
         val: val + delayCards * weights.card, valOpp: evalOpp ? valOpp - delayCards * rawWeights.card : 0, ticksDone, activeMask: aMask, boards, multiTeamTouch,
         endBallX: endBall.x, endBallY: endBall.y, goalScored: goal,
@@ -751,6 +755,29 @@ module.exports = function build(K) {
           const keepDef = step4Threat.shotDanger && i === defRoleIdx && j <= 8 && (intent === 'cover' || intent === 'guard');
           consider(next, keepDef || (i === primaryAtkIdx && j <= 6 && (intent === 'shoot' || intent === 'carry' || intent === 'magnet')), keepDef, policyRefinement(best));
         }
+      }
+    }
+
+    // Compare the same lane with and without the relevant super. Even the
+    // shortest search should be able to brace a keeper against an incoming
+    // shot. Let the rollout price the charge and the cost of moving slower.
+    if (!classic) {
+      for (const i of sweepOrder) {
+        if (evaluated >= settings.candidates || isGoalLockedExit()) break;
+        const body = state.bodies[ownStart + i], move = best[i];
+        if (config.fixed?.[i] || !M.superAvailable(P, body)) continue;
+        const key = body.equippedSuper?.key;
+        const protect = key === 'stalwart' && (i === defRoleIdx || ownCount === 1) && step4Threat.shotDanger;
+        if (protect && GUARD.guard) {
+          const brace = best.slice();
+          brace[i] = K.tag({ ...GUARD, superArm: true }, 'guard');
+          consider(brace, true, true);
+        }
+        if (move.superArm || !superHelpsMove(key, move, Math.hypot(ballBody.x - body.x, ballBody.y - body.y))) continue;
+        const armed = best.slice();
+        armed[i] = copy(move);
+        armed[i].superArm = true;
+        consider(armed, true, protect);
       }
     }
 
@@ -1441,17 +1468,17 @@ module.exports = function build(K) {
       else if (intent === 'check') checkScore += 0.5;
       else if (intent === 'rim' || intent === 'magnet') rimScore += 0.5;
     }
-    const aggTerm = (style.agg - 0.5) * ((pwrSum / n - 0.45) * 4 + (fwdSum / n) * 2 + checkScore - guardCount * 0.4);
-    const tmwTerm = (style.tmw - 0.5) * ((entry.meta?.multiTeamTouch ? 1.5 : 0) + passScore);
-    const creTerm = (style.cre - 0.5) * ((spinSum / n) * 3 + Math.min(2, entry.meta?.boards || 0) * 0.5 + rimScore);
-    let spreadTerm = 0;
+    const aggTerm = (style.agg - 0.5) * ((pwrSum / n - 0.45) * 4 + (fwdSum / n) * 3 + checkScore * 2 - guardCount * 0.5);
+    const tmwTerm = n > 1 ? (style.tmw - 0.5) * ((entry.meta?.multiTeamTouch ? 4 : 0) + passScore * 2) : 0;
+    const creTerm = (style.cre - 0.5) * ((spinSum / n) * 4 + Math.min(2, entry.meta?.boards || 0) * 0.75 + rimScore);
+    let spreadTerm = style.surge * ((fwdSum / n) + armCount * 0.4);
     if (style.surge && entry.values && entry.values.length > 1) {
       let lo = Infinity, hi = -Infinity;
       for (let i = 0; i < entry.values.length; i++) {
         if (entry.values[i] < lo) lo = entry.values[i];
         if (entry.values[i] > hi) hi = entry.values[i];
       }
-      spreadTerm = style.surge * (Math.min(1.5, (hi - lo) / 400) + armCount * 0.4);
+      spreadTerm += style.surge * Math.min(1.5, (hi - lo) / 400);
     }
     const raw = (aggTerm + tmwTerm + creTerm + spreadTerm) * 4;
     return raw > 8 ? 8 : (raw < -8 ? -8 : raw);

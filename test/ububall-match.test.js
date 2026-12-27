@@ -413,7 +413,7 @@ test('guest seats, display name limits, registry quick-start, and Discord seat c
   assert.deepEqual(regRoom.state.rosters[0].map(e => e.superId), supers);
 });
 
-test('delay of game warns after three dead turns, cards each side that launches nobody, and lapses once the ball moves', () => {
+test('delay of game warns after three dead turns, cards sides making no challenge, and lapses once the ball moves', () => {
   const coast = () => Array.from({ length: 6 }, idle);
   const warned = () => {
     let state = shotState({ x: 300, y: 360 }, {}, { fouls: { ...M.newFouls(), spot: { x: -200, y: 60 } } });
@@ -425,16 +425,25 @@ test('delay of game warns after three dead turns, cards each side that launches 
     assert.ok(M.delayWarned(M.physics(P, state.rules), state.fouls));
     return state;
   };
-  // Saffron launches an ubu away from the ball; Amethyst coasts, so only its ubu nearest the ball is carded.
+  // A launch away from the ball and an unreachable 1% tap are both idle challenges.
   const away = coast(); away[1] = { ...idle(), angle: -Math.PI / 2, power: .5 };
   const called = M.resolveTurn(P, warned(), away, { effects: false }).state;
-  assert.deepEqual(called.fouls.cards, [5]);
+  assert.deepEqual(called.fouls.cards, [2, 5]);
+  const tap = coast(); tap[2] = { ...idle(), angle: Math.atan2(-60, -10), power: .01 };
+  assert.deepEqual(M.resolveTurn(P, warned(), tap, { effects: false }).state.fouls.cards, [2, 5]);
   assert.ok(called.fouls.delayed && called.fouls.faceoff && called.bodies[5].carded);
   const ball = M.ballOf(called.bodies);
   assert.deepEqual({ x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy }, { x: 500, y: 300, vx: 0, vy: 0 });
   assert.deepEqual({ dead: called.fouls.deadTurns, spot: called.fouls.spot }, { dead: 0, spot: { x: 0, y: 0 } });
   // Both sides coasting card both nearest ubus.
   assert.deepEqual(M.resolveTurn(P, warned(), coast(), { effects: false }).state.fouls.cards, [2, 5]);
+  // A genuine soft push from contact still qualifies against Guard, even if the ball stays pinned.
+  const pinch = shotState({ x: 500, y: 300 }, { 0: { x: 457, y: 300 }, 3: { x: 543, y: 300 } },
+    { fouls: { ...M.newFouls(), deadTurns: 3 } });
+  const push = coast(); push[0].power = .11; push[3].guard = true;
+  const held = M.resolveTurn(P, pinch, push, { effects: false }).state;
+  assert.deepEqual(held.fouls.cards, [3]);
+  assert.ok(held.fouls.delayed);
   // Playing the ball clears the warning: no cards, no reset, and the count starts again.
   const shot = coast(); shot[2] = { ...idle(), angle: Math.atan2(360 - 420, 300 - 310), power: .6 };
   const played = M.resolveTurn(P, warned(), shot, { effects: false }).state;

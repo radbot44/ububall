@@ -276,7 +276,7 @@ module.exports = function build(C, X, S) {
     }
   }
   const PREDICTION_TICKS = 480;
-  function predictTurn(bodies, plans, maxTicks = PREDICTION_TICKS) {
+  function predictTurn(bodies, plans, maxTicks = PREDICTION_TICKS, onBallContact = null) {
     const horizon = Math.min(PREDICTION_TICKS, maxTicks);
     const sim = bodies.map(b => ({
       ...b,
@@ -309,9 +309,10 @@ module.exports = function build(C, X, S) {
       impacts.push(marker);
     }
     let preStepBallSpeed = 0;
-    const onCollide = ({ a, b, plow, iron }) => {
+    const onCollide = ({ a, b, plow, iron, speed }) => {
       recordImpact(a); recordImpact(b);
       const ubu = a === ball ? b : b === ball ? a : null, index = ubu ? sim.indexOf(ubu) : -1;
+      if (onBallContact && ubu && !plow) onBallContact(index, a, b, speed);
       if (ubu?.guarding && !guards.has(index) && (plow || iron || (ballOnFire(ball) && preStepBallSpeed > 50))) guards.set(index, !plow);
     };
     for (let tick = 1; tick <= horizon; tick++) {

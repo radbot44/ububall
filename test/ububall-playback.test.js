@@ -11,6 +11,22 @@ const ubu = require('../shared/ubu.js');
 const ububallPlayback = require('../web/ububall-playback.js');
 const createCPUClient = require('../web/ububall-cpu-client.js');
 
+test('hot-seat planning rotates before skipping unavailable players and keeps private turns for active ones', () => {
+  const state = {
+    turn: 2, hotseat: true,
+    players: ['a', 'b', 'c'].map(id => ({ kind: 'human', id })),
+    control: ['a', 'b', 'b', 'c', null],
+    simBodies: [{}, { carded: true }, { stunned: true }, {}, {}]
+  };
+  assert.deepEqual(ububallPlayback.planningOrder(state), ['c', 'a']);
+  state.simBodies[2].stunned = false;
+  assert.deepEqual(ububallPlayback.planningOrder(state), ['b', 'c', 'a']);
+  for (const b of state.simBodies.slice(0, 4)) b.carded = true;
+  assert.deepEqual(ububallPlayback.planningOrder(state), []);
+  state.hotseat = false;
+  assert.deepEqual(ububallPlayback.planningOrder(state), ['b', 'c', 'a']);
+});
+
 test('ububall-playback: seat transforms, fixed-field body projection, and PROJECTED_STATIC cache', () => {
   const entries = Array.from({ length: 6 }, (_, i) => {
     const dna = ubu.randomDNA();

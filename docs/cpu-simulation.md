@@ -26,16 +26,20 @@ Choose a CPU difficulty in **New match**. The initial default is Medium.
 
 | Level | Label | Team candidates | Opponent scenarios | Horizon ticks |
 | --- | --- | ---: | ---: | ---: |
-| `easy` | Easy | 12 | 1 (Heuristic + live goal-line save) | 240 |
-| `medium` | Medium | 36 | 2 (+ Guard brake / active threat shot) | 420 |
-| `hard` | Hard | 56 | 3 (+ Open-corner sniper, striker check blitz, scoring-punish counter-search & history learning) | 500 |
+| `easy` | Easy | 17 | 1 (Heuristic + live goal-line save) | 320 |
+| `medium` | Medium | 26 | 2 (+ Guard brake / active threat shot) | 370 |
+| `hard` | Hard | 54 | 3 (+ Open-corner sniper, striker check blitz, scoring-punish counter-search & history learning) | 485 |
 | `insane` | Insane | 96 | 4 (+ Snap/curve rush, dual refine, counter-search, multi-pattern learning & 2-turn finalist look-ahead) | 580 |
 | `god` | Ububall God | 160 | 4 (+ a searched opponent reply, 720-tick rollout + 1.35s coast, dual wobble/refine, 2-round counter-search, dual-bridge 2-turn look-ahead & 3-turn Pulse chain) | 720 |
 | `ballistic` | Ballistic | 160 | God scenarios and a learned response when distinct, with God counter-search and look-ahead | 720 |
 
 Ballistic appears in **New match** once the browser worker loads compatible weights for the selected rules. It uses Ububall God's search budget, including the third Pulse turn, and adds candidate plays from the neural policy and a 55% neural blend for eligible positional evaluations. A saved Ballistic match can continue with Ububall God if the weights become unavailable. The other five presets use heuristic search by default, even when weights are installed.
 
-Each candidate blends its average and worst outcome across the active opponent scenarios (`risk` weights in preset order are `.15`, `.35`, `.53`, `.55`, `.55`, `.55`), verifying execution `wobble` across all contenders within the final selection window. Final selection deduplicates quantized tactical basins (`planBasinKey`) before Boltzmann sampling (`temperature` values are `45`, `3.0`, `1.5`, `0.8`, `0.4`, `0.4`) so repeated local tweaks never drown out a sharp pass or bank shot. Team personality traits (`aggression`, `creativity`, `teamwork`, `clutch`) express style at equal strength through a bounded tie-break bias (`±8`) among near-optimal candidates rather than changing evaluation weights or risk tolerance.
+Each candidate blends its average and worst outcome across the active opponent scenarios (`risk` weights in preset order are `.15`, `.32`, `.48`, `.55`, `.55`, `.55`), verifying execution `wobble` across all contenders within the final selection window. Final selection deduplicates quantized tactical basins (`planBasinKey`) before Boltzmann sampling (`temperature` values are `26`, `11`, `3`, `1`, `0.4`, `0.4`) so repeated local tweaks never drown out a sharp pass or bank shot. Personality affects the initial team plan and adds at most ±8 points to contenders within 20 points of the leader. Aggression influences the forecheck and how hard the wing presses. Creativity favours spin and board play. Teamwork opens a lateral outlet and leads a receiver when a shooting lane is blocked. The search rewards consecutive friendly touches, ending the sequence when the opponent touches the ball. Clutch contributes forward drive and super commitment under pressure. The risk setting and search limits come from the difficulty preset.
+
+The CPU compares a ready super on a suitable lane against the normal move within its candidate budget. It considers an armed Stalwart guard under shot danger and anticipates a straight drive from a shooter lined up with a stationary ball at point-blank range. Against a blocker directly on the shot line, lateral adjustments follow the attack direction so swapping ends mirrors the play.
+
+Learned opponent predictions fill the remaining places in the five-response list in descending priority, skipping patterns already present. A delay warning can add a separate coast scenario alongside them. The search uses the match’s challenge rule to project cards when a rollout ends early.
 
 ## Ballistic models
 

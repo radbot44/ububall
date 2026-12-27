@@ -87,7 +87,13 @@
   function planningOrder(state) {
     const humans = (state.players || []).filter((p, i, all) => p.kind === 'human' && all.findIndex(q => q.id === p.id) === i);
     const k = humans.length ? (Math.max(1, state.turn || 1) - 1) % humans.length : 0;
-    return [...humans.slice(k), ...humans.slice(0, k)].map(p => p.id);
+    const order = [...humans.slice(k), ...humans.slice(0, k)].map(p => p.id);
+    if (!state.hotseat || !state.simBodies?.length) return order;
+    // Rotate first, then skip turns with no human input, including mixed CPU lineups.
+    return order.filter(id => playerIndices(state, id).some(i => {
+      const b = state.simBodies[i];
+      return b && !b.carded && !b.stunned;
+    }));
   }
   // Indices of the skaters a player plans.
   const playerIndices = (state, id) => (state.control || []).flatMap((c, i) => c === id ? [i] : []);
@@ -683,16 +689,16 @@
       impact(stop, isGoal ? (ububallMatch.SCREEN_SHAKE?.goal ?? 2) : (ububallMatch.SCREEN_SHAKE?.default ?? 1));
     }
 
-    function applyTickEvents(sim, { saves, struck, stop, applyIron = true, syncFn = null, viewFn, isGoal, onStop = null }) {
+    function applyTickEvents(sim, { saves, struck, pinched = false, stop, applyIron = true, syncFn = null, viewFn, isGoal, onStop = null }) {
       if (syncFn && (saves.length || struck)) syncFn();
       for (const s of saves) {
         const iron = Boolean(s.iron);
         if (applyIron && iron && sim[s.index]) sim[s.index].ironGuard = true;
         creditSave(viewFn(sim[s.index], s), s.own, iron);
       }
-      if (struck) {
+      if (struck || pinched) {
         const ballView = getBallView();
-        if (ballView) popup(ballView, 'Spin strike!');
+        if (ballView) popup(ballView, pinched ? 'Pinch!' : 'Spin strike!', pinched);
       }
       if (!stop) return false;
       impactFor(stop, isGoal);
@@ -771,13 +777,17 @@
         }
       }
 
-      let stepped = false, tickStruck = false, stoppedByEvent = false;
+      let stepped = false, tickStruck = false, touchTeams = 0, stoppedByEvent = false;
       const onHit = contact => {
         if (contact?.spinStruck) tickStruck = true;
+        if (replay.ticks * P.DT <= .1 && !contact.plow) {
+          const b = ububallMatch.toucher(contact.a, contact.b, contact.speed);
+          if (b) touchTeams |= 1 << b.team;
+        }
         fx.hit?.(contact);
       };
       while (replay.currentTick < targetTick) {
-        tickStruck = false;
+        tickStruck = false; touchTeams = 0;
         onBeforeStep?.();
         P.step(replay.simBodies, P.DT, onHit, fx.wall, fx.shock, fx.super);
         traceGuide(replay.simBodies);
@@ -792,6 +802,7 @@
         syncTick();
         const stopped = applyTickEvents(replay.simBodies, {
           saves, struck, stop, applyIron: true,
+          pinched: touchTeams === 3 && now === replay.ticks && replay.goal === null && P.settled(replay.simBodies),
           syncFn: null,
           viewFn: b => toView(b),
           isGoal: replay.goal !== null && now >= replay.ticks,
@@ -1136,7 +1147,9 @@
     function frame(time) {
       rafPending = false;
       const P = getP(), ububallMatch = getMatch();
-      const delta = state.lastTime ? Math.min(1 / 15, Math.max(0, (time - state.lastTime) / 1000)) : 0;
+      // Presentation holds count active time. Only the simulation and effects need the step cap.
+      const elapsedMs = state.lastTime ? Math.max(0, time - state.lastTime) : 0;
+      const delta = Math.min(1 / 15, elapsedMs / 1000);
       state.lastTime = time;
       const active = !fn('localPlayBlocked')();
       fn('updateLocalPlanClock')(!active);
@@ -1151,13 +1164,10 @@
       } else {
         if (active && !state.tourClockHeld && !isCpuSpectateState(state) && fn('blitzMode')() && state.phase === 'plan' && perfNow >= state.planDeadline) $('launch')?.click?.();
         if (state.goalReplayAt) {
-          if (active) state.goalReplayDelayMs -= delta * 1000;
+          if (active) state.goalReplayDelayMs -= elapsedMs;
           if (active && state.goalReplayDelayMs <= 0) {
             state.goalReplayAt = 0; state.goalReplayDelayMs = 0;
-            if (state.phase === 'over' && !state.demo) {
-              const lead = state.scores[0] - state.scores[1];
-              fn('banner')(lead === 0 ? 'Draw' : fn('sideWins')(lead > 0 ? 0 : 1), 3500, lead === 0 ? undefined : lead > 0 ? 'home' : 'away');
-            }
+            // Save the winner headline for the results poster. Leave the decisive play in view.
             fn('startGoalReplay')();
           }
         }
@@ -1200,8 +1210,17 @@
               state.elapsed += P.DT; state.accumulator -= P.DT;
               ububallMatch.lapseFouls(P, state.simBodies, state.fouls); fn('traceGuide')(state.simBodies);
               stepSync?.(state.simBodies, 0);
+              let pinched = false;
+              if (tick.touchMask) {
+                const segment = state.playSegments?.at(-1);
+                if (segment) segment.touchMask = (segment.touchMask || 0) | tick.touchMask;
+                if (state.elapsed <= .1 && goal === null && !state.tourTurn && P.settled(state.simBodies)) {
+                  const home = (1 << layoutOf(state.fieldView.rules).counts[0]) - 1;
+                  pinched = Boolean((tick.touchMask & home) && (tick.touchMask & ~home));
+                }
+              }
               fn('applyTickEvents')(state.simBodies, {
-                saves: tick.saves, struck: tick.struck, stop: tick.stop, applyIron: false,
+                saves: tick.saves, struck: tick.struck, pinched, stop: tick.stop, applyIron: false,
                 viewFn: (_, s) => state.fieldView.bodies[s.index], isGoal: goal !== null,
                 onStop: () => { state.accumulator = 0; if (typeof clrPose === 'function') clrPose(); }
               });
@@ -1224,7 +1243,7 @@
           if (state.phase === 'play' || state.postGoal) fn('emitSkaterEffects')(simDelta);
           fn('draw')();
         } else if (state.goalReplay && active) {
-          fn('advanceGoalReplay')(delta);
+          fn('advanceGoalReplay')(elapsedMs / 1000);
         } else if (state.online?.active && active && (state.postGoal || (state.onlineReplay && !state.onlineReplay.settledSynced))) {
           const turnRunning = Boolean(state.onlineReplay && (state.onlineReplay.currentTick ?? 0) < state.onlineReplay.ticks);
           if (turnRunning) fn('playOnlineReplay')();
@@ -2243,15 +2262,15 @@
       fn('draw')();
     }
 
-    function advanceGoalReplay(delta) {
+    function advanceGoalReplay(elapsed) {
       const P = getP(), ububallMatch = getMatch();
-      delta = Math.min(1 / 15, Math.max(0, delta));
+      const delta = Math.min(1 / 15, Math.max(0, elapsed));
       const r = state.goalReplay;
-      r.elapsedMs = (r.elapsedMs || 0) + delta * 1000;
+      r.elapsedMs = (r.elapsedMs || 0) + elapsed * 1000;
       const clockNow = fn('clockNow')() ?? 0;
       if (clockNow < (state.hitStopUntil || 0)) { fn('draw')(); return; }
       const now = getPerf()?.now?.() ?? 0;
-      if (state.online?.active ? (r.doneAt && now >= r.doneAt) : (r.doneHoldMs > 0 && (r.doneHoldMs -= delta * 1000) <= 0)) {
+      if (state.online?.active ? (r.doneAt && now >= r.doneAt) : (r.doneHoldMs > 0 && (r.doneHoldMs -= elapsed * 1000) <= 0)) {
         if (!state.online?.active && !state.demo && (state.phase === 'over' || isCpuSpectateState(state)) && !$('pause-menu')?.open && state.shot === 'match') {
           if (state.phase === 'over') {
             endGoalReplay();
@@ -2827,7 +2846,8 @@
     function finishTurn(goal) {
       const P = getP(), ububallMatch = getMatch();
       const ticks = Math.round(state.elapsed / P.DT);
-      if (state.playSegments?.length) state.playSegments[state.playSegments.length - 1].ticks = ticks;
+      const turn = state.playSegments?.at(-1);
+      if (turn) turn.ticks = ticks;
       const ace = goal !== null && !state.roundTurns;
       const call = goal === null ? null : ububallMatch.callGoal(P, state.simBodies, state.play, state.tally, goal, ace);
       if (goal !== null && fn('ballOnFire')()) fn('lightNet')(goal); else fn('quench')();
@@ -2836,7 +2856,7 @@
       const before = fn('trailPositions')() || [];
       ububallMatch.finishTurn(
         P, state.simBodies, state.stats, state.scores, goal, state.fieldView.rules,
-        { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null, plans: state.playSegments?.at(-1)?.plans },
+        { ace: ace && !call.own ? call.scorer : null, assist: call?.assist ?? null, keepMotion: goal !== null, start: turn?.bodies, plans: turn?.plans, touchMask: turn?.touchMask },
         state.fouls, state.tally
       );
       const L = layoutOf(state.fieldView.rules);
@@ -3423,7 +3443,7 @@
         return ['Delay of game', [
           { text: `The ball has sat for ${state.fouls.deadTurns} turns.` },
           { text: 'Get the ball outside the ring this turn to prevent a reset.', act: true },
-          { text: `Launch at least one ubu to avoid a yellow card if the ball resets. Guard alone won’t save your nearest ubu (${CARD_TEXT}).` }
+          { text: `Launch an ubu at the ball with enough power to reach it. A blocked attempt counts. Otherwise your nearest ubu risks a yellow card (${CARD_TEXT}).` }
         ]];
       }
       if (state.foulInfo.kind === 'corner') {
@@ -4298,7 +4318,10 @@
           state.plans[state.selected].angle = ((rawAngle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
           state.plans[state.selected].power = Math.max(0, Math.min(1, state.arrowGrab.power + (Math.hypot(dx, dy) - state.arrowGrab.distance) / arrow.scale));
         } else if (state.dragMode === 'aim') {
-          const dx = p.x - b.x, dy = p.y - b.y;
+          // Aim by the finger's stroke even when the first contact is off centre.
+          const origin = state.dragPointerType === 'touch' ? state.dragStart : b;
+          const dx = p.x - origin.x, dy = p.y - origin.y;
+          if (state.dragPointerType === 'touch') loupeTarget = { x: b.x + dx, y: b.y + dy };
           const arrow = impFn(b, state.plans[state.selected]);
           const rawAngle = Math.atan2(state.pullBehind ? -dy : dy, state.pullBehind ? -dx : dx);
           state.plans[state.selected].angle = ((rawAngle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);

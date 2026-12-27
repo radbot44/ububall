@@ -52,6 +52,27 @@ test('search ignores private arming flags and handles either team and stunned pl
   assert.equal(first.plans[1].superArm, false);
 });
 
+test('a central blocker reverses the spin choice when the shooting direction flips', () => {
+  for (const y of [295, 300, 305]) {
+    const obstacle = { x: 500, y, radius: 25 };
+    const left = C.segmentBlocked(240, 300, 760, 300, [obstacle], 0);
+    const right = C.segmentBlocked(760, 300, 240, 300, [obstacle], 0);
+    assert.equal(left.side, -right.side);
+  }
+});
+
+test('keepers anticipate an aligned point-blank shot from either side without reading a plan', () => {
+  for (const team of [0, 1]) {
+    const state = S.initialState(17);
+    const shooter = state.bodies[team ? 0 : 3], ball = M.ballOf(state.bodies);
+    Object.assign(shooter, { x: team ? 240 : 760, y: 300 });
+    Object.assign(ball, { x: team ? 285 : 715, y: 300, vx: 0, vy: 0 });
+    const [[drive]] = C.buildOpponentResponses(state, team, false, 1);
+    assert.equal(drive.power, 1);
+    assert.equal(Math.cos(drive.angle), team ? 1 : -1);
+  }
+});
+
 test('CPU supers are legal and full simulations include guard and meter rules', () => {
   const state = S.initialState(17);
   state.bodies.slice(0, 6).forEach((b, i) => { b.meter = 100; b.equippedSuper = P.SUPERS[i]; });

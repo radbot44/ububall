@@ -239,9 +239,18 @@
   // when the call belongs to no team. They pop in, hold, then shrink away. A goal's call keeps the plate.
   const POPUP = { size: 34, halfH: 40, pad: 26 };
   // The words stay inside `frame`, the part of the rink on screen; in portrait they read along the rink's width.
-  function popupPose(p, reduced, sprite, portrait, frame) {
+  function popupPose(p, reduced, sprite, portrait, frame, plate) {
     const age = 1 - p.life / (p.duration || 1.2), [w, h] = portrait ? [sprite.halfH, sprite.halfW] : [sprite.halfW, sprite.halfH];
     const x = Math.max(frame.x + w, Math.min(frame.x + frame.w - w, p.x)), y = Math.max(frame.y + h, Math.min(frame.y + frame.h - h, p.y));
+    // Reserve the goal plate's full entrance, including the face and the credit lines.
+    // Its .88 scale × 1.1 overshoot fits within the unscaled badge. Small calls may rise another 10.
+    if (plate) {
+      const dx = x - frame.x - frame.w / 2, dy = y - frame.y - frame.h / 2;
+      const across = portrait ? dy : dx, down = portrait ? -dx : dy, unit = frame.w / 1000;
+      const margin = sprite.halfH * 1.1 + 10;
+      if (Math.abs(across) < plate.halfW * unit + sprite.halfW * 1.1 + 10 &&
+          down > -plate.topExt * unit - margin && down < (plate.logicalH - plate.topExt) * unit + margin) return { scale: 0 };
+    }
     if (reduced) return { x, y, scale: 1 };
     const t = Math.min(1, age / .16) - 1, out = Math.max(0, (age - .84) / .16);
     return { x, y: y - Math.min(1, age / .3) * 10, scale: (1 + 2.70158 * t ** 3 + 1.70158 * t ** 2) * (1 - out * out) };
@@ -261,12 +270,12 @@
     root.ububallMould.lettering(g, p.text, 0, 0, size, { tilt: -4, fill });
     return p._sprite = { key, canvas, halfW, halfH, lw: halfW * 2, lh: halfH * 2 };
   }
-  function drawPopups(ctx, popups, isPortrait, width, home, away, reduced = false, docRef = null, frame = { x: 0, y: 0, w: 1000, h: 600 }) {
+  function drawPopups(ctx, popups, isPortrait, width, home, away, reduced = false, docRef = null, frame = { x: 0, y: 0, w: 1000, h: 600 }, plate = null) {
     const d = docRef || (typeof document !== 'undefined' ? document : null);
     for (const p of popups) {
       const sprite = popupSprite(p, home, away, width, d);
       if (!sprite) continue;
-      const { x, y, scale } = popupPose(p, reduced, sprite, isPortrait, frame);
+      const { x, y, scale } = popupPose(p, reduced, sprite, isPortrait, frame, plate);
       if (scale <= 0) continue;
       ctx.save(); ctx.translate(x, y); if (isPortrait) ctx.rotate(Math.PI / 2); ctx.scale(scale, scale);
       ctx.drawImage(sprite.canvas, -sprite.halfW, -sprite.halfH, sprite.lw, sprite.lh);
@@ -2327,10 +2336,12 @@
     }
 
     // Two calls over each other can't be read, so a new one sends off what is already up where it lands.
-    function popup(body, text) {
-      const popups = getEffects().popups, x = body.x, y = body.y - body.radius - 20;
+    function popup(body, text, contest = false) {
+      const popups = getEffects().popups, x = body.x;
+      // A pinch belongs to both teams. Leave the ball and the two faces clear for the next plan.
+      const y = contest ? body.y + (body.y < P.rink.cy ? 105 : -105) : body.y - body.radius - 20;
       for (const p of popups) if (Math.hypot(p.x - x, p.y - y) < 100) p.life = Math.min(p.life, isReducedMotion() ? 0 : p.duration * .16);
-      if (popups.length < 8) popups.push({ x, y, text, team: body.team, life: 1.2, duration: 1.2 });
+      if (popups.length < 8) popups.push({ x, y, text, team: contest ? null : body.team, life: 1.2, duration: 1.2 });
     }
 
     function rounded(x, y, width, height, radius) {
@@ -3422,7 +3433,7 @@
       const view = getView();
       if (fieldFouls.crease[b.team] && isCreasing(b, b.team)) return predicted.left.has(view.bodies.indexOf(b));
       if (stalling(fieldFouls) && cornerTeams(fieldFouls).some(list => list.includes(b))) return predicted.corner;
-      return predicted.delay || predicted.launched[b.team];
+      return predicted.delay || predicted.challenged[b.team];
     }
 
     const foulsShowing = () => {
@@ -3457,9 +3468,18 @@
       badgeCtx.restore();
     }
 
-    function predictFouls(prediction) {
+    function predict(view, key) {
+      let touchMask = 0;
+      const onContact = delaying() ? (i, a, b, speed) => {
+        if (ububallMatch.toucher(a, b, speed)) touchMask |= 1 << i;
+      } : null;
+      const data = P.predictTurn(view.bodies, getPlans(), deps.getPredictionTickLimit?.(), onContact);
+      return { key, data, fouls: predictFouls(data, touchMask) };
+    }
+
+    function predictFouls(prediction, touchMask) {
       const fouls = getFouls(), view = getView(), plans = getPlans();
-      const result = { crease: [false, false], corner: false, delay: false, launched: [false, false], left: new Set() };
+      const result = { crease: [false, false], corner: false, delay: false, challenged: [false, false], left: new Set() };
       if (!fouls.crease[0] && !fouls.crease[1] && !stalling(fouls) && !delaying(fouls)) return result;
       const copy = structuredClone(fouls), samples = Math.max(...prediction.paths.map(path => path.length));
       const meta = view.bodies.map((b, i) => {
@@ -3487,7 +3507,7 @@
       result.crease = [0, 1].map(team => fouls.crease[team] && !copy.crease[team]);
       result.corner = stalling(fouls) && copy.corner === null;
       result.delay = delaying(fouls) && copy.deadTurns === null;
-      result.launched = [0, 1].map(team => ububallMatch.teamLaunched(view.bodies, plans, team));
+      if (delaying(fouls)) result.challenged = [0, 1].map(team => ububallMatch.teamChallenged(P, view.bodies, plans, team, touchMask));
       return result;
     }
 
@@ -3798,8 +3818,7 @@
       const view = getView(), key = predictionKey();
       const t0 = bench?.rec ? clockNow() : 0;
       if (predictionCache?.key !== key) {
-        const data = P.predictTurn(view.bodies, getPlans(), deps.getPredictionTickLimit?.());
-        predictionCache = { key, data, fouls: predictFouls(data) };
+        predictionCache = predict(view, key);
       }
       const t1 = bench?.rec ? clockNow() : 0;
       if (!bench?.flags.noPredictLayer) {
@@ -4574,9 +4593,8 @@
 
     const GUARD_TOGGLE_MS = 160;
 
-    // Launch reveal: each arrow grows out of its ubu over the first moments, all at once.
-    // Launch count-in: the side whose moves were already on screen (`steady`, the planner's) locks
-    // in on the first beat; the other side's arrows, guards and supers flip in on the second.
+    // The planner's moves lock in on beat one. Show the other team's actual power for all of beat two.
+    // When watching two CPUs only the first side grows in, with two beats to read its moves.
     const REVEAL_GROW_MS = 140, REVEAL_BEAT_MS = 250;
     function revealAge(team, phase) {
       const start = getRevealStart();
@@ -4588,7 +4606,8 @@
       const age = revealAge(team, phase);
       if (age === Infinity) return plan;
       if (age < 0) return null;
-      if (isReducedMotion() || (team === (getRevealOrder()?.first ?? 0) && getRevealOrder()?.steady)) return plan;
+      const order = getRevealOrder();
+      if (team !== (order?.first ?? 0) || order?.steady || isReducedMotion()) return plan;
       const t = Math.min(1, age / REVEAL_GROW_MS);
       return { ...plan, power: plan.power * (1 - (1 - t) ** 3) };
     }
@@ -6160,8 +6179,7 @@
         const key = predictionKey();
         const t0 = bench?.rec ? clockNow() : 0;
         if (predictionCache?.key !== key) {
-          const data = P.predictTurn(view.bodies, getPlans(), deps.getPredictionTickLimit?.());
-          predictionCache = { key, data, fouls: predictFouls(data) };
+          predictionCache = predict(view, key);
         }
         const t1 = bench?.rec ? clockNow() : 0;
         if (!bench?.flags.noPredictLayer) {
@@ -7321,7 +7339,7 @@
       for (const p of fx.popups) {
         const sprite = popupSprite(p, home, away, width, doc);
         if (!sprite) continue;
-        const { x, y, scale } = popupPose(p, reduced, sprite, view.portrait, shownRink().frame);
+        const { x, y, scale } = popupPose(p, reduced, sprite, view.portrait, shownRink().frame, fx.goalCall && fx.goalCallCache);
         if (scale <= 0) continue;
         gpu.pushTransform();
         gpu.translate(x, y);
@@ -8131,7 +8149,7 @@
 
       drawFieldOver(colors);
       drawFouls(text, playback?.viewFouls ?? getFouls());
-      drawPopups(view.badgeCtx, fx.popups, view.portrait, width, home, away, isReducedMotion(), doc, shownRink().frame);
+      drawPopups(view.badgeCtx, fx.popups, view.portrait, width, home, away, isReducedMotion(), doc, shownRink().frame, fx.goalCall && fx.goalCallCache);
       drawParticles(home, away, true);
 
       if (goalReplay) {

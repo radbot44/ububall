@@ -77,8 +77,10 @@ module.exports = function build(K) {
       }
     }
     const wing = wingIdx >= 0 ? players[wingIdx] : null, wTrait = wingIdx >= 0 ? traits[wingIdx] : null;
-    const wingOpenY = ball.y < RINK_CY ? RINK_CY + 90 : RINK_CY - 90;
-    const wingOpenX = wTrait ? Math.max(RINK_LEFT + 140, Math.min(RINK_RIGHT - 180, ball.x - 90 + (1 - wTrait.agg) * 180 - Math.max(0, wTrait.surge) * 70)) : RINK_CX;
+    // A cooperative wing gives the passer a lateral outlet clear of the central rush.
+    const spacing = 90 + ((wTrait?.tmw ?? .5) - .5) * 100;
+    const wingOpenY = Math.max(RINK_TOP + 40, Math.min(RINK_BOTTOM - 40, RINK_CY + (ball.y < RINK_CY ? spacing : -spacing)));
+    const wingOpenX = wTrait ? Math.max(RINK_LEFT + 140, Math.min(RINK_RIGHT - 180, ball.x + (0.5 - wTrait.agg) * 260 - Math.max(0, wTrait.surge) * 100)) : RINK_CX;
 
     const out = new Array(nPlayers);
     let supportLane = 0;
@@ -121,9 +123,11 @@ module.exports = function build(K) {
           const approachBlock = segmentBlocked(b.x, b.y, ball.x, ball.y, humans, 20);
 
           let aimBallX = goalX, aimBallY = goalY;
-          if (wing && tmw >= 0.58 && surge < 0.45 && (shotBlock || ball.x > RINK_RIGHT - 300) && wing.x < ball.x + 40) {
-            aimBallX = Math.max(RINK_LEFT + 90, wing.x - 45);
-            aimBallY = Math.max(RINK_TOP + 50, Math.min(RINK_BOTTOM - 50, wing.y + (wing.y < RINK_CY ? 25 : -25)));
+          if (wing && !wing.stunned && !wing.carded && tmw >= 0.58 && (shotBlock || ball.x > RINK_RIGHT - 300) && wing.x < ball.x + 40) {
+            // Lead a receiver opening out into space, without passing across the entire rink.
+            const lead = Math.min(.65, 150 / (Math.hypot(wingOpenX - wing.x, wingOpenY - wing.y) || 1));
+            aimBallX = wing.x + (wingOpenX - wing.x) * lead;
+            aimBallY = wing.y + (wingOpenY - wing.y) * lead;
           } else if (cre >= 0.55 && shotBlock && !(canSuper && (sKey === 'cannonball' || sKey === 'shockwave'))) {
             if (cre >= 0.72 && Math.abs(ball.y - RINK_CY) > 45) {
               aimBallX = (ball.x + goalX) * 0.5;
@@ -149,7 +153,7 @@ module.exports = function build(K) {
           ty = sBallY - (bdy / bd) * contactDist + jitter;
           const isDirectGoalShot = aimBallX === goalX;
           extraDrive = isDirectGoalShot
-            ? (540 + agg * 280 + Math.max(0, surge) * 320)
+            ? (480 + agg * 400 + Math.max(0, surge) * 380)
             : (240 + agg * 60 + surge * 75);
 
           if (canSuper) {
@@ -163,7 +167,7 @@ module.exports = function build(K) {
           }
         }
       } else if (idx === anchorIdx) {
-        const baseX = Math.max(RINK_RIGHT - 180, Math.min(RINK_RIGHT - 65, RINK_RIGHT - 85 - agg * 55 - Math.max(0, surge) * 65 + Math.max(0, -surge) * 18));
+        const baseX = Math.max(RINK_RIGHT - 180, Math.min(RINK_RIGHT - 65, RINK_RIGHT - 75 - agg * 85 - Math.max(0, surge) * 80 + Math.max(0, -surge) * 18));
         const anchorDist = RINK_RIGHT - baseX;
         const spanX = Math.max(anchorDist, Math.abs(RINK_RIGHT - ball.x));
         const tLine = Math.min(0.75, (anchorDist / spanX) * 1.1);
@@ -220,7 +224,10 @@ module.exports = function build(K) {
           if (canSuper && (sKey === 'knockout' || sKey === 'shockwave' || sKey === 'colossus')) superArm = true;
         } else if (lane === 0) {
           tx = wingOpenX; ty = wingOpenY;
-          if (cre > 0.5) spin = (ty < RINK_CY ? 0.35 : -0.35) * cre;
+          // Press harder when chasing the game, but keep a low-clutch wing
+          // available for a short outlet instead of sending everyone forward.
+          extraDrive = 70 * agg + 85 * Math.max(0, surge);
+          if (cre > 0.5) spin = (ty < RINK_CY ? 0.45 : -0.45) * cre;
           if (canSuper) {
             if (sKey === 'magnet' && dBall < 190) superArm = true;
             else if (sKey === 'ghost' && segmentBlocked(b.x, b.y, tx, ty, humans, 18)) superArm = true;

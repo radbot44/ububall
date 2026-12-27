@@ -396,7 +396,7 @@
     clockNow: () => clockNow(),
     impact: (ms, shake) => impact(ms, shake),
     creditSave: (body, own, iron) => creditSave(body, own, iron),
-    popup: (body, text) => popup(body, text),
+    popup,
     getBallView: () => ububallMatch.ballOf(state.fieldView.bodies),
     traceGuide: (sim, g) => traceGuide(sim, g),
     recordTrails: () => recordTrails()
@@ -555,17 +555,18 @@
     if (state.phase === 'plan') scheduleAutoCpuTurn(160);
     else if (state.phase === 'goal' && !state.goalReplay && !state.goalReplayAt) $('launch').click();
   }
+  const plannerOut = () => hotseatPlanner() ? !ububallPlayback.planningOrder(state).length : ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
   function maybeAutoIdleTurn() {
     cancelAutoIdleTurn();
     if (state.online?.active || state.demo || state.theater || state.phase !== 'plan') return;
-    if (!ububallMatch.teamUnavailable(state.simBodies, plannerTeam())) return;
+    if (!plannerOut()) return;
     const gen = state.cpuGeneration;
-    planBanner = banner('All ubus out · idle turn', 1200, 'plan');
+    planBanner = banner(state.hotseat ? 'Idle turn' : 'All ubus out · idle turn', 1200, 'plan');
     say('All your ubus are out this turn — advancing automatically…');
     idleTurnTimer = setTimeout(() => {
       idleTurnTimer = 0;
       if (gen !== state.cpuGeneration || state.phase !== 'plan' || state.online?.active || state.demo || state.theater) return;
-      if (!ububallMatch.teamUnavailable(state.simBodies, plannerTeam())) return;
+      if (!plannerOut()) return;
       $('launch').click();
     }, 750);
   }
@@ -586,11 +587,11 @@
     let handTo = null;
     if (state.hotseat && !state.online?.active && !state.demo && !state.theater) {
       state.locked = [];
-      const first = ububallPlayback.planningOrder(state)[0];
+      const first = ububallPlayback.planningOrder(state)[0] ?? state.planner;
       if (first !== state.planner) { handTo = first; state.planner = first; }
     }
     keepSelectionOwn();
-    const allOut = !state.online?.active && !state.demo && !state.theater && ububallMatch.teamUnavailable(state.simBodies, plannerTeam());
+    const allOut = !state.online?.active && !state.demo && !state.theater && plannerOut();
     // Pulse skips the generic prompt between pulses; the hot-seat planner's name always shows, since the
     // same player can plan twice running.
     if (!changingRules && !state.online?.active && !state.demo && !isCpuSpectate() && !allOut && !handTo && (hotseatPlanner() || !(pulseMode() && state.roundTurns > 0))) showPlanBanner();
@@ -1657,6 +1658,7 @@
     // clientHeight includes the space reserved for the online banner and control groups.
     const stageStyle = getComputedStyle(stageArea);
     if (document.body.dataset.liveGame) availH -= parseFloat(stageStyle.paddingTop) + parseFloat(stageStyle.paddingBottom);
+    const visibleH = availH;
     availH = Math.max(120, availH);
 
     // Fit the playable view and trim only the vertical gutters in compact layouts.
@@ -1670,6 +1672,8 @@
 
     rinkStage.style.width = stageW + 'px';
     rinkStage.style.height = stageH + 'px';
+    // Keep the replay prompt inside the visible rink when the dock trims the gutters.
+    rinkStage.style.setProperty('--rink-crop', Math.max(0, (stageH - visibleH) / 2) + 'px');
 
     if (state.fieldView.portrait) {
       rinkWrap.style.width = stageH + 'px';
@@ -3423,7 +3427,7 @@
     else if (!tabletopOn) leaveTabletopFullscreen();
     applyTabletop(true); showViewSettings(); draw();
   };
-  // Reveal moves: every planned arrow shows for a second before a local turn plays.
+  // Reveal moves shows the two teams' plans on successive beats before a local turn plays.
   let revealMoves = true;
   try { revealMoves = localStorage.getItem('ububall-reveal-moves') !== 'off'; } catch {}
   showSetting('setting-reveal', revealMoves);

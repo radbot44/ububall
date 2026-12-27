@@ -994,5 +994,5 @@ module.exports = function build(K) {
     return out;
   }
 
-  return { options, place3, jointTeamPlays, wobble };
+  return { options, place3, jointTeamPlays, superHelpsMove, wobble };
 };
