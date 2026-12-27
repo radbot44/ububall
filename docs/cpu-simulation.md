@@ -10,9 +10,17 @@ Ububall God first runs a smaller God search from the opponent's side (`foresee` 
 
 The planner seeds search from the personality heuristic (`cpuPlans`). Goal-bound shot candidates use `goalStrike`, a zero-allocation scalar 2-body forward shot solver that refines launch angles for approach skew, grip spin, point-blank Spin Strike hooks, fireball curve, `0.82` and Meteor board-bank rebounds, and rounded-corner clearance while pruning side-clipping whiffs and irrelevant Super-armed duplicates upfront. `scanGoalAperture` projects defender motion forward before choosing open lanes, and `traceMovingBall` uses loose-ball physics to generate intercept candidates, including after rebounds. Coordinated plays include screen clears, Shockwave crease blasts, goalie knockouts, slot parks, Snap one-timers, Pack Draft breakaways, Rim-Around exits, wing breakouts, Magnet pulls, and Sticky drives and takedowns.
 
+Each search assigns move identifiers locally. Identical commands can share a rollout. A copy with different power gets a new lookup, and locked moves carry no cached identifiers between turns.
+
+Easy tries active options before Coast and Guard for non-defenders with at least five choices when those two would otherwise come first. Medium uses this order when supers are disabled. A lone skater, an incoming shot, a fixed human move or a priority crease exit keeps its usual ordering. The choices remain available for team combinations.
+
+When an attacker has a screened shot and a teammate can check the blocker, the planner can keep the check and cover while trying one distinct straight shot down the middle. For a three-skater opponent facing a stationary ball within 520 units of goal, Easy can anticipate the coordinated play. Medium compares it with Guard when supers are disabled, keeping its armed-shot forecast when supers are enabled. Hard and higher can use the play in the blitz slot. This requires a valid shot, an available support skater and checks enabled. An aligned point-blank drive takes priority.
+
 On defense, `assessOpponentThreat` estimates shot and cross-slot pass danger. The planner generates goal-line intercepts for incoming shots, Guard saves, and pocket coverage for a goalie with room under the crease allowance. Crease warnings and nearby teammates can shift coverage outside the crease. Candidate rollouts use match rules to evaluate whether a save or a crease violation occurs. Refinement focuses on skaters involved in the play and includes the goalie when a candidate concedes.
 
 Multi-opponent presets use worst-case-aware screening (`bestMin`), exit early once a wobble-verified goal holds across all scenarios, and defer inline wobble on smooth midfield stepping stones until finalist selection. An early goal earns a tie-break bonus of up to 0.06% of the goal weight. When a Standard or Classic rollout reaches its horizon, `evaluateBodies` projects skater stopping slides and a six-substep, skater-aware ball coast. It scores discounted impending goals, crease warnings and cards, charged Super reserves, and positional features (`strikeAccess`, `coneCover`, `shotChance`). In Pulse, it uses end-of-turn positions and projects the ball’s carry-over velocity.
+
+Hard and above can use the last refinement slot to reconsider one distinct plan rejected by a first- or second-reply heuristic. The planner keeps the strongest early estimate that avoided a major loss. It reuses the cached replies, tests the remaining scenarios and still enforces the score bound. The normal schedule of random team proposals stays in place.
 
 On Hard and above, the counter-search (`findCounter`) tests ball-path interceptions, goal-mouth blocks, checks on playmakers, and scoring replies such as far-post shots and Snap passes. It can reserve a finalist slot for a Guard or crease-pocket plan during an active threat. Insane and Ububall God reuse settled Turn-1 rollout states (or step canonical `finishTurn` settlement) to search a second turn when the first turn has no locked goal. Ububall God can search up to three turns in Pulse.
 
@@ -26,7 +34,7 @@ Choose a CPU difficulty in **New match**. The initial default is Medium.
 
 | Level | Label | Team candidates | Opponent scenarios | Horizon ticks |
 | --- | --- | ---: | ---: | ---: |
-| `easy` | Easy | 17 | 1 (Heuristic + live goal-line save) | 320 |
+| `easy` | Easy | 17 | 1 (Heuristic, coordinated screen or live goal-line save) | 320 |
 | `medium` | Medium | 26 | 2 (+ Guard brake / active threat shot) | 370 |
 | `hard` | Hard | 54 | 3 (+ Open-corner sniper, striker check blitz, scoring-punish counter-search & history learning) | 485 |
 | `insane` | Insane | 96 | 4 (+ Snap/curve rush, dual refine, counter-search, multi-pattern learning & 2-turn finalist look-ahead) | 580 |

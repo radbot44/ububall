@@ -550,7 +550,7 @@ module.exports = function build(K) {
   }
 
   // Coordinated multi-skater plays (Sticky escort drive, Defensive Fire Drill, Screen-breaker check+shot, Snap one-timers, Pack-Draft breakaways)
-  function jointTeamPlays(state, team, currentBest, jobs) {
+  function jointTeamPlays(state, team, currentBest, jobs, screenOnly = false) {
     const tr = teamRange(state.bodies, team);
     const ownStart = tr.start, nOwn = tr.count, nOpp = tr.oppCount;
     if (nOwn <= 1) return [];
@@ -598,6 +598,44 @@ module.exports = function build(K) {
         : (defAllowPocket && Math.hypot(defBody.x - defPocket.x, defBody.y - defPocket.y) < 18 && Math.hypot(defBody.vx || 0, defBody.vy || 0) < 35)
           ? tag({ ...GUARD, superArm: false }, 'guard')
           : tag(aim(defBody, defPocket.x, defPocket.y, 0, null, 0), 'cover');
+
+    const screenBlk = aperture.blocker || segmentBlocked(ball.x, ball.y, atkGoal, AG.mid, opponents, 26);
+    function addScreen(allowDefender) {
+      if (!screenBlk || atkBody.stunned || atkBody.carded || atkBody.holding || !behindBall(atkBody, ball, team)) return;
+      const breakerIdx = supBody && !supBody.stunned && !supBody.carded ? supIdx
+        : allowDefender && !defBody.stunned && !defBody.carded ? defIdx : -1;
+      if (breakerIdx < 0) return;
+      const breakerB = ownBodies[breakerIdx], brkS = superOf(breakerIdx), atkS = superOf(atkIdx);
+      const target = screenBlk.body;
+      const armBreak = (brkS === 'knockout' || brkS === 'shockwave' || brkS === 'colossus') ? brkS : null;
+      if (!checks && !armBreak) return;
+      const armShot = (atkS === 'cannonball' || atkS === 'ghost' || atkS === 'sticky') ? atkS : null;
+      const laneY = target.y >= AG.mid ? AG.mid - 46 : AG.mid + 46;
+      const shot = goalStrike(atkBody, ball, atkGoal, laneY, armShot, screenBlk.side * 0.6, SHOT_DRIVE, 0);
+      if (!shot.valid) return;
+      const check = aim(breakerB, target.x + (target.vx || 0) * 0.12, target.y + (target.vy || 0) * 0.12, 240, armBreak, 0);
+      if (armBreak) check.superArm = true;
+      const plan = currentBest.slice();
+      plan[breakerIdx] = tag(check, 'check');
+      plan[atkIdx] = tag(shot, 'shoot');
+      if (defIdx !== breakerIdx) plan[defIdx] = smartCover;
+      plays.push(plan);
+
+      // Keep the check and cover intact. Test just one straight alternative
+      // when the blocker closes the middle, without crowding out the passes.
+      if (screenOnly || !checks || breakerIdx === defIdx) return;
+      const direct = goalStrike(atkBody, ball, atkGoal, AG.mid, armShot, 0, SHOT_DRIVE, 0);
+      if (!direct.valid || singleMoveBasin(direct) === singleMoveBasin(shot)) return;
+      const alternative = plan.slice();
+      alternative[atkIdx] = tag(direct, 'shoot');
+      plays.push(alternative);
+    }
+
+    // Opponent prediction needs only this combination, never the full playbook.
+    if (screenOnly) {
+      addScreen(false);
+      return plays.filter(play => play.every(allowed));
+    }
 
     // 1. Active Sticky Carrier Escort Drive
     for (let cIdx = 0; cIdx < nOwn; cIdx++) {
@@ -800,32 +838,8 @@ module.exports = function build(K) {
       }
     }
 
-    // 2. Screen-Breaker Check / Shockwave Crease Blast + Simultaneous Calibrated Sniper Shot
-    const screenBlk = aperture.blocker || segmentBlocked(ball.x, ball.y, atkGoal, AG.mid, opponents, 26);
-    if (screenBlk && !atkBody.stunned && !atkBody.holding && behindBall(atkBody, ball, team)) {
-      const breakerIdx = (supBody && !supBody.stunned) ? supIdx : (!defBody.stunned && !highDanger ? defIdx : -1);
-      if (breakerIdx >= 0) {
-        const breakerB = ownBodies[breakerIdx], brkS = superOf(breakerIdx), atkS = superOf(atkIdx);
-        const targetOp = screenBlk.body;
-        const armBreak = (brkS === 'knockout' || brkS === 'shockwave' || brkS === 'colossus') ? brkS : null;
-        const checkMv = aim(breakerB, targetOp.x + (targetOp.vx || 0) * 0.12, targetOp.y + (targetOp.vy || 0) * 0.12, 240, armBreak, 0);
-        if (armBreak) checkMv.superArm = true;
-        const armShot = (atkS === 'cannonball' || atkS === 'ghost' || atkS === 'sticky') ? atkS : null;
-        const laneY = targetOp.y >= AG.mid ? AG.mid - 46 : AG.mid + 46;
-        const laneShot = goalStrike(atkBody, ball, atkGoal, laneY, armShot, screenBlk.side * 0.6, SHOT_DRIVE, 0);
-        if (laneShot.valid) {
-          if (nOwn === 3) {
-            const otherIdx = 3 - atkIdx - breakerIdx;
-            const otherMv = otherIdx === defIdx ? smartCover : currentBest[otherIdx];
-            plays.push(place3(otherIdx, otherMv, atkIdx, tag(laneShot, 'shoot'), breakerIdx, tag(checkMv, 'check')));
-          } else {
-            const edits = [atkIdx, tag(laneShot, 'shoot'), breakerIdx, tag(checkMv, 'check')];
-            if (defIdx !== atkIdx && defIdx !== breakerIdx) edits.push(defIdx, smartCover);
-            plays.push(patchMoves(currentBest, edits));
-          }
-        }
-      }
-    }
+    // 2. Screen-breaker check and shot, after urgent defensive plays.
+    addScreen(!highDanger);
 
     // 3. Synchronized Tape-to-Tape Snap One-Timers + Open-Wing Lead Passes
     // On large rosters (>3), bound sender/receiver pairs to top 2 closest to ball & top 2 closest to attack goal.

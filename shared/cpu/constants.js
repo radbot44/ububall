@@ -180,7 +180,6 @@ module.exports = function build(K) {
   function bReach(body) { return body.reach || body.radius; }
 
   const INTENT = Symbol('intent');
-  const MOVE_ID = Symbol('moveId');
   function tag(move, intent) {
     return {
       angle: move.angle, power: move.power, spin: move.spin,
@@ -228,6 +227,6 @@ module.exports = function build(K) {
 
   return {
     teamRange, roles,
-    P, M, HOLD, GUARD, LEVEL_LABELS, LEVELS, WEIGHTS, SUPER_RESERVE_BONUS, WOBBLE, COMPLEX, ROLE_INTENTS, SEARCH_TICKS, TWO_PI, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, RINK_SPAN, GOALS, goalAt, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, WALL_RESTITUTION, SHOT_DRIVE, decided, randomSource, contactRadius, skaterDrive, segmentBlocked, creativityOf, behindBall, isPointBlank, bReach, INTENT, MOVE_ID, tag, getIntent, copy, fitsRole
+    P, M, HOLD, GUARD, LEVEL_LABELS, LEVELS, WEIGHTS, SUPER_RESERVE_BONUS, WOBBLE, COMPLEX, ROLE_INTENTS, SEARCH_TICKS, TWO_PI, RINK, RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CX, RINK_CY, RINK_SPAN, GOALS, goalAt, SKATER_CURVE, SPIN_DECAY, AIR_DRAG, WALL_RESTITUTION, SHOT_DRIVE, decided, randomSource, contactRadius, skaterDrive, segmentBlocked, creativityOf, behindBall, isPointBlank, bReach, INTENT, tag, getIntent, copy, fitsRole
   };
 };

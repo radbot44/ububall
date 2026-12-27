@@ -26,6 +26,7 @@ module.exports = function build(K) {
     const oppTeam = 1 - team, oppStart = tr.oppStart, oppCount = tr.oppCount, ownStart = tr.start, ownCount = tr.count;
     const ball = state.bodies[tr.ball];
     const opponent = legacy(state, oppTeam);
+    let directDrive = false;
     const oppGoal = team ? RINK_RIGHT : RINK_LEFT;
     // A stationary ball lined up for a point-blank drive can blow through
     // a keeper. Include that threat even if the usual shooter aims wide.
@@ -38,10 +39,20 @@ module.exports = function build(K) {
         const lineY = ball.y + (oppGoal - ball.x) * dy / dx;
         if (lineY < GOALS[team].top + ball.radius || lineY > GOALS[team].bottom - ball.radius) continue;
         opponent[i] = { ...HOLD, angle: Math.atan2(dy, dx), power: 1 };
+        directDrive = true;
         break;
       }
     }
-    if (count <= 1) return [opponent];
+    // A stationary ball in shooting range with a screened net and an available
+    // wing makes a coordinated check credible. Preserve the point-blank read.
+    let screen = null;
+    // With two replies and supers available, retain the existing armed-shot
+    // prediction. Without supers, contrast the coordinated rush with Guard.
+    if ((count !== 2 || classic) && oppCount === 3 && !directDrive && !ball.vx && !ball.vy && !ball.stickOffset &&
+        Math.abs(ball.x - oppGoal) < 520 && P.option('mechanics.checks.enabled', true)) {
+      screen = jointTeamPlays(state, oppTeam, opponent, roles(state, oppTeam), true)[0];
+    }
+    if (count <= 1) return [screen || opponent];
 
     const oppOwnGoal = team ? RINK_LEFT : RINK_RIGHT;
     // The goal the opponent shoots at (ours) and the one it defends.
@@ -56,6 +67,7 @@ module.exports = function build(K) {
 
     const guardOpponents = Array.from({ length: oppCount }, (_, k) => (state.bodies[oppStart + k].stunned ? HOLD : GUARD));
     if (count === 2) {
+      if (screen) return [screen, guardOpponents];
       if (threatInfo.shotDanger && threatInfo.oppStrikerIdx >= 0 && !threatInfo.incoming) {
         const si = threatInfo.oppStrikerIdx;
         const sb = state.bodies[oppStart + si];
@@ -103,8 +115,8 @@ module.exports = function build(K) {
         if (d < bestOD) { bestOD = d; primaryOwn = ob; }
       }
     }
-    const blitz = new Array(oppCount);
-    for (let k = 0; k < oppCount; k++) {
+    const blitz = screen || new Array(oppCount);
+    for (let k = 0; !screen && k < oppCount; k++) {
       const b = state.bodies[oppStart + k];
       if (b.stunned) { blitz[k] = HOLD; continue; }
       const oppSup = !classic && M.superAvailable(P, b) && b.equippedSuper ? b.equippedSuper.key?.toLowerCase() : null;

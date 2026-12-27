@@ -6,7 +6,7 @@ module.exports = function build(K) {
     P, M, HOLD, GUARD, LEVELS, WEIGHTS, SEARCH_TICKS,
     RINK_LEFT, RINK_RIGHT, RINK_TOP, RINK_BOTTOM, RINK_CY, GOALS,
     SHOT_DRIVE, decided, randomSource,
-    creativityOf, behindBall, MOVE_ID, getIntent, copy, fitsRole, teamRange, roles
+    creativityOf, behindBall, getIntent, copy, fitsRole, teamRange, roles
   } = K;
   const { aim, strike, goalStrike } = K;
   const { canOccupyCrease, goalPocketPoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture } = K;
@@ -281,12 +281,15 @@ module.exports = function build(K) {
     const activeMasks = new Map();
     const rolloutMeta = new Map();
     const settledStates = needSettledCache ? new Map() : null;
+    // IDs belong to this search. Copies with edited power and locked moves reused
+    // on another turn must never inherit a previous candidate's cache key.
+    const moveIds = new WeakMap();
     const movePool = new Map();
     let nextMoveId = 4;
     const number = n => Object.is(n, -0) ? '-0' : n;
     function getMoveId(p) {
       if (p.guard || !p.power) return 1 + (p.superArm ? 2 : 0) + (p.guard ? 1 : 0);
-      let id = p[MOVE_ID];
+      let id = moveIds.get(p);
       if (id !== undefined) return id;
       const sig = `${number(p.angle)},${number(p.power)},${number(p.spin)},${p.superArm}`;
       id = movePool.get(sig);
@@ -294,7 +297,7 @@ module.exports = function build(K) {
         id = ++nextMoveId;
         movePool.set(sig, id);
       }
-      p[MOVE_ID] = id;
+      moveIds.set(p, id);
       return id;
     }
 
@@ -545,11 +548,19 @@ module.exports = function build(K) {
     let bestMin = -Infinity;
     let bestAvg01 = -Infinity;
     let postGoalChecks = 0;
+    // Keep one close miss from the heuristic gates. A lost goal or a failed
+    // mathematical bound is never a reason to spend the last refinement.
+    let retry = null;
+    function saveAlternative(moves, value, minimum) {
+      if (respCount < 3 || !settings.counterBudget || minimum <= -weights.goal * 0.5 ||
+          (retry && value <= retry.value) || planBasinKey(moves) === planBasinKey(best)) return;
+      retry = { moves, value };
+    }
 
     // Two-Stage Inline Gate with Lazy Wobble:
     // Only run inline wobble during Stages 1-4 when a candidate scores (>= 0.70 goal) or escapes conceding;
     // smooth positional stepping stones defer wobble until finalist ranking, saving ~18-22% of total simulations.
-    function score(moves, primaryStrike, keepDefSafe = false) {
+    function score(moves, primaryStrike, keepDefSafe = false, recheck = false) {
       const fit = roleFit(moves);
       if (useScreenTop) {
         const v0 = simulate(moves, responses[0], 0);
@@ -597,7 +608,8 @@ module.exports = function build(K) {
         const minCap = bestMin < 4000 ? bestMin + 30 : bestScore;
         const r0Ref = Math.min(bestScore, bestR0, minCap);
         const r0Gate = (primaryStrike && bestMin < 2000) ? 340 : 110;
-        if (r0WithFit < r0Ref - r0Gate) {
+        if (!recheck && r0WithFit < r0Ref - r0Gate) {
+          saveAlternative(moves, r0WithFit, v0);
           evaluated++;
           return { value: Math.min(r0WithFit, bestScore - 22), r0: r0WithFit, avg01: r0WithFit, entry: null };
         }
@@ -626,7 +638,8 @@ module.exports = function build(K) {
           }
           if (r === 1 && v0 < 1800 && v < 1800) {
             const avg01Ref = Math.min(bestScore, bestAvg01);
-            if (candAvg01 < avg01Ref - 75) {
+            if (!recheck && candAvg01 < avg01Ref - 75) {
+              saveAlternative(moves, candAvg01, minSoFar);
               evaluated++;
               return { value: candAvg01, r0: r0WithFit, avg01: candAvg01, entry: null };
             }
@@ -669,16 +682,19 @@ module.exports = function build(K) {
     bestR0 = seedRes.r0;
     bestMin = seedRes.minVal ?? seedRes.value;
     bestAvg01 = seedRes.avg01;
+    // Optional diagnostics follow the winning plan back through each edit.
+    const lineage = config.traceSearch ? new WeakMap([[best, ['seed']]]) : null;
     const policyTrace = config.tracePolicy === true ? { proposals: [], lineage: new WeakMap() } : null;
 
     const isGoalLockedExit = () => bestScore >= weights.goal * 0.995 && Boolean(bestEntry?.wobbled) && postGoalChecks >= 8;
 
-    function consider(unpinned, primaryStrike = false, keepDefSafe = false, source = null) {
+    function consider(unpinned, stage, parent, primaryStrike = false, keepDefSafe = false, source = null) {
       if (evaluated >= settings.candidates || isGoalLockedExit()) return false;
       const moves = pin(unpinned);
       const pk = planKey(moves, 0);
       if (seenPlans.has(pk)) return false;
       seenPlans.add(pk);
+      if (lineage) lineage.set(moves, parent ? [...lineage.get(parent), stage] : [stage]);
       if (policyTrace && source) policyTrace.lineage.set(moves, source);
       if (bestScore >= weights.goal * 0.995 && Boolean(bestEntry?.wobbled)) postGoalChecks++;
       const res = score(moves, primaryStrike, keepDefSafe);
@@ -695,7 +711,7 @@ module.exports = function build(K) {
 
     function considerPolicy(moves, primaryStrike) {
       const source = policyTrace ? { proposal: policyTrace.proposals.length, refined: false } : null;
-      const submitted = consider(moves, primaryStrike, false, source);
+      const submitted = consider(moves, 'policy', null, primaryStrike, false, source);
       if (source) policyTrace.proposals.push({ plans: M.validatePlans(moves, ownCount), submitted });
     }
 
@@ -734,6 +750,16 @@ module.exports = function build(K) {
     // 2. Single-skater interleaved option sweep
     const ballBody = state.bodies[tr.ball];
     const choices = Array.from({ length: ownCount }, (_, i) => options(state, team, i, best[i]));
+    // Short sweeps can end before the attacker tries a shot. Medium also
+    // prioritizes active moves when it has no armed alternatives to compare.
+    const activeFirst = level === 'easy' || (level === 'medium' && classic);
+    if (activeFirst && ownCount > 1 && !step4Threat.incoming) {
+      for (let i = 0; i < ownCount; i++) {
+        const list = choices[i];
+        if (i === defRoleIdx || config.fixed?.[i] || list.length < 5) continue;
+        if (getIntent(list[0]) === 'hold' && list[1].guard) list.push(...list.splice(0, 2));
+      }
+    }
     let maxChoiceLen = 0;
     for (let i = 0; i < ownCount; i++) if (choices[i].length > maxChoiceLen) maxChoiceLen = choices[i].length;
     const sweepOrder = ownCount === 3 ? [0, 1, 2] : Array.from({ length: ownCount }, (_, i) => i).sort((a, b) => {
@@ -753,7 +779,7 @@ module.exports = function build(K) {
           next[i] = opt;
           const intent = getIntent(opt);
           const keepDef = step4Threat.shotDanger && i === defRoleIdx && j <= 8 && (intent === 'cover' || intent === 'guard');
-          consider(next, keepDef || (i === primaryAtkIdx && j <= 6 && (intent === 'shoot' || intent === 'carry' || intent === 'magnet')), keepDef, policyRefinement(best));
+          consider(next, 'single', best, keepDef || (i === primaryAtkIdx && j <= 6 && (intent === 'shoot' || intent === 'carry' || intent === 'magnet')), keepDef, policyRefinement(best));
         }
       }
     }
@@ -771,13 +797,13 @@ module.exports = function build(K) {
         if (protect && GUARD.guard) {
           const brace = best.slice();
           brace[i] = K.tag({ ...GUARD, superArm: true }, 'guard');
-          consider(brace, true, true);
+          consider(brace, 'super', best, true, true);
         }
         if (move.superArm || !superHelpsMove(key, move, Math.hypot(ballBody.x - body.x, ballBody.y - body.y))) continue;
         const armed = best.slice();
         armed[i] = copy(move);
         armed[i].superArm = true;
-        consider(armed, true, protect);
+        consider(armed, 'super', best, true, protect);
       }
     }
 
@@ -786,7 +812,7 @@ module.exports = function build(K) {
       const joint = jointTeamPlays(state, team, best, jobs);
       for (let jp = 0; jp < joint.length && evaluated < Math.max(settings.candidates * 0.70, Math.min(settings.candidates, 24)) && !isGoalLockedExit(); jp++) {
         if ((jp & 3) === 0) yield;
-        consider(joint[jp], jp < 5, step4Threat.shotDanger && jp < 2);
+        consider(joint[jp], 'joint', null, jp < 5, step4Threat.shotDanger && jp < 2);
       }
     }
 
@@ -826,7 +852,15 @@ module.exports = function build(K) {
       if ((loopGuard & 3) === 1) yield;
       const frac = (evaluated - refineStart) / refineSpan;
       if (evaluated % 4 === 0 && frac < 0.85) {
-        if (consider(teamPlan(), false)) continue;
+        if (consider(teamPlan(), 'mix', null)) continue;
+      }
+      // Reuse the cached first replies, then score the remaining scenarios.
+      // This spends a refinement slot, never a random team proposal or extra budget.
+      if (evaluated === settings.candidates - 1 && retry && bestScore < weights.goal * 0.995 &&
+          planBasinKey(retry.moves) !== planBasinKey(best)) {
+        if (lineage) lineage.get(retry.moves).push('recheck');
+        score(retry.moves, false, false, true);
+        break;
       }
       const next = best.map(copy);
       const bestKey0 = planKey(best, 0);
@@ -849,7 +883,7 @@ module.exports = function build(K) {
       const pool = useActive ? activeBuf : fallbackBuf;
       const poolLen = useActive ? actLen : fbLen;
       if (!poolLen) {
-        consider(teamPlan(), false);
+        consider(teamPlan(), 'mix', null);
         continue;
       }
       const fineGear = frac >= 0.60;
@@ -915,7 +949,7 @@ module.exports = function build(K) {
           next[i].spin = 0;
         }
       }
-      consider(next, false, false, policyRefinement(best));
+      consider(next, 'refine', best, false, false, policyRefinement(best));
     }
 
     // 5. Optional screenTop path when caller explicitly specifies settings.screenTop
@@ -1342,6 +1376,7 @@ module.exports = function build(K) {
                   meta: rolloutMeta.get(planKey(repMoves, 0)),
                   wobbled: settings.wobble === false
                 };
+                if (lineage) lineage.set(repMoves, [...lineage.get(target.moves), 'repair']);
                 topBasins.push(repEntry);
                 topBasins.sort((a, b) => b.value - a.value);
                 if (topBasins.length > topLimit) topBasins.length = topLimit;
@@ -1416,7 +1451,7 @@ module.exports = function build(K) {
     }
     return {
       plans: M.validatePlans(pin(chosen.moves), ownCount),
-      diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
+      diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), ...(lineage ? { lineage: lineage.get(chosen.moves) } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
     };
     } catch (err) {
       if (err === CANCEL_ABORT) {

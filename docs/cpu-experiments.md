@@ -18,6 +18,10 @@ npm run sim:cpu -- --games 5 --seed 1 --mode standard --a god --b insane --trace
 
 Reports contain scores, wins, capped games, turn counts, simulation counts and mean/p95/maximum planning times. `--trace` records each turn's six moves, goal and physics tick count; seed, mode and side-swap flag reconstruct the starting state for replay. Keep experimental reports under ignored `personal/`.
 
+## Trace the selected play
+
+Pass `traceSearch: true` to `CPU.plan` to read `diagnostics.lineage` for a searched plan. The array starts with the seed, a neural proposal (`policy`), a coordinated play (`joint`) or a fresh team combination (`mix`). Later entries record single-skater changes, super choices, refinement, a second chance after early rejection (`recheck`) and defensive repairs. For example, `['mix', 'refine', 'refine']` credits the team combination that led to the final adjustments. No lineage is returned for idle or cancelled searches. Compare the same seed and public state with tracing off to verify identical plans, simulation counts and physics ticks.
+
 ## Compare rule weights and budgets
 
 Pass `--config personal/cpu-experiment.json` with an `a` and/or `b` profile. Each can be a preset name (`easy`, `medium`, `hard`, `insane`, `god`, `ballistic`) or an object:
