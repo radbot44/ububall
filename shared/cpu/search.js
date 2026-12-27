@@ -18,7 +18,7 @@ module.exports = function build(K) {
   // Role-ranked slot buffers for v2 (three slots) and v3 (eight slots) observations.
   const newPerm = () => [0, 1, 2, -1, -1, -1, -1, -1];
   const { buildOpponentResponses, sanitizePredictedMove, learnedOpponentResponses } = K;
-  const { runMultiTurnLookahead, runMultiTurnLookaheadSteps } = K;
+  const { runMultiTurnLookaheadSteps } = K;
   const CANCEL_ABORT = Symbol('cpu-cancelled');
   const defaultYield = (() => {
     if (typeof setImmediate === 'function') return () => new Promise(resolve => setImmediate(resolve));
@@ -135,7 +135,7 @@ module.exports = function build(K) {
       return (function*() {
         return {
           plans: M.idlePlans(ownCount),
-          diagnostics: { level, candidates: 0, simulations: 0, ticks: 0, score: 0, milliseconds: performance.now() - started }
+          diagnostics: { level, candidates: 0, simulations: 0, ticks: 0, lookaheadSimulations: 0, score: 0, milliseconds: performance.now() - started }
         };
       })();
     }
@@ -171,18 +171,11 @@ module.exports = function build(K) {
           candidates: cap('candidates'), counterBudget: cap('counterBudget'), lookaheadTop: cap('lookaheadTop'),
           ...(config.history ? { history: config.history } : {}), ...(config.shouldCancel ? { shouldCancel: config.shouldCancel } : {})
         });
-        let result;
-        try {
-          result = yield* createPlanStepper(input, team, { ...config, foreseen: rival.plans });
-        } catch (err) {
-          // Cancelled while the second search was still setting up.
-          if (err !== CANCEL_ABORT) throw err;
-          result = { plans: M.validatePlans(legacy(state, team), ownCount), cancelled: true,
-            diagnostics: { level, cancelled: true, candidates: 0, simulations: 0, ticks: 0, score: 0 } };
-        }
+        const result = yield* createPlanStepper(input, team, { ...config, foreseen: rival.plans });
         const d = result.diagnostics;
         d.simulations += rival.diagnostics.simulations;
         d.ticks += rival.diagnostics.ticks;
+        d.lookaheadSimulations += rival.diagnostics.lookaheadSimulations;
         d.milliseconds = performance.now() - started;
         return result;
       })();
@@ -208,7 +201,16 @@ module.exports = function build(K) {
     // A side shared with people: `fixed` holds their locked moves by team slot (null for the CPU's own), so every
     // candidate plays them as they are and the search only chooses the rest.
     const pin = config.fixed ? moves => moves.map((move, k) => config.fixed[k] ?? move) : moves => moves;
-    let best = pin(legacy(state, team)), simulations = 0, ticks = 0, evaluated = 0;
+    let best = pin(legacy(state, team)), evaluated = 0;
+    // Lookahead calls back into first-turn aim checks. Count every rollout at
+    // the same boundary, including work done before a cooperative cancellation.
+    const work = { simulations: 0, ticks: 0, lookaheadSimulations: 0 };
+    function resolveRollout(start, moves, options) {
+      const result = M.resolveTurn(P, start, moves, options);
+      work.simulations++;
+      work.ticks += result.replay.ticks;
+      return result;
+    }
     const startCreaseWarned = Boolean(state.fouls?.crease?.[team]);
     const jobs = roles(state, team);
     const primaryAtkIdx = jobs.indexOf('attack');
@@ -245,6 +247,7 @@ module.exports = function build(K) {
             candidates: 1,
             simulations: 0,
             ticks: 0,
+            lookaheadSimulations: 0,
             score: nnOut.value * weights.goal * 0.75,
             milliseconds: performance.now() - started
           }
@@ -277,6 +280,7 @@ module.exports = function build(K) {
     const searchTicks = startCreaseWarned ? fullTurnTicks : baseHorizon;
     const needSettledCache = (settings.lookaheadTop || 0) > 0;
 
+    const reuseGoals = level === 'hard' && settings.counterBudget;
     const results = new Map();
     const activeMasks = new Map();
     const rolloutMeta = new Map();
@@ -397,13 +401,11 @@ module.exports = function build(K) {
       } : null;
       if (checkCancel) checkCancel();
       const allMoves = team ? [...response, ...moves] : [...moves, ...response];
-      const result = M.resolveTurn(P, state, allMoves, {
+      const result = resolveRollout(state, allMoves, {
         effects: false, fastSearch: true, fastTick: true, ticks: searchTicks,
         decided: checkDecided, watch, preservePartial: true
       });
-      simulations++;
       const ticksDone = result.replay.ticks;
-      ticks += ticksDone;
       const endBodies = result.state.bodies;
       const partial = !hitDec && result.replay.goal === null && ticksDone < fullTurnTicks && !P.settled(endBodies);
       const comp = boards + Math.max(0, touches - 1);
@@ -415,7 +417,8 @@ module.exports = function build(K) {
       const outcome = side => result.state.winner === null ? 0 : result.state.winner === side ? 1 : -1;
       const val = terminal ? weights.goal * outcome(team) : evaluateBodies(endBodies, result.state.fouls, team, goal, weights, comp, toucher, multiTeamTouch, tmw, partial, pulse, nnCtx)
         + (goal === team ? weights.goal * 0.0006 * speedShare : 0);
-      const valOpp = evalOpp
+      const needOpponent = evalOpp || (reuseGoals && goal === team);
+      const valOpp = needOpponent
         ? terminal ? rawWeights.goal * outcome(1 - team) : evaluateBodies(endBodies, result.state.fouls, 1 - team, goal, rawWeights, comp, toucher, false, 0.5, partial, pulse, nnCtx)
           + (goal === 1 - team ? rawWeights.goal * 0.0006 * speedShare : 0)
         : 0;
@@ -425,9 +428,9 @@ module.exports = function build(K) {
         delayCards = Number(challenged(team)) - Number(challenged(1 - team));
       }
       return {
-        val: val + delayCards * weights.card, valOpp: evalOpp ? valOpp - delayCards * rawWeights.card : 0, ticksDone, activeMask: aMask, boards, multiTeamTouch,
+        val: val + delayCards * weights.card, valOpp: needOpponent ? valOpp - delayCards * rawWeights.card : 0, ticksDone, activeMask: aMask, boards, multiTeamTouch,
         endBallX: endBall.x, endBallY: endBall.y, goalScored: goal,
-        settledState: (!partial && !hitDec) ? result.state : null
+        settledState: (needSettledCache && !partial && !hitDec) ? result.state : null
       };
     }
 
@@ -440,7 +443,9 @@ module.exports = function build(K) {
         results.set(key, cached);
         activeMasks.set(key, out.activeMask);
         if (settledStates && out.settledState) settledStates.set(key, out.settledState);
-        if (r === 0) {
+        if (reuseGoals && out.goalScored === team) {
+          rolloutMeta.set(key, out);
+        } else if (r === 0) {
           rolloutMeta.set(key, {
             boards: out.boards,
             multiTeamTouch: out.multiTeamTouch,
@@ -490,15 +495,19 @@ module.exports = function build(K) {
       return combined;
     }
 
+    function wobbleReply(entry, r) {
+      const exact = entry.values[r];
+      const plus = simulate(wobble(entry.moves, 1), responses[r], r);
+      const minus = simulate(wobble(entry.moves, -1), responses[r], r);
+      const unsafe = exact > -weights.goal * 0.5 && Math.min(plus, minus) <= -weights.goal * 0.85;
+      const average = (exact + plus + minus) / 3;
+      entry.values[r] = unsafe ? Math.min(average, -3500) : average;
+      if (needSettledCache) (entry.aimChecks ??= [])[r] = { exact, unsafe };
+    }
+
     function ensureWobbled(entry, fastInline = false) {
       if (!entry || entry.wobbled || settings.wobble === false) return entry ? entry.value : -Infinity;
-      const wPos = simulate(wobble(entry.moves, 1), responses[0], 0);
-      const wNeg = simulate(wobble(entry.moves, -1), responses[0], 0);
-      if (entry.values[0] > -weights.goal * 0.5 && (wPos <= -weights.goal * 0.85 || wNeg <= -weights.goal * 0.85)) {
-        entry.values[0] = Math.min((entry.values[0] + wPos + wNeg) / 3, -3500);
-      } else {
-        entry.values[0] = (entry.values[0] + wPos + wNeg) / 3;
-      }
+      wobbleReply(entry, 0);
       if (!fastInline && settings.godWobble && respCount >= 3 && entry.values.length >= 3) {
         let gwIdx = 2;
         if (step4Threat.shotDanger) {
@@ -507,13 +516,7 @@ module.exports = function build(K) {
             if (entry.values[r] < worstV) { worstV = entry.values[r]; gwIdx = r; }
           }
         }
-        const gwPos = simulate(wobble(entry.moves, 1), responses[gwIdx], gwIdx);
-        const gwNeg = simulate(wobble(entry.moves, -1), responses[gwIdx], gwIdx);
-        if (entry.values[gwIdx] > -weights.goal * 0.5 && (gwPos <= -weights.goal * 0.85 || gwNeg <= -weights.goal * 0.85)) {
-          entry.values[gwIdx] = Math.min((entry.values[gwIdx] + gwPos + gwNeg) / 3, -3500);
-        } else {
-          entry.values[gwIdx] = (entry.values[gwIdx] + gwPos + gwNeg) / 3;
-        }
+        wobbleReply(entry, gwIdx);
         entry.threatWobbled = true;
       }
       entry.value = combineValues(entry.values, entry.fit);
@@ -532,13 +535,7 @@ module.exports = function build(K) {
         entry.threatWobbled = true;
         return;
       }
-      const tPos = simulate(wobble(entry.moves, 1), responses[worstR], worstR);
-      const tNeg = simulate(wobble(entry.moves, -1), responses[worstR], worstR);
-      if (tPos <= -weights.goal * 0.85 || tNeg <= -weights.goal * 0.85) {
-        entry.values[worstR] = Math.min((entry.values[worstR] + tPos + tNeg) / 3, -3500);
-      } else {
-        entry.values[worstR] = (entry.values[worstR] + tPos + tNeg) / 3;
-      }
+      wobbleReply(entry, worstR);
       entry.value = combineValues(entry.values, entry.fit);
       entry.threatWobbled = true;
     }
@@ -584,18 +581,13 @@ module.exports = function build(K) {
       const meta0 = rolloutMeta.get(planKey(moves, 0));
       if (respCount === 1) {
         evaluated++;
-        let val1 = r0WithFit, didWobble = settings.wobble === false;
-        const cliffEdge1 = val1 >= weights.goal * 0.70 || (bestScore <= -weights.goal * 0.5 && val1 > -weights.goal * 0.5);
-        if (!didWobble && cliffEdge1) {
-          const wPos = simulate(wobble(moves, 1), responses[0], 0);
-          const wNeg = simulate(wobble(moves, -1), responses[0], 0);
-          const rawW = (v0 > -weights.goal * 0.5 && (wPos <= -weights.goal * 0.85 || wNeg <= -weights.goal * 0.85))
-            ? Math.min((v0 + wPos + wNeg) / 3, -3500)
-            : (v0 + wPos + wNeg) / 3;
-          val1 = rawW + fit * weights.role;
-          didWobble = true;
+        const e1 = { moves, value: r0WithFit, fit, values: [v0], meta: meta0, wobbled: settings.wobble === false };
+        if (!e1.wobbled && (r0WithFit >= weights.goal * 0.70 || (bestScore <= -weights.goal * 0.5 && r0WithFit > -weights.goal * 0.5))) {
+          wobbleReply(e1, 0);
+          e1.value = e1.values[0] + fit * weights.role;
+          e1.wobbled = true;
         }
-        const e1 = { moves, value: val1, fit, values: [val1 - fit * weights.role], meta: meta0, wobbled: didWobble };
+        const val1 = e1.value;
         scored.push(e1);
         return { value: val1, r0: r0WithFit, avg01: val1, entry: e1 };
       }
@@ -678,15 +670,7 @@ module.exports = function build(K) {
       return { value: preVal, r0: r0WithFit, minVal: minSoFar + fit * weights.role, avg01: candAvg01, entry };
     }
 
-    // 1. Seed plan (legacy heuristic — preserves candidates:1 parity)
     const seenPlans = new Set();
-    seenPlans.add(planKey(best, 0));
-    const seedRes = score(best, true);
-    bestScore = seedRes.value;
-    bestEntry = seedRes.entry;
-    bestR0 = seedRes.r0;
-    bestMin = seedRes.minVal ?? seedRes.value;
-    bestAvg01 = seedRes.avg01;
     // Optional diagnostics follow the winning plan back through each edit.
     const lineage = config.traceSearch ? new WeakMap([[best, ['seed']]]) : null;
     const policyTrace = config.tracePolicy === true ? { proposals: [], lineage: new WeakMap() } : null;
@@ -727,6 +711,15 @@ module.exports = function build(K) {
 
     function* driveSearch() {
     try {
+    // 1. Score the seed inside the cancellation boundary so even a partial
+    // first candidate reports the rollouts it actually completed.
+    seenPlans.add(planKey(best, 0));
+    const seedRes = score(best, true);
+    bestScore = seedRes.value;
+    bestEntry = seedRes.entry;
+    bestR0 = seedRes.r0;
+    bestMin = seedRes.minVal ?? seedRes.value;
+    bestAvg01 = seedRes.avg01;
     if (checkCancel) checkCancel();
     // 1.5 Neural Policy Candidate Seeding
     if (nnModel && settings.nnPolicy !== false && evaluated < settings.candidates && !isGoalLockedExit()) {
@@ -1064,22 +1057,36 @@ module.exports = function build(K) {
       function findCounter(targetMoves, seedIdx, budget, scoringOnly = false) {
         const seedOpp = responses[seedIdx] || responses[0];
         const seenOpp = new Set([planKey(seedOpp, 0)]);
-        const seedOut = settledCounterSeed(targetMoves, seedIdx) || runRollout(targetMoves, seedOpp, true);
+        const cached = reuseGoals && rolloutMeta.get(planKey(targetMoves, seedIdx));
+        const savedGoal = cached?.goalScored === team;
+        const seedOut = savedGoal ? cached : settledCounterSeed(targetMoves, seedIdx) || runRollout(targetMoves, seedOpp, true);
         let oppBest = seedOpp, oppBestScore = seedOut.valOpp, targetValUs = seedOut.val, oppBestEndY = seedOut.endBallY;
         let oppEval = 1;
+        let race = null;
 
-        function tryOpp(candOpp) {
-          if (oppEval >= budget) return false;
-          const k = planKey(candOpp, 0);
-          if (seenOpp.has(k)) return false;
-          seenOpp.add(k);
-          const out = runRollout(targetMoves, candOpp, true);
-          oppEval++;
+        function considerReply(candOpp, out) {
           if (out.valOpp > oppBestScore + 1e-8) {
             oppBest = candOpp;
             oppBestScore = out.valOpp;
             targetValUs = out.val;
             oppBestEndY = out.endBallY;
+          }
+        }
+
+        function tryOpp(candOpp, direct = false) {
+          if (oppEval >= budget) return false;
+          const k = planKey(candOpp, 0);
+          if (seenOpp.has(k)) return false;
+          seenOpp.add(k);
+          const out = runRollout(targetMoves, candOpp, true);
+          if (!direct || !savedGoal) oppEval++;
+          // Hard reuses the scoring rollout to pay for the race. Develop a
+          // dangerous counterattack immediately. Otherwise let the usual
+          // blocks and checks develop independently before comparing them.
+          if (direct && savedGoal && !(counterThreat.shotDanger && out.valOpp > 0)) {
+            race = { moves: candOpp, out };
+          } else {
+            considerReply(candOpp, out);
           }
           return true;
         }
@@ -1207,6 +1214,15 @@ module.exports = function build(K) {
           }
         }
 
+        if (seedOut.goalScored === team && oppEval < budget) {
+          // A race straight to the ball can beat an apparently certain goal.
+          const i = counterThreat.oppStrikerIdx;
+          if (i >= 0) {
+            const challenge = seedOpp.slice();
+            challenge[i] = aim(state.bodies[oppStart + i], ball.x, ball.y, SHOT_DRIVE);
+            if (!usedRespKeys.has(planKey(challenge, 0))) tryOpp(challenge, true);
+          }
+        }
         if (counterThreat.shotDanger && seedOut.goalScored !== team) {
           runScoringPunish();
           if (scoringOnly || oppBestScore >= rawWeights.goal * 0.95) {
@@ -1302,6 +1318,7 @@ module.exports = function build(K) {
             }
           }
         }
+        if (race) considerReply(race.moves, race.out);
         return { moves: oppBest, valForUs: targetValUs, endBallY: oppBestEndY };
       }
 
@@ -1420,17 +1437,11 @@ module.exports = function build(K) {
       finalPool = topBasins;
     }
 
-    ({ finalPool, simulations, ticks } = runMultiTurnLookaheadSteps
-      ? yield* runMultiTurnLookaheadSteps({
-          settings, evaluated, finalPool, pulse, fullTurnTicks, state, team, classic,
-          weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin,
-          simulations, ticks, nnCtx, settledStates, planKey, checkCancel
-        })
-      : runMultiTurnLookahead({
-          settings, evaluated, finalPool, pulse, fullTurnTicks, state, team, classic,
-          weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin,
-          simulations, ticks, nnCtx, settledStates, planKey, checkCancel
-        }));
+    finalPool = yield* runMultiTurnLookaheadSteps({
+      settings, evaluated, finalPool, pulse, fullTurnTicks, state, team, classic,
+      weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin,
+      work, resolveRollout, pin, nnCtx, settledStates, planKey, checkCancel
+    });
 
     // Before final selection, guarantee that the leader and any contender within the style/Boltzmann window is wobble-verified
     if (settings.wobble !== false && finalPool.length > 0) {
@@ -1478,14 +1489,14 @@ module.exports = function build(K) {
     }
     return {
       plans: M.validatePlans(pin(chosen.moves), ownCount),
-      diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), ...(lineage ? { lineage: lineage.get(chosen.moves) } : {}), candidates: evaluated, simulations, ticks, score: chosen.value, milliseconds: performance.now() - started }
+      diagnostics: { level, ...(nnModel ? { nn: true, nnFormat: nnModel.format, nnProposals, nnEvaluations: nnCtx?.evaluations ?? 0 } : {}), ...(policyTrace ? { policy } : {}), ...(lineage ? { lineage: lineage.get(chosen.moves) } : {}), candidates: evaluated, ...work, score: chosen.value, milliseconds: performance.now() - started }
     };
     } catch (err) {
       if (err === CANCEL_ABORT) {
         return {
           plans: M.validatePlans(best, ownCount),
           cancelled: true,
-          diagnostics: { level, cancelled: true, candidates: evaluated, simulations, ticks, score: 0, milliseconds: performance.now() - started }
+          diagnostics: { level, cancelled: true, candidates: evaluated, ...work, score: 0, milliseconds: performance.now() - started }
         };
       }
       throw err;

@@ -444,7 +444,7 @@ function getCrackleData(isUbu = false) {
 }
 
 let cachedLavaData = null;
-function getLavaData(isUbu = false) {
+function getLavaData(isUbu = false, intersects) {
   if (!cachedLavaData) {
     const roll = makeRng();
     const seeds = [];
@@ -453,11 +453,13 @@ function getLavaData(isUbu = false) {
     }
     const make = () => ({ platesDark: '', platesLight: '', platesAll: '', meltPockets: [] });
     const ubuSet = make(), cardSet = make();
+    cardSet.plates = [];
     for (let s = 0; s < seeds.length; s++) {
       const seed = seeds[s];
       const cell = clipVoronoiCell(seed, seeds);
       if (!cell.length) continue;
       const edge = [], edgeNum = [];
+      let radiusSquared = 0;
       for (let k = 0; k < cell.length; k++) {
         const a = cell[k], b = cell[(k + 1) % cell.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
         for (let j = 0; j < n; j++) {
@@ -465,13 +467,16 @@ function getLavaData(isUbu = false) {
           const rx = +(x + 4 * Math.sin(y * .12) + 1.6 * Math.sin(y * .57)).toFixed(1);
           const ry = +(y + 3 * Math.sin(x * .15) + 1.1 * Math.sin(x * .63)).toFixed(1);
           edgeNum.push([rx, ry]);
+          radiusSquared = Math.max(radiusSquared, (rx - seed[0]) ** 2 + (ry - seed[1]) ** 2);
           edge.push(fmt(rx) + ',' + fmt(ry));
         }
       }
       const inUbu = ptsHitUbu(edgeNum, 202);
       const d = 'M' + edge.join('L') + 'Z';
-      if (s % 3) { cardSet.platesDark += d; if (inUbu) ubuSet.platesDark += d; }
-      else { cardSet.platesLight += d; if (inUbu) ubuSet.platesLight += d; }
+      const shade = s % 3 ? 'platesDark' : 'platesLight';
+      cardSet.plates.push({ x: seed[0], y: seed[1], radius: Math.sqrt(radiusSquared), shade, d });
+      cardSet[shade] += d;
+      if (inUbu) ubuSet[shade] += d;
       roll();
       cardSet.platesAll += d; if (inUbu) ubuSet.platesAll += d;
       roll(); roll(); roll();
@@ -499,7 +504,17 @@ function getLavaData(isUbu = false) {
     ubuSet.dust = cardSet.dust = dust;
     cachedLavaData = { ubu: ubuSet, card: cardSet };
   }
-  return isUbu ? cachedLavaData.ubu : cachedLavaData.card;
+  if (isUbu) return cachedLavaData.ubu;
+  const data = cachedLavaData.card;
+  if (!intersects) return data;
+  // Preserve complete plate contours, including the widest stroke's rounded joins.
+  const visible = { platesDark: '', platesLight: '', platesAll: '', meltPockets: data.meltPockets, dust: data.dust };
+  for (const { x, y, radius, shade, d } of data.plates) {
+    if (!intersects(x, y, radius + 6.25)) continue;
+    visible[shade] += d;
+    visible.platesAll += d;
+  }
+  return visible;
 }
 
 let cachedCircuitryData = null;
@@ -969,14 +984,16 @@ function getStarfieldData(isUbu = false) {
       if (Math.hypot(item.cx - 180, item.cy - 180) - item.rx <= 212) dustUbu.push(item);
     }
     let starsWhiteCard = '', starsBlueCard = '', starsWhiteUbu = '', starsBlueUbu = '';
-    const glintsCard = [], glintsUbu = [];
+    const glintsCard = [], glintsUbu = [], stars = [];
     for (let i = 0; i < 220; i++) {
       const x = -160 + roll() * 680, y = -160 + roll() * 680, r = .15 + roll() ** 3 * 1.1;
       const rf = fmt(r), r2f = fmt(2 * r);
       const d = 'M' + fmt(x - r) + ' ' + fmt(y) + 'a' + rf + ' ' + rf + ' 0 1 0 ' + r2f + ' 0a' + rf + ' ' + rf + ' 0 1 0 ' + fmt(-2 * r) + ' 0';
       roll();
       const inUbu = Math.hypot(x - 180, y - 180) <= 212;
-      if (i % 4) { starsWhiteCard += d; if (inUbu) starsWhiteUbu += d; }
+      const white = i % 4 !== 0;
+      stars.push({ x, y, r, d, white });
+      if (white) { starsWhiteCard += d; if (inUbu) starsWhiteUbu += d; }
       else { starsBlueCard += d; if (inUbu) starsBlueUbu += d; }
       if (r > .65) {
         const g = [Number(x.toFixed(1)), Number(y.toFixed(1)), Number((r * 6).toFixed(1))];
@@ -992,7 +1009,7 @@ function getStarfieldData(isUbu = false) {
     glintsCard.push(...central);
     cachedStarfieldData = {
       ubu: { nebulae: nebulaeUbu, dustEllipses: dustUbu, starsWhite: starsWhiteUbu, starsBlue: starsBlueUbu, glints: glintsUbu },
-      card: { nebulae: nebulaeCard, dustEllipses: dustCard, starsWhite: starsWhiteCard, starsBlue: starsBlueCard, glints: glintsCard }
+      card: { nebulae: nebulaeCard, dustEllipses: dustCard, starsWhite: starsWhiteCard, starsBlue: starsBlueCard, glints: glintsCard, stars }
     };
   }
   return isUbu ? cachedStarfieldData.ubu : cachedStarfieldData.card;

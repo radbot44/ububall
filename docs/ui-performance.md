@@ -33,6 +33,58 @@ The mixed pack starts at Continue with five unseen cards. Each first visit gets 
 
 The sweep visits all 32 background finishes in order across seven packs. The stress pack combines up to four finishes on one ubu and allows 1.9 seconds per first visit. The crackle pack starts with a matte control and then uses the same finish on four different ubus. Bonus runs the wrapper and first reveal together for 5.2 seconds. Collection scrolls down and back twice, 3.4 seconds per trip, with 150 items. Home runs for five seconds.
 
+## Lava to Starfield at 4K
+
+For a targeted tilt run, pass two to five finishes in the order they should appear. This uses the same fixed DNA, grade, orientation and timing as the full sweep. A single finish still opens as the first card with four matte neighbours. The two-card pack reproduces the last group of the 32-finish sweep.
+
+```powershell
+$env:LABEL = 'pair'
+$env:MATERIAL = 'lava,starfield'
+$env:PRESENT = '1'
+node scripts/bench-ui.cjs tilt 4k 3
+$env:SLOW = '4'
+node scripts/bench-ui.cjs tilt phone 2
+node scripts/bench-ui.cjs tilt desktop 2
+Remove-Item Env:SLOW,Env:PRESENT,Env:MATERIAL
+```
+
+`PRESENT=1` enables a Chromium trace around each sample. Page timing marks bound the interval. The raw `presentGaps` measure consecutive `Display::FrameDisplayed` timestamps from Chromium's compositor inside that window. These include frames where only the floating coin or another compositor animation moved. Use `tiltGaps` alongside them to check whether the pose changed. Headless presentation can run faster than the monitor refresh rate. It does not measure physical scanout or input-to-display latency. Use the same trace setting on both builds.
+
+### Where the time went
+
+In a 4K trace the hidden Daily Bonus Pack clock triggered style work on 1,076 elements once per second. Chromium rasterized the stationary Lava neighbour again, taking up to 28 ms on one tile. Keeping the clock's text node and writing the hidden flag only when it changes stopped the repeated neighbour paints. The countdown and server refresh still run during a reveal.
+
+Starfield now gives the filtered nebula its own transform hint and keeps dust and fine stars together at card resolution. It skips star paths outside the stripes with room for the full diagonal parallax. The original star indices still determine all six twinkle phases. Lava skips whole rock plates only when their bounds, including the widest rounded stroke, cannot touch a visible stripe. Neither change throttles input or changes the coin.
+
+The comparison used the UI at `c3437d8` and the updated UI on the same RTX 4090, Windows and Chromium 156 over D3D11. Each run opened both cards in sequence and tilted each for four seconds. There were five 4K runs per version. The other layouts each used two runs per version with 4× CPU throttling on the same desktop GPU. They simulate a constrained main thread and different screen sizes. No physical phone or midrange laptop was attached. Rates and p95 gaps are medians across runs. Long gaps are totals across all runs for each row.
+
+| Layout and material | Tilt updates/s | Tilt p95 (ms) | Worst tilt gap (ms) | Tilt gaps over 50 ms | Presentation gaps over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4K Lava | 42.7 → 51.9 | 33.7 → 28.9 | 171.3 → 63.0 | 6 → 2 | 7 → 3 |
+| 4K Starfield | 71.8 → 81.8 | 32.0 → 27.0 | 97.8 → 49.9 | 26 → 0 | 21 → 0 |
+| Throttled desktop Lava | 31.5 → 32.7 | 42.3 → 35.1 | 143.1 → 38.6 | 10 → 0 | 1 → 0 |
+| Throttled desktop Starfield | 27.4 → 30.4 | 52.3 → 38.6 | 192.0 → 52.4 | 12 → 1 | 5 → 3 |
+| Throttled phone layout Lava | 38.6 → 39.3 | 29.6 → 30.0 | 137.8 → 40.4 | 8 → 0 | 9 → 0 |
+| Throttled phone layout Starfield | 31.9 → 33.6 | 38.2 → 36.5 | 163.6 → 46.9 | 9 → 0 | 8 → 2 |
+
+At 4K, Starfield's median compositor rate rose from 74.1 to 82.9 frames/s and the median p95 presentation gap fell from 33.3 to 29.1 ms. Lava went from 43.0 to 52.5 frames/s and from 33.4 to 29.2 ms. Median main-thread task time per tilt update fell from 4.4 to 4.1 ms for Starfield and 4.2 to 3.9 ms for Lava. The median JS heap sample stayed at 10.3 MiB for Starfield and rose from 9.4 to 9.8 MiB for Lava. This excludes GPU memory.
+
+Moving a browser-controlled mouse exposed pauses that the fixed-duration run missed. Two 4K runs of 160 mouse steps over Starfield after a shorter 900 ms Lava tilt saw 10 and three tilt gaps over 50 ms before, one each afterward. The p95 gaps went from 50.2 and 37.2 ms to 28.6 and 28.7 ms. The worst remaining gap measured 87.5 ms.
+
+### Opening the cards
+
+The 2.2-second opening windows include camera motion. In the five 4K runs the number of presentation gaps over 50 ms fell from 22 to 13 for Lava and 30 to 17 for Starfield. The longest pauses got worse. The median of each run's worst presentation gap rose from 116.7 to 150.0 ms on Lava and 129.1 to 187.5 ms on Starfield. Median click-to-mount time went from 271.0 to 272.6 ms and 248.9 to 254.6 ms respectively. The five runs shared browser processes in groups of three and two.
+
+With Starfield first in a fresh browser instead (`COLD=1`, `MATERIAL=starfield`, `PRESENT=1`), the median worst presentation gap fell from 120.8 to 100.0 ms over three runs per version. Total presentation gaps over 50 ms fell from nine to three. The median mount took 270.3 ms before and 270.7 ms after, including the 260 ms pan.
+
+One diagnostic trace found a 119 ms GPU readback while encoding a strip thumbnail. Preparing all the thumbnails on Continue moved that wait out of the pan but did not consistently improve openings, particularly with CPU throttling. A software canvas changed thumbnail pixels. Both experiments were discarded.
+
+### Visual and interaction checks
+
+At rest and at two opposing 4K tilts with the lights matched, mean absolute RGB differences in the card area were at most 0.042/255 for Starfield and 0.00024/255 for Lava. Individual channel differences reached 116 and 12 respectively. Antialiasing on Starfield's small points changed. A separate check of all eight stripe angles at the extremes of tilt averaged below 0.14/255 per sample for both finishes. A prototype that softened the coin was discarded.
+
+Browser checks exercised the timer rolling over during a reveal, the next daily notice, pausing and resuming the pack, interrupted pans, touch tilt and swipe, keyboard navigation, the face strip, dancing, stat flips, inspection, Collection and reduced motion. A desktop Bonus Pack opened through all three cards.
+
 ## 4K movement across all 32 finishes
 
 The `4k` layout uses a 3840 × 2160 viewport at DPR 1. `wide` matches the 3840 × 2029 Denim screenshot. The full tilt run changes only the background finish on a grade B Gunmetal card with 135° stripes. It opens 32 cards in seven packs in texture order. Each gets a 2.2-second opening, one second at rest and four seconds of continuous tilt. A single-material tilt run puts the selected finish on the first card of its own pack.

@@ -778,8 +778,17 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     for(const d of data.dustEllipses) {
       near.append(svgNode('ellipse',{cx:d.cx,cy:d.cy,rx:d.rx,ry:d.ry,transform:'rotate(-28 180 180)',fill:`url(#${id}-depth-dust)`}));
     }
-    if (data.starsWhite) stars.append(svgNode('path', { d: data.starsWhite, fill: '#f4f7ff', opacity: .55 }));
-    if (data.starsBlue) stars.append(svgNode('path', { d: data.starsBlue, fill: '#aacbff', opacity: .55 }));
+    let { starsWhite, starsBlue } = data;
+    if (intersects) {
+      starsWhite = starsBlue = '';
+      for (const { x, y, r, d, white } of data.stars) {
+        if (!intersects(x, y, r + 12)) continue;
+        if (white) starsWhite += d;
+        else starsBlue += d;
+      }
+    }
+    if (starsWhite) stars.append(svgNode('path', { d: starsWhite, fill: '#f4f7ff', opacity: .55 }));
+    if (starsBlue) stars.append(svgNode('path', { d: starsBlue, fill: '#aacbff', opacity: .55 }));
     const wisps=svgNode('filter',{id:id+'-wisps',filterUnits:'userSpaceOnUse',...box,'color-interpolation-filters':'sRGB'});
     wisps.append(svgNode('feTurbulence',{type:'fractalNoise',baseFrequency:'.012 .023',numOctaves:3,seed:67,result:'clouds'}),
       svgNode('feColorMatrix',{in:'clouds',type:'matrix',values:'0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 2 -.45',result:'density'}),
@@ -791,8 +800,10 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       // card-aligned layer, then translate it outside the expensive filter.
       const transform = `rotate(${passes.angle + matAngle} ${cx} ${cy}) translate(${cx - 180} ${cy - 180})`;
       sky = passes.sky = sky.map(content => {
-        const layer = svgNode('g'), ink = svgNode('g', { transform });
-        if (content !== stars) layer.style.willChange = 'transform';
+        // Establish the resting pose before the first pointer event. Promoting
+        // the dust too can split the sky into many separately rasterized layers.
+        const layer = svgNode('g', { transform: 'translate(0 0)' }), ink = svgNode('g', { transform });
+        if (content === far) layer.style.willChange = 'transform';
         ink.append(content);
         layer.append(ink);
         return layer;
@@ -804,14 +815,16 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
       glow.append(svgNode('stop', { offset, 'stop-color': '#85bfff', 'stop-opacity': opacity }));
     defs.append(glow);
     function constellation(target, points) {
-      for (const [x, y, r] of points) {
-        // Allow the full diagonal parallax excursion. Keep every point in
-        // sparkle() below so each twinkle stays in its original phase.
-        if (intersects && !intersects(x, y, r * 1.42 + 12)) continue;
+      // The star plane can travel 8 units along each axis. Leave holes in
+      // the phase list so surviving glints keep their original timing.
+      const visible = intersects ? new Array(points.length) : points;
+      points.forEach(([x, y, r], i) => {
+        if (intersects && !intersects(x, y, r * 1.42 + 12)) return;
+        if (intersects) visible[i] = points[i];
         target.append(svgNode('circle', { cx: x, cy: y, r: r * 1.42, fill: `url(#${id}-halo)` }),
           svgNode('circle', { cx: x, cy: y, r: r * .32, fill: '#fff' }));
-      }
-      sparkle(points, 1.1, target, .84);
+      });
+      sparkle(visible, 1.1, target, .84);
     }
     if (circles) {
       // One bright star inside the pupil and another outside its edge on each side.
@@ -1063,7 +1076,7 @@ function material(defs, attribute, id, effects, { cx = 180, cy = 180, circles, m
     for(const [offset,color,opacity] of [[0,'#ffd16c',.95],[.25,'#ff9c20',.9],[.5,'#ec3a04',.65],[1,'#b72304',0]])
       heat.append(svgNode('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
     defs.append(heat);
-    const data = getLavaData(isUbu);
+    const data = getLavaData(isUbu, intersects);
     const rock = svgNode('g', { id: id + '-rock' });
     if (data.platesDark) rock.append(svgNode('path', { d: data.platesDark, fill: '#000000', 'fill-opacity': 0.22, stroke: '#9e230b', 'stroke-width': 12.5, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }));
     if (data.platesLight) rock.append(svgNode('path', { d: data.platesLight, fill: '#000000', 'fill-opacity': 0.12, stroke: '#9e230b', 'stroke-width': 12.5, 'stroke-opacity': .8, 'stroke-linejoin': 'round' }));

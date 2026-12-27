@@ -30,10 +30,15 @@
     }
     const dailyNext = $('daily-next');
     if (!dailyNext) return;
-    dailyNext.hidden = !status || status.daily;
-    if (!status || status.daily) return;
+    const hidden = !status || Boolean(status.daily);
+    if (dailyNext.hidden !== hidden) dailyNext.hidden = hidden;
+    if (hidden) return;
     const part = value => String(value).padStart(2, '0');
-    dailyNext.lastElementChild.textContent = `${part(Math.floor(left / 3600))}:${part(Math.floor(left / 60) % 60)}:${part(left % 60)}`;
+    // Replacing the timer's children can invalidate the whole Mint, even behind an open pack.
+    const clock = dailyNext.lastElementChild;
+    const text = `${part(Math.floor(left / 3600))}:${part(Math.floor(left / 60) % 60)}:${part(left % 60)}`;
+    if (clock.firstChild) clock.firstChild.data = text;
+    else clock.textContent = text;
   }
   function publish() {
     const ready = Boolean(bonus());

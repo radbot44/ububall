@@ -21,9 +21,9 @@ module.exports = function build(K) {
     const {
       settings, evaluated, pulse, fullTurnTicks, state, team, classic,
       weights, tmw, maxGoal, ensureWobbled, responses, combineValues, pruneMargin, nnCtx,
-      settledStates, planKey, checkCancel
+      work, resolveRollout, pin, settledStates, planKey, checkCancel
     } = ctx;
-    let { finalPool, simulations, ticks } = ctx;
+    let { finalPool } = ctx;
 
     const lookaheadTop = settings.lookaheadTop || 0;
     if (lookaheadTop > 0 && evaluated > 4 && finalPool.length > 1) {
@@ -47,7 +47,7 @@ module.exports = function build(K) {
         const t2Horizon = pulse ? fullTurnTicks : (settings.lookaheadTicks || 320);
         const extraPulseDepth = pulse ? Math.max(0, (settings.pulseDepth || 2) - 2) : 0;
         const maxT2Sims = settings.lookaheadBudget ?? (lookaheadTop * t2Breadth * 4);
-        let t2SimsUsed = 0;
+        const remaining = () => maxT2Sims - work.lookaheadSimulations;
         const GAMMA_T2 = 0.60;
 
         function neuralContext(sNode, resolvingTurn) {
@@ -274,14 +274,12 @@ module.exports = function build(K) {
                 return false;
               } : null;
               if (checkCancel) checkCancel();
-              const res2 = M.resolveTurn(P, sNode, mAll, {
+              const res2 = resolveRollout(sNode, mAll, {
                 effects: false, fastSearch: true, fastTick: true, ticks: pulse ? nodeTicks : t2Horizon,
                 decided: checkDec2, watch: watch2, preservePartial: !pulse
               });
-              simulations++;
-              t2SimsUsed++;
+              work.lookaheadSimulations++;
               const tDone2 = res2.replay.ticks;
-              ticks += tDone2;
               const eb2 = res2.state.bodies;
               const partial2 = !pulse && !hitDec2 && res2.replay.goal === null && tDone2 < nodeTicks && !P.settled(eb2);
               const v = advancedVictory && res2.state.phase === 'over'
@@ -311,7 +309,7 @@ module.exports = function build(K) {
             }
           }
 
-          if (pulse && remPulseDepth > 0 && t2SimsUsed + 4 <= maxT2Sims && bestSaddleState && Math.abs(bestRowVal) < weights.goal * 0.55) {
+          if (pulse && remPulseDepth > 0 && remaining() >= 4 && bestSaddleState && Math.abs(bestRowVal) < weights.goal * 0.55) {
             const v3 = evalMultiTurn(bestSaddleState, remPulseDepth - 1, 2);
             const clampedV3 = Math.max(-weights.goal * 0.94, Math.min(weights.goal * 0.94, v3));
             bestRowVal = (1 - GAMMA_T2) * bestRowVal + GAMMA_T2 * clampedV3;
@@ -319,48 +317,53 @@ module.exports = function build(K) {
           return bestRowVal;
         }
 
-        function bridgeAndEvalTurn2(moves, oppMoves, rawV1, rIdx = -1) {
-          if (t2SimsUsed >= maxT2Sims || rawV1 >= weights.goal * 0.90 || rawV1 <= -weights.goal * 0.85) {
-            return { blended: rawV1, delta: 0 };
-          }
-          // Reuse already-settled Turn-1 state from Stage 1-6 when available (100% of Pulse rollouts & settled Standard rollouts!)
-          let s2 = (rIdx >= 0 && settledStates && planKey) ? settledStates.get(planKey(moves, rIdx)) : undefined;
+        function bridgeAndEvalTurn2(moves, key, rawV1, rIdx) {
+          if (remaining() <= 0 || rawV1 >= weights.goal * 0.90 || rawV1 <= -weights.goal * 0.85) return rawV1;
+          let s2 = settledStates.get(key);
           let bridgeGoal = null;
           if (!s2) {
-            const bridgeMoves = team ? [...oppMoves, ...moves] : [...moves, ...oppMoves];
+            const oppMoves = responses[rIdx];
+            const ownMoves = pin(moves);
+            const bridgeMoves = team ? [...oppMoves, ...ownMoves] : [...ownMoves, ...oppMoves];
             const bridgeTicks = pulse ? fullTurnTicks : Math.min(fullTurnTicks, 1680);
             if (checkCancel) checkCancel();
-            const res1 = M.resolveTurn(P, state, bridgeMoves, {
+            const res1 = resolveRollout(state, bridgeMoves, {
               effects: false, fastSearch: true, fastTick: true, ticks: bridgeTicks,
               decided: null, preservePartial: false
             });
-            simulations++;
-            t2SimsUsed++;
-            ticks += res1.replay.ticks;
+            work.lookaheadSimulations++;
             bridgeGoal = res1.replay.goal;
             s2 = res1.state;
           } else if (s2.phase === 'goal') {
             bridgeGoal = s2.scores[team] > state.scores[team] ? team : (1 - team);
           }
 
-          if (M.victoryActive(s2.rules) && s2.phase === 'over') return { blended: rawV1, delta: 0 };
-          if (bridgeGoal !== null) {
-            const settledGoalVal = bridgeGoal === team ? weights.goal : -weights.goal;
-            return { blended: settledGoalVal, delta: settledGoalVal - rawV1 };
-          }
-          if (s2.winner !== null) {
-            return { blended: rawV1, delta: 0 };
-          }
+          if (M.victoryActive(s2.rules) && s2.phase === 'over') return rawV1;
+          if (bridgeGoal !== null) return bridgeGoal === team ? weights.goal : -weights.goal;
+          // Budget for a complete matrix before starting a row. Pruned rows
+          // leave their unused simulations available to the next contender.
+          const breadth = Math.min(t2Breadth, Math.floor(Math.sqrt(remaining())));
+          if (s2.winner !== null || breadth < 2) return rawV1;
           const v1Settled = evaluateBodies(s2.bodies, s2.fouls, team, null, weights, 0, null, false, tmw, false, pulse, neuralContext(s2, 0));
-          const v2 = evalMultiTurn(s2, extraPulseDepth, t2Breadth);
+          const v2 = evalMultiTurn(s2, extraPulseDepth, breadth);
           const clampedV2 = Math.max(-weights.goal * 0.96, Math.min(weights.goal * 0.96, v2));
           const swing = clampedV2 - v1Settled;
           const absSwing = Math.abs(swing);
           const isTactical = Math.abs(clampedV2) >= 2200 || absSwing >= 130;
           const gain = isTactical ? GAMMA_T2 : 0.18;
           const settledShift = pulse ? 0 : (v1Settled - rawV1) * 0.5;
-          const delta = settledShift + gain * swing;
-          return { blended: rawV1 + delta, delta };
+          return rawV1 + settledShift + gain * swing;
+        }
+
+        function checkReply(cand, r) {
+          // The cached state belongs to the exact shot. In an aim-tested
+          // score that shot is only one of three samples. Preserve the other
+          // two and never lift the penalty for an aim error that concedes.
+          const aimCheck = cand.aimChecks?.[r], current = cand.values[r];
+          if (aimCheck?.unsafe) return current;
+          const exact = aimCheck?.exact ?? current;
+          const next = bridgeAndEvalTurn2(cand.moves, planKey(cand.moves, r), exact, r);
+          return aimCheck ? current + (next - exact) / 3 : next;
         }
 
         let bestAfterT2 = -Infinity;
@@ -375,27 +378,12 @@ module.exports = function build(K) {
           for (let r = 1; r < cand.values.length; r++) {
             if (cand.values[r] < cand.values[worstIdx]) worstIdx = r;
           }
-          const bWorst = bridgeAndEvalTurn2(cand.moves, responses[worstIdx] || responses[0], cand.values[worstIdx], worstIdx);
-          let b0 = null;
-          if (worstIdx !== 0 && t2SimsUsed + 6 <= maxT2Sims && ((settings.godBridgeDual && rankIdx < 2) || bWorst.delta > 350 || cand.values[0] >= weights.goal * 0.70)) {
-            b0 = bridgeAndEvalTurn2(cand.moves, responses[0], cand.values[0], 0);
+          const before = cand.values[worstIdx];
+          cand.values[worstIdx] = checkReply(cand, worstIdx);
+          if (worstIdx !== 0 && remaining() >= 6 && ((settings.godBridgeDual && rankIdx < 2) || cand.values[worstIdx] - before > 350 || cand.values[0] >= weights.goal * 0.70)) {
+            cand.values[0] = checkReply(cand, 0);
           }
-
-          const nextVals = cand.values.slice();
-          nextVals[worstIdx] = bWorst.blended;
-          if (b0) nextVals[0] = b0.blended;
-
-          const consDelta = b0 ? Math.min(b0.delta, bWorst.delta) : bWorst.delta;
-          if (consDelta > 0) {
-            for (let r = 0; r < nextVals.length; r++) {
-              if (r === worstIdx || (b0 && r === 0)) continue;
-              if (Math.abs(nextVals[r]) < weights.goal * 0.70) {
-                nextVals[r] += consDelta * 0.85;
-              }
-            }
-          }
-          cand.values = nextVals;
-          cand.value = combineValues(nextVals, cand.fit);
+          cand.value = combineValues(cand.values, cand.fit);
           if (cand.value > bestAfterT2) bestAfterT2 = cand.value;
         }
 
@@ -407,7 +395,7 @@ module.exports = function build(K) {
         contenders.sort((a, b) => b.value - a.value);
 
         let extraChecks = 0;
-        while (contenders.length && !contenders[0].t2Checked && t2SimsUsed < maxT2Sims && extraChecks < 2) {
+        while (contenders.length && !contenders[0].t2Checked && remaining() > 0 && extraChecks < 2) {
           yield;
           extraChecks++;
           applyTurn2ToCandidate(contenders[0], false);
@@ -417,16 +405,8 @@ module.exports = function build(K) {
       finalPool = contenders;
     }
 
-    return { finalPool, simulations, ticks };
+    return finalPool;
   }
 
-  function runMultiTurnLookahead(ctx) {
-    const gen = runMultiTurnLookaheadSteps(ctx);
-    for (;;) {
-      const step = gen.next();
-      if (step.done) return step.value;
-    }
-  }
-
-  return { runMultiTurnLookahead, runMultiTurnLookaheadSteps };
+  return { runMultiTurnLookaheadSteps };
 };
