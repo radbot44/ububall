@@ -1045,9 +1045,26 @@ module.exports = function build(K) {
           : null;
       };
 
-      function findCounter(targetMoves, seedOpp, budget, scoringOnly = false) {
+      // A settled, scoreless sample already has the exact position, our
+      // score and the active skaters. Only the opponent's rating is missing.
+      // Keep the seed's place in the budget so the reply order stays intact.
+      function settledCounterSeed(moves, r) {
+        if (!settledStates) return null;
+        const key = planKey(moves, r);
+        const end = settledStates.get(key);
+        if (end?.phase !== 'plan') return null;
+        const endBall = end.bodies[tr.ball];
+        return {
+          val: results.get(key), activeMask: activeMasks.get(key),
+          valOpp: evaluateBodies(end.bodies, end.fouls, 1 - team, null, rawWeights, 0, null, false, 0.5, false, pulse, nnCtx),
+          endBallX: endBall.x, endBallY: endBall.y, goalScored: null
+        };
+      }
+
+      function findCounter(targetMoves, seedIdx, budget, scoringOnly = false) {
+        const seedOpp = responses[seedIdx] || responses[0];
         const seenOpp = new Set([planKey(seedOpp, 0)]);
-        const seedOut = runRollout(targetMoves, seedOpp, true);
+        const seedOut = settledCounterSeed(targetMoves, seedIdx) || runRollout(targetMoves, seedOpp, true);
         let oppBest = seedOpp, oppBestScore = seedOut.valOpp, targetValUs = seedOut.val, oppBestEndY = seedOut.endBallY;
         let oppEval = 1;
 
@@ -1310,7 +1327,7 @@ module.exports = function build(K) {
         const rBudget = cleanGoalLeader
           ? Math.min(7, settings.counterBudget)
           : (isExtraDefRound ? Math.min(8, settings.counterBudget) : settings.counterBudget);
-        const counter = findCounter(target.moves, responses[worstIdx] || responses[0], rBudget, isExtraDefRound);
+        const counter = findCounter(target.moves, worstIdx, rBudget, isExtraDefRound);
         if (cleanGoalLeader && counter.valForUs >= weights.goal * 0.95) {
           // Even targeted plugs, mid-lane intercepts & checks failed to stop the goal — exit counter-search immediately!
           break;
