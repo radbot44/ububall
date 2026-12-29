@@ -7,7 +7,23 @@
   const games = { ...createPackScene.games, ...rules };
   $('sets').querySelector('span').textContent = Object.keys(rules).length;
   const toy = $('toy'), key = $('do'), light = $('light');
-  const scene = createPackScene(toy.firstElementChild, { across: 320 });
+  const scene = createPackScene(toy.firstElementChild, { across: 320, rinkView });
+  // Practice has no persistent game stage. Supply its ice here, behind the
+  // wrapper's discs, with the same Standard geometry as the Mint.
+  const rink = ububallRink.STANDARD_SHOWN, theme = ububallRink.themeColors(), logo = document.querySelector('header img');
+  function rinkView(t, unit, ctx) {
+    const w = Math.max(1, Math.min(615, $('space').clientWidth / unit - 8));
+    const h = Math.max(1, Math.min(516, $('space').clientHeight / unit - 8));
+    const tall = h > w * 1.07;
+    const fit = Math.min((tall ? h : w) / rink.frame.w, (tall ? w : h) / rink.frame.h);
+    const scale = 1 + (fit - 1) * t, rotation = tall ? -Math.PI * t / 2 : 0;
+    ctx.save();
+    ctx.rotate(rotation); ctx.scale(scale, scale); ctx.translate(-rink.cx, -rink.cy);
+    ctx.globalAlpha *= Math.min(1, t * 2.5);
+    ububallRink.drawRinkSurface(ctx, rink, theme, logo);
+    ctx.restore();
+    return { scale, rotation };
+  }
   const palette = [3, 21, 13, 26, 5];
   // Keep each wrapper's current colors until the player presses Again.
   const samples = {
@@ -96,7 +112,7 @@
   }
   function controls() {
     toy.classList.toggle('out', !scene.action);
-    $('practice').classList.toggle('on-rink', type === 'pucks' && scene.action === 'Reveal');
+    $('practice').classList.toggle('on-rink', Boolean(scene.action && scene.onRink));
     toy.setAttribute('aria-label', scene.hint || games[type].name);
     key.disabled = !scene.action && !ready;
     $('fidget').hidden = !scene.action;

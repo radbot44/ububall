@@ -1,16 +1,14 @@
 'use strict';
-// The same top-down surface and board contacts used by the game. The wrapper
-// owns the five discs, never a live match, its players or its turn clock.
-const {STANDARD_SHOWN:rink,drawRinkSurface,themeColors}=require('../ububall-rink.js');
+// The host owns the rink. Only the five discs and their contacts live here.
 const {constants,body,move,bounds,collide,pi,tau,cos,sin,len,clamp,mix,dist,nearest,seed,grip,fling}=require('./common.js');
+const {rink}=constants;
 const {walls}=require('../../shared/physics/collide.js')(constants);
 
 module.exports=function pucks(e) {
   const frozen=e.colors.map((color,i)=>Object.assign(constants.makeBall(),body((i-2)*31,(2-i)*25,31),
     {radius:31,color,i,size:1.95}));
-  const loose=[],theme=themeColors();
-  const logo=document.querySelector('header img');
-  let cooldown=0,zoom=0,scale=1,rotation=0;
+  const loose=[];
+  let cooldown=0,zoom=0,lastFrame,scale=1,rotation=0;
   const project=(x,y)=>[(x*cos(rotation)-y*sin(rotation))*scale,(x*sin(rotation)+y*cos(rotation))*scale];
   function world(x,y){
     return {x:(x*cos(rotation)+y*sin(rotation))/scale,y:(y*cos(rotation)-x*sin(rotation))/scale};
@@ -34,23 +32,6 @@ module.exports=function pucks(e) {
     b.x+=rink.cx;b.y+=rink.cy;b.omega=b.spin;
     walls(b,(disc,v,material)=>knock({x:disc.x-rink.cx,y:disc.y-rink.cy},v,material));
     b.x-=rink.cx;b.y-=rink.cy;b.spin=b.omega;
-  }
-  function camera(c) {
-    // Fit the board between title and controls, rotating toward the long
-    // dimension on phones. All grabs use the inverse of this exact transform.
-    const toy=c.canvas.parentElement;
-    // In the Mint the parent is a pack card. Use the stage's free space
-    // around centre ice instead, leaving the low layout's side keys clear.
-    const frame=ububallMint.frame, low=frame?.shape==='low';
-    const u=(frame?300:320)/Math.max(1,toy.clientWidth);
-    const width=frame ? frame.w-2*(frame.edge+(low?frame.key.w:0)) : toy.parentElement.clientWidth;
-    const height=frame ? 2*Math.min(frame.cy-frame.top,frame.floor-frame.cy-(low?0:frame.key.h+50*frame.u)) : toy.parentElement.clientHeight;
-    const w=clamp(width*u-8,1,615), h=clamp(height*u-8,1,frame?.shape==='tall'?900:516);
-    const tall=h>w*1.07;
-    const fit=Math.min((tall?h:w)/rink.frame.w,(tall?w:h)/rink.frame.h);
-    const t=zoom*zoom*(3-2*zoom);
-    scale=mix(1,fit,t);
-    rotation=tall ? -pi*t/2 : 0;
   }
   return {
     // The fifth puck may come free on the very last simulated step.
@@ -82,7 +63,6 @@ module.exports=function pucks(e) {
     },
     step(dt){
       cooldown-=dt;
-      if(e.open && !e.hand)zoom=clamp(zoom+dt/.64);
       for(const b of loose){
         b.size=mix(b.size,1,1-Math.exp(-dt*15));
         if(b!==e.hand)move(b,dt,.98);
@@ -102,14 +82,16 @@ module.exports=function pucks(e) {
     },
     anchors:()=>[...loose,...frozen].map(b=>project(b.x,b.y)),
     draw({c,at,oval,line,finish,logo:stamp,piece,exit},time){
-      if(e.open)camera(c);
+      if(e.open) {
+        // The solver caps catch-up on slow frames. Run the camera on the
+        // display clock so it reaches the boards before the toy goes idle.
+        if(!e.hand && !exit)zoom=clamp(zoom+Math.max(0,time-(lastFrame??time))/640);
+        lastFrame=time;
+        const t=zoom*zoom*(3-2*zoom)*(1-exit);
+        ({scale,rotation}=e.rinkView(t));
+      }
       const power=e.open?e.charge():0;
       at(0,0,rotation,()=>{
-        if(zoom>0) {
-          c.save();c.translate(-rink.cx,-rink.cy);
-          c.globalAlpha*=clamp(zoom*2.5)*(1-exit);
-          drawRinkSurface(c,rink,theme,logo);c.restore();
-        }
         const discs=[...loose,...frozen];
         if(e.hand)discs.push(discs.splice(discs.indexOf(e.hand),1)[0]);
         for(const b of discs)piece(b,()=>{

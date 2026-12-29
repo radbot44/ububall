@@ -38,14 +38,21 @@ function bubblewrap(e) {
     },
     anchors:()=>cells.filter(b=>!intact(b)).map(pos),
     draw({c,at,box,oval,line,grad,radial,finish,dye,badge,looks}) {
+      const face=cos(flip*pi), height=246, rim=3;
+      // Edge on, only the thickness of the plastic is visible. The fixed
+      // step lands at a quarter turn exactly. Keep the face's clips, ink
+      // and gradients out of that singular transform.
+      if(Math.abs(face)*height<=rim) {
+        return at(0,0,-.035,()=>line([[-122,0],[122,0]],'#c2ebff',rim));
+      }
       at(0,0,-.035,()=>{
-        box(-122,-122,244,247,13,'#3462aaa8','#87b8e9',2);
-        box(-122,-124,244,246,13,'#87d7ff');
+        box(-122,-122,244,height+1,13,'#3462aaa8','#87b8e9',2);
+        box(-122,-124,244,height,13,'#87d7ff');
         dye(0,0,125,126,.9);
         finish(grad(-120,-120,108,120,'#edfcffad','#a2dfff30','#4375c824','#9382ce14','#b3daff88'),'#f2feff',2);
         box(-118,-120,236,238,10,null,'#ffffff9c');
         for(const b of cells) at(b.x,b.y,0,()=>{
-          const up=intact(b)!==(flip>.5);
+          const up=intact(b)!==(face<0);
           oval(1,2,22,22,'#15296048','#e1faffbb',1);
           if(b.player>=0)badge(0,0,18,e.colors[b.player],up?looks[b.player]:'hit');
           oval(0,0,20,20,up ? radial(-8,-10,32,'#fff','#effcffba','#ffffff14','#19246c73','#cffaffab') :
@@ -62,7 +69,7 @@ function bubblewrap(e) {
             oval(0,0,4,3,'#293c755a');
           }
         },1+b.z*.3,1-b.z*.5);
-      },1,Math.abs(cos(flip*pi)));
+      },1,Math.abs(face));
     }
   };
 }

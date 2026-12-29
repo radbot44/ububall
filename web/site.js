@@ -57,7 +57,7 @@
   function sceneOf(button, across, name) {
     const canvas = button.querySelector('canvas');
     let scene = null;
-    try { scene = createPackScene(canvas, { across }); } catch {}
+    try { scene = createPackScene(canvas, { across, rinkView: mint.rinkView }); } catch {}
     if (!scene) { canvas.hidden = true; button.append(name); }
     return scene;
   }
@@ -104,8 +104,8 @@
     });
     return view;
   });
-  // The square canvases overlap. Sample the ink front to back once at press time, before the
-  // wrapper shrinks or bobs away. Undo the tilt and scale of the centred square on screen.
+  // The square canvases overlap. Sample the ink front to back once at press time,
+  // undoing the tilt and hover scale of each centred square.
   function onWrapper({ host, button, canvas, scene }, event) {
     if (!scene) return event.target === button;
     const box = canvas.getBoundingClientRect();
@@ -190,7 +190,6 @@
     $('bonus-pack').hidden = opening !== bonusPack && show !== 'bonus' && show !== 'in';
     if (show === 'bonus') $('bonus-pack').dataset.count = Math.min(3, bonus.length); else if (show === 'in') $('bonus-pack').dataset.count = 1;
     const action = show === 'open' && opening?.scene?.action;
-    stage.classList.toggle('on-rink', action === 'Reveal' && opening.scene.getType() === 'pucks');
     $('mint-fidget').hidden = $('mint-hint').hidden = !action;
     $('mint-hint').textContent = action ? opening.scene.hint : '';
     bonusPack.button.disabled = busy && !(opening === bonusPack && action) || show === 'in' && !config.login;
@@ -477,6 +476,7 @@
     syncMintStage();
     if (fresh) {
       const host = $('mint-ubus');
+      mint.film();
       lightUbus(-1, true);
       if (from && mint.frame) {
         const { at, d } = mint.frame.ubus(from.length);

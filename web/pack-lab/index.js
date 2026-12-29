@@ -27,7 +27,7 @@ const rules={
   scratch:rule('Scratch-off ticket','Scratch it','Rub each face back and forth','Scratch or sweep the flakes')
 };
 
-function createModel(id,charge,hints,design) {
+function createModel(id,charge,hints,design,rinkView) {
   const rule=rules[id];
   const colors=hints.map(hint=>hint.background);
   let api, drag, stroke, active=false, clock=0, lastSound=-1, lastHit=-1, tool;
@@ -49,7 +49,7 @@ function createModel(id,charge,hints,design) {
     if(!api)return;
     api.g.action=action; api.g.hint=hint; api.update();
   }
-  const env={sound,ready,charge,colors,prompt,get open(){return active;},get hand(){return drag?.b;},
+  const env={sound,ready,charge,colors,prompt,rinkView,get open(){return active;},get hand(){return drag?.b;},
     get pointer(){return drag;},get time(){return clock;}};
   const model=makers[id](env,design);
   function down(d) {

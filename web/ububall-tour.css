@@ -75,12 +75,6 @@
 :is(#b.b, .tour-foot) > #tour-reset { --piece: #222630; margin-left: auto; height: max(2.375rem, calc(64 * var(--u))); padding-inline: max(.75rem, calc(24 * var(--u))); color: #c6cddb; font: 800 max(.9375rem, 26 * var(--u))/1 var(--font-display); & > .icon { display: none; } }
 
 @media (orientation: portrait) {
-  /* The rink stands on end, as in a match. */
-  :is(#b, body)[data-board="tour"] {
-    & .arena-layout { width: calc(var(--stage-w) * .6); left: calc(var(--stage-x) - var(--stage-w) * .3); top: calc(var(--stage-y) - var(--stage-w) * .5); }
-    & .stadium.portrait-mode .stadium-stage-area { contain: none; position: relative; width: 100%; height: auto; aspect-ratio: 600 / 1000; overflow: visible; }
-    & .stadium.portrait-mode .rink-stage { position: absolute; inset: 0; margin: auto; aspect-ratio: auto; transform: none; }
-  }
   /* The count and Start over are in the header's line, and the bubble is under the rink. */
   .tour-foot { display: contents; }
   #tour-map-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

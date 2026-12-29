@@ -77,7 +77,9 @@ Working now:
      you press the one you want. The ubus of an open pack are silhouettes under lights of their own, and
      the camera goes in on one at a time, with its light, to show its card. **Done** scampers them away
      and brings the next packs.
-   - The selected wrapper opens by touch or mouse after the pack has been saved. Each wrapper responds to its own gesture.
+   - The selected wrapper opens by touch or mouse after the pack has been saved. It reaches its play size on the way
+     to center ice. Hovering and pressing leave the toy in place so a stationary finger or mouse stays on the same spot.
+     Each wrapper responds to its own gesture.
      Press the orange key to animate one step or hold it to keep going. The wrapper stays playable when the key changes to **Reveal**.
      **Fidget mode** starts off. Normally the pack reveals after 900 ms without contact once ready.
      Switch it on to keep playing until you press **Reveal**. Mint and both practice tabs share the preference on this device.
@@ -117,9 +119,11 @@ Working now:
      **Again** picks five distinct background colors from the ubu palette for the selected practice wrapper.
      Keep its thumbnail and sample reveal in sync, including when switching tabs. The Bonus Pack shows
      the first three colors at reveal, matching its three slots.
-     Freeing the fifth frozen puck zooms out to the Standard rink. Practice reuses the game's surface and board
-     collisions with its own five pucks. Charge moves to the puck rims so the boards stay clear.
-     Reduced motion shows the whole rink immediately. Practice leaves the player's match alone.
+     Freeing the fifth frozen puck pulls the Mint camera back to show the whole Standard rink.
+     The wrapper draws only its five pucks over the shared ice. The camera fits both goals and gives the
+     pucks and their pointer target the same frame. Charge moves to the rims so the boards stay clear.
+     Only standalone Pack practice draws its own surface. It shows the whole rink immediately with reduced
+     motion. Both use the game's board collisions and leave the player's match alone.
      On the scratch-off ticket, rub the puck back and forth to lift silver over all five embossed faces.
      Each circle on the stub tracks one face. With Fidget mode on, you can keep scratching or push
      the shavings into piles after the fifth circle fills.

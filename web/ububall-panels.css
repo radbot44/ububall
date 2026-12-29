@@ -30,6 +30,15 @@
   & .rink-stage { width: 100%; height: auto; aspect-ratio: 1000 / 600; margin: 0; }
 }
 
+/* Boards that stand the rink on end give fitStadium the rotated frame. */
+@media (orientation: portrait) {
+  :is(#b, body):is([data-board="tour"], [data-board="mint"]) {
+    & .arena-layout { width: calc(var(--stage-w) * .6); left: calc(var(--stage-x) - var(--stage-w) * .3); top: calc(var(--stage-y) - var(--stage-w) * .5); }
+    & .stadium.portrait-mode .stadium-stage-area { contain: none; position: relative; width: 100%; height: auto; aspect-ratio: 600 / 1000; overflow: visible; }
+    & .stadium.portrait-mode .rink-stage { position: absolute; inset: 0; margin: auto; aspect-ratio: auto; transform: none; }
+  }
+}
+
 /* Pieces. The clip is the whole key, so a pressed face sinks into its own wall and only the key takes clicks. */
 :is(#b, body)[data-boards] .cut {
   position: absolute; z-index: 1; display: block; left: var(--x); top: var(--y); width: var(--w); height: var(--h); min-width: 0; max-width: none; min-height: 0; max-height: none;

@@ -3,7 +3,7 @@ const {body,move,bounds,collide,stringStep}=createPackToy.physics;
 const {printFace,candyFace,player,press:stamp,looks}=createPackScene.art;
 // Use the Standard rink for Frozen pucks and the match catalog for Super art.
 const constants=require('../../shared/physics/constants.js').build({
-  rink:require('../ububall-rink.js').STANDARD_SHOWN,tuning:{},ballFriction:85,ubuFriction:1
+  rink:ububallRink.STANDARD_SHOWN,tuning:{},ballFriction:85,ubuFriction:1
 });
 const skaters={};
 const mark=new Image();

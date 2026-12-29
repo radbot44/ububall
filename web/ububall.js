@@ -4939,7 +4939,6 @@
     if (!restoredMatch) newMatch(false, state.draft, { standby: true });
     else if (state.phase === 'plan') maybeAutoIdleTurn();
     if (restoredMatch) void confirmResumedBallistic();
-    if (isMatchShot()) fitOrientation();
     if (!restoredMatch && state.lastCpuSetup?.level === 'ballistic') void checkBallistic(setupRules(state.lastCpuSetup));
     const initRink = targetRinkFor(state.shot);
     if (initRink) { state.fieldView.rinkOverride = initRink; draw(); }
@@ -4948,6 +4947,7 @@
     const { match, ...homeState } = history.state;
     history.replaceState(homeState, '');
   }
+  fitOrientation(); // A direct visit to the Mint stands the rink up just like a page change.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       stopGuardSettle();

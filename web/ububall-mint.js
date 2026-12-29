@@ -182,7 +182,8 @@ globalThis.ububallMint = (() => {
   const sheet = document.getElementById('mint-stage');
   if (!sheet) return { paintLights, scamper };
   const { windowFrame, upright, still, sharpness, set } = ububallPanels;
-  const $ = id => document.getElementById(id), canvas = $('mint-lights'), world = $('mint-world'), ice = document.querySelector('.rink-wrap');
+  const $ = id => document.getElementById(id), canvas = $('mint-lights'), world = $('mint-world'), arena = document.querySelector('.arena-layout');
+  const standard = ububallRink.STANDARD_SHOWN;
   const calm = () => still.matches || document.documentElement.hasAttribute('data-reduced');
 
   // ---- Where everything stands. The page has three shapes: `wide`, `low` for a phone on its side and `tall` for an upright
@@ -225,10 +226,21 @@ globalThis.ububallMint = (() => {
       ubus: abreast(room, cy), card: { w: Math.min(.5 * vw, 1.5 * (room - 44 * u)), x: cx, y: top + room / 2 } };
   }
 
+  // Fit the Standard frame, including both goals, between the header and the hint.
+  // A sideways phone has the hint and keys down the sides instead.
+  function fullRink(f, width) {
+    const low = f.shape === 'low', tall = f.shape === 'tall';
+    const bottom = low ? f.floor : f.floor - f.key.h - Math.max(32, 50 * f.u);
+    const room = width - 2 * (f.edge + (low ? f.key.w : 0));
+    const { w, h } = standard.frame, across = tall ? h : w, down = tall ? w : h;
+    const s = Math.min(Math.max(1, room) / across, Math.max(1, bottom - f.top) / down);
+    return { s, w: across * s, h: down * s, cy: (f.top + bottom) / 2, rotation: tall ? -Math.PI / 2 : 0 };
+  }
+
   // ---- What is lit, and what the camera is on. Each light is { id, on, size, alpha, color, glow }: `on` is 'packs', or a regular
   // pack or an ubu by its number, as ['pack', i] or ['ubu', i, of how many], and `size` how wide the pool is next to a
   // usual one. The page sees point p of the stage at p * z + (x, y). ----
-  let frame = null, lamps = [], shot = null, queued = 0, last = 0;
+  let frame = null, lamps = [], shot = null, queued = 0, last = 0, pull = 0;
   const cam = { x: 0, y: 0, z: 1 };
   function spotOf({ on, size = 1, alpha = 1 }) {
     if (on === 'packs') return { x: frame.cx, y: frame.cy, r: .89 * frame.pack * size, alpha };
@@ -240,11 +252,30 @@ globalThis.ububallMint = (() => {
     const { at, z } = frame.ubus(shot.count), p = at[shot.index], { card } = frame;
     return { x: card.x - p.x * z, y: card.y - p.y * z, z };
   }
+  // The page camera owns the arena. Leave .rink-wrap's portrait rotation and
+  // .rink-stage's page transition to the game, including during a resize.
+  function project() {
+    const { cx, cy, rink, play } = frame, { x, y, z } = cam;
+    const dy = (play.cy - cy) * pull, zoom = z + (play.s / rink.s - z) * pull;
+    const home = z === 1 && !x && !y && !pull;
+    world.style.transform = home ? '' : `matrix(${z}, 0, 0, ${z}, ${x}, ${y + dy})`;
+    arena.style.transform = home ? '' : `translate(${cx * z + x - cx}px, ${cy * z + y - cy + dy}px) scale(${zoom})`;
+    canvas.style.opacity = pull ? 1 - pull : '';
+    sheet.classList.toggle('on-rink', pull === 1);
+  }
+  // The wrapper supplies the timing, including a grab partway through the move.
+  // Its discs start in pack units and land in the same frame as the real boards.
+  function rinkView(t, unit) {
+    if (pull !== t && document.body.dataset.shot === 'mint') {
+      pull = t;
+      project();
+    }
+    const { play } = frame;
+    return { scale: 1 + (play.s / unit - 1) * t, rotation: play.rotation * t };
+  }
   function show() {
-    const { x, y, z } = cam, { cx, cy, u, lamp, w, h } = frame, home = z === 1 && !x && !y, scale = sharpness();
-    world.style.transform = home ? '' : `matrix(${z}, 0, 0, ${z}, ${x}, ${y})`;
-    // The ice moves with what stands on it. It turns around its own middle, which is the stage's.
-    ice.style.transform = home ? '' : `translate(${cx * z + x - cx}px, ${cy * z + y - cy}px) scale(${z})`;
+    const { x, y, z } = cam, { u, lamp, w, h } = frame, scale = sharpness();
+    project();
     // Leaving resets the shared rink above, but the Mint no longer needs a light pass.
     if (!w || !h || document.body.dataset.shot !== 'mint') return;
     const g = canvas.getContext('2d');
@@ -295,6 +326,7 @@ globalThis.ububallMint = (() => {
   }
   // Go close to ubu `index` of `count`, or with nothing back out to the whole stage.
   function film(next = null, { now = false } = {}) {
+    pull = 0;
     shot = next;
     if (now || calm()) cut(); else wake();
   }
@@ -310,6 +342,7 @@ globalThis.ububallMint = (() => {
   function placed({ frame: f }, moving) {
     if (moving || frame === f) return;
     sheet.dataset.shape = f.shape;
+    set(sheet, { 'play-w': f.play.w, 'play-h': f.play.h });
     set(sheet, { u: f.u, k: f.k, t: f.t, q: f.q, 'open-q': f.open, edge: f.edge, right: f.right, top: f.top, floor: f.floor, line: f.line, shelf: f.shelf, 'key-w': f.key.w, 'key-h': f.key.h, cx: f.cx, cy: f.cy, pack: f.pack, 'card-w': f.card.w, 'card-x': f.card.x, 'card-y': f.card.y });
   }
   function after(f, moving) {
@@ -328,9 +361,10 @@ globalThis.ububallMint = (() => {
       // Close enough that the centre circle is bigger than the packs, and there is ice under the whole window however far
       // the camera goes.
       const f = place(page), s = Math.max(5.1 * f.pack / 786, page.vh / 300, page.vw / 520), close = { w: Math.max(44, 60 * f.u), h: Math.max(38, 52 * f.u) };
-      return { ...f, w: page.vw, h: page.vh, open: Math.min(1.25 * f.q, .96 * page.vw / 570), lip: 11 * f.u, foot: 0, close: { ...close, x: page.vw - f.right - close.w, y: f.top + (f.shape === 'wide' ? 26 * f.u : 8) },
-        rink: { x: f.cx - 440 * s, y: f.cy - 240 * s, w: 880 * s, h: 480 * s, corner: 100 * s, s, cy: f.cy } };
+      const w = (standard.right - standard.left) * s, h = (standard.bottom - standard.top) * s;
+      return { ...f, w: page.vw, h: page.vh, play: fullRink(f, page.vw), open: Math.min(1.25 * f.q, .96 * page.vw / 570), lip: 11 * f.u, foot: 0, close: { ...close, x: page.vw - f.right - close.w, y: f.top + (f.shape === 'wide' ? 26 * f.u : 8) },
+        rink: { x: f.cx - w / 2, y: f.cy - h / 2, w, h, corner: standard.corner * s, s, cy: f.cy } };
     } });
 
-  return { paintLights, scamper, light, film, stand, get frame() { return frame; } };
+  return { paintLights, scamper, light, film, stand, rinkView, get frame() { return frame; } };
 })();

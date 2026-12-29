@@ -162,7 +162,7 @@
   }
   // `across` is how many units of the picture the button is wide, with the wrapper in its middle. Without it the button is the whole
   // picture, 600 wide, and the wrapper sits a little high in it.
-  function createPackScene(canvas, { preview = false, across } = {}) {
+  function createPackScene(canvas, { preview = false, across, rinkView } = {}) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     let sheet = null, sheetCtx = null;
@@ -195,6 +195,8 @@
     const chargePulse = (speed = .0052, shift = 0) => .84 + .16 * Math.sin(paintClock * speed + shift);
     let print = null, snapshot = false, soundSource, generation = 0;
     let drawn = { x: .5, y: .5, unit: 1 / 600, wrapper: 1 / 600 }; // Canvas origin and scales for the fan and the wrapper.
+    // Use the actual painted size, including rounding and the opening animation.
+    const projectRink = t => rinkView(t, drawn.wrapper * canvas.clientWidth, ctx);
     const ink = (target, x, y) => { if (print) ubuPrint.draw(print, target, pointer, x, y); };
     let color, candyColors, previousColor = -1, currentType = null;
     let game = null;
@@ -2747,6 +2749,7 @@
         return new Promise(resolve => { finish = resolve; requestPaint(); });
       },
       get action() { return game?.action; },
+      get onRink() { return currentType?.id === 'pucks' && game?.ready; },
       get hint() { return game?.hint; },
       tap(allowReveal=true) { if (game?.action) game.tap(allowReveal); },
       reset(newColor = false, packTypeId) {
@@ -2775,7 +2778,7 @@
           print = null;
           progress = 0;
           canvas.dataset.pack = packTypeId;
-          const lab = wrappers.createModel(packTypeId, () => packCharge, hints, design);
+          const lab = wrappers.createModel(packTypeId, () => packCharge, hints, design, projectRink);
           currentType = { id:packTypeId, lab, separationStart:.04, reveal:.19, end:.59,
             render(t) {
               lab.draw(ctx,paintClock,packCharge,arc,ease(.04,.56,t),candy,hintColors);
