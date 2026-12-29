@@ -77,7 +77,53 @@ Working now:
      you press the one you want. The ubus of an open pack are silhouettes under lights of their own, and
      the camera goes in on one at a time, with its light, to show its card. **Done** scampers them away
      and brings the next packs.
-   - One orange key runs the whole opening and always says what is next: **Open**, **Crack it**, **Next**,
+   - The selected wrapper opens by touch or mouse after the pack has been saved. Each wrapper responds to its own gesture.
+     Press the orange key to animate one step or hold it to keep going. The wrapper stays playable when the key changes to **Reveal**.
+     **Fidget mode** starts off. Normally the pack reveals after 900 ms without contact once ready.
+     Switch it on to keep playing until you press **Reveal**. Mint and both practice tabs share the preference on this device.
+     Tightening a capsule can close it again. Reduced motion in Mint goes straight to the reveal.
+     `web/pack-toys.js` runs the disposable wrapper simulation. `shared/audio/pack-foley.js` synthesizes each contact
+     from the material and motion. Shell size sets its pitch, closing speed controls the knock and sideways motion adds a scrape.
+     Sound and native impacts respect audio and Haptics separately.
+     The same wrappers can be tried with sample colors and no issuance at `/packs.html`.
+     In reduced-motion practice, each press shows a settled pose without the intervening animation.
+     The alloy button draws out the colors in turn. Cookie halves and the gift lid use their rotated
+     outlines at the edges of the play area. The booster folds its print from the lower seal upward.
+     Pull down to smooth it until the last fold pops the top seal. Each ubu can be caught and thrown
+     as it clears the opening. The idle timer starts once all are out. **Reveal** gathers the loose
+     ubus from their current positions into the fan.
+     The Bonus Pack tears straight across the top from either serrated side. The strip folds back as you pull
+     and keeps its creases when you let go. Finishing the tear frees all three ubus. Flick them around or
+     drag the loose foil until **Reveal** gathers the ubus, just as it does for the booster.
+     The **Prototypes** tab on that page has 18 wrappers from `web/pack-lab/`.
+     The two tabs remember their own wrapper while the page is open. The Mint deals 16 of these
+     alongside the eight original regular wrappers. Zipper pouch and Ball of yarn stay in practice.
+     Each wrapper uses the five background hints from its offer, or five sample colors in practice.
+     Wrapper illustrations travel with their material, including loose lids, torn pieces and rolling gumballs.
+     Flicking across the magnetic tin lid near the rim gives it more spin than a flick near the center.
+     The lid keeps its orientation when caught or snapped back onto the tin.
+     Press the spring tube lid or pull it sideways to pop it open. The coil bends as the lid clears
+     the rim, even during a diagonal pull. Let go to bounce it back or press straight down to launch it.
+     The cellophane print rolls around the curved candy, then lies flat as the wrapper opens.
+     Ice and chocolate use the egg’s polygon contacts. Drag a cube to knock others loose as it melts.
+     Drag to push chocolate squares, tap loose pieces to split them
+     or hold a loose piece until it lifts to stack it on another.
+     The skaters and Super illustrations are decoration. Only the colors come from the pack hints.
+     Each sticker sheet draws seven designs without repeats from the Super catalog, the puck, the logo
+     and five ubu faces. Keep that draw with the palette until **Again** deals a new sheet.
+     Peeling a lower sticker lifts the stickers above it in order when each overlaps by at least
+     one sixth of a sticker's diameter. A short tug returns the stack to its starting position.
+     Practice uses its own five-color Faceoff print for the booster. Edition artwork stays under the designer's control.
+     **Again** picks five distinct background colors from the ubu palette for the selected practice wrapper.
+     Keep its thumbnail and sample reveal in sync, including when switching tabs. The Bonus Pack shows
+     the first three colors at reveal, matching its three slots.
+     Freeing the fifth frozen puck zooms out to the Standard rink. Practice reuses the game's surface and board
+     collisions with its own five pucks. Charge moves to the puck rims so the boards stay clear.
+     Reduced motion shows the whole rink immediately. Practice leaves the player's match alone.
+     On the scratch-off ticket, rub the puck back and forth to lift silver over all five embossed faces.
+     Each circle on the stub tracks one face. With Fidget mode on, you can keep scratching or push
+     the shavings into piles after the fifth circle fills.
+   - One orange key runs the whole opening and always says what is next: **Open**, the wrapper action (like **Crack it**), **Reveal**, **Next**,
      **Done**, **Continue** for a pack left partway, or **Try again**. `syncMintStage()` in `web/site.js`
      is the one place that decides what is on show and what that key does.
    - The open pack's faces stand in a row, black until seen, and each goes to its ubu. With no pack open

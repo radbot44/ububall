@@ -11,6 +11,57 @@ const ubu = require('../shared/ubu.js');
 const ububallPlayback = require('../web/ububall-playback.js');
 const createCPUClient = require('../web/ububall-cpu-client.js');
 
+test('the online scoreboard follows the replay through the goal tick and final whistle', () => {
+  const { onlineScoreboard, createOnlineReplay, startReplayTurn, createPlaybackDriver } = ububallPlayback;
+  const noop = () => {};
+  const { stepOnlineTurn } = createPlaybackDriver({ ububallMatch, traceGuide: noop, recordTrails: noop, impact: noop });
+  const bodies = P.kickoff(), rules = ububallRules.builtIn('classic');
+  Object.assign(ububallMatch.ballOf(bodies), { x: P.rink.right + 19, y: P.rink.cy, vx: 400 });
+  for (const goals of [1, 4]) {
+    const before = { turn: 7, scores: [goals, 1] }, after = { turn: 7, scores: [goals + 1, 1] };
+    const result = ububallMatch.resolveTurn(P, { version: ububallMatch.VERSION, rules, bodies, ...before }, ububallMatch.idlePlans(6));
+    const room = { game: result.state, replay: { ...result.replay, startedAt: 0 } };
+    const replay = createOnlineReplay(P, room);
+    startReplayTurn(replay, replay.plans, {});
+    assert.deepEqual(onlineScoreboard(room), before);
+    let atGoal;
+    stepOnlineTurn({ replay, nowMs: 1000, seat: 0, fx: {}, syncSim: noop, onGoalReached: () => { atGoal = onlineScoreboard(room, replay); } });
+    assert.deepEqual(atGoal, after);
+    assert.deepEqual(onlineScoreboard(room, replay), after);
+    assert.deepEqual(onlineScoreboard({ game: room.game }), { ...after, turn: goals === 4 ? 7 : 8 });
+    assert.equal(room.game.turn, 8);
+  }
+});
+
+test('online playback and catch-up match the server mid-turn on every rink', () => {
+  const noop = () => {};
+  const { stepOnlineTurn } = ububallPlayback.createPlaybackDriver({ ububallMatch, traceGuide: noop, recordTrails: noop });
+  const motion = bodies => bodies.map(({ x, y, vx, vy, omega }) => [x, y, vx, vy, omega]);
+  // Keep the same roster while changing the rink. Pulse carries a moving ball into the turn.
+  for (const [mode, size] of [['classic', 'auto'], ['pulse', 'small'], ['pulse', 'standard'], ['pulse', 'large'], ['pulse', 'huge']]) {
+    const rules = ububallRules.sized(mode, { left: 2, right: 2, size });
+    const { rink, DT } = ububallMatch.physics(P, rules);
+    const bodies = ububallMatch.kickoffBodies(P, rules, Array.from({ length: 4 }, () => ({ stats: {} })));
+    const game = { version: ububallMatch.VERSION, rules, bodies, scores: [0, 0], turn: 2 };
+    const moves = ububallMatch.idlePlans(4);
+    Object.assign(bodies[0], { x: rink.cx - 140, y: rink.bottom - 65 });
+    Object.assign(moves[0], { angle: Math.PI / 2, power: 1 });
+    if (mode === 'pulse') Object.assign(ububallMatch.ballOf(bodies), { y: rink.bottom - 60, vy: 560 });
+    const result = ububallMatch.resolveTurn(P, game, moves);
+    // Compare before the final server snapshot can hide a bad bounce.
+    const expected = ububallMatch.resolveTurn(P, game, moves, { ticks: 100, preservePartial: true }).state;
+    assert.ok(result.replay.ticks > 100 && expected.bodies[0].vy < 0);
+    for (const stride of [10, 100]) {
+      const replay = ububallPlayback.createOnlineReplay(P, { game: result.state, replay: { ...result.replay, startedAt: 0 } });
+      ububallPlayback.startReplayTurn(replay, replay.plans, {});
+      for (let tick = stride; tick <= 100; tick += stride) {
+        stepOnlineTurn({ replay, nowMs: (tick + 0.5) * DT * 1000, seat: 0, fx: {}, syncSim: noop });
+      }
+      assert.deepEqual(motion(replay.sim), motion(expected.bodies), `${mode} ${size}, ${stride} ticks per frame`);
+    }
+  }
+});
+
 test('hot-seat planning rotates before skipping unavailable players and keeps private turns for active ones', () => {
   const state = {
     turn: 2, hotseat: true,

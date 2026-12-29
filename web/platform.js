@@ -374,7 +374,7 @@
     for (const [method, style] of Object.entries(hooks)) {
       if (typeof base[method] === 'function') {
         wrapped[method] = (...args) => {
-          haptic(style);
+          if (method !== 'playPack' || args[1]?.haptic !== false) haptic(style);
           return base[method](...args);
         };
       }

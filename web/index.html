@@ -214,6 +214,8 @@
         <span id="reveal-progress" class="visually-hidden" aria-live="polite"></span>
       </div>
       <button id="mint" class="cut-key" type="button" hidden><b class="block fit"></b></button>
+      <button id="mint-fidget" class="pack-fidget" type="button" role="switch" aria-checked="false" hidden>Fidget mode<span class="switch-rail" aria-hidden="true"></span></button>
+      <p id="mint-hint" aria-live="polite" hidden></p>
       <button id="reveal-fav" class="cut-key" type="button" data-heart aria-label="Favorite" aria-pressed="false" hidden><i data-icon="heart"></i></button>
       <div id="pack-strip" hidden><h2>Last pack</h2><div id="pack-faces"></div></div>
       <div id="edition-actions" hidden><a class="cut-key" id="edition-admin" href="/admin" aria-label="Admin" hidden><i data-icon="edit"></i><span>Admin</span></a><button class="cut-key" type="button" id="redeem-code"><span>Redeem code</span></button></div>
@@ -349,9 +351,12 @@
       </div>
       <div class="stadium-stage-area">
         <div id="cover-tabs" hidden></div>
-        <div id="room-banner" class="room-banner" hidden>
-          <span id="room-message" role="status" aria-live="polite"></span>
-          <button class="cabinet" id="online-forfeit" type="button" hidden>Claim win</button>
+        <div class="match-notices">
+          <span id="replay-hint" hidden></span>
+          <div id="room-banner" class="room-banner" hidden>
+            <span id="room-message" role="status" aria-live="polite"></span>
+            <button class="cabinet" id="online-forfeit" type="button" hidden>Claim win</button>
+          </div>
         </div>
         <div id="mate-tags" class="mate-tags" aria-hidden="true"></div>
       <div id="you-marker" class="you-marker" hidden aria-hidden="true"><span>You</span></div>
@@ -370,7 +375,7 @@
           <div id="collection-world" class="collection-world"><label id="collection-empty" class="empty-spot" for="recovery-import" data-tip="Open .ubu" hidden><i data-icon="plus"></i></label></div>
           <div id="roster-slots" class="roster-slots" aria-label="Your team in kickoff formation"></div>
           <div id="field-banner" class="field-banner block" role="status" aria-live="polite"></div>
-          <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" hidden><span class="demo-badge"></span></button>
+          <button id="skip-goal-replay" type="button" aria-label="Skip goal replay" aria-describedby="replay-hint" hidden></button>
           <div id="lobby-preview" aria-hidden="true" hidden>
             <svg viewBox="0 0 1000 600" class="preview-ice"></svg>
             <strong class="preview-caption"></strong>

@@ -147,6 +147,8 @@
       ? (pb.viewFouls.length >= 3 ? (f, seat, layout) => pb.viewFouls(ububallMatch, f, seat, layout) : pb.viewFouls)
       : (f, seat, layout) => pbGlobal?.viewFouls(ububallMatch, f, seat, layout));
     const runPlaybackTicks = deps.runPlaybackTicks ?? pb?.runPlaybackTicks ?? act.runPlaybackTicks;
+    const startReplayTurn = pb?.startReplayTurn ?? pbGlobal.startReplayTurn;
+    const stepReplayPhysics = pb?.stepReplayPhysics ?? pbGlobal.stepReplayPhysics;
     const syncViewBodies = deps.syncViewBodies ?? pb?.syncViewBodies ?? act.syncViewBodies;
 
     const showTeamLabels = deps.showTeamLabels ?? act.showTeamLabels;
@@ -410,12 +412,7 @@
         if (!th.exporting) {
           onLoadReplayTurnState?.({ scores: th.scores, turn: th.turn, plans: th.plans, guide: th.guide });
         }
-        replayFx.seedTouch?.(th.sim);
-        // A seek rebuilds the face without replaying launch audio or particles.
-        const onSuper = fx ? replayFx.super : (key, stage, body) => {
-          if (stage === 'activate') replayFx.super?.(key, stage, body);
-        };
-        presGlobal.startPresentedTurn(P, th.sim, t.plans, onSuper, fx ? replayFx.launch : null);
+        startReplayTurn(th, t.plans, replayFx, fx);
         updateReplayFouls(th);
       });
     }
@@ -424,8 +421,7 @@
       return withPlaybackContext(th, () => {
         const P = th.physics;
         const sim = th.sim, replayFx = getReplayFx();
-        if (fx) P.step(sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super);
-        else P.step(sim, P.DT, replayFx.trackTouch);
+        stepReplayPhysics(th, replayFx, fx);
         ububallMatch.lapseFouls(P, sim, th.fouls);
         th.tick++;
         if (fx) replayEvents(th.replay.turns[th.index], th.tick, sim);

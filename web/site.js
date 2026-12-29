@@ -74,7 +74,10 @@
       host.insertBefore(behind, button);
       dressBonus(createPackScene(behind.firstChild, { across: BONUS_UNITS }));
     }
-    button.addEventListener('click', () => { if (session?.owner) void openBonus(); else $('signed-out-signin').click(); });
+    button.addEventListener('click', event => {
+      if (opening === bonusPack) { if (!event.detail) scene?.tap(false); return; }
+      if (session?.owner) void openBonus(); else $('signed-out-signin').click();
+    });
     return { host, button, scene };
   })();
   // Home has the signup one on its team's piece until it is opened.
@@ -94,7 +97,7 @@
       if (!opening && event.isPrimary) pressed = choiceViews.findLastIndex(pack => onWrapper(pack, event));
     });
     button.addEventListener('click', event => {
-      if (opening === view) return knock();
+      if (opening === view) { if (!event.detail) view.scene?.tap(false); return; }
       const choice = event.detail === 0 ? i : pressed;
       pressed = -1;
       if (choice >= 0) void selectPack(choice);
@@ -119,19 +122,16 @@
     const row = i => rgba[i] * (1 - dx) + rgba[i + 4] * dx;
     return row(3) * (1 - dy) + row(11) * dy > 32;
   }
-  // Some wrappers open by being tapped, on the pack or on the big key.
-  function knock() {
-    if (opening?.scene?.tap() && !opening.scene.awaitingTap()) syncMintStage();
-  }
   // Sounds need a page gesture first; packs dealt on page load, or while another screen is up, stay silent.
   const sound = (kind, name, opts) => { if (navigator.userActivation?.hasBeenActive && onMintShot()) window.ubuAudio?.[kind]?.(name, opts); };
 
   // Take the wrapper off, then bring its ubus out onto the stage.
   async function unwrap(view) {
-    const { host, button, scene } = view;
+    const { host, scene } = view;
     host.classList.add('is-opening');
-    const done = scene?.play(pack.items.length, pack.items.map(item => item.model), { silhouette: true });
-    if (scene?.awaitingTap()) button.setAttribute('aria-label', 'Crack it');
+    const done = scene?.play(pack.items.length, pack.items.map(item => item.model), {
+      silhouette: true, key: $('mint'), fidget: $('mint-fidget'), onAction: syncMintStage
+    });
     syncMintStage();
     // The wrapper already has its own animation. Build each verified face between frames,
     // so several cold procedural finishes don't all land on the handoff to the ice.
@@ -142,9 +142,7 @@
       if (prepared.length < pack.items.length) requestIdleCallback(prepareFace);
     }
     if (done && !motionOff() && window.requestIdleCallback) requestIdleCallback(prepareFace);
-    // Wait for the Bonus foil to start fading. Most of the work then falls in
-    // the stationary part of the fan, clear of both the tear and the camera pan.
-    if (done) prepareOpening(view === bonusPack ? scene.durationMs * .64 : 0);
+    if (done) prepareOpening();
     await done;
     if (opening !== view || openingPack !== pack) return; // Signed out or changed packs meanwhile.
     const from = motionOff() ? null : scene?.ubusOut(pack.items.length);
@@ -191,10 +189,15 @@
 
     $('bonus-pack').hidden = opening !== bonusPack && show !== 'bonus' && show !== 'in';
     if (show === 'bonus') $('bonus-pack').dataset.count = Math.min(3, bonus.length); else if (show === 'in') $('bonus-pack').dataset.count = 1;
-    bonusPack.button.disabled = busy || show === 'in' && !config.login;
+    const action = show === 'open' && opening?.scene?.action;
+    stage.classList.toggle('on-rink', action === 'Reveal' && opening.scene.getType() === 'pucks');
+    $('mint-fidget').hidden = $('mint-hint').hidden = !action;
+    $('mint-hint').textContent = action ? opening.scene.hint : '';
+    bonusPack.button.disabled = busy && !(opening === bonusPack && action) || show === 'in' && !config.login;
     bonusPack.button.setAttribute('aria-label', show === 'in' ? 'Sign in with Discord' : bonus.length ? `Open your ${BONUS_SOURCE[bonus[0]].toLowerCase()} Bonus Pack` : 'Open your Bonus Pack');
     $('pack-choices').hidden = !(show === 'pick' && offer || choiceViews.includes(opening));
-    for (const view of choiceViews) view.button.disabled = show === 'pick' ? busy || !offer : !(opening === view && view.scene?.awaitingTap());
+    for (const view of choiceViews) view.button.disabled = show === 'pick' ? busy || !offer : !(opening === view && action);
+    if (action) opening.button.setAttribute('aria-label', opening.scene.hint);
     $('mint-ubus').hidden = !(show === 'half' || show === 'reveal' || leaving || revealOpen);
     $('mint-reveal').hidden = $('pause-reveal').hidden = $('reveal-fav').hidden = show !== 'reveal';
 
@@ -205,7 +208,7 @@
       // List the waiting rewards in the same order the packs open.
       $('pack-subtitle').textContent = show !== 'bonus' ? '' : bonus.length === 1 ? BONUS_SOURCE[bonus[0]] + ' Bonus Pack' : bonus.map(kind => BONUS_SOURCE[kind]).join(' · ');
     }
-    const label = show === 'bonus' ? ['Open', openBonus] : show === 'open' && opening?.scene?.awaitingTap() ? ['Crack it', knock] : show === 'half' ? ['Continue', resumePack] : again ? ['Try again', again]
+    const label = show === 'bonus' ? ['Open', openBonus] : action ? [action, () => opening.scene.tap()] : show === 'half' ? ['Continue', resumePack] : again ? ['Try again', again]
       : show === 'reveal' ? revealIndex < pack.items.length - 1 ? ['Next', () => navigatePack(1)] : ['Done', finishPack] : null;
     act = label?.[1] ?? null;
     if (label) $('mint').querySelector('.block').textContent = label[0];
@@ -380,7 +383,7 @@
     preparing?.host.remove();
     preparing = null;
   }
-  function prepareOpening(delay = 0) {
+  function prepareOpening() {
     if (paintedMaterial || !pack || !onMintShot() || motionOff() || !window.requestIdleCallback) return;
     const from = Math.max(0, pack.seen - 1);
     const item = pack.items.slice(from).find(isMaterialItem) || (!paintedCard && pack.items[from]);
@@ -411,8 +414,7 @@
         cancelPreparation();
       }
     }
-    if (delay) setTimeout(schedule, delay);
-    else schedule();
+    schedule();
   }
 
   function mountRevealCard(index) {
@@ -1172,7 +1174,8 @@
     resetChoiceCards();
     choiceViews.forEach(({ host, button, scene }, i) => {
       const option = data.choices[i], charge = packChargeOf(option), special = option.hints.some(h => h.textured);
-      scene?.setHints(option.type, option.hints, charge);
+      const design = option.type === 'stickers' ? ubuPackWrappers.dealStickers(option.choice) : undefined;
+      scene?.setHints(option.type, option.hints, charge, design);
       host.classList.toggle('special', special);
       host.classList.toggle('charged', charge > 0);
       host.style.setProperty('--charge-stage', String(charge));
@@ -1220,6 +1223,10 @@
       } else {
         localStorage.setItem(pendingKey, data.request);
         localStorage.removeItem(pendingKey + ':choice');
+        if (data.choices.some(c => !createPackScene.types.includes(c.type))) {
+          await window.loadPackWrappers();
+          if (data.choices.some(c => ['stickers', 'scratch', 'peanuts'].includes(c.type))) await ubuPackWrappers.loadSkaters();
+        }
         showChoices(data);
       }
       collectionList.render();

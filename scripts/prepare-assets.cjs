@@ -14,6 +14,7 @@ const webFiles = [
   'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall-hud.css', 'ububall-hud.js', 'ububall-mould.js', 'ububall-pause.css', 'ububall-pause.js', 'ububall.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-rink.js', 'ububall-first.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-analysis.js', 'ububall-stats.js', 'ububall-paper.js', 'ububall-paper.css', 'ububall-replays.js', 'ububall-replays.css', 'ububall-results.js', 'ububall-results.css', 'ububall-lobby.js', 'ububall-lobby.css', 'ububall-panels.js', 'ububall-panels.css', 'ububall-screens.js', 'ububall-screens.css', 'ububall-cuts.js', 'ububall-cuts.css', 'ububall-blueprint.js', 'ububall-blueprint.css', 'ububall-speech.js', 'ububall-tour-map.js', 'ububall-mint.js', 'ububall-mint.css', 'ububall-tour.css', 'ububall-home.js', 'ububall-home.css', 'ububall-arcade.js', 'ububall-arcade.css', 'ububall-moulded.css', 'ububall-share.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-viewer.js', 'ububall-viewer.css', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-live.js', 'ububall-live.css', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js', 'ububall-tournament-store.js', 'ububall-tournament-ui.js',
   'redeem.js', 'pack-print.js', 'pack-studio.js', 'distribution.js', 'admin.html', 'admin-workspace.js', 'admin.js', 'admin-art.js', 'admin-designer.js', 'admin-audio.js', 'admin.css', 'index.html', 'platform.js', 'app.js', 'qr-code.js', 'site.css', 'site.js', 'site-header.js', 'ubu-avatar.js', 'pack-scene.js', 'ubu-card.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html',
+  'pack-toys.js', 'pack-wrappers.js', 'packs.html', 'packs.css', 'packs.js',
   'favicon.svg', 'favicon.ico', 'apple-touch-icon.png'
 ];
 const sharedFiles = [
@@ -29,7 +30,7 @@ const assetFiles = [
   ...optionalAssets
 ];
 // These import packages or each other.
-const bundledWeb = new Set(['distribution.js', 'qr-code.js']);
+const bundledWeb = new Set(['distribution.js', 'qr-code.js', 'pack-wrappers.js']);
 const bundledShared = new Set(['ubu.js', 'ubu-render.js', 'ubu-audio.js', 'ububall-physics.js', 'ububall-cpu.js']);
 
 // The bench server serves the same files from where they are.

@@ -1,4 +1,54 @@
 'use strict';
+// A reconnect is useful only if it can finish before the other side wins.
+// Back off between failures, leaving several attempts inside the live window.
+function onlineRetryDelay(attempt, remaining) {
+  const backoff = Math.min(15000, 1500 * 2 ** Math.min(attempt, 4));
+  if (remaining <= 0) return backoff;
+  return Math.min(backoff, 3000, Math.max(500, Math.floor(remaining / 4)));
+}
+
+// One outstanding lock per player. The room's lock bit is the acknowledgement.
+// A patch reporting somebody else's lock must not reopen this player's draft.
+function createOnlineSubmission() {
+  let pending = null;
+  const open = s => s?.phase === 'plan' && !s.spectator && s.planOpen && s.owned.length > 0 && !s.locked[s.seat];
+  const canEdit = s => !pending && open(s);
+  function lock(s, moves) {
+    if (!canEdit(s)) return false;
+    pending = { turn: s.turn, gameNumber: s.gameNumber, owned: s.owned.join(), moves, inFlight: true };
+    return true;
+  }
+  function reconcile(s) {
+    if (!pending) return;
+    const order = pending;
+    if (s.spectator || s.gameNumber !== order.gameNumber || !s.game) { pending = null; return; }
+    if (s.turn !== order.turn || s.phase !== 'plan') {
+      pending = null;
+      if (s.replay?.turn === order.turn) {
+        if (!s.locked[s.seat]) return 'Turn ' + order.turn + ' · Lock missed. Last received plan played.';
+      } else return 'Turn ' + order.turn + ' ended before lock confirmation.';
+    } else if (s.owned.join() !== order.owned) {
+      pending = null;
+      return 'Control changed · Check your moves.';
+    } else if (s.locked[s.seat]) pending = null;
+    else if (!s.planOpen) order.inFlight = false;
+  }
+  return {
+    get pending() { return pending; },
+    canEdit, lock, reconcile,
+    reset() { pending = null; },
+    disconnected() { if (pending) pending.inFlight = false; },
+    // A replacement socket has its own authoritative snapshot. Only resume
+    // that exact order if the same player still owns the same open turn.
+    resume(s) {
+      if (!pending || pending.inFlight || !open(s)) return null;
+      pending.inFlight = true;
+      return pending.moves;
+    }
+  };
+}
+if (typeof module === 'object' && module.exports) module.exports = { onlineRetryDelay, createOnlineSubmission };
+
 function ububallOnline(hooks) {
   const $ = id => document.getElementById(id);
   const apiFetch = (path, init) => (window.ubuPlatform?.fetch ? window.ubuPlatform.fetch(path, init) : fetch(path, init));
@@ -9,7 +59,8 @@ function ububallOnline(hooks) {
   const activity = window.ubuActivity;
   const queueStorageKey = activity ? 'ububall-queue:' + activity.instance : 'ububall-queue';
   let id = null, socket = null, session = null, state = null, retry = null, heartbeat = null;
-  let stopped = false, outdated = false, lastPong = 0, offset = 0, lastDraft = '', sentAt = 0, retryAttempt = 0;
+  let stopped = false, outdated = false, offset = 0, lastDraft = '', sentAt = 0;
+  const submission = createOnlineSubmission();
   let watchKey = null, queue = null, queueTimer, queueTask, leaveTask, switching = false;
   let lobby = null, lobbyTimer, lobbyTask, lobbyStarting = false, lobbyBusy = false;
   let disposed = false, connecting = false, lobbyReady, reconcileTimer;
@@ -81,15 +132,15 @@ function ububallOnline(hooks) {
     const wasGuest = Boolean(session?.guest);
     session = event.detail; account();
     // Reconnecting under the Discord session moves a former guest's seat to their Discord account.
-    if (id && wasGuest && !watchKey) { clearTimeout(retry); connect(); }
+    if (id && wasGuest && !watchKey) { submission.disconnected(); connect(); }
     else joinInvite();
   }, { signal: requests.signal });
-  async function api(path, data) {
+  async function api(path, data, signal = requests.signal) {
     if (disposed) throw new DOMException('Activity closed.', 'AbortError');
     if (activity && path.startsWith('/api/ububall') && path !== '/api/ububall/lobby') await lobbyReady;
     if (!playable()) await refreshSession();
     if (!playable()) throw new Error('Sign in with Discord or play as a guest below.');
-    const response = await apiFetch(path, { signal: requests.signal, headers: { 'Content-Type': 'application/json', 'X-Ubu-CSRF': session.csrf,
+    const response = await apiFetch(path, { signal, headers: { 'Content-Type': 'application/json', 'X-Ubu-CSRF': session.csrf,
       ...(activity ? { 'X-Ubu-Connection': connection } : {}) }, ...(data === undefined ? {} : { method: 'POST', body: JSON.stringify(data) }) });
     const result = await readJson(response);
     if (disposed) throw new DOMException('Activity closed.', 'AbortError');
@@ -105,12 +156,12 @@ function ububallOnline(hooks) {
     }
     return result;
   }
-  async function watchState(match, key) {
+  async function watchState(match, key, signal = requests.signal) {
     const encodedMatch = encodeURIComponent(match);
-    if (key === 'activity') return api('/api/ububall/' + encodedMatch + '/activity-watch-state');
+    if (key === 'activity') return api('/api/ububall/' + encodedMatch + '/activity-watch-state', undefined, signal);
     if (activity) await lobbyReady;
     const response = await apiFetch('/api/ububall/' + encodedMatch + '/watch-state?key=' + encodeURIComponent(key), {
-      signal: requests.signal, headers: activity ? { 'X-Ubu-Connection': connection } : {} });
+      signal, headers: activity ? { 'X-Ubu-Connection': connection } : {} });
     const result = await readJson(response);
     if (!response.ok || !result) {
       const err = new Error(result?.error || (response.status >= 500 ? 'Server unavailable. Try again shortly.' : 'Could not reach the match.'));
@@ -147,9 +198,8 @@ function ububallOnline(hooks) {
     watchPrompt?.abort();
     clearInterval(challengeClock); clearInterval(queueClock);
     pendingMatch = null;
-    clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(retry); clearTimeout(reconcileTimer); clearInterval(heartbeat);
-    try { socket?.close(); } catch { /* socket may already be closing */ }
-    socket = null;
+    clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(reconcileTimer);
+    resetLink();
     $('activity-match-offer')?.close?.();
     $('online-dialog')?.close?.();
     if (hooks.onOutdated) hooks.onOutdated(next);
@@ -192,6 +242,12 @@ function ububallOnline(hooks) {
     }
     next = sideView(next);
     const before = state; state = next; offset = next.now - Date.now();
+    const notice = submission.reconcile(next);
+    if (notice) ububallLive.notice(notice);
+    if (!connecting && socket?.readyState === WebSocket.OPEN) {
+      const moves = submission.resume(next);
+      if (moves) sendMoves(moves, true);
+    }
     $('online-change-rules').hidden = !next.quickStart || !next.canChangeRules || next.spectator;
     if (before && before.gameNumber !== next.gameNumber) { lastDraft = ''; hooks.onNewGame(); }
     updateWatchControls(next, before);
@@ -249,39 +305,79 @@ function ububallOnline(hooks) {
   const title = document.title;
   function nudge(text) { if (document.hidden) document.title = '● ' + text + ' · ' + title; }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = title; }, { signal: requests.signal });
-  let connectSeq = 0;
-  function connect() {
+  // A connection attempt includes authorization, the upgrade and the first
+  // live snapshot. An HTTP check alone does not put a player back in the room.
+  let attempt, recoveryUntil = 0, failures = 0;
+  function closeLink() {
+    clearTimeout(retry); clearInterval(heartbeat);
+    attempt?.abort();
+    socket?.close(); socket = null;
+  }
+  function resetLink() {
+    closeLink();
+    failures = recoveryUntil = sentAt = 0; lastDraft = '';
+    submission.reset();
+  }
+  function reconnect() {
     if (disposed || stopped || outdated || !id) return;
-    const seq = ++connectSeq;
+    closeLink();
+    if (!failures && !watchKey && state?.game && state.phase !== 'over') {
+      const timing = ububallMatch.ONLINE;
+      recoveryUntil = Date.now() + (state.room ? timing.SIDE_GONE_MS : timing.CLAIM_MS);
+    }
+    submission.disconnected();
+    connecting = true; showLoading(); hooks.onDisconnect(true);
+    retry = setTimeout(connect, onlineRetryDelay(failures++, recoveryUntil - Date.now()));
+  }
+  window.addEventListener('online', () => {
+    if (connecting && failures && attempt?.signal.aborted) connect();
+  }, { signal: requests.signal });
+
+  async function connect() {
+    if (disposed || stopped || outdated || !id) return;
+    closeLink();
+    attempt = new AbortController();
+    const { signal } = attempt;
     connecting = true; showLoading();
-    if (window.ubuPlatform?.isNative && !watchKey && !activity) {
-      api('/api/ububall/' + encodeURIComponent(id) + '/socket-ticket', {})
-        .then(res => openSocket(res?.ticket || ''))
-        .catch(error => {
-          if (disposed || stopped || outdated || seq !== connectSeq) return;
-          connecting = false; showLoading();
-          status(error.message, true);
-          retry = setTimeout(connect, 2000);
-        });
+    // Bound hung HTTP requests and upgrades as well as explicit disconnects.
+    const remaining = recoveryUntil - Date.now();
+    retry = setTimeout(reconnect, remaining > 0 ? Math.max(1500, Math.min(6000, remaining / 2)) : 12000);
+    let ticket = '';
+    try {
+      if (window.ubuPlatform?.isNative && !watchKey && !activity) {
+        ticket = (await api('/api/ububall/' + encodeURIComponent(id) + '/socket-ticket', {}, signal)).ticket;
+      } else if (failures) {
+        // WebSocket upgrade errors have no HTTP status. Check access without
+        // rendering the disconnected seat returned by the HTTP endpoint.
+        if (watchKey) await watchState(id, watchKey, signal);
+        else await api('/api/ububall/' + encodeURIComponent(id) + '/state', undefined, signal);
+      }
+    } catch (error) {
+      if (signal.aborted || disposed || stopped) return;
+      if (!(error.status >= 400 && error.status < 500) || error.status === 429 || error.status === 408) {
+        reconnect(); return;
+      }
+      closeLink(); stopped = true; connecting = false; showLoading();
+      if (watchKey) void leave().then(() => ububallLobby.notice(error.message));
+      else { status(error.message, true); hooks.onError(error.message); }
       return;
     }
-    openSocket('');
-    function openSocket(ticket) {
-      if (disposed || stopped || outdated || !id || seq !== connectSeq) return;
-      const ticketQuery = ticket ? '?ticket=' + encodeURIComponent(ticket) : '';
-      const path = watchKey === 'activity' ? '/activity-watch-socket?connection=' + connection :
-        watchKey ? '/watch-socket?key=' + encodeURIComponent(watchKey) + (activity ? '&connection=' + connection : '') :
-        '/socket' + (activity ? '?connection=' + connection : ticketQuery);
-      const fullPath = '/api/ububall/' + encodeURIComponent(id) + path;
-      const wsEndpoint = window.ubuPlatform?.wsUrl
-        ? window.ubuPlatform.wsUrl(fullPath)
-        : ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + fullPath);
-      const current = new WebSocket(wsEndpoint);
-      socket = current;
+    if (signal.aborted || disposed || stopped) return;
+    const ticketQuery = ticket ? '?ticket=' + encodeURIComponent(ticket) : '';
+    const path = watchKey === 'activity' ? '/activity-watch-socket?connection=' + connection :
+      watchKey ? '/watch-socket?key=' + encodeURIComponent(watchKey) + (activity ? '&connection=' + connection : '') :
+      '/socket' + (activity ? '?connection=' + connection : ticketQuery);
+    const fullPath = '/api/ububall/' + encodeURIComponent(id) + path;
+    const wsEndpoint = window.ubuPlatform?.wsUrl
+      ? window.ubuPlatform.wsUrl(fullPath)
+      : ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + fullPath);
+    const current = new WebSocket(wsEndpoint);
+    socket = current;
     function ended(code) {
       if (![4001, 4002, 4003, 4004].includes(code)) return false;
-      if (code === 4004) { clearLeft(); status('The host removed you from this room.', true); hooks.onError('The host removed you from this room.'); return true; }
-      connecting = false; stopped = true; showLoading(); hooks.onDisconnect(false);
+      closeLink(); connecting = false; stopped = true; showLoading();
+      if (code === 4004) { clearLeft(); status('The host removed you from the room.', true); hooks.onError('The host removed you from the room.'); return true; }
+      hooks.onDisconnect(false);
       const message = code === 4001 ? 'Match opened in another tab.' : code === 4002 ? 'Match expired.' :
         watchKey ? 'Spectating has ended.' : 'You left this match.';
       if (watchKey) void leave().then(() => ububallLobby.notice(message));
@@ -289,56 +385,42 @@ function ububallOnline(hooks) {
       else { status(message, true); hooks.onError(message); }
       return true;
     }
-    current.onopen = () => { lastPong = Date.now(); retryAttempt = 0; connecting = false; showLoading(); };
+    let heardAt;
     current.onmessage = event => {
-      if (socket !== current) return;
+      if (signal.aborted || socket !== current) return;
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
-      lastPong = Date.now();
-      if (data.type === 'ended') { if (!stopped && !ended(data.code)) current.close(); return; }
+      heardAt = Date.now();
+      if (data.type === 'ended') { if (!stopped && !ended(data.code)) reconnect(); return; }
+      if (data.type === 'state' && connecting) {
+        clearTimeout(retry); failures = recoveryUntil = 0; lastDraft = '';
+        connecting = false; showLoading();
+        // A silent socket cannot acknowledge a move. Replace it after two
+        // missed heartbeats without waiting for a TCP close handshake.
+        const interval = 4000;
+        heartbeat = setInterval(() => {
+          if (Date.now() - heardAt >= 2 * interval) reconnect();
+          else if (current.readyState === WebSocket.OPEN) current.send('{"type":"ping"}');
+        }, interval);
+      }
       if (data.type === 'state') receive(data);
       if (data.type === 'patch' && state) receive({ ...(state.room ?? state), ...data, type: 'state' });
       if (data.type === 'team' && state?.room) hooks.onTeamMoves(data);
-      if (data.type === 'error') { lastDraft = ''; status(data.error, true); hooks.onError(data.error); }
+      if (data.type === 'error') {
+        if (submission.pending) { submission.reset(); hooks.onState(state); }
+        lastDraft = ''; status(data.error, true); hooks.onError(data.error);
+      }
     };
     current.onclose = event => {
-      if (disposed || socket !== current || stopped) return;
-      if (ended(event.code)) return;
-      hooks.onDisconnect(true);
-      connecting = true; showLoading();
-      const scheduleRetry = () => {
-        const delay = Math.min(15000, 1500 * Math.pow(2, Math.min(retryAttempt++, 4)));
-        retry = setTimeout(async () => {
-          if (disposed || stopped || !id) return;
-          try {
-            if (watchKey) await watchState(id, watchKey);
-            else {
-              const latest = await api('/api/ububall/' + encodeURIComponent(id) + '/state');
-              if (!disposed && !stopped && id) receive(latest);
-            }
-          } catch (error) {
-            if (disposed || stopped) return;
-            if (!watchKey && !(error.status >= 400 && error.status < 500)) {
-              scheduleRetry();
-              return;
-            }
-            stopped = true; connecting = false; showLoading();
-            if (watchKey) void leave().then(() => ububallLobby.notice(error.message));
-            else { status(error.message, true); hooks.onError(error.message); }
-            return;
-          }
-          if (!disposed && !stopped && id) connect();
-        }, delay);
-      };
-      scheduleRetry();
+      if (!signal.aborted && !stopped && !ended(event.code)) reconnect();
     };
-    }
   }
   async function enter(matchId, initial, key = null) {
     if (disposed || outdated) return;
     if (isOutdatedState(initial)) { flagOutdated(initial); return; }
     hooks.prepareOnline();
-    id = matchId; watchKey = key; watchInvite = null; state = null; stopped = false; lastDraft = ''; retryAttempt = 0;
+    resetLink();
+    id = matchId; watchKey = key; watchInvite = null; state = null; stopped = false;
     $('online-dialog').close();
     const url = new URL(location.href); url.pathname = '/';
     url.searchParams.delete(key ? 'match' : 'watch');
@@ -346,14 +428,7 @@ function ububallOnline(hooks) {
     else url.searchParams.set(key ? 'watch' : 'match', key ? id + '.' + key : id);
     history.replaceState(null, '', url);
     window.showUbuScreen?.(); // A match can start while the Activity shows Ubu Mint or Collection.
-    receive(initial); connect();
-    clearInterval(heartbeat);
-    heartbeat = setInterval(() => {
-      if (socket?.readyState === WebSocket.OPEN) {
-        if (Date.now() - lastPong > 30000) socket.close();
-        else socket.send('{"type":"ping"}'); // must match the server's auto-response request exactly
-      }
-    }, 10000);
+    connect(); receive(initial);
   }
   async function takeMatch(match, initial, ack) {
     if (disposed || outdated || pendingMatch?.id === match) return;
@@ -457,7 +532,7 @@ function ububallOnline(hooks) {
   }
   function clearLeft(historyState = null) {
     stopped = true; connecting = false; showLoading();
-    clearTimeout(retry); clearInterval(heartbeat); socket?.close(); socket = null; id = null; state = null; watchKey = null;
+    resetLink(); id = null; state = null; watchKey = null;
     hooks.closeLobby();
     const url = new URL(location.href); url.pathname = '/';
     url.searchParams.delete('match'); url.searchParams.delete('watch'); history.replaceState(historyState, '', url);
@@ -861,11 +936,10 @@ function ububallOnline(hooks) {
     watchPrompt?.abort();
     clearInterval(challengeClock); clearInterval(queueClock);
     pendingMatch = null; $('activity-match-offer').close();
-    clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(retry); clearTimeout(reconcileTimer); clearInterval(heartbeat);
+    clearTimeout(lobbyTimer); clearTimeout(queueTimer); clearTimeout(reconcileTimer);
     requests.abort();
     try { if (socket?.readyState === WebSocket.OPEN) socket.send('{"type":"leave"}'); } catch { /* socket may already be closing */ }
-    try { socket?.close(); } catch { /* teardown still sends the authenticated departure */ }
-    socket = null;
+    resetLink();
     if (activity && session?.owner) {
       void fetch('/api/ububall/lobby', { method: 'POST', keepalive: true,
         headers: { 'Content-Type': 'application/json', 'X-Ubu-CSRF': session.csrf },
@@ -1059,13 +1133,19 @@ function ububallOnline(hooks) {
         api('/api/ububall/' + encodeURIComponent(id) + '/rematch', data).then(receive).catch(error => hooks.onError(error.message));
       }
     },
+    get pendingLock() { return submission.pending; },
+    get canPlan() { return !connecting && !stopped && submission.canEdit(state); },
     send(moves, lock = false) {
-      if (outdated || watchKey || !state || state.phase !== 'plan' || !moves.length || state.locked[state.seat] || !(state.planOpen ?? state.connected.every(Boolean)) || socket?.readyState !== WebSocket.OPEN) return false;
-      const text = JSON.stringify({ type: 'moves', turn: state.turn, gameNumber: state.gameNumber, moves, lock });
-      // Drafts go out 20 times a second when teammates are watching the arrows, and less often when nobody is.
-      const gap = state.room && state.room.sides.filter(side => side === state.seat).length > 1 ? 50 : 120;
-      if (!lock && (text === lastDraft || Date.now() - sentAt < gap)) return false;
-      socket.send(text); lastDraft = text; sentAt = Date.now(); return true;
+      if (!this.canPlan || !moves.length || socket?.readyState !== WebSocket.OPEN) return false;
+      if (lock && !submission.lock(state, moves)) return false;
+      return sendMoves(moves, lock);
     }
   };
+  function sendMoves(moves, lock) {
+    const text = JSON.stringify({ type: 'moves', turn: state.turn, gameNumber: state.gameNumber, moves, lock });
+    // Drafts go out 20 times a second when teammates are watching the arrows, and less often when nobody is.
+    const gap = state.room && state.room.sides.filter(side => side === state.seat).length > 1 ? 50 : 120;
+    if (!lock && (text === lastDraft || Date.now() - sentAt < gap)) return false;
+    socket.send(text); lastDraft = text; sentAt = Date.now(); return true;
+  }
 }

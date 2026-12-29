@@ -118,6 +118,10 @@ function measure({ action, ms, present }) {
         scrolled = Math.max(scrolled, host.scrollTop);
       } else if (action === 'rapid') {
         if (next < 8 && elapsed >= 330 * next) byId(next++ < 4 ? 'prev-ubu' : 'next-ubu').click();
+      } else if (action === 'mint' && byId('mint-stage').dataset.show === 'open' && !byId('mint').hidden && next < 3) {
+        // Two presses tear the Bonus Pack's strip after the initial Open.
+        byId('mint').click();
+        next++;
       } else if (action && !next) {
         byId(action).click();
         next++;

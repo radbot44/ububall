@@ -26,7 +26,37 @@ main[data-screen="mint"] { display: contents; transition: display .16s allow-dis
   position: absolute; pointer-events: none; max-width: none;
   left: calc(-6000% / var(--uw)); top: calc(-6000% / var(--uh)); width: calc(100% + 12000% / var(--uw)); height: calc(100% + 12000% / var(--uh));
 }
-#mint-stage .is-opening > .candy-pack { filter: none; scale: 1; outline: none; }
+#mint-stage .is-opening > .candy-pack { filter: none; scale: 1; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#mint-stage[data-show="open"] #mint { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#mint-stage > #mint-hint {
+  position: absolute; left: 50%; bottom: calc(100% - var(--floor) + var(--key-h) + 14 * var(--u));
+  translate: -50% 0; text-align: center; width: 95%; margin: 0; pointer-events: none;
+  font: 800 clamp(1rem, calc(32 * var(--u)), 2rem)/1.1 var(--font-display); text-shadow: 0 .08em .1em #000;
+}
+#mint-stage > #mint-fidget {
+  position: absolute; left: calc(var(--cx) + var(--key-w) / 2 + 18 * var(--u));
+  top: calc(var(--floor) - var(--key-h)); height: var(--key-h); border-radius: .65em;
+}
+#mint-stage[data-shape="tall"][data-show="open"] {
+  & > #mint { width: calc(var(--key-w) - var(--key-h) - .7rem); }
+  & > #mint > .block { --most: calc(var(--key-w) - var(--key-h) - 2rem); }
+  & > #mint-fidget { left: auto; right: var(--right); width: var(--key-h); --type: calc(.15 * var(--key-h)); }
+}
+#mint-stage[data-shape="low"] {
+  & > #mint-fidget { left: auto; right: var(--right); top: auto; bottom: calc(100% - var(--floor) + var(--key-h) + .55rem); width: var(--key-w); height: auto; }
+  & > #mint-hint { left: var(--edge); bottom: calc(100% - var(--floor)); width: var(--key-w); translate: none; text-align: left; }
+}
+#mint-stage .is-opening > .candy-pack:not(:disabled) { cursor: grab; &:active { cursor: grabbing; } }
+#mint-stage .is-opening > .candy-pack::before { content: ""; position: absolute; inset: -6% -24%; }
+#mint-stage .is-opening > .candy-pack:has(canvas[data-pack="spring"])::before { inset: -15% -52% -6%; }
+/* The fifth puck zooms out to the boards. Match the full rink's hit area and
+   let the individual puck rims carry the charge. */
+#mint-stage.on-rink .pack-option.is-opening > .candy-pack {
+  filter: none;
+  &::before { inset: -36% -54%; }
+}
+#mint-stage.on-rink > :is(#mint, #mint-fidget) { z-index: 4; }
+#mint-stage.on-rink[data-shape="tall"] .is-opening > .candy-pack::before { inset-block: -100%; }
 #mint-stage .is-opening > .candy-pack > canvas { left: calc(50% - 60000% / var(--uw)); top: calc(50% - 47600% / var(--uh)); width: calc(120000% / var(--uw)); height: calc(101900% / var(--uh)); }
 
 /* The Bonus Packs waiting, in a pile. */

@@ -43,10 +43,11 @@
   }
   async function loadMintScripts() {
     // A failed dependency must not leave a half-initialized site.js cached across retries.
-    await Promise.all(['pack-design.js', 'pack-print.js', 'pack-scene.js', 'ubu-card.js'].map(loadScript));
+    await Promise.all(['pack-design.js', 'pack-print.js', 'pack-toys.js', 'pack-scene.js', 'ubu-card.js'].map(loadScript));
     return loadScript('site.js');
   }
   window.loadMintScripts = loadMintScripts;
+  window.loadPackWrappers = () => loadScript('pack-wrappers.js');
   window.loadMp4Script = () => loadScript('mp4.js');
   window.loadQrScript = () => loadScript('qr-code.js');
   window.setUbuScreenGuard = fn => { guard = typeof fn === 'function' ? fn : null; };

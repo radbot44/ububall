@@ -3,6 +3,8 @@
 const { decaySeconds, parseVoiceInfo } = require('./theory.js');
 const { panFromField, getPan, routePanner, getAudioContext, sharedChains, createMasterChain, superPlayback, getActivePlayback, setActivePlayback, isOfflineContext, stopAll, getAudioMode } = require('./buses.js');
 const { playTone, strike, grainNoise, noiseGrain, blip } = require('./synth.js');
+const { playFoley } = require('./pack-foley.js');
+const contactSounds = new Set(['crack','bump','slide','splat','tear','wrap','rustle']);
 function playVoice(voice, customCtx = null, options = {}) {
   if (!options.overlap) stopAll();
   const ctx = customCtx || getAudioContext();
@@ -389,6 +391,7 @@ function materialAccent(ctx, master, t, key, level) {
 function playPack(kind, options = {}) {
   const ctx = options.ctx || getAudioContext();
   if (!ctx) return;
+  if (contactSounds.has(kind)) return playFoley(ctx, kind, options);
   const hasJingle = kind === 'charge' || Boolean(options.charged || options.material);
   const textures = kind === 'reveal' ? options.textures : null;
   const hold = textures?.length ? .9 + .16 * (textures.length - 1) : kind === 'scamper' || hasJingle ? .74 : .44;
@@ -407,12 +410,6 @@ function playPack(kind, options = {}) {
     noiseGrain(ctx, master, now, 0.05, { freq: 3200, to: 1800, level: 0.25 });
   } else if (kind === 'charge') {
     playChargedJingle(ctx, master, now);
-  } else if (kind === 'crack') {
-    // An eggshell tap: a light tick, with more small crackles as the crack spreads.
-    const stage = options.stage || 1;
-    noiseGrain(ctx, master, now, 0.004, { freq: 3600, q: 2, level: 0.3 });
-    blip(ctx, master, now, 0.02, 1700, 1400, 0.08);
-    for (let i = 1; i < stage * 2; i++) noiseGrain(ctx, master, now + 0.01 + Math.random() * 0.05 * stage, 0.003, { freq: 2600 + Math.random() * 3000, q: 2, level: 0.12 + 0.04 * stage });
   } else if (kind === 'reveal') {
     blip(ctx, master, now, 0.11, 520, 1040, 0.28);
     blip(ctx, master, now + 0.055, 0.16, 780, 1320, 0.2);
@@ -449,7 +446,7 @@ function playUnwrap(type, seconds, options = {}) {
   // Foil and wet crackle live up to 12 kHz; open a private chain's usual 7.5 kHz softening.
   if (!sharedChains.has(ctx)) master.frequency.setValueAtTime(16000, ctx.currentTime);
   const now = ctx.currentTime + 0.02;
-  const at = fraction => now + fraction * seconds;
+  const at = fraction => now + Math.max(0, fraction - (options.from || 0)) * seconds;
   const rand = (low, high) => low + Math.random() * (high - low);
   // Scatter grains through a phase at up to `rate` per second, densest where the motion is fastest.
   const scatter = (from, to, rate, make) => {
@@ -467,6 +464,15 @@ function playUnwrap(type, seconds, options = {}) {
     });
     scatter(0.08, 0.38, 20, crinkle);
     scatter(0.62, 0.85, 16, crinkle);
+  } else if (type === 'booster') {
+    // The loaded crimp springs apart in one snap, followed by escaping air.
+    const pop = at(.155);
+    blip(ctx, master, pop, .09, rand(350, 410), 125, .29);
+    noiseGrain(ctx, master, pop, .024, { freq: rand(3200, 4500), q: .9, level: .22 });
+    noiseGrain(ctx, master, pop + .014, .24, { freq: 2400, to: 650, q: .65, level: .115 });
+    scatter(.19, .33, 35, (t, speed) => noiseGrain(ctx, master, t, rand(.004, .013), {
+      freq: rand(2600, 5500), q: 1.4, level: .13 * speed, pan: rand(-.35, .35)
+    }));
   } else if (type === 'foil') {
     // Foil, modelled on a recording of thin foil: one quick rip of very bright, fluttering hiss
     // (most energy 3-12 kHz) with tiny crackles riding on it, about fifty a second.
@@ -502,7 +508,7 @@ function playUnwrap(type, seconds, options = {}) {
   } else if (type === 'gumball') {
     // Gumball capsule: a light ratchet of clicks as the dome twists, a hollow pop as it comes
     // apart, and a soft rattle as the gumballs jump.
-    for (let i = 0; i < 9; i++) noiseGrain(ctx, master, at(0.06 + i * 0.03), 0.003, { freq: 3200, q: 3, level: 0.14 });
+    if (!options.from) for (let i = 0; i < 9; i++) noiseGrain(ctx, master, at(0.06 + i * 0.03), 0.003, { freq: 3200, q: 3, level: 0.14 });
     blip(ctx, master, at(0.35), 0.08, 260, 680, 0.28);
     noiseGrain(ctx, master, at(0.35), 0.03, { freq: 1800, q: 1, level: 0.12 });
     [0.4, 0.43, 0.47, 0.5].forEach(fraction => blip(ctx, master, at(fraction), 0.02, rand(900, 1200), rand(700, 850), 0.07, rand(-0.3, 0.3)));
@@ -513,7 +519,7 @@ function playUnwrap(type, seconds, options = {}) {
     blip(ctx, master, at(0.06), 0.07, 300, 620, 0.2);
   } else if (type === 'gift') {
     // Gift box: a soft satin slide as the ribbon slips off, then a papery pop as the lid lifts.
-    noiseGrain(ctx, master, at(0.05), 0.24 * seconds, { freq: 1400, to: 2600, q: 0.9, level: 0.05 });
+    if (!options.from) noiseGrain(ctx, master, at(0.05), 0.24 * seconds, { freq: 1400, to: 2600, q: 0.9, level: 0.05 });
     blip(ctx, master, at(0.29), 0.09, 180, 420, 0.26);
     noiseGrain(ctx, master, at(0.29), 0.05, { freq: 900, q: 1, level: 0.12, type: 'lowpass' });
   } else if (type === 'cookie') {

@@ -184,7 +184,7 @@
     transformSimSeat, viewFouls: projectFouls, createMatchSession, resolveEquippedSuper: calcEquippedSuper,
     formatDrawerSuperStatus, restoreEntry: decodeSavedEntry, createBodyProjector, createPlaybackDriver,
     createMeterController, createPlanClockController, createFrameLoop,
-    createCpuTurnPlanner, createBannerController, bindMatchShortcuts, bindSpinSlider, createDemoFingerController,
+    createCpuTurnPlanner, createBannerController, bindMatchShortcuts, bindDragMovement, bindSpinSlider, createDemoFingerController,
     createGoalReplayController, createMatchLifecycleController, createOnlineMatchController,
     createStageController, ownsUbu: ownsUbuOf, plannerIndices: plannerIndicesOf, visiblePlans: visiblePlansOf
   } = ububallPlayback;
@@ -343,7 +343,8 @@
   const reducedMotion = ububallArcade.motion;
   state.reducedMotion = reducedMotion;
   let themeColors = null;
-  const impulseGeometry = (body, plan) => calcImpulseGeometry(P, body, plan);
+  const fieldPhysics = () => ububallMatch.physics(P, state.fieldView.rules);
+  const impulseGeometry = (body, plan) => calcImpulseGeometry(fieldPhysics(), body, plan);
   const presenter = createRinkPresenter({
     P,
     ububallMatch,
@@ -390,8 +391,6 @@
   const {
     impactFor, applyTickEvents, stepPostGoalFrame, runPlaybackTicks, advancePostGoal, stepOnlineTurn
   } = createPlaybackDriver({
-    P,
-    getPhysics: () => ububallPlayback.matchPhysics(P, state.fieldView.rules),
     ububallMatch,
     clockNow: () => clockNow(),
     impact: (ms, shake) => impact(ms, shake),
@@ -465,7 +464,7 @@
       else if (carded.length) bugTab(`${carded.length} yellow cards · ${sideName(team)}`, { team });
     }
     for (const team of [0, 1]) if (state.fouls.crease[team]) bugTab(`Goal camping · ${sideName(team)}`, { team });
-    const W = ububallMatch.physics(P, state.fieldView.rules), stallTurns = W.option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
+    const W = fieldPhysics(), stallTurns = W.option('mechanics.corner.stallTurns', ububallMatch.FOULS.stallTurns);
     if (state.fouls.cornerTurns === stallTurns) bugTab('Corner stalling');
     const delayWarned = ububallMatch.delayWarned(W, state.fouls);
     if (delayWarned) bugTab('Delay of game');
@@ -494,7 +493,7 @@
     }
     for (const team of [0, 1]) if (state.fouls.crease[team]) notes.push(`Goal camping: ${sideName(team)} must thin out the crease this turn.`);
     if (stalling()) notes.push('Corner stalling: clear the ball from the corner this turn.');
-    if (ububallMatch.delayWarned(ububallMatch.physics(P, state.fieldView.rules), state.fouls)) notes.push('Delay of game: play the ball this turn.');
+    if (ububallMatch.delayWarned(fieldPhysics(), state.fouls)) notes.push('Delay of game: play the ball this turn.');
     return notes.join(' ');
   }
   // The tally and scores as this view sees them (the home team first).
@@ -928,7 +927,7 @@
         addEventListener('pointercancel', onFineTouchEnd, true);
       }
     };
-    svg.onpointermove = e => {
+    bindDragMovement(svg, () => grab?.dragged, e => {
       if (grab?.id !== e.pointerId) return;
       grab.lastX = e.clientX; grab.lastY = e.clientY;
       if (!grab.dragged) {
@@ -944,7 +943,7 @@
       const sensitivity = (e.shiftKey ? .25 : 1) * (grab.fine ? .5 : 1);
       setKnob(kind, grab.index, grab.value + distance / (KNOB_SWEEP * gameUi.scale()) * (max - min) * sensitivity, typeof requestAnimationFrame === 'function', grab.gesture);
       showKnobDragPill(knob, knobValue(kind, grab.index), grab.fine);
-    };
+    });
     svg.onpointercancel = e => { if (grab?.id === e.pointerId) grab.cancelled = true; };
     svg.onlostpointercapture = () => {
       const finished = grab;
@@ -1094,7 +1093,7 @@
     if (!state.fieldBox || state.cameraMove || reducedMotion.matches) return;
     const b = state.fieldView.bodies[i], at = stagePoint(b);
     const size = 2 * b.radius * (state.fieldView.portrait ? state.fieldBox.height : state.fieldBox.width) /
-      ububallMatch.physics(P, state.fieldView.rules).rink.frame.w;
+      fieldPhysics().rink.frame.w;
     const ring = document.createElement('i');
     ring.className = 'hud-flash';
     Object.assign(ring.style, { left: at.x + 'px', top: at.y + 'px', width: size + 'px',
@@ -1219,7 +1218,7 @@
       const small = button.querySelector('small');
       if (small) {
         const spin = Math.round((plan.spin || 0) * 100);
-        const dazeCut = body && P.dazeSlow ? Math.round(P.dazeSlow(body) * 100) : 0;
+        const dazeCut = body ? Math.round(fieldPhysics().dazeSlow(body) * 100) : 0;
         if (body?.carded) small.textContent = 'Yellow card · sits out this turn';
         else if (body?.stunned) small.textContent = 'Stunned this turn';
         else if (guarded) small.textContent = dazeCut ? `Guarding · Dazed (-${dazeCut}%)` : 'Guarding';
@@ -1242,7 +1241,7 @@
       if (awayCard) {
         const awaySmall = awayCard.querySelector('small.away');
         if (awaySmall) {
-          const dazeCut = b && P.dazeSlow ? Math.round(P.dazeSlow(b) * 100) : 0;
+          const dazeCut = b ? Math.round(fieldPhysics().dazeSlow(b) * 100) : 0;
           const baseLabel = archetypeOfModel(state.fieldView.entries[i]?.model) || sideName(i < leftCountOfView() ? 0 : 1);
           awaySmall.textContent = b.carded ? 'Yellow card · sits out this turn'
             : b.stunned ? 'Stunned this turn'
@@ -1267,7 +1266,7 @@
       // An ubu with no super (only in tour lessons, which equip just the ones they teach) shows no super row.
       if (panel && !classicMode()) panel.hidden = !b.equippedSuper;
       panel?.classList.toggle('armed', Boolean(b.superArm));
-      const available = ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b);
+      const available = ububallMatch.superAvailable(fieldPhysics(), b);
       if (isHome && available) charged |= 1 << i;
       panel?.classList.toggle('ready', !b.superArm && available);
       const statusText = b.carded ? 'Carded' : b.stunned ? 'Stunned' : b.superArm ? 'Armed' : available ? 'Ready' : `${Math.floor(b.meter || 0)}%`;
@@ -1334,7 +1333,7 @@
     if (hudSuperBtn && curB) {
       const s = curB.equippedSuper || P.SUPERS[0];
       const sName = s.displayName || s.name;
-      if (!superHintSeen && !state.demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB) && !curB.superArm && knobEditable(state.selected)) {
+      if (!superHintSeen && !state.demo && !state.theater && !classicMode() && planning && ububallMatch.superAvailable(fieldPhysics(), curB) && !curB.superArm && knobEditable(state.selected)) {
         superHintSeen = true;
         superHintFor = curB;
         try { localStorage.setItem('ububall-super-hint', 'seen'); } catch {}
@@ -1345,7 +1344,7 @@
       if (!hint.hidden) hint.textContent = 'Super ready';
       const masteryBonus = s.copies > 1 ? ` (+${(s.bonusTicks / 240).toFixed(1)}s duration, +${s.bonusRefund}% refund)` : '';
       hudSuperBtn.dataset.tip = `${sName}: ${s.desc}${masteryBonus}`;
-      const canArm = planning && (ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), curB)) && knobEditable(state.selected);
+      const canArm = planning && (ububallMatch.superAvailable(fieldPhysics(), curB)) && knobEditable(state.selected);
       hudSuperBtn.disabled = !canArm;
       hudSuperBtn.setAttribute('aria-pressed', String(Boolean(curB.superArm)));
       hudSuperBtn.classList.toggle('armed', Boolean(curB.superArm));
@@ -1403,7 +1402,7 @@
     if (daze) {
       daze.hidden = !skater?.daze;
       if (!daze.hidden) {
-        const slow = ububallMatch.physics(P, state.fieldView.rules).dazeSlow(skater);
+        const slow = fieldPhysics().dazeSlow(skater);
         daze.textContent = slow ? `Dazed · Next launch ${Math.round(slow * 100) || '<1'}% slower` : 'Daze · No speed loss';
       }
     }
@@ -1655,7 +1654,7 @@
     }
 
     availW = Math.max(120, availW);
-    // clientHeight includes the space reserved for the online banner and control groups.
+    // Only the controls take space. Live notices overlay the stage.
     const stageStyle = getComputedStyle(stageArea);
     if (document.body.dataset.liveGame) availH -= parseFloat(stageStyle.paddingTop) + parseFloat(stageStyle.paddingBottom);
     const visibleH = availH;
@@ -1704,7 +1703,7 @@
       else if (owned >= 4 && rest.length < owned) bodies.push(...rest);
     }
     const name = state.hotseat ? hotseatPlanner()?.name ?? '' : 'You';
-    const frame = bodies.length ? ububallMatch.physics(P, state.fieldView.rules).rink.frame : null, box = state.fieldBox;
+    const frame = bodies.length ? fieldPhysics().rink.frame : null, box = state.fieldBox;
     bodies.forEach((body, n) => {
       const marker = youMarkers[n] ||= Object.assign($('you-marker').cloneNode(true), { id: '' });
       if (!marker.isConnected) $('you-marker').after(marker);
@@ -2008,7 +2007,11 @@
     }
     gameAudio()?.getAudioContext();
     if (state.phase === 'goal') {
-      if (state.postGoal) { if (state.postGoal.sim) P.stop(state.postGoal.sim); P.stop(state.fieldView.bodies); state.postGoal = null; }
+      if (state.postGoal) {
+        const { physics, sim } = state.postGoal;
+        physics.stop(sim); physics.stop(state.fieldView.bodies);
+        state.postGoal = null;
+      }
       stopFanfare(); gameAudio()?.stop();
       endGoalReplay();
       state.fieldView.bodies = kickoff(); state.turn++; state.phase = 'plan'; resetPlans(); say('Kickoff. Plan your next launches.');
@@ -2061,7 +2064,7 @@
     recordSegment(state.simBodies, turnPlans); beginGuide(state.simBodies, turnPlans, 0);
     if (state.recording) ububallReplay.addTurn(state.recording, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.simBodies, plans: turnPlans, clock: state.matchTicks, overtime: state.matchOvertime });
     saveActiveMatch({ bodies: state.simBodies, turnPlans });
-    startPresentedTurn(ububallMatch.physics(P, state.fieldView.rules), state.simBodies, turnPlans, liveFx.super, liveFx.launch);
+    startPresentedTurn(fieldPhysics(), state.simBodies, turnPlans, liveFx.super, liveFx.launch);
     syncViewBodies(state.simBodies, 0);
     state.elapsed = state.accumulator = 0; state.phase = 'play'; sync(); say('Turn in motion…');
     if (!state.demo && state.shot === 'match' && !(pulseMode() && state.roundTurns > 0)) banner('Launch!', 800, 'launch');
@@ -4375,7 +4378,7 @@
       if (!body) continue;
       const box = state.fieldBox;
       if (!box) continue;
-      const at = stagePoint(body), r = body.radius * (state.fieldView.portrait ? box.height : box.width) / ububallMatch.physics(P, state.fieldView.rules).rink.frame.w;
+      const at = stagePoint(body), r = body.radius * (state.fieldView.portrait ? box.height : box.width) / fieldPhysics().rink.frame.w;
       const ring = tag.classList.contains('cover-ring');
       if (ring) tag.style.width = (2 * r + 12) + 'px';
       const xf = ring ? `translate3d(${at.x}px, ${at.y}px, 0)` : `translate3d(calc(${at.x}px - 50%), ${at.y - r - 18}px, 0)`;
@@ -4386,12 +4389,12 @@
     let text = '';
     for (const side of [0, 1]) {
       const seats = room.sides.flatMap((own, i) => own === side ? [i] : []);
-      if (seats.every(i => !room.connected[i])) text ||= `${s.names[side]} ${seats.length > 1 ? 'are' : 'is'} offline · forfeit in ${secs(Math.max(...seats.map(i => room.disconnectedAt[i] ?? 0)) + 20000 - now)}s`;
+      if (seats.every(i => !room.connected[i])) text ||= `${s.names[side]} ${seats.length > 1 ? 'are' : 'is'} offline · forfeit in ${secs(Math.max(...seats.map(i => room.disconnectedAt[i] ?? 0)) + ububallMatch.ONLINE.SIDE_GONE_MS - now)}s`;
     }
     if (!text) room.sides.forEach((_, seat) => {
       if (text || room.connected[seat] || !room.owners?.[seat]?.length) return;
       const taker = room.takers?.[seat];
-      const when = room.disconnectedAt[seat] + 15000;
+      const when = room.disconnectedAt[seat] + ububallMatch.ONLINE.HANDOFF_MS;
       const later = now >= when || (when <= room.deadline && room.deadline - when < 5000);
       text = taker >= 0 ? `${nameOf(seat)} dropped · ${nameOf(taker)} ${taker === room.seat && !room.spectator ? 'take' : 'takes'} over ${later ? 'next turn' : 'in ' + secs(when - now) + 's'}` : nameOf(seat) + ' dropped';
     });
@@ -4402,6 +4405,7 @@
       if (extra > 0 && other >= 0) text = room.connected[other] ? nameOf(other) + ' is back · Control returns next turn' :
         'Covering ' + nameOf(other) + ' · ' + extra + ' extra ' + (extra === 1 ? 'ubu' : 'ubus');
     }
+    text ||= ububallLive.currentNotice();
     if (!text && roomNote && now < roomNote.until) text = roomNote.text;
     const message = $('room-message');
     if (message.textContent !== text) message.textContent = text;
@@ -4655,7 +4659,7 @@
   if (hudSuperBtn) {
     hudSuperBtn.onclick = () => {
       const b = state.fieldView.bodies[state.selected];
-      if (!classicMode() && b && ububallMatch.superAvailable(ububallMatch.physics(P, state.fieldView.rules), b) && knobEditable(state.selected)) {
+      if (!classicMode() && b && ububallMatch.superAvailable(fieldPhysics(), b) && knobEditable(state.selected)) {
         rememberMove(state.selected);
         b.superArm = !b.superArm;
         dirtyPrediction();
@@ -5376,13 +5380,13 @@
     const turn = state.tourTurn;
     state.tourTurn = null; state.tourLock = true; state.tourIntro = null;
     // A lesson that starts with a foul warning ends its turn as a match would: cards, a corner reset.
-    if (turn?.step.fouls && !turn.lead) ububallTourSim.callFouls(turn.result, ububallMatch.physics(P, state.fieldView.rules), state.simBodies, state.fouls, state.fieldView.rules);
+    if (turn?.step.fouls && !turn.lead) ububallTourSim.callFouls(turn.result, fieldPhysics(), state.simBodies, state.fouls, state.fieldView.rules);
     syncViewBodies(state.simBodies, 0);
     state.phase = 'tour'; state.accumulator = 0; state.layoutDirty = true;
     if (goal !== null) {
       const view = state.fieldView.bodies;
-      state.postGoal = { ticks: 0, sim: structuredClone(state.simBodies), seat: 0 };
-      P.stop(state.simBodies);
+      state.postGoal = { physics: fieldPhysics(), ticks: 0, sim: structuredClone(state.simBodies), seat: 0 };
+      state.postGoal.physics.stop(state.simBodies);
       celebrate(goal, ububallMatch.ballOf(view), call.label, call.own ? null : view[call.scorer] || null, view[call.assist]);
     }
     if (turn?.step.fouls && !turn.lead && goal === null) announceFouls();
@@ -5520,7 +5524,7 @@
   const preview = $('lobby-preview');
   const lobbyActive = () => Boolean(state.online?.active || matchInProgress());
   // A board's pieces are cut around the rink on show.
-  function showHomeRink() { window.ububallPanels?.showRink(demoRink ?? targetRinkFor(state.shot) ?? ububallMatch.physics(P, state.fieldView.rules).rink, Boolean(demoRink)); }
+  function showHomeRink() { window.ububallPanels?.showRink(demoRink ?? targetRinkFor(state.shot) ?? fieldPhysics().rink, Boolean(demoRink)); }
   function refreshRinkAction() {
     showHomeRink();
     const action = $('demo-play'), active = lobbyActive();
@@ -5556,7 +5560,7 @@
     let frames = demoFrames.map(f => f.pose);
     if (frames.length < 3) {
       preview.querySelector('.preview-caption').textContent = 'Sample replay';
-      const sim = structuredClone(state.simBodies), W = ububallMatch.physics(P, state.fieldView.rules);
+      const sim = structuredClone(state.simBodies), W = fieldPhysics();
       const moves = sim.slice(0, -1).map(b => ({ ...idlePlan(0), angle: Math.atan2(W.rink.cy - b.y, W.rink.cx - b.x), power: .75 }));
       W.startTurn(sim, moves);
       frames = [];
@@ -5590,7 +5594,7 @@
       parent.append(el);
       return el;
     };
-    const { frame } = ububallMatch.physics(P, state.fieldView.rules).rink;
+    const { frame } = fieldPhysics().rink;
     const scale = 1000 / frame.w;
     const players = state.fieldView.bodies.filter(b => b.team >= 0 && !b.carded).map(b => ({
       x: (b.x - frame.x) * scale, y: (b.y - frame.y) * scale, r: b.radius * scale + 8, team: b.team

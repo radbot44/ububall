@@ -12,12 +12,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
     run(b,fn); return b;
   };
   const upload = async blob => (await api(null,blob)).hash;
-  const packLabel = { ...P.layer('title'), name:'Pack name', y:65, w:80, h:8, stroke:7 };
-  function initial() {
-    const d = P.defaults();
-    d.layers.push({ ...P.layer('logo'), y:42, w:82, h:20 }, { ...packLabel });
-    return d;
-  }
+  const { initial } = ubuPrint, packLabel = initial().layers[1];
   let design = initial(), index = 1, past = [], future = [], edit, held, renderId = 0, playing = false, drag;
   const layer = () => design.layers[index];
   const title = () => edit?.spec.name || $('release-name').value.trim() || 'New pack';
@@ -313,12 +308,8 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
       scene.setPrint(print,amount());
     } catch (e) { if (id === renderId) notify(e.message); }
   }
-  function tap() {
-    scene.tap();
-    if (!scene.awaitingTap()) $('test-open').textContent='Stop';
-  }
   $('test-open').onclick = async () => {
-    if (playing) { if (scene.awaitingTap()) tap(); else { stop(); render(); } return; }
+    if (playing) { if (scene.action) scene.tap(); else { stop(); render(); } return; }
     const id = ++renderId;
     $('test-open').textContent='Preparing…';
     try {
@@ -326,8 +317,10 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
       if (id !== renderId) return;
       fit();
       scene.setPrint(print,amount()); playing = true; guides();
-      const done = scene.play(amount(),models.map(m=>m.model),{silhouette:!models.length,sampleFaces:models.map(m=>m.face)});
-      $('test-open').textContent = scene.awaitingTap() ? 'Tap to crack' : 'Stop';
+      const onAction = () => { $('test-open').textContent = scene.action || 'Stop'; };
+      const done = scene.play(amount(),models.map(m=>m.model),{silhouette:!models.length,sampleFaces:models.map(m=>m.face),
+        surface:board, key:$('test-open'), onAction});
+      onAction();
       $('board-info').textContent = 'Preview only. This does not mint or claim anything.';
       await done;
       if (id === renderId) {
@@ -373,7 +366,7 @@ function createPackStudio({ api, notify, run, refresh, getImage, downloadPNG, ge
   const local = (b,x,y) => [(x-b.x)*Math.cos(b.rad)+(y-b.y)*Math.sin(b.rad),
     (y-b.y)*Math.cos(b.rad)-(x-b.x)*Math.sin(b.rad)];
   board.onpointerdown = e => {
-    if (playing) { tap(); return; }
+    if (playing) return;
     if (e.button===0) board.focus({preventScroll:true});
     if (drag || pan) return;
     if (e.button===1 || space) {

@@ -10,7 +10,9 @@ window.ububallLive = (() => {
   const seconds = ms => Math.max(0, Math.ceil(ms / 1000));
   const name = (v, i) => !v.spectator && i === v.seat ? 'You' : ububallLobby.label(v, i);
   let stateRoomVersion = 0;
-  let last, lastGroup, timer, pending, reconnected = 0, offline = false;
+  let last, lastGroup, timer, pending, reconnected = 0, offline = false, note;
+  function notice(text) { note = { text, until: Date.now() + 3000 }; }
+  function currentNotice() { return note && Date.now() < note.until ? note.text : ''; }
   for (const dialog of [players, options]) dialog.querySelector('header button').onclick = () => dialog.close();
   // The score is the way into the list of players.
   const live = () => Boolean(document.body.dataset.liveGame);
@@ -22,7 +24,7 @@ window.ububallLive = (() => {
     if (live() && ['Enter', ' '].includes(e.key)) { e.preventDefault(); open(); }
   });
   function clear() {
-    last = pending = lastGroup = null;
+    last = pending = lastGroup = note = null;
     stateRoomVersion = 0; reconnected = 0; offline = false;
     clearInterval(timer);
     players.close(); options.close();
@@ -104,9 +106,10 @@ window.ububallLive = (() => {
     for (const [key, value] of [['role', 'button'], ['aria-label', 'Players'], ['aria-haspopup', 'dialog']]) score.setAttribute(key, value);
     if (state.phase === 'waiting') {
       const phase = state.onlineDisconnected ? 'Rejoining' : v.spectator ? 'Watching' :
-        !v.planOpen ? 'Paused' : !v.owners[v.seat]?.length ? 'Returning' : 'Locked';
+        !v.planOpen ? 'Paused' : !v.owners[v.seat]?.length ? 'Returning' :
+        v.locked[v.seat] ? 'Locked' : state.online.pendingLock ? 'Sending…' : 'Connecting…';
       $('phase').textContent = phase;
-      const waiting = v.sides.flatMap((side, i) => !v.spectator && v.connected[i] && v.owners?.[i]?.length && !v.locked[i] ? [name(v, i)] : []);
+      const waiting = v.sides.flatMap((side, i) => i !== v.seat && v.connected[i] && v.owners?.[i]?.length && !v.locked[i] ? [name(v, i)] : []);
       $('launch-label').textContent = phase === 'Returning' ? 'Back next turn' : phase === 'Locked' ? 'Locked in' : phase;
       if (phase === 'Locked' && waiting.length) {
         const plan = $('launch-plan');
@@ -152,13 +155,14 @@ window.ububallLive = (() => {
     let text = '';
     if (state.onlineDisconnected) text = 'Reconnecting…';
     else if (!s.spectator && !s.connected[other] && s.disconnectedAt[other] != null) {
-      const claim = seconds(s.disconnectedAt[other] + 60000 - now);
+      const claim = seconds(s.disconnectedAt[other] + ububallMatch.ONLINE.CLAIM_MS - now);
       const resume = s.pauseEnds ? seconds(s.pauseEnds - now) : 0;
       const clock = resume ? 'Clock resumes in ' + resume + 's' : s.deadline ? 'Clock running' : '';
       const win = claim ? 'Claim win in ' + claim + 's' : '';
       text = s.names[other] + ' disconnected\n' + (resume && resume === claim ?
         'Clock resumes and you can claim a win in ' + claim + 's' : [clock, win].filter(Boolean).join(' · '));
-    } else if (Date.now() < reconnected) text = 'Reconnected · ' + (s.locked[s.seat] ? 'Moves locked' : 'Back in play');
+    } else if (currentNotice()) text = currentNotice();
+    else if (Date.now() < reconnected) text = 'Reconnected · ' + (s.locked[s.seat] ? 'Moves locked' : 'Back in play');
     if (message.textContent !== text) message.textContent = text;
     if (banner.hidden !== !text) banner.hidden = !text;
     if (players.open) {
@@ -235,5 +239,5 @@ window.ububallLive = (() => {
   for (const btn of options.querySelectorAll('[data-offer]')) btn.onclick = () => {
     options.close(); pending?.rematch(btn.dataset.offer);
   };
-  return { sync, clock, footer, roomFooter, again, clear };
+  return { sync, clock, footer, roomFooter, again, clear, notice, currentNotice };
 })();

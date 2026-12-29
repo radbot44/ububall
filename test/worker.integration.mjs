@@ -484,6 +484,10 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     // A lock-in sends only who has locked, to players only, and nobody's moves.
     const lockUpdate = await guestSocket.wait(m => m.type === 'patch' && m.locked[0]);
     assert.deepEqual(Object.keys(lockUpdate).sort(), ['canChangeRules', 'locked', 'now', 'revision', 'type']);
+    // A delayed draft that crossed the lock gets the authoritative seat back.
+    hostSocket.ws.send(JSON.stringify({ type: 'moves', turn: 1, moves, lock: false }));
+    const settledLock = await hostSocket.wait(m => m.type === 'state' && m.phase === 'plan' && m.locked[0]);
+    assert.deepEqual(settledLock.moves, hostMoves);
     const privateView = await (await fetch(base + '/state', { headers: guestHeaders })).json();
     assert.deepEqual(privateView.moves, moves); assert.equal(privateView.replay, null);
     assert.ok(!JSON.stringify(privateView).includes('123456789012345678'));

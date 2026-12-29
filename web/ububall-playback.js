@@ -10,14 +10,8 @@
   const { sameRink, lerpRink } = typeof module === 'object' && module.exports ? require('./ububall-rink.js') : root.ububallRink;
   // Match rulesets (shared/ububall-rules.js), loaded before this script in the page.
   const getRules = () => (typeof module === 'object' && module.exports ? require('../shared/ububall-rules.js') : root.ububallRules);
-  // The physics of a match's rules, built on any physics instance `base`; `base` itself without rules.
-  const worldCache = new WeakMap();
-  function matchPhysics(base, rules) {
-    if (!rules || !base?.forWorld) return base;
-    let world = worldCache.get(rules);
-    if (!world) { world = base.forWorld(getRules().world(rules)); worldCache.set(rules, world); }
-    return world;
-  }
+  const { physics: matchPhysics } = typeof module === 'object' && module.exports
+    ? require('../shared/ububall-match.js') : root.ububallMatch;
   // Seat 1 sees the rink turned end for end about its centre: x becomes mirror.x - x.
   const STANDARD_MIRROR = Object.freeze({ x: 1000, y: 600 });
   function seatMirror(P) { const r = P?.rink; return r ? { x: r.left + r.right, y: r.top + r.bottom } : STANDARD_MIRROR; }
@@ -260,10 +254,10 @@
       const onlRep = state.onlineReplay || null;
       if (pg?.sim) return pg.sim;
       if (onlRep) {
-        if ((onlRep.currentTick ?? 0) < onlRep.ticks) return onlRep.simBodies;
+        if ((onlRep.currentTick ?? 0) < onlRep.ticks) return onlRep.sim;
         if (onlRep.postGoalSim) return onlRep.postGoalSim;
       }
-      return onl?.state?.game?.bodies ?? onlRep?.simBodies;
+      return onl?.state?.game?.bodies ?? onlRep?.sim;
     });
     defineSessionMethod(state, 'shownSim', () => {
       const rep = state.activePlayback || state.goalReplay || state.theater;
@@ -347,7 +341,7 @@
       online: null,
       onlineReplay: null,
       onlineRoster: '',
-      onlineTurn: 0,
+      onlineServerTurn: 0,
       onlineDisconnected: false,
       onlinePhase: '',
       onlinePlanFouls: null,
@@ -438,7 +432,7 @@
       getShownSeat = () => 0,
       getTargetBodies = () => state?.fieldView?.bodies || null,
       getDirtyMeters = () => state?.dirtyMeters || null,
-      getMirror = () => seatMirror(matchPhysics(P, state?.fieldView?.rules))
+      getMirror = () => seatMirror(state?.fieldView?.rules ? matchPhysics(P, state.fieldView.rules) : P)
     } = deps;
     const PROJECTED_STATIC = new WeakMap();
 
@@ -673,9 +667,40 @@
     return { projectBody, viewBodies, toViewBody, syncViewBodies, syncTickBodies, capturePose, clearPose, syncInterpolatedBodies };
   }
 
+  // The server advances game.turn when it resolves a launch. The rink stays on
+  // the replay's turn until planning opens, and shows its point at the goal tick.
+  function onlineScoreboard({ game, replay }, playback = null) {
+    const turn = replay ? replay.turn : game.phase === 'over' ? game.turn - 1 : game.turn;
+    const scores = [...game.scores];
+    const goalShown = playback?.turn === replay?.turn && playback?.goalPlayed;
+    if (replay?.goal != null && !goalShown) scores[replay.goal]--;
+    return { turn, scores };
+  }
+
+  // A replay owns its simulation and the physics that launched it. Keep both off the
+  // server snapshot, which may be replaced while this turn is still playing.
+  function createOnlineReplay(base, { game, replay }) {
+    return { ...replay, physics: matchPhysics(base, game.rules), currentTick: 0,
+      sim: stripPresentation(structuredClone(replay.initialBodies)) };
+  }
+
+  // Online turns, goal replays and recordings all advance the same way. A silent
+  // seek changes which effects are emitted, never which world steps the bodies.
+  function startReplayTurn({ physics, sim }, plans, fx, show = true) {
+    fx.seedTouch?.(sim);
+    // A seek rebuilds the face without replaying launch audio or particles.
+    const onSuper = show ? fx.super : (key, stage, body) => {
+      if (stage === 'activate') fx.super?.(key, stage, body);
+    };
+    startPresentedTurn(physics, sim, plans, onSuper, show ? fx.launch : null);
+  }
+
+  function stepReplayPhysics({ physics, sim }, fx, show = true, onHit = fx.hit) {
+    if (!show) return physics.step(sim, physics.DT, fx.trackTouch);
+    return physics.step(sim, physics.DT, onHit, fx.wall, fx.shock, fx.super);
+  }
+
   function createPlaybackDriver({
-    P,
-    getPhysics = () => P,
     ububallMatch,
     clockNow,
     impact,
@@ -706,8 +731,7 @@
       return true;
     }
 
-    function stepPostGoalFrame(sim, fx, syncFn, trace = false) {
-      const P = getPhysics();
+    function stepPostGoalFrame({ physics: P, sim }, fx, syncFn, trace = false) {
       P.stepPostGoal(sim, P.DT, fx.hit || fx.collide, fx.wall, fx.shock || fx.shockwave, fx.super);
       syncFn();
       if (trace) traceGuide(sim);
@@ -719,7 +743,7 @@
     }
 
     function runPlaybackTicks(state, delta, speed, maxSteps, getHitStop, onStep) {
-      state.steps += delta / P.DT * speed;
+      state.steps += delta / state.physics.DT * speed;
       for (let n = 0; state.steps >= 1 && n < maxSteps; n++) {
         const result = onStep();
         if (result === 'stop') break;
@@ -734,14 +758,14 @@
     function advancePostGoal(postGoal, state, simDelta, fx, syncFn, maxSteps = 48, getHitStop = () => 0, onBeforeStep = null) {
       if (!postGoal || !postGoal.sim) return false;
       if (clockNow() < getHitStop()) { state.steps = 0; return true; }
-      state.steps += simDelta / P.DT;
+      state.steps += simDelta / postGoal.physics.DT;
       let steps = 0;
       while (steps++ < maxSteps && state.steps >= 1) {
         state.steps -= 1;
         if (state.onTick) state.onTick();
         postGoal.ticks++;
         onBeforeStep?.();
-        if (stepPostGoalFrame(postGoal.sim, fx, syncFn, true)) return false;
+        if (stepPostGoalFrame(postGoal, fx, syncFn, true)) return false;
       }
       return true;
     }
@@ -761,21 +785,13 @@
       onGoalReached,
       onSettledTurnEnd
     }) {
-      if (!replay || !replay.simBodies) return { active: false, fouls };
+      if (!replay) return { active: false, fouls };
+      const { physics: P, sim } = replay;
       const elapsedSec = Math.max(0, (nowMs - replay.startedAt - (replay.paused || 0)) / 1000);
       const exactTick = elapsedSec / P.DT;
       const targetTick = Math.min(replay.ticks, Math.floor(exactTick));
-      if (replay.currentTick === undefined) replay.currentTick = 0;
-
       const simFouls = viewFouls(ububallMatch, fouls, seat);
-      if (targetTick - replay.currentTick > 60) {
-        while (replay.currentTick < targetTick - 8) {
-          P.step(replay.simBodies, P.DT, fx.trackTouch);
-          traceGuide(replay.simBodies);
-          replay.currentTick++;
-          ububallMatch.lapseFouls(P, replay.simBodies, simFouls);
-        }
-      }
+      const showFrom = targetTick - replay.currentTick > 60 ? targetTick - 8 : replay.currentTick;
 
       let stepped = false, tickStruck = false, touchTeams = 0, stoppedByEvent = false;
       const onHit = contact => {
@@ -787,22 +803,26 @@
         fx.hit?.(contact);
       };
       while (replay.currentTick < targetTick) {
-        tickStruck = false; touchTeams = 0;
-        onBeforeStep?.();
-        P.step(replay.simBodies, P.DT, onHit, fx.wall, fx.shock, fx.super);
-        traceGuide(replay.simBodies);
+        const show = replay.currentTick >= showFrom;
+        if (show) {
+          tickStruck = false; touchTeams = 0;
+          onBeforeStep?.();
+        }
+        stepReplayPhysics(replay, fx, show, onHit);
+        traceGuide(sim);
         replay.currentTick++;
+        ububallMatch.lapseFouls(P, sim, simFouls);
+        if (!show) continue;
         stepped = true;
-        ububallMatch.lapseFouls(P, replay.simBodies, simFouls);
         const struck = tickStruck || Boolean(replay.struck?.includes(replay.currentTick));
         const now = replay.currentTick;
         const saves = (replay.saves || []).filter(s => s.tick === now);
         // Hit-stop holds the replay clock back so the rest of the turn plays on after the pause.
         const stop = replay.stops?.find(s => s.tick === now)?.ms;
         syncTick();
-        const stopped = applyTickEvents(replay.simBodies, {
+        const stopped = applyTickEvents(sim, {
           saves, struck, stop, applyIron: true,
-          pinched: touchTeams === 3 && now === replay.ticks && replay.goal === null && P.settled(replay.simBodies),
+          pinched: touchTeams === 3 && now === replay.ticks && replay.goal === null && P.settled(sim),
           syncFn: null,
           viewFn: b => toView(b),
           isGoal: replay.goal !== null && now >= replay.ticks,
@@ -855,13 +875,14 @@
       return hook;
     };
     const $ = id => fn('$')(id);
+    const getP = () => matchPhysics(deps.P ?? state.P ?? root.ububallPhysics, state.fieldView.rules);
     const getDoc = () => deps.document ?? root.document ?? (typeof document !== 'undefined' ? document : null);
     const getWin = () => deps.window ?? root.window ?? root;
     const getPerf = () => deps.performance ?? root.performance ?? (typeof performance !== 'undefined' ? performance : null);
     const getRaf = () => (deps.requestAnimationFrame !== undefined ? deps.requestAnimationFrame : act?.requestAnimationFrame) ?? root.requestAnimationFrame;
     const getSetTimeout = () => deps.setTimeout ?? act?.setTimeout ?? (typeof setTimeout === 'function' ? setTimeout : null);
     const getClearTimeout = () => deps.clearTimeout ?? act?.clearTimeout ?? (typeof clearTimeout === 'function' ? clearTimeout : null);
-    return { state, act, fn, $, getDoc, getWin, getPerf, getRaf, getSetTimeout, getClearTimeout };
+    return { state, act, fn, $, getP, getDoc, getWin, getPerf, getRaf, getSetTimeout, getClearTimeout };
   }
 
   function resolveEquippedSuper(P, entry, slotIndex = 0) {
@@ -896,8 +917,7 @@
   }
 
   function createMeterController(deps = {}) {
-    const { state, fn, $ } = makeLookup(deps);
-    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
+    const { state, fn, $, getP } = makeLookup(deps);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
 
     function creditSave(body, own, iron = false) {
@@ -1067,7 +1087,7 @@
       if (state.online?.active) {
         const s = state.online.state;
         // Every online match has a planning clock, whatever its rules.
-        const hideClock = s?.phase !== 'plan';
+        const hideClock = s?.phase !== 'plan' || state.onlineDisconnected;
         setHidden(clock, hideClock);
         const left = hideClock ? 0 : Math.max(0, s.deadline === null ? s.remaining : s.deadline - state.online.now());
         if (!hideClock && clock) {
@@ -1077,7 +1097,7 @@
         drainClock(hideClock, left, s?.planningMs);
         const other = s ? 1 - s.seat : 1;
         fn('updateRoomStatus')(s);
-        const hideForfeit = !s || s.room || s.spectator || s.phase === 'over' || !s.connected[s.seat] || s.connected[other] || s.disconnectedAt[other] === null || state.online.now() - s.disconnectedAt[other] < 60000;
+        const hideForfeit = !s || state.onlineDisconnected || s.room || s.spectator || s.phase === 'over' || !s.connected[s.seat] || s.connected[other] || s.disconnectedAt[other] === null || state.online.now() - s.disconnectedAt[other] < M.ONLINE.CLAIM_MS;
         setHidden($('online-forfeit'), hideForfeit);
         return;
       }
@@ -1123,8 +1143,7 @@
   }
 
   function createFrameLoop(deps = {}) {
-    const { state, fn, $, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
-    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
+    const { state, fn, $, getP, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const postGoalState = { steps: 0, onTick: null };
     let rafPending = false;
@@ -1279,7 +1298,7 @@
   }
 
   function createCpuTurnPlanner(deps = {}) {
-    const { state, fn } = makeLookup(deps);
+    const { state, fn, getP } = makeLookup(deps);
     const MATE_PREPLAN_DEBOUNCE_MS = 120;
     const setTimer = deps.setTimeout ?? root.setTimeout ?? setTimeout;
     const clearTimer = deps.clearTimeout ?? root.clearTimeout ?? clearTimeout;
@@ -1347,8 +1366,7 @@
     }
 
     function kickoffSkaters(L) {
-      const baseP = deps.P ?? state.P ?? root.ububallPhysics;
-      const P = matchPhysics(baseP, state.fieldView.rules);
+      const P = getP();
       const entries = state.fieldView?.entries || [];
       return Array.from({ length: L.skaters }, (_, i) => {
         const entry = entries[i];
@@ -1738,7 +1756,7 @@
   }
 
   function positionSpinControl(deps = {}) {
-    const { state, fn, $ } = makeLookup(deps);
+    const { state, fn, $, getP } = makeLookup(deps);
     const control = $('field-spin');
     if (!control) return;
     if (control.hidden) control.hidden = false;
@@ -1754,7 +1772,7 @@
     const center = stagePoint(b), r = state.fieldBox;
     const scale = (deps.gameUi ?? state.gameUi).scale();
     const width = r.controlWidth, height = r.controlHeight;
-    const P = matchPhysics(deps.P ?? state.P, state.fieldView?.rules), frameW = () => P?.rink?.frame?.w ?? 1000;
+    const frameW = () => getP().rink.frame.w;
     const impFn = fn('impulseGeometry');
     const arrow = stagePoint(impFn(b, state.plans[state.selected]));
     let y = arrow.y > center.y + 8 * scale ? center.y - height - b.radius * (state.fieldView?.portrait ? r.height : r.width) / frameW() - 24 * scale
@@ -1831,6 +1849,16 @@
   function turnPoint(x, y, deg) {
     const r = deg * Math.PI / 180, c = Math.round(Math.cos(r) * 1e9) / 1e9, s = Math.round(Math.sin(r) * 1e9) / 1e9;
     return { x: x * c - y * s, y: x * s + y * c };
+  }
+
+  // Gesture ownership belongs to the surface, independently of a skater hit.
+  // Let taps through, but don't let a stroke on empty ice turn into a browser
+  // fling that consumes the next tap. Shared surfaces opt in per gesture.
+  function bindDragMovement(surface, ownsGesture, move) {
+    surface.addEventListener('pointermove', move);
+    surface.addEventListener('touchmove', event => {
+      if (event.cancelable && ownsGesture()) event.preventDefault();
+    }, { passive: false });
   }
 
   function computeSecondFingerSpin({ startSpin = 0, startX = 0, clientX = 0, spanPx = 85, zeroSnap = 0.03 } = {}) {
@@ -2109,8 +2137,7 @@
   }
 
   function createGoalReplayController(deps = {}) {
-    const { state, fn, $, getPerf } = makeLookup(deps);
-    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
+    const { state, fn, $, getP, getPerf } = makeLookup(deps);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     let replayTickStruck = false;
 
@@ -2199,12 +2226,10 @@
     };
 
     function nextReplaySegment() {
-      const P = getP();
       const before = fn('trailPositions')() || [];
       const r = state.goalReplay, segment = r.segments[++r.index];
       r.sim = stripPresentation(structuredClone(segment.bodies)); r.tick = 0;
-      replayFx.seedTouch(r.sim);
-      startPresentedTurn(P, r.sim, segment.plans, replayFx.super, replayFx.launch);
+      startReplayTurn(r, segment.plans, replayFx);
       syncReplay();
       fn('clearDiscontinuousTrails')(before);
     }
@@ -2246,6 +2271,7 @@
       endGoalReplay();
       const scorer = viewBodies.indexOf(state.scoringPlayer);
       state.goalReplay = {
+        physics: P,
         segments,
         total: segments.reduce((n, s) => n + s.ticks, 0),
         seat: 0,
@@ -2263,9 +2289,9 @@
     }
 
     function advanceGoalReplay(elapsed) {
-      const P = getP(), ububallMatch = getMatch();
+      const ububallMatch = getMatch();
       const delta = Math.min(1 / 15, Math.max(0, elapsed));
-      const r = state.goalReplay;
+      const r = state.goalReplay, P = r.physics;
       r.elapsedMs = (r.elapsedMs || 0) + elapsed * 1000;
       const clockNow = fn('clockNow')() ?? 0;
       if (clockNow < (state.hitStopUntil || 0)) { fn('draw')(); return; }
@@ -2297,7 +2323,7 @@
             nextReplaySegment();
             fn('clearPose')();
           }
-          if (P.step(r.sim, P.DT, replayFx.hit, replayFx.wall, replayFx.shock, replayFx.super) !== null && P.ballOnFire(ububallMatch.ballOf(r.sim)) && state.fieldEffects?.netFire) {
+          if (stepReplayPhysics(r, replayFx) !== null && P.ballOnFire(ububallMatch.ballOf(r.sim)) && state.fieldEffects?.netFire) {
             state.fieldEffects.netFire.lit = true;
           }
           r.tick++; r.played++;
@@ -2314,7 +2340,7 @@
             r.doneAt = (getPerf()?.now?.() ?? 0) + ububallMatch.GOAL_REPLAY_HOLD;
             r.doneHoldMs = ububallMatch.GOAL_REPLAY_HOLD;
           }
-        } else if (fn('stepPostGoalFrame')(r.sim, replayFx, syncReplayTick)) {
+        } else if (fn('stepPostGoalFrame')(r, replayFx, syncReplayTick)) {
           fn('clearPose')();
           return 'reset';
         }
@@ -2347,8 +2373,7 @@
   }
 
   function createMatchLifecycleController(deps = {}) {
-    const { state, fn, $, getDoc, getWin, getPerf } = makeLookup(deps);
-    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
+    const { state, fn, $, getP, getDoc, getWin, getPerf } = makeLookup(deps);
     const getUbu = () => deps.ubu ?? state.ubu;
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getReplayMod = () => deps.ububallReplay ?? state.ububallReplay;
@@ -2579,8 +2604,8 @@
         state.cpuLevel = validCpuLevels.includes(saved.level) ? saved.level : 'medium';
         state.fieldView.mode = state.cpuMode;
         state.fieldView.rules = savedRules;
-        getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
         const P = getP();
+        getWin()?.ubuAudio?.setFieldBounds?.(P.rink);
         const L = layoutOf(savedRules);
         const players = Array.isArray(saved.players) && saved.players.length ? saved.players : LOCAL_PLAYERS;
         const side = players.find(p => p.kind === 'human')?.team ? 1 : 0;
@@ -2713,7 +2738,7 @@
       state.fieldView.mode = rules ? getMatch().builtInId(rules) : state.cpuMode;
       // Custom rules from New match, otherwise the chosen mode's built-in ones.
       state.fieldView.rules = rules ?? state.cpuRules ?? getRules().builtIn(state.cpuMode);
-      getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
+      getWin()?.ubuAudio?.setFieldBounds?.(getP().rink);
       const L = layoutOf(state.fieldView.rules);
       const doc = getDoc();
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
@@ -2753,8 +2778,7 @@
       }
       let preloadedPlans = null;
       if (active && Array.isArray(liveReplay?.turns) && liveReplay.turns.length) {
-        const baseP = deps.P ?? state.P ?? root.ububallPhysics;
-        const P = matchPhysics(baseP, state.fieldView.rules);
+        const P = getP();
         const ububallMatch = getMatch();
         const entries = state.fieldView.entries || [];
         const skaters = Array.from({ length: L.skaters }, (_, i) => {
@@ -2785,7 +2809,7 @@
         for (let idx = 0; idx < liveReplay.turns.length; idx++) {
           const pt = liveReplay.turns[idx];
           if (!Array.isArray(pt?.plans) || pt.plans.length !== L.skaters) break;
-          const next = ububallMatch.advanceTurnState(baseP, simState, pt.plans, skaters);
+          const next = ububallMatch.advanceTurnState(P, simState, pt.plans, skaters);
           if (!next) {
             // The final turn in `liveReplay` ends the match: stop right before it and pre-load its plans so
             // the viewer sees the match-winning launch and goal play out live on the rink.
@@ -2895,7 +2919,7 @@
         const perfNow = getPerf()?.now?.() ?? 0;
         state.goalReplayAt = perfNow + ububallMatch.GOAL_REPLAY_DELAY + 800;
         state.goalReplayDelayMs = ububallMatch.GOAL_REPLAY_DELAY + 800;
-        state.postGoal = { ticks: 0, sim: celebSim, seat: 0 };
+        state.postGoal = { physics: P, ticks: 0, sim: celebSim, seat: 0 };
         state.scoringPlayer = scorer;
         const scorerName = scorer?.name || (fn('sideName')(goal) === 'You' ? 'Your ubu' : `${fn('sideName')(goal)} ubu`);
         fn('goalTab')(goal, call.label, call.own ? null : scorerName);
@@ -2955,8 +2979,7 @@
   }
 
   function createOnlineMatchController(deps = {}) {
-    const { state, fn, $, getDoc, getWin, getPerf } = makeLookup(deps);
-    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
+    const { state, fn, $, getP, getDoc, getWin, getPerf } = makeLookup(deps);
     const getUbu = () => deps.ubu ?? state.ubu;
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getReplayMod = () => deps.ububallReplay ?? state.ububallReplay;
@@ -3003,10 +3026,9 @@
     function recordOnlineTurn(s) {
       const ububallMatch = getMatch(), ububallReplay = getReplayMod();
       if (!state.recordingOnline) return;
-      const r = s.replay, sc = s.game.scores.map((n, team) => team === r.goal ? n - 1 : n);
+      const r = s.replay;
       const t = ububallReplay.addTurn(state.recording, {
-        turn: r.turn,
-        scores: sc,
+        ...onlineScoreboard(s),
         fouls: state.onlinePlanFouls || ububallMatch.newFouls(),
         bodies: r.initialBodies,
         plans: r.plans
@@ -3030,10 +3052,10 @@
     function playOnlineReplay() {
       const ububallMatch = getMatch();
       const replay = state.onlineReplay;
-      if (!replay || !replay.simBodies || !state.online?.state) return;
+      if (!replay || !replay.sim || !state.online?.state) return;
       const s = state.online.state, seat = 0; // Every seat sees the rink as it is.
-      const syncSim = () => fn('syncViewBodies')(replay.simBodies, seat);
-      const syncTick = () => fn('syncTickBodies')(replay.simBodies, seat);
+      const syncSim = () => fn('syncViewBodies')(replay.sim, seat);
+      const syncTick = () => fn('syncTickBodies')(replay.sim, seat);
       const pgState = deps.postGoalState ?? state.postGoalState ?? fallbackPostGoalState;
       const replayFx = deps.replayFx ?? state.replayFx;
       const res = fn('stepOnlineTurn')({
@@ -3044,19 +3066,20 @@
         fx: replayFx,
         syncSim,
         syncTick,
-        onBeforeStep: () => fn('capturePose')(replay.simBodies, seat),
-        syncInterpolated: alpha => fn('syncInterpolatedBodies')(fn('clockNow')() < (state.hitStopUntil || 0) ? 1 : alpha, replay.simBodies, seat),
-        toView: b => fn('toViewBody')(b, replay.simBodies, seat),
+        onBeforeStep: () => fn('capturePose')(replay.sim, seat),
+        syncInterpolated: alpha => fn('syncInterpolatedBodies')(fn('clockNow')() < (state.hitStopUntil || 0) ? 1 : alpha, replay.sim, seat),
+        toView: b => fn('toViewBody')(b, replay.sim, seat),
         onGoalReached: () => {
+          Object.assign(state, onlineScoreboard(s, replay));
           const perfNow = getPerf()?.now?.() ?? 0;
           state.goalReplayAt = perfNow + ububallMatch.GOAL_REPLAY_DELAY;
-          const celebSim = structuredClone(replay.simBodies);
+          const celebSim = structuredClone(replay.sim);
           replay.postGoalSim = celebSim;
-          state.postGoal = { ticks: 0, sim: celebSim, seat };
+          state.postGoal = { physics: replay.physics, ticks: 0, sim: celebSim, seat };
           pgState.steps = 0;
           fn('syncViewBodies')(celebSim, seat);
           const viewBodies = state.fieldView.bodies || [];
-          const L = layoutOf(replay.simBodies);
+          const L = layoutOf(replay.sim);
           const viewGoal = replay.goal, mine = !state.online.spectating && replay.goal === s.seat;
           const toViewIdx = index => index == null ? null : viewIndex(index, seat, L);
           const scorerBody = replay.label === 'OWN GOAL' ? null : viewBodies[toViewIdx(replay.scorer)] || null;
@@ -3095,7 +3118,7 @@
           }
           if (!replay.fouled) {
             replay.fouled = true;
-            state.fouls = fn('viewFouls')(state.online.state.game.fouls, seat, layoutOf(replay.simBodies));
+            state.fouls = fn('viewFouls')(state.online.state.game.fouls, seat, layoutOf(replay.sim));
             fn('announceFouls')();
             const ft = fn('foulText')();
             if (replay.goal === null && ft) fn('say')(ft);
@@ -3103,13 +3126,6 @@
         }
       });
       if (!replay.fouled) state.fouls = res.fouls;
-      if (replay.goal !== null) {
-        const preScores = [...state.online.state.game.scores];
-        if (replay.currentTick < replay.ticks) preScores[replay.goal]--;
-        state.scores = preScores;
-      } else {
-        state.scores = [...state.online.state.game.scores];
-      }
     }
 
     // The page around the rink: online mode, labels, rules, rematch and any sheet the state closes.
@@ -3132,8 +3148,8 @@
       $('opponent-heading').textContent = heading(1);
       $('new-match').disabled = true;
       state.fieldView.mode = s.mode;
-      state.fieldView.rules = s.game?.rules ?? getRules().builtIn(s.mode);
-      getWin()?.ubuAudio?.setFieldBounds?.(matchPhysics(deps.P ?? state.P, state.fieldView.rules)?.rink);
+      state.fieldView.rules = s.game ? s.game.rules : getRules().builtIn(s.mode);
+      getWin()?.ubuAudio?.setFieldBounds?.(getP().rink);
       doc?.body?.classList?.toggle?.('classic-match', Boolean(fn('classicMode')()));
       fn('showMode')(state.fieldView.rules);
       updateRematch(s);
@@ -3162,30 +3178,26 @@
 
     // A new turn's replay plays the server's initial bodies (equipped supers included) and plans.
     function startOnlineReplay(s) {
-      const P = getP(), replay = state.onlineReplay = s.replay;
-      replay.currentTick = 0;
-      replay.simBodies = stripPresentation(structuredClone(replay.initialBodies));
+      const replay = state.onlineReplay = createOnlineReplay(deps.P ?? state.P, s);
       const sv = fn('saveEvent');
-      fn('recordSegment')(replay.simBodies, replay.plans, replay.ticks, replay.saves.map(e => sv(e.tick, e)), structuredClone(replay.stops));
+      fn('recordSegment')(replay.sim, replay.plans, replay.ticks, replay.saves.map(e => sv(e.tick, e)), structuredClone(replay.stops));
       if (!s.spectator) recordOnlineTurn(s);
-      fn('beginGuide')(replay.simBodies, replay.plans, 0);
-      const rfx = deps.replayFx ?? state.replayFx;
-      rfx?.seedTouch?.(replay.simBodies);
-      startPresentedTurn(P, replay.simBodies, replay.plans, rfx?.super, rfx?.launch);
+      fn('beginGuide')(replay.sim, replay.plans, 0);
+      startReplayTurn(replay, replay.plans, deps.replayFx ?? state.replayFx);
     }
 
     // What the field shows: a goal celebration keeps the field; a playing replay shows its simulation;
     // otherwise the server's bodies, with the player's armed supers for planning.
-    function showOnlineField(s, fresh, armed) {
+    function showOnlineField(s, fresh, armed, moves) {
       if (state.goalReplay || state.postGoal || state.onlineReplay?.postGoalSim) return;
       const replay = state.onlineReplay;
-      if (replay && replay.currentTick < replay.ticks) { fn('syncViewBodies')(replay.simBodies, 0); return; }
+      if (replay && replay.currentTick < replay.ticks) { fn('syncViewBodies')(replay.sim, 0); return; }
       const before = !fresh && !s.replay ? fn('trailPositions')() : null;
       fn('syncViewBodies')(s.game.bodies, 0);
       if (before) fn('clearDiscontinuousTrails')(before);
       if (s.spectator) return;
       const viewBodies = state.fieldView.bodies || [];
-      plannerIndices(state).forEach((i, k) => { viewBodies[i].superArm = fresh ? s.moves[k].superArm : armed[k]; });
+      plannerIndices(state).forEach((i, k) => { viewBodies[i].superArm = fresh ? moves[k].superArm : armed[k]; });
     }
 
     const callbacks = {
@@ -3218,7 +3230,7 @@
         root.ububallLive?.clear();
         fn('saveRecording')();
         state.lastCompletedReplay = null;
-        state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
+        state.onlineRoster = ''; state.onlineServerTurn = 0; state.onlineReplay = null;
         state.postGoal = null; state.onlinePhase = ''; state.onlinePlanFouls = null;
         fn('closeSummary')(); fn('endGoalReplay')(); fn('stopFanfare')();
       },
@@ -3242,7 +3254,7 @@
         adoptOnlineRoster(s, L);
         if (!s.spectator) recordOnline(s);
         const heldKey = held ? held.join() : '';
-        const fresh = state.onlineTurn !== s.turn || state.onlineDisconnected || (s.phase === 'plan' && state.onlinePhase !== 'plan') || heldKey !== (state.onlineHeld ?? '');
+        const fresh = state.onlineServerTurn !== s.turn || state.onlineDisconnected || (s.phase === 'plan' && state.onlinePhase !== 'plan') || heldKey !== (state.onlineHeld ?? '');
         state.onlineHeld = heldKey;
         fn('adoptRoomState')(s);
         const justFinished = s.phase === 'over' && state.onlinePhase !== 'over' && (s.winner != null || s.game.phase === 'over');
@@ -3250,11 +3262,11 @@
         state.onlineDisconnected = false;
         const viewBodies = state.fieldView.bodies || [];
         const armed = plannerIndices(state).map(i => Boolean(viewBodies[i]?.superArm));
-        if (s.spectator || fresh || !(s.planOpen ?? s.connected.every(Boolean)) || s.locked[s.seat]) state.drag = null;
+        if (fresh || !state.online.canPlan) state.drag = null;
         if (fresh) {
           const P = getP(), ball = getMatch().ballOf(s.game.bodies);
           fn('dirtyPrediction')();
-          state.onlineTurn = s.turn; state.scoringPlayer = null; fn('clearEffects')();
+          state.onlineServerTurn = s.turn; state.scoringPlayer = null; fn('clearEffects')();
           if (s.phase === 'plan' && ball && ball.x === P.rink.cx && ball.y === P.rink.cy && state.fieldEffects) state.fieldEffects.kickoffGlow = 1;
         }
         // The shown replay is one server turn's. A state without that turn's replay retires it (and any goal
@@ -3266,24 +3278,21 @@
         }
         if (!s.replay) state.fouls = fn('viewFouls')(s.game.fouls, 0, L);
         state.stats = s.game.stats;
-        // The scoreboard holds a goal back until its replay reaches it.
-        const goalPending = s.phase === 'resolving' && s.replay?.goal !== null && !state.onlineReplay?.goalPlayed;
-        const rawScores = goalPending ? s.game.scores.map((sc, gi) => gi === s.replay.goal ? sc - 1 : sc) : s.game.scores;
-        state.scores = [...rawScores];
-        state.turn = s.turn;
+        Object.assign(state, onlineScoreboard(s, state.onlineReplay));
+        const moves = state.online.pendingLock?.moves ?? s.moves;
         if (s.spectator) state.plans = Array.from({ length: L.skaters }, (_, i) => fn('idlePlan')(i));
         else if (fresh) {
           state.plans = Array.from({ length: L.skaters }, (_, i) => fn('idlePlan')(i));
           // The server keeps a powerless move's angle at 0; it shows with the idle plan's aim.
           plannerIndices(state).forEach((i, k) => {
-            const p = s.moves[k];
+            const p = moves[k];
             state.plans[i] = { ...p, angle: p.power === 0 ? fn('idlePlan')(i).angle : p.angle };
           });
         }
         if (s.replay && !state.onlineReplay) startOnlineReplay(s);
-        showOnlineField(s, fresh, armed);
+        showOnlineField(s, fresh, armed, moves);
         if (!s.spectator) finishOnlineRecording(s);
-        state.phase = s.phase === 'over' ? 'over' : s.phase === 'resolving' ? 'play' : !s.spectator && (s.planOpen ?? s.connected.every(Boolean)) && !s.locked[s.seat] ? 'plan' : 'waiting';
+        state.phase = s.phase === 'over' ? 'over' : s.phase === 'resolving' ? 'play' : state.online.canPlan ? 'plan' : 'waiting';
         fn('sync')();
         if (state.onlineReplay && !state.goalReplay && state.onlineReplay.currentTick < state.onlineReplay.ticks) playOnlineReplay();
         fn('draw')();
@@ -3320,7 +3329,7 @@
         const doc = getDoc(), win = getWin();
         const ubuListObj = deps.ubuList ?? state.ubuList ?? root.ubuList;
         fn('saveRecording')();
-        state.onlineRoster = ''; state.onlineTurn = 0; state.onlineReplay = null;
+        state.onlineRoster = ''; state.onlineServerTurn = 0; state.onlineReplay = null;
         state.postGoal = null; state.onlinePhase = ''; state.scoringPlayer = null; state.onlinePlanFouls = null;
         state.onlineHeld = ''; fn('adoptRoomState')(null);
         doc?.body?.classList?.remove?.('online-match');
@@ -3356,8 +3365,7 @@
   }
 
   function createStageController(deps = {}) {
-    const { state, fn, $, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
-    const getP = () => matchPhysics(deps.P ?? state.P, state.fieldView?.rules);
+    const { state, fn, $, getP, getDoc, getWin, getPerf, getRaf } = makeLookup(deps);
     const getMatch = () => deps.ububallMatch ?? state.ububallMatch;
     const getUbu = () => deps.ubu ?? state.ubu;
     const getGameUi = () => deps.gameUi ?? state.gameUi;
@@ -3681,7 +3689,7 @@
     }
 
     // The canvas shows the rink's frame (`rink.frame`): rink points to screen points and back.
-    const frameOf = () => state.fieldView?.rinkOverride?.frame ?? matchPhysics(deps.P ?? state.P, state.fieldView?.rules)?.rink?.frame ?? { x: 0, y: 0, w: 1000, h: 600 };
+    const frameOf = () => state.fieldView?.rinkOverride?.frame ?? getP().rink.frame;
     function boxPoint(r, p) {
       const f = frameOf(), u = (p.x - f.x) / f.w, v = (p.y - f.y) / f.h;
       return state.fieldView?.portrait
@@ -3918,9 +3926,10 @@
     function updateReplaySkip(replay) {
       const replaySkip = deps.replaySkip ?? state.replaySkip ?? $('skip-goal-replay');
       if (!replaySkip) return;
-      const replaySkipHint = deps.replaySkipHint ?? state.replaySkipHint ?? replaySkip.firstElementChild;
+      const replaySkipHint = deps.replaySkipHint ?? state.replaySkipHint ?? $('replay-hint');
       if (!replay || state.shot !== 'match' || state.demo || state.online?.spectating) {
         if (!replaySkip.hidden) replaySkip.hidden = true;
+        if (replaySkipHint) replaySkipHint.hidden = true;
         return;
       }
       if (replaySkip.hidden) replaySkip.hidden = false;
@@ -4053,7 +4062,7 @@
       // In tabletop the loupe sits above the finger as the planner sees it: lay it out in their frame, then turn back.
       const turn = uiTurn();
       const body = view.bodies[state.selected], shooter = boxPoint(rect, body);
-      const rink = view.rinkOverride ?? matchPhysics(deps.P ?? state.P, view.rules).rink;
+      const rink = view.rinkOverride ?? getP().rink;
       const focus = boxPoint(rect, loupeFocus(body, loupeTarget, rink));
       let layout;
       if (turn) {
@@ -4283,7 +4292,7 @@
         canvas.setPointerCapture?.(state.drag);
         fn('sync')(); fn('draw')();
       };
-      canvas.onpointermove = event => {
+      bindDragMovement(canvas, isMatchShot, event => {
         if (!isMatchShot() || state.cameraMove) { if (canvas.style) canvas.style.cursor = 'default'; return; }
         if (state.spinDrag && event.pointerId === state.spinDrag.id) {
           moveSpinDrag(event);
@@ -4329,7 +4338,7 @@
             ? touchPower(arrow, p, travel, tapRadius) : aimPower(Math.hypot(dx, dy), arrow);
         }
         state.dragDirty = true;
-      };
+      });
       canvas.onpointerup = canvas.onpointercancel = event => {
         if (state.spinDrag && event.pointerId === state.spinDrag.id) {
           endSpinDrag(event);
@@ -4358,7 +4367,7 @@
         if (event.target?.closest?.('button, input, a, select, dialog, .foul-info, #field-spin')) return;
         startSpinDrag(event, stageAreaEl);
       });
-      stageAreaEl.addEventListener('pointermove', event => {
+      bindDragMovement(stageAreaEl, () => state.spinDrag?.target === stageAreaEl, event => {
         if (state.spinDrag && state.spinDrag.id === event.pointerId && state.spinDrag.target === stageAreaEl) {
           moveSpinDrag(event);
         }
@@ -4915,7 +4924,10 @@
 
   const api = {
     PRESENTATION_KEYS,
-    matchPhysics,
+    onlineScoreboard,
+    createOnlineReplay,
+    startReplayTurn,
+    stepReplayPhysics,
     seatMirror,
     layoutOf,
     LOCAL_PLAYERS,
@@ -4952,6 +4964,7 @@
     positionSpinControl,
     computeAimLoupeLayout,
     computeAimLoupeSample,
+    bindDragMovement,
     computeSecondFingerSpin,
     createBannerController,
     bindMatchShortcuts,

@@ -7,6 +7,7 @@ const P = require('../shared/ububall-physics.js');
 const ubu = require('../shared/ubu.js');
 const rarity = require('../shared/rarity.js');
 const { MatchRoom, HANDOFF_MS, SIDE_GONE_MS } = require('../server/ububall-room.js');
+const { createOnlineSubmission, onlineRetryDelay } = require('../web/ububall-online.js');
 
 const idle = () => ({ angle: 0, power: 0, spin: 0, superArm: false, guard: false });
 const PLAY_KEYS = new Set(Object.keys(M.newPlay()));
@@ -170,6 +171,24 @@ test('changing rules restarts instant play before launch and rejects stale edito
   assert.throws(() => room.changeRules('guest', 'standard', 1), /before the first launch/);
   room.submit('guest', 1, moves, true, 2200); room.advance(2200);
   assert.throws(() => room.changeRules('host', 'standard', 1), /before the first launch/);
+});
+
+test('room submissions use the same super eligibility as turn resolution', () => {
+  const room = new MatchRoom('host', 'standard', true); room.join('guest', true); room.readyPair([null, null]);
+  room.connect('host', 0); room.connect('guest', 0); room.advance(0);
+  const { game } = room.state, moves = M.idlePlans(3);
+  moves[0].superArm = true;
+  // Use a different threshold in the game snapshot to distinguish it from the lobby preset.
+  game.rules = Rules.resolve({ settings: { supers: { meter: { threshold: 70 } } } });
+  game.bodies[0].meter = 100;
+  game.bodies[0].carded = true;
+  assert.throws(() => room.submit('host', 1, moves, true, 1), /Super unavailable/);
+  game.bodies[0].carded = false;
+  game.bodies[0].meter = 70;
+  room.submit('host', 1, moves, true, 2);
+  room.submit('guest', 1, M.idlePlans(3), true, 2);
+  room.advance(2);
+  assert.equal(room.state.replay.plans[0].superArm, true);
 });
 
 test('forfeit requires a seated connected claimant and sixty disconnected seconds', () => {
@@ -665,6 +684,63 @@ function teamRoom(seats) {
   }
   return room;
 }
+
+test('a disconnect leaves a reconnect opportunity before room forfeit and 1v1 claim', () => {
+  for (const [grace, outages] of [[SIDE_GONE_MS, [9700, 11300, 12000, 12500]], [M.ONLINE.CLAIM_MS, [55000]]]) {
+    for (const outage of outages) {
+      let elapsed = 0;
+      for (let n = 0; elapsed < outage && n < 100; n++) elapsed += onlineRetryDelay(n, grace - elapsed);
+      assert.ok(elapsed >= outage && elapsed + 1000 < grace);
+    }
+  }
+});
+
+test('an opponent lock cannot reopen a pending submission, and reconnect reconciles it with the room', () => {
+  const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 1, ubus: 2 }]);
+  room.start('a'); room.advance(0);
+  const client = createOnlineSubmission(), moves = plans(2, .7);
+  assert.ok(client.lock(room.view('b'), moves));
+  room.submit('a', 1, plans(2), true, 1);
+  const earlier = room.view('b');
+  client.reconcile(earlier);
+  assert.equal(client.canEdit(earlier), false);
+  assert.equal(client.resume(earlier), null);
+  room.submit('b', 1, moves, true, 2);
+  client.disconnected();
+  const confirmed = room.view('b');
+  client.reconcile(confirmed);
+  assert.equal(client.pending, null);
+  assert.equal(client.resume(confirmed), null);
+  assert.equal(client.canEdit(confirmed), false);
+  room.advance(3);
+  assert.equal(room.view('b').replay.plans[2].power, .7);
+});
+
+test('an unconfirmed move resumes only on the same open turn with the same control assignment', () => {
+  const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 1, ubus: 2 }]);
+  room.start('a'); room.advance(0);
+  const view = room.view('a'), moves = plans(2, .9);
+  for (const next of [view, { ...view, owned: [0, 2] }, { ...view, gameNumber: 1 }, { ...view, turn: 2 }]) {
+    const client = createOnlineSubmission();
+    assert.ok(client.lock(view, moves));
+    client.disconnected();
+    client.reconcile(next);
+    assert.deepEqual(client.resume(next), next === view ? moves : null);
+    assert.equal(client.resume(next), null);
+  }
+  // An outage can span an entire replay. The most recent lock flags now
+  // describe a different turn and cannot confirm the interrupted submission.
+  const client = createOnlineSubmission();
+  client.lock(view, moves);
+  client.disconnected();
+  room.advance(room.state.deadline);
+  room.advance(room.state.playUntil);
+  room.advance(room.state.deadline);
+  const later = room.view('a');
+  assert.equal(later.replay.turn, 2);
+  assert.match(client.reconcile(later), /Turn 1 ended/);
+  assert.equal(client.pending, null);
+});
 
 test('room readiness follows the seat, resets on changes and never gates kickoff', () => {
   const room = teamRoom([{ owner: 'a', side: 0, ubus: 2 }, { owner: 'b', side: 1, ubus: 3 }, { owner: 'c', side: 1, ubus: 1 }]);

@@ -21,6 +21,14 @@
   font-style: normal;
   font-display: swap;
 }
+.pack-fidget[role=switch] {
+  --type: clamp(.85rem, 1.95vh, 1.3rem);
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: .32em; background: #333a49; color: white; box-shadow: var(--bevel);
+  font: 800 var(--type)/1.05 var(--font-display); padding: .36em .66em .58em; white-space: nowrap;
+  touch-action: manipulation; user-select: none; -webkit-touch-callout: none;
+  &[hidden] { display: none; }
+}
 /* Centre the .69em capitals in the original 1.07em ascent + descent.
    Keep the original metrics for canvas artwork and trading cards. */
 @font-face {

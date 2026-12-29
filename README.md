@@ -31,6 +31,8 @@ The ordered 32-color palette and exact field allocations live in [docs/dna.md](d
 
 ## Additional labs and tools
 
+- **Pack practice** lets you try the ten originals and [18 prototypes](http://127.0.0.1:8790/packs.html?pack=bubblewrap) at [`/packs.html`](http://127.0.0.1:8790/packs.html) under `npm run dev` or via Effects. The Mint deals 24 regular wrappers. Zipper pouch and Ball of yarn are exclusive to practice. Use a mouse, one finger or the orange key. Change the charge from Off to 5 while you play. Once the pack is ready, it reveals 0.9 seconds after you let go. Turn on **Fidget mode** to play until you press **Reveal**. This choice carries over between Mint, Originals and Prototypes on the same device. **Again** picks five different colors at random from the ubu palette for that wrapper. Its thumbnail keeps those colors until you press **Again** or reload the page. The Bonus Pack still reveals three sample ubus. Rub the [scratch-off ticket](http://127.0.0.1:8790/packs.html?pack=scratch) with the puck to find all five ubus. Free all five [frozen pucks](http://127.0.0.1:8790/packs.html?pack=pucks) to play on the full Standard rink. Practice makes no account or mint requests.
+
 - **Designer:** Open `web/demo.html` (or `/demo.html` under `npm run dev`) for standalone DNA inspection, trait editing, card/token previews, and custom `.ubu` import/export.
 - **Voice & Goal Fanfare Lab:** Open `web/voice.html` (or `/voice.html` under `npm run dev`) to test Web Audio procedural voice synthesis and 128-bit DNA-derived 2-bar goal anthems (bits 534–661).
 

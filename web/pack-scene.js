@@ -5,6 +5,99 @@
   const clamp = n => Math.max(0, Math.min(1, n));
   const ease = (a, b, t) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
   const mix = (a, b, t) => a + (b - a) * t;
+  // Flat artwork for printed paper, candy moulds and toy parts. The two
+  // overlapping eye discs and bar follow the ball's proportions. These are
+  // illustrations only. Actual revealed faces always come from the pack.
+  const inkBlack = '#14152a';
+  const looks = ['watch','dizzy','wink','hit','mark'];
+  const spiral = new Path2D();
+  for (let i=0;i<=42;i++) {
+    const a=i*.26,r=1+i*.29;
+    spiral.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+  }
+  function printFace(c,x,y,r,look='mark',eyes='#fffaf0',mouth='#ff7197',pupil=inkBlack,gaze=0) {
+    c.save();c.translate(x,y);c.scale(r/50,r/50);
+    c.lineCap=c.lineJoin='round';
+    for(const side of [-1,1]) {
+      c.save();c.translate(side*17,-10);c.scale(-side,1);
+      c.fillStyle=c.strokeStyle=eyes;
+      if(look==='mark'){
+        c.beginPath();c.arc(0,0,13.85,0,7);c.lineWidth=10.1;c.stroke();
+      }else{
+        c.beginPath();c.arc(0,0,18.9,0,7);c.fill();
+        c.fillStyle=c.strokeStyle=pupil;
+        if(look==='dizzy'){
+          c.lineWidth=3.8;c.stroke(spiral);
+        }else if(look==='hit'||look==='wink'&&side<0) {
+          c.lineWidth=5;c.beginPath();c.moveTo(-8,-6);c.lineTo(6,0);c.lineTo(-8,6);c.stroke();
+        }else{
+          c.beginPath();c.arc(-side*gaze*8,-1,look==='wink'?8:6.8,0,7);c.fill();
+        }
+      }
+      c.restore();
+    }
+    c.fillStyle=mouth;
+    if(look==='mark')c.fillRect(-21.7,13.6,43.4,15.2);
+    else {
+      c.beginPath();c.roundRect(-20,14,40,look==='hit'?9:16,3);
+      c.fill();c.lineWidth=3;c.strokeStyle=pupil;c.stroke();
+    }
+    c.restore();
+  }
+  // Light from the upper left picks out the lip of the raised ink.
+  function press(c,x,y,r,light,shade,ink) {
+    const s=r*.09;
+    printFace(c,x+s,y+s,r,'mark',shade,shade);
+    printFace(c,x-s,y-s,r,'mark',light,light);
+    printFace(c,x,y,r,'mark',ink,ink);
+  }
+  function paleBackground(color) {
+    if (!color.startsWith('#')) return false;
+    const rgb = parseInt(color.slice(1),16);
+    return .299*(rgb>>16)+.587*((rgb>>8)&255)+.114*(rgb&255)>190;
+  }
+  // Re-ink just the eyes, keeping the brand SVG's exact crop and mouth.
+  let darkMark;
+  function darkEyedMark(mark) {
+    if (!darkMark) {
+      darkMark = document.createElement('canvas');
+      darkMark.width = mark.naturalWidth; darkMark.height = mark.naturalHeight;
+      const c = darkMark.getContext('2d');
+      c.drawImage(mark,0,0);
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = '#333352';
+      c.fillRect(0,0,darkMark.width,darkMark.height*.63);
+    }
+    return darkMark;
+  }
+  function candyFace(c,r,color,look) {
+    const pale = paleBackground(color);
+    if (look==='mark' && color.toLowerCase()==='#ff7197') {
+      c.fillStyle='#762844';
+      c.fillRect(-.49*r,.22*r,.98*r,.41*r);
+    }
+    printFace(c,0,0,r,look,pale?'#333352':'#fffaf0','#ff7197',pale?'#fffaf0':inkBlack,.36);
+  }
+  function player(c,x,y,r,color,look,angle=0) {
+    c.save();c.translate(x,y);c.rotate(angle);
+    c.beginPath();c.arc(0,0,r,0,7);
+    c.fillStyle=color;c.fill();c.lineWidth=r*.085;c.strokeStyle=inkBlack;c.stroke();
+    candyFace(c,r,color,look);
+    c.restore();
+  }
+  // Distances are in wrapper coordinates, independent of the camera and pixel density.
+  const games = {
+    egg:      { name: 'Speckled egg', action: 'Crack it', hint: 'Tap the shell to crack it', play: 'Tap to split or flick a piece', steps: 3 },
+    foil:     { name: 'Round foil', action: 'Dent it', hint: 'Press to dent or drag to tear', play: 'Keep denting and tearing the foil', steps: 3 },
+    blob:     { name: 'Powdered alloy', action: 'Pull apart', hint: 'Pull the colors apart', play: 'Push the colors back together', distance: 74 },
+    gumball:  { name: 'Gumball capsule', action: 'Spin it', hint: 'Slide right to open, left to tighten', play: 'Flick the balls or slide the rim left', steps: 7, distance: 216 },
+    plastic:  { name: 'Cellophane', action: 'Roll it', hint: 'Roll up and down or flick the ends', play: 'Spin it or tug the loose ends', steps: 8, distance: 320 },
+    gift:     { name: 'Gift box', action: 'Untie it', hint: 'Pull the ribbon', play: 'Whip the ribbon or toss the lid', steps: 4, distance: 178 },
+    cookie:   { name: 'Fortune cookie', action: 'Squeeze', hint: 'Hold to squeeze', play: 'Tug the slip or flick a cookie half', steps: 6 },
+    envelope: { name: 'Wax envelope', action: 'Flick it', hint: 'Flick the wax seal away', play: 'Tap the envelope to reseal it', steps: 4 },
+    starter:  { name: 'Bonus Pack', action: 'Rip it', hint: 'Tear across from either side', play: 'Flick the ubus or bend the foil', steps: 11, distance: 440 },
+    booster:  { name: 'Vertical booster', action: 'Push up', hint: 'Push up to pop, down to smooth', play: 'Flick the ubus around', steps: 8, distance: 185 }
+  };
   let sharedGrainCanvas = null, sharedNoise = null;
   function getSharedGrain() {
     if (!sharedGrainCanvas) {
@@ -51,19 +144,42 @@
     return wrap;
   }
 
+  // Sample the same cubic as plasticSilhouette from the crown to the knot.
+  // Each half-pixel column spins around the horizontal axis at its own radius.
+  let plasticRadii;
+  function rollRadii() {
+    return Float32Array.from({length:512},(_,i)=>{
+      const x=Math.abs((i+.5)/2-128);
+      let lo=0,hi=1;
+      for(let j=0;j<14;j++){
+        const t=(lo+hi)/2, s=1-t;
+        if(3*t*s*(108*s+100*t)+128*t*t*t<x)lo=t;
+        else hi=t;
+      }
+      const t=(lo+hi)/2, s=1-t;
+      return s*s*(112*s+336*t)+t*t*(42*s+12*t);
+    });
+  }
   // `across` is how many units of the picture the button is wide, with the wrapper in its middle. Without it the button is the whole
   // picture, 600 wide, and the wrapper sits a little high in it.
   function createPackScene(canvas, { preview = false, across } = {}) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     let sheet = null, sheetCtx = null;
-    let plasticPrint = null, plasticPrintCtx = null;
+    let plasticPrint, plasticPrintCtx, plasticRoll, plasticRollCtx;
     let emboss = null, embossCtx = null;
     const ensureSheet = () => {
       if (!sheet) { sheet = document.createElement('canvas'); sheet.width = 1200; sheet.height = 720; sheetCtx = sheet.getContext('2d'); }
     };
     const ensurePlasticPrint = () => {
-      if (!plasticPrint) { plasticPrint = document.createElement('canvas'); plasticPrint.width = 440; plasticPrint.height = 768; plasticPrintCtx = plasticPrint.getContext('2d'); }
+      if (plasticPrint) return;
+      plasticRadii ||= rollRadii();
+      plasticPrint = document.createElement('canvas');
+      plasticPrint.width = 440; plasticPrint.height = 1080;
+      plasticPrintCtx = plasticPrint.getContext('2d');
+      plasticRoll = document.createElement('canvas');
+      plasticRoll.width = 440; plasticRoll.height = 540;
+      plasticRollCtx = plasticRoll.getContext('2d');
     };
     const ensureEmboss = () => {
       if (!emboss) { emboss = document.createElement('canvas'); emboss.width = emboss.height = 320; embossCtx = emboss.getContext('2d'); }
@@ -71,16 +187,17 @@
     let frame = 0, progress = 0, started = 0, finish = null, count = 5, pointer = 0, pointerY = 0;
     let aimX = 0, aimY = 0, lastPaint = 0;
     let blobCanvas, blobCtx, blobPixels, blobColors = [], blobFaces = [], sampleFaces = [];
-    let packHints = null, packCharge = 0, silhouetteReveal = false, paintClock = 0;
+    let packHints = null, packCharge = 0, silhouetteReveal = false, practice = false, paintClock = 0;
     const CHARGE_POWER = [0, .16, .34, .56, .78, 1];
     const chargeRolls = new Uint16Array(192);
     let previewDirty = true;
     const chargePower = () => CHARGE_POWER[packCharge] || 0;
     const chargePulse = (speed = .0052, shift = 0) => .84 + .16 * Math.sin(paintClock * speed + shift);
     let print = null, snapshot = false, soundSource, generation = 0;
-    let drawn = { x: .5, y: .5, unit: 1 / 600 }; // Where the picture's middle is on the canvas, and how big one of its units is.
+    let drawn = { x: .5, y: .5, unit: 1 / 600, wrapper: 1 / 600 }; // Canvas origin and scales for the fan and the wrapper.
     const ink = (target, x, y) => { if (print) ubuPrint.draw(print, target, pointer, x, y); };
     let color, candyColors, previousColor = -1, currentType = null;
+    let game = null;
     const reduced = typeof ububallArcade !== 'undefined' ? ububallArcade.motion : matchMedia('(prefers-reduced-motion: reduce)');
     const tokenCache = new Map();
     const mark = new Image();
@@ -114,12 +231,12 @@
       return g;
     }
 
-    function hintColors(target) {
-      if (!packHints) return;
-      target.fillStyle = packHints[0].background; target.fillRect(-135, -135, 270, 270);
-      packHints.forEach((hint, i) => {
-        const angle = i * Math.PI * 2 / 5 - Math.PI / 2, x = Math.cos(angle) * 58, y = Math.sin(angle) * 58;
-        const wash = target.createRadialGradient(x, y, 12, x, y, 125);
+    function hintColors(target, spread = 58, reach = 125, hints = packHints) {
+      if (!hints?.length) return;
+      target.fillStyle = hints[0].background; target.fillRect(-135, -135, 270, 270);
+      hints.forEach((hint, i) => {
+        const angle = i * Math.PI * 2 / hints.length - Math.PI / 2, x = Math.cos(angle) * spread, y = Math.sin(angle) * spread;
+        const wash = target.createRadialGradient(x, y, 12, x, y, reach);
         wash.addColorStop(0, hint.background); wash.addColorStop(.4, hint.background + 'dd'); wash.addColorStop(1, hint.background + '00');
         target.fillStyle = wash; target.fillRect(-135, -135, 270, 270);
       });
@@ -203,6 +320,76 @@
       target.restore();
     }
 
+    const emptyAt = {starter:.57,booster:.71};
+    function openingSound(custom,from,seconds) {
+      // The opening sounds share this start, so each lands on its step of the animation.
+      if (navigator.userActivation?.hasBeenActive && print?.d.sound !== 'silent') {
+        const sound = print?.d.sound;
+        const ac = custom && ubuAudio.getAudioContext();
+        if (currentType.lab) currentType.lab.reveal();
+        else if (ac) {
+          const gain = ac.createGain();
+          gain.gain.value = .65 * ubuAudio.getSoundVolume();
+          soundSource = ac.createBufferSource();
+          soundSource.buffer = custom; soundSource.connect(gain); gain.connect(ac.destination);
+          soundSource.onended = () => gain.disconnect();
+          soundSource.start(0,0,Math.min(custom.duration,seconds*(1-from)));
+        } else {
+          const type = !sound || ['default','custom'].includes(sound) ? currentType?.sound || currentType?.id : sound;
+          globalThis.ubuAudio?.playUnwrap?.(type === 'starter' ? 'foil' : type, seconds, { from });
+        }
+      }
+    }
+
+    function playGame({ key, fidget, surface = canvas.parentElement, onAction }) {
+      const id = currentType.id;
+      // The two printed packs open during play. Reveal only gathers the loose ubus.
+      const opening = emptyAt[id] && {
+        start: currentType.separationStart, empty: emptyAt[id],
+        seconds: 1.26*100/(print?.d.speed || 100),
+        async play() {
+          const ticket=generation;
+          const custom=print?.clip && await ubuAudio.prepareClip(print.clip);
+          if (ticket===generation) openingSound(custom,opening.start,custom ? duration()/1000 : opening.seconds);
+        }
+      };
+      function position(event) {
+        const box = canvas.getBoundingClientRect(), unit = box.width * drawn.wrapper || 1;
+        return { x: (event.clientX - box.left - box.width * drawn.x) / unit,
+          y: (event.clientY - box.top - box.height * drawn.y) / unit };
+      }
+      let lastPulse = -Infinity;
+      function feedback(kind, stage, force, details = {}) {
+        if (document.hidden) return;
+        // Impacts still feel different with audio muted. The platform owns the user's preference.
+        const haptic = force > .83 ? 'medium' : force > .31 ? 'light' : null;
+        const now = performance.now();
+        if (haptic && kind !== 'slide' && kind !== 'rustle' && now-lastPulse > 60) {
+          lastPulse = now;
+          globalThis.ubuPlatform?.haptic(haptic);
+        }
+        if (print?.d.sound === 'silent') return;
+        // The audio bus handles gesture unlock, including the first touch.
+        const pan = (details.x ?? game?.drag?.x ?? 0) / 290;
+        globalThis.ubuAudio?.playPack?.(kind, { ...details, pan, stage, wrapper:id, charge:packCharge, force, haptic:false });
+      }
+      game = createPackToy({ id, rule:currentType.lab?.rule || games[id], lab:currentType.lab, key, fidget, surface, onAction, count, balls:gumballs,
+        shell: id === 'egg' ? eggOutline() : null, opening, position, reduced, feedback, paint:requestPaint });
+      return game.done;
+    }
+
+
+    // A live wire jumps from the nearest moving piece to the fingertip.
+    function arc(x, y, tx, ty, seed = 0) {
+      if (!packCharge) return;
+      const points = Array.from({ length: 9 }, (_, i) => {
+        const u = i / 8, tick = Math.floor(paintClock / 68) + seed * 19;
+        const jitter = n => i && i < 8 ? (chargeRolls[(tick + n) % 192] / 65536 - .5) * (9 + 19 * chargePower()) : 0;
+        return { x: mix(x, tx, u) + jitter(i), y: mix(y, ty, u) + jitter(i + 10) };
+      });
+      voltSeam(ctx, points, .48 + .7 * chargePower(), 1.45);
+    }
+
     // --- Plastic Cellophane Wrapper ---
     let plasticCreases = [];
     function setupPlastic() {
@@ -225,8 +412,15 @@
     }
 
     function plasticFilm(side, flat, untwist, target) {
-      const phase = side * (Math.PI * 2 + .18) * (1 - untwist);
-      const flip = Math.cos(phase), swing = Math.sin(phase);
+      const end = game?.ends[+(side > 0)];
+      // The fan grows as the knot releases. Leave room for its outermost
+      // rib on the film even at the end of an outward tug.
+      const tug = Math.min(side*(end?.x || 0), 47-untwist*22);
+      const phase = side * (Math.PI * 2 + .18) * (1 - untwist) + (end?.y || 0)*.012*(1-flat);
+      const swing = Math.sin(phase);
+      // The gathers have depth. Seen edge-on, a twisted fan still shows
+      // a narrow stack of folds instead of collapsing to a one-pixel line.
+      const width = Math.hypot(Math.cos(phase), .24*swing);
       const ribs = [];
       for (let j = 0; j <= 12; j++) {
         const v = j / 6 - 1, rib = [];
@@ -236,8 +430,8 @@
           const closedY = mix(v * 12, v * 88, ease(0, 1, u));
           const crinkle = (Math.sin(k * 1.7 + j * 2.3 + side) * 3 + Math.sin(k * .9 - j * 1.8) * 1.4) * u * (1 - flat * .55);
           rib.push({
-            x: mix(closedX + untwist * u * 22, 124 + u * 154, flat) + u * v * swing * 10 + Math.sin(j * 2.7 + k * .7) * u * 2,
-            y: (mix(closedY, v * 135, flat) + crinkle) * flip + swing * u * (9 + Math.sin(j * 1.9 + side) * 6)
+            x: mix(closedX + (untwist*22+tug)*u, 124 + u * 154, flat) + u * v * swing * 10 + Math.sin(j * 2.7 + k * .7) * u * 2,
+            y: (mix(closedY, v * 135, flat) + crinkle) * width + swing * u * (9 + Math.sin(j * 1.9 + side) * 3) + (end?.y || 0)*u*u*(1-flat)
           });
         }
         ribs.push(rib);
@@ -251,7 +445,7 @@
       target.fillStyle = gradient(target, 110, -96, 264, 94, [[0, '#9ebad72b'], [.2, '#e4f3ff60'], [.37, '#91b1cf1e'], [.57, '#d4e8f73c'], [.78, '#f4faff53'], [1, '#829fbf2c']]);
       target.fill(); target.clip();
       target.fillStyle = gradient(target, 110, 0, 260, 0, [[0, '#0d1b3070'], [.12, '#17283d25'], [.45, '#a5c8ff08'], [.88, '#ffffff33'], [1, '#c6dff50a']]);
-      target.fillRect(108, -140, 180, 280);
+      target.fillRect(108, -180, 192, 360);
       // Alternating transparent planes catch light along the gathered folds.
       for (let j = 0; j < 12; j++) {
         target.beginPath(); target.moveTo(ribs[j][0].x, ribs[j][0].y);
@@ -302,7 +496,7 @@
       target.restore();
     }
 
-    function plasticTexture(target) {
+    function plasticTexture(target, back = false) {
       target.save(); plasticSilhouette(1, target); target.fillStyle = color; target.fill(); target.clip();
       hintColors(target);
       if (packHints?.some(h => h.textured)) {
@@ -361,7 +555,13 @@
           voltSeam(target, pts, pwr * .78, .72);
         }
       }
-      if (print) ink(target);
+      if (back) {
+        if (packHints && !print) {
+          target.save(); target.scale(.86,-1);
+          candyFace(target,51,hintHex(0),'dizzy');
+          target.restore();
+        }
+      } else if (print) ink(target);
       else {
         // A narrow printed band leaves the colored cellophane visible above and below.
         target.fillStyle = gradient(target, 0, -29, 0, 29, [[0, '#101217b8'], [.5, '#101217e8'], [1, '#101217b8']]);
@@ -386,18 +586,33 @@
     function plasticCenter(flat, target) {
       // Project the print onto the rounded body; only the flaps unwind.
       ensurePlasticPrint();
-      plasticPrintCtx.resetTransform();
-      plasticPrintCtx.fillStyle = color; plasticPrintCtx.fillRect(0, 0, 440, 768);
-      plasticPrintCtx.setTransform(2, 0, 0, 2, 220, 384);
+      const turns = (game?.turn || 0) * 2;
+      const roll = (mix(turns, Math.round(turns), ease(.49, .61, progress)) % 1) * 540;
+      // One hemisphere per panel. Mirror the underlying film at the joins,
+      // keeping the wordmark and the face on opposite sides of the candy.
+      plasticPrintCtx.setTransform(2,0,0,2,220,270);
       plasticTexture(plasticPrintCtx);
+      if (roll || pointerY) {
+        plasticPrintCtx.setTransform(2,0,0,-2,220,810);
+        plasticTexture(plasticPrintCtx,true);
+      }
+      // Roll by arc length. The lettering foreshortens at the top and
+      // bottom, then opens back into the original print as the film flattens.
+      for (let i=0;i<540;i++) {
+        const lat=Math.asin((i+.5)/270-1);
+        const surface=mix(lat*270/Math.PI,(i+.5)/2-135,flat)+pointerY*7*Math.cos(lat)*(1-flat);
+        const row=(surface+135-roll+540)%540;
+        plasticRollCtx.drawImage(plasticPrint,0,Math.max(0,Math.min(1079,row*2-.5)),440,1,0,i,440,1);
+      }
       target.save(); plasticSilhouette(flat, target); target.clip();
       target.fillStyle = color; target.fillRect(-130, -135, 260, 270);
-      for (let y = -135; y < 135; y++) {
-        const latitude = Math.asin(Math.max(-1, Math.min(1, (y + .5) / 112)));
-        const bulge = Math.cos(latitude) * (1 - flat);
-        const surfaceY = mix(latitude * (135 / (Math.PI / 2)), y, flat) + pointerY * 7 * bulge;
-        const sourceY = surfaceY + 192;
-        target.drawImage(plasticPrint, 0, sourceY * 2, 440, 2, -128 + pointer * 7 * bulge, y, 256, 1.1);
+      // The shoulder columns describe smaller circles. Project the band,
+      // foil and logo together so their curves never slide apart.
+      for (let i=0;i<512;i++) {
+        const radius=mix(plasticRadii[i],135,flat);
+        const shift=pointer*12*(1-flat)*plasticRadii[i]/112;
+        const source=Math.max(0,Math.min(439,i*440/512-shift));
+        target.drawImage(plasticRoll,source,0,440/512,540,i/2-128,-radius,.5,2*radius);
       }
       target.globalAlpha *= 1 - flat * .8;
       target.fillStyle = gradient(target, 0, -112, 0, 112, [[0, '#000000a0'], [.16, '#ffffff35'], [.35, '#ffffff12'], [.58, '#00000008'], [.83, '#00000060'], [1, '#000000cc']]);
@@ -424,7 +639,7 @@
 
     function renderPlastic(t) {
       ensureSheet();
-      const untwist = ease(.03, .49, t), flat = ease(currentType.separationStart, .65, t), peel = ease(.59, .94, t);
+      const untwist = game?.p ?? ease(.03, .49, t), flat = ease(currentType.separationStart, .65, t), peel = ease(.59, .94, t);
       sheetCtx.resetTransform(); sheetCtx.clearRect(0, 0, sheet.width, sheet.height);
       sheetCtx.setTransform(2, 0, 0, 2, 600, 360);
       sheetCtx.save();
@@ -727,12 +942,115 @@
         }
       }
 
+      if (game) damageFoil(sheetCtx);
       sheetCtx.restore();
     }
 
+    function foilLayer(size) {
+      const layer=document.createElement('canvas');
+      layer.width=layer.height=size;
+      const c=layer.getContext('2d');
+      c.setTransform(2,0,0,2,size/2,size/2);
+      return c;
+    }
+    function dentStamp() {
+      const c=foilLayer(128);
+      const shadow=c.createRadialGradient(0,0,0,0,0,26);
+      shadow.addColorStop(0,'#110b1c9c'); shadow.addColorStop(.68,'#2116224d'); shadow.addColorStop(1,'#24111b00');
+      c.fillStyle=shadow; c.fillRect(-26,-26,52,52);
+      const rim = gradient(c,-10,-16,10,16,[[0,'#14091a8f'],[.56,'#1b102511'],[1,'#fff9']]);
+      for (let i=0;i<13;i++) {
+        const a=i*2*Math.PI/13, b=(i+1)*2*Math.PI/13;
+        const r=13+3*Math.sin(i*5), s=13+3*Math.sin((i+1)*5);
+        const x=Math.cos(a)*r, y=Math.sin(a)*r, u=Math.cos(b)*s, v=Math.sin(b)*s;
+        c.beginPath(); c.moveTo(0,0); c.lineTo(x,y); c.lineTo(u,v);
+        c.fillStyle=rim; c.fill();
+        c.beginPath(); c.moveTo(x,y); c.lineTo(x*1.86+2,y*1.86); c.lineTo(u,v);
+        c.fillStyle=i%2 ? '#ffffff33' : '#1a0d2938'; c.fill();
+      }
+      return c.canvas;
+    }
+
+    // Keep an alpha cutout and its two silver edges at the sheet's own scale.
+    // Only the live stroke needs rebuilding as the finger moves.
+    function damageFoil(c) {
+      for (const d of game.dents) {
+        const stamp=game.dentStamp ||= dentStamp();
+        c.save(); c.translate(d.x,d.y); c.rotate(d.angle);
+        const size=32*Math.sqrt(reduced.matches ? d.depth : Math.max(.05,d.value));
+        c.drawImage(stamp,-size,-size,2*size,2*size);
+        c.restore();
+      }
+      if (game.pendingTears.length) {
+        const cuts=game.cuts ||= {mask:foilLayer(512), silver:foilLayer(512), sparks:[], cells:new Set(), shards:foilShards.slice()};
+        for (const path of game.pendingTears) {
+          drawTear(cuts.silver,path,cuts.mask);
+          // Keep the electricity moving along recent cuts. Older cuts stay in the sheet.
+          cuts.sparks.push(path.slice(-12));
+          if (cuts.sparks.length>12) cuts.sparks.shift();
+          // Each fresh patch of torn foil releases a flake when the wrapper flies off.
+          for (const {x,y} of path) {
+            if (Math.hypot(x,y/1.06)>110) continue;
+            const cell=Math.floor(x/20)+16*Math.floor(y/20);
+            if (cuts.cells.has(cell)) continue;
+            cuts.cells.add(cell);
+            cuts.shards.push({x,y,vx:x*.8+(Math.random()-.5)*80,vy:Math.sign(y || 1)*(65+Math.random()*90),
+              rot:Math.random()*8-4,size:3+Math.random()*5});
+          }
+        }
+        game.pendingTears.length=0;
+      }
+      if (game.cuts) {
+        const {mask,silver,sparks}=game.cuts;
+        c.save(); c.globalCompositeOperation='destination-out';
+        c.drawImage(mask.canvas,-128,-128,256,256); c.restore();
+        c.drawImage(silver.canvas,-128,-128,256,256);
+        if (packCharge) for (const path of sparks) voltSeam(c,path,chargePower(),.72);
+      }
+      const active=game.drag?.rip;
+      if (active?.length>1) {
+        drawTear(c,active);
+        if (packCharge) voltSeam(c,active.slice(-12),chargePower(),.72);
+      }
+    }
+    function drawTear(c,path,mask) {
+      c.save(); c.lineJoin='round'; c.lineCap='round';
+      // Two uneven silver lips, narrowing to a point at the end of the stroke.
+      function lip(i,side) {
+        const p=path[i], a=path[i-1] || p, b=path[i+1] || p;
+        const length=Math.hypot(b.x-a.x,b.y-a.y) || 1;
+        const width=(4+Math.sin(i*7.6+side)*2+Math.cos(i*3.2)*1.8)*Math.min(1,(path.length-1-i)*.55);
+        return {x:p.x+(b.y-a.y)/length*side*width, y:p.y-(b.x-a.x)/length*side*width};
+      }
+      const hole=new Path2D();
+      for (let i=0;i<path.length;i++) { const p=lip(i,1); hole.lineTo(p.x,p.y); }
+      for (let i=path.length-1;i>=0;i--) { const p=lip(i,-1); hole.lineTo(p.x,p.y); }
+      hole.closePath();
+      mask?.fill(hole);
+      c.save(); c.globalCompositeOperation='destination-out'; c.fill(hole); c.restore();
+      c.fillStyle='#0f0a1480'; c.fill(hole);
+      for (const side of [-1,1]) {
+        for (let i=1;i<path.length;i++) {
+          const p=lip(i-1,side), q=lip(i,side), center=path[i-1];
+          const k=1.3+Math.abs(Math.sin(41*i+side))*1.6;
+          const x=mix(center.x,p.x,k), y=mix(center.y,p.y,k);
+          c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(q.x,q.y); c.lineTo(x,y);
+          c.fillStyle=gradient(c,p.x,p.y,x,y,[[0,'#e4e7f1'],[.42,side>0?'#fff':'#8d8196'],[1,'#28243f33']]);
+          c.fill();
+          c.beginPath(); c.moveTo(p.x,p.y); c.lineTo(q.x,q.y);
+          c.strokeStyle=side<0 ? '#fff' : '#504c63'; c.lineWidth=1.45; c.stroke();
+        }
+      }
+      c.restore();
+    }
     function renderFoil(t) {
       const rip = ease(currentType.separationStart, 0.65, t);
       renderFoilSheet();
+      if (game && !reduced.matches) {
+        const press = Math.sin(Math.PI * clamp((paintClock - game.hit) / 165));
+        ctx.translate(0, 3 * press);
+        ctx.scale(1 + .012 * press, 1 - .045 * press);
+      }
 
       // Ambient drop shadow ONLY when unopened (never casts on top of revealed ubus)
       if (!rip) {
@@ -798,7 +1116,7 @@
       if (rip > 0.08) {
         ctx.save();
         ctx.globalAlpha = fade;
-        for (const s of foilShards) {
+        for (const s of game?.cuts?.shards || foilShards) {
           const sz = s.size || 8;
           const sx = s.x + s.vx * rip;
           const sy = s.y + s.vy * rip;
@@ -823,80 +1141,232 @@
 
     // --- Starter pack: a horizontal foil trading-card pack, crimped at both ends ---
     const STARTER_W = 262, STARTER_H = 132, STARTER_CRIMP = 24;
-    let starterLabel = '', starterTear = [];
-    function setupStarter() {
-      const rolls = crypto.getRandomValues(new Uint8Array(13));
-      starterTear = Array.from(rolls, (roll, i) => ({ x: -STARTER_W + 48 + roll / 255 * 12, y: -STARTER_H + i * STARTER_H * 2 / 12 }));
+    let starterLabel = '';
+    function starterShape(target,piece) {
+      // Cut only up to the last free link. Ahead of that the top and
+      // bottom are still one sheet, with no hairline through the ink.
+      const strip=piece==='strip';
+      const partial=piece==='body' && game && !game.ready;
+      const anchor=partial && game.rope[Math.ceil(game.p*(game.rope.length-1))];
+      const lo=partial && game.fromRight ? Math.max(-256,anchor.x) : -256;
+      const hi=partial && !game.fromRight ? Math.min(256,anchor.x) : 256;
+      const seam=new Path2D();
+      if (piece) {
+        // The foil splits straight between the second notch on each side.
+        // Only the loose strip bends as it is pulled away.
+        seam.moveTo(lo,-96);
+        seam.lineTo(hi,-96);
+      }
+      const path=new Path2D(seam);
+      function hem(side,from,to) {
+        for (let i=from;;i+=Math.sign(to-from)) {
+          path.lineTo(side*(STARTER_W-6*(i%2)), -STARTER_H+i*12);
+          if (i===to) break;
+        }
+      }
+      if (hi<256) path.lineTo(hi,-132);
+      hem(1,piece && hi===256 ? 3 : 0,strip ? 0 : 22);
+      hem(-1,strip ? 0 : 22,piece && lo===-256 ? 3 : 0);
+      if (lo>-256) path.lineTo(lo,-132);
+      path.closePath(); target.clip(path);
+      return seam;
     }
-    function starterShape(target, piece) {
-      const teeth = 11, step = STARTER_H * 2 / teeth;
-      // Trace the torn edge in the same outline as the teeth. A second intersecting
-      // clip makes the GPU build another mask for every piece on every frame.
-      target.beginPath();
-      if (piece === 'strip') {
-        for (const point of starterTear) target.lineTo(point.x, point.y);
-      } else {
-        target.moveTo(STARTER_W, -STARTER_H);
-        for (let i = 0; i < teeth; i++) { target.lineTo(STARTER_W - 6, -STARTER_H + (i + .5) * step); target.lineTo(STARTER_W, -STARTER_H + (i + 1) * step); }
-      }
-      if (piece === 'body') {
-        for (let i = starterTear.length - 1; i >= 0; i--) target.lineTo(starterTear[i].x, starterTear[i].y);
-      } else {
-        target.lineTo(-STARTER_W, STARTER_H);
-        for (let i = teeth; i > 0; i--) { target.lineTo(-STARTER_W + 6, -STARTER_H + (i - .5) * step); target.lineTo(-STARTER_W, -STARTER_H + (i - 1) * step); }
-      }
-      target.closePath();
-    }
-    function starterFace(piece) {
-      ctx.save();
-      starterShape(ctx, piece); ctx.clip();
-      ctx.fillStyle = gradient(ctx, -STARTER_W, -STARTER_H, STARTER_W, STARTER_H, [[0, tint(color, -.35)], [.3, color], [.48, tint(color, .34)], [.6, color], [1, tint(color, -.48)]]);
-      ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
-      ink(ctx);
-      // A band of light follows the pointer across the foil, and fine ridges catch it.
-      const shine = pointer * 120;
-      ctx.fillStyle = gradient(ctx, shine - 170, -STARTER_H, shine + 170, STARTER_H, [[0, '#ffffff00'], [.5, '#ffffff42'], [1, '#ffffff00']]);
-      ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
-      ctx.fillStyle = grainPattern; ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
-      for (const side of [-1, 1]) {
-        const edge = side * STARTER_W, inner = edge - side * STARTER_CRIMP;
-        ctx.fillStyle = gradient(ctx, inner, 0, edge, 0, [[0, '#0000002e'], [.25, '#ffffff30'], [1, '#00000040']]);
-        ctx.fillRect(Math.min(edge, inner), -STARTER_H, STARTER_CRIMP, STARTER_H * 2);
-        ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 1;
-        for (let x = 4; x < STARTER_CRIMP; x += 4) { ctx.beginPath(); ctx.moveTo(edge - side * x, -STARTER_H); ctx.lineTo(edge - side * x, STARTER_H); ctx.stroke(); }
-      }
-      ctx.fillStyle = gradient(ctx, 0, -STARTER_H, 0, STARTER_H, [[0, '#ffffff38'], [.14, '#ffffff00'], [.86, '#00000000'], [1, '#00000052']]);
-      ctx.fillRect(-STARTER_W, -STARTER_H, STARTER_W * 2, STARTER_H * 2);
-      if (print) { ctx.restore(); return; }
+    function bonusInk(c) {
+      // Dye the foil, including the seals. The light and grain go over
+      // the ink and wordmark together, in the same print coordinates.
+      c.save();
+      c.transform(1,-.055,0,1,0,0);
+      c.fillStyle=gradient(c,-242,-70,244,80,[[0,'#090c22f5'],[.4,'#191b38f0'],[.7,'#12172def'],[1,'#070b1df5']]);
+      c.fillRect(-266,-72,532,125);
+      c.fillStyle='#10132cb0';
+      c.fillRect(-266,-77,532,2);
+      c.fillRect(-266,56,532,2);
       if (ububallLogo.complete && ububallLogo.naturalWidth) {
-        const width = 300, height = width * ububallLogo.naturalHeight / ububallLogo.naturalWidth;
-        ctx.save(); ctx.shadowColor = '#00000070'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
-        ctx.drawImage(ububallLogo, pointer * 5 - width / 2, pointerY * 3 - height / 2 - 26, width, height);
-        ctx.restore();
+        const w=304, h=w*ububallLogo.naturalHeight/ububallLogo.naturalWidth;
+        c.drawImage(ububallLogo,-w/2,-10-h/2,w,h);
       }
-      ctx.font = "700 34px 'Uburoom Sans', 'DM Sans', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#00000060'; ctx.fillText(starterLabel, pointer * 5, 79 + pointerY * 3);
-      edgeCharge(ctx, starterTear[2].x, starterTear[2].y, starterTear[10].x, starterTear[10].y);
-      ctx.fillStyle = '#fff'; ctx.fillText(starterLabel, pointer * 5, 77 + pointerY * 3);
-      ctx.restore();
+      c.font='italic 800 29px "Uburoom Sans", sans-serif';
+      c.textAlign='center'; c.textBaseline='middle';
+      c.letterSpacing='2px';
+      const title=starterLabel.toUpperCase();
+      c.fillStyle=inkBlack;
+      c.fillText(title,1,87,306);
+      const end=Math.min(c.measureText(title).width/2,153)+13;
+      for (const side of [-1,1]) {
+        c.save(); c.scale(side,1);
+        c.beginPath(); c.moveTo(end+2,85); c.lineTo(201,88);
+        c.lineTo(end,91); c.fill(); c.restore();
+      }
+      c.restore();
+    }
+    function starterFace(piece,target=ctx) {
+      target.save();
+      const seam=starterShape(target,piece);
+      const foil=paint => { target.fillStyle=paint; target.fillRect(-262,-132,524,264); };
+      foil(gradient(target,-262,-132,262,132,[[0,tint(color,-.35)],[.3,color],[.48,tint(color,.34)],[.6,color],[1,tint(color,-.48)]]));
+      if (print) ink(target);
+      else {
+        // Waiting packs have no hints. Their three actual colors wash into
+        // the foil as it tears. Practice starts with five.
+        if (packHints || game?.p) {
+          target.save(); target.scale(262/135,132/135);
+          if (!packHints) target.globalAlpha*=ease(0,.9,game.p);
+          hintColors(target,74,94,packHints || candyColors.map(background => ({background})));
+          target.restore();
+        }
+        foil(gradient(target,0,-132,0,132,[[0,'#fffa'],[.13,'#fffbef30'],[.64,'#fff3'],[.87,'#fffbe48a'],[1,'#fff6']]));
+        bonusInk(target);
+      }
+      const shine=pointer*120;
+      foil(gradient(target,shine-195,-132,shine+168,132,[[0,'#0002'],[.21,'#fff0'],[.39,'#fff3'],[.42,'#fff1'],
+        [.44,'#fff3'],[.59,'#fff0'],[.72,'#0001'],[1,'#fff2']]));
+      foil(gradient(target,0,-132,0,132,[[0,'#12091e55'],[.018,'#fff7'],[.052,'#fff0'],[.88,'#0000'],[.97,'#10071c44'],[.99,'#fff4'],[1,'#0005']]));
+      for (const side of [-1,1]) {
+        target.save(); target.scale(side,1);
+        const seal=STARTER_W-STARTER_CRIMP;
+        target.fillStyle=gradient(target,seal-14,0,seal+2,0,[[0,'#0000'],[.7,'#10092138'],[.92,'#fff5'],[1,'#0004']]);
+        target.fillRect(seal-14,-132,16,264);
+        for (let x=seal;x<262;x+=4) {
+          target.fillStyle=gradient(target,x,0,x+4,0,[[0,'#10092055'],[.45,'#fff5'],[1,'#fff0']]);
+          target.fillRect(x,-132,4,264);
+        }
+        target.restore();
+      }
+      foil(grainPattern);
+      if (piece && !print) {
+        target.strokeStyle=piece==='strip' ? '#50274788' : '#fffde2';
+        target.lineWidth=2.6; target.stroke(seam);
+      }
+      if (!print && !piece) edgeCharge(target,-246,-96,246,-96);
+      target.restore();
+    }
+    function looseStrip(t) {
+      if (!t) { drawStrip(ctx); return; }
+      // Fade the folded layers as one sheet, including their shared edges.
+      if (!game.stripImage) {
+        const image=game.stripImage=document.createElement('canvas');
+        image.width=1200; image.height=720;
+        const c=image.getContext('2d');
+        c.setTransform(2,0,0,2,600,360);
+        drawStrip(c);
+      }
+      const away=ease(currentType.separationStart,.48,t);
+      ctx.save(); ctx.globalAlpha*=1-away;
+      ctx.drawImage(game.stripImage,-300,-180-90*away,600,360); ctx.restore();
+    }
+
+    function drawStrip(target) {
+      ensureSheet();
+      sheetCtx.setTransform(2,0,0,2,600,360);
+      sheetCtx.clearRect(-264,-134,528,48);
+      starterFace('strip',sheetCtx);
+      const dir=game.fromRight ? -1 : 1;
+      const length=game.p*524, step=524/(game.rope.length-1);
+      const crease=game.ready ? game.crease*step : game.fold.s;
+      const points=game.rope.slice(0,Math.ceil(game.p*(game.rope.length-1))+1)
+        .map(({x,y},i)=>({x,y,s:Math.min(i*step,length)}));
+      // Track the exact crease between links during a slow pull.
+      if (!game.ready && !points.some(p=>Math.abs(crease-p.s)<.1)) {
+        points.splice(Math.ceil(crease/step),0,game.fold);
+      }
+      const back=game.fold.back && crease>0 && crease<length;
+      const printX=s=>dir*(s-262);
+      sheetCtx.save(); starterShape(sheetCtx,'strip');
+      if (back) {
+        const x=printX(crease);
+        sheetCtx.fillStyle=gradient(sheetCtx,x,-132,printX(0),-96,[
+          [0,'#25213bb8'],[.026,'#fffde8eb'],[.12,'#a8acb9ad'],[.55,'#eff6ffba'],[.8,'#747784ad'],[1,'#e3ebfaad']]);
+        sheetCtx.fillRect(x,-132,-dir*crease,36);
+      }
+      // Turn the liner over at the fold so the strip stays full width
+      // where the two spans run back across one another.
+      const edges=points.slice(1).map((p,i)=>{
+        const a=points[i], dx=p.x-a.x, dy=p.y-a.y;
+        const scale=dir*(back && p.s<=crease+.1 ? -1 : 1)/(Math.hypot(dx,dy)||1);
+        return {x:-dy*scale,y:dx*scale};
+      });
+      const normals=points.map((p,i)=>{
+        if (!game.ready && i===points.length-1) return {x:0,y:1};
+        const a=edges[i-1]||edges[i], b=edges[i]||a;
+        const x=a.x+b.x, y=a.y+b.y, d=Math.hypot(x,y)||1;
+        const bend=clamp((1-a.x*b.x-a.y*b.y)*3);
+        if (bend>.06) {
+          const u=printX(p.s);
+          sheetCtx.globalAlpha=bend;
+          sheetCtx.fillStyle=gradient(sheetCtx,u-9,0,u+9,0,[[0,'#0000'],[.45,'#20132c80'],[.54,'#ffffede0'],[1,'#fff0']]);
+          sheetCtx.fillRect(u-9,-132,18,36);
+        }
+        return {x:x/d,y:y/d};
+      });
+      sheetCtx.restore();
+      // Draw from the attached end to the fingers so the turned-over
+      // part lies on top, whichever crimp the player chose.
+      for (let i=points.length-1;i>=1;i--) {
+        const left=dir>0 ? i-1 : i, right=left+dir;
+        const a=points[left], b=points[right], u=normals[left], v=normals[right];
+        const span=Math.abs(b.s-a.s), sx=600+2*printX(a.s);
+        if (span<.01) continue;
+        for (const lower of [false,true]) {
+          const y=lower ? 26 : -20, p=lower ? b : a, n=lower ? v : u;
+          const dx=(b.x-a.x+(v.x-u.x)*y)/span, dy=(b.y-a.y+(v.y-u.y)*y)/span;
+          target.save();
+          target.transform(dx,dy,n.x,n.y,p.x,p.y);
+          if (lower) target.translate(-span,0);
+          target.beginPath();
+          target.moveTo(lower ? span+1 : -1,y);
+          target.lineTo(lower ? -1 : span+1,y);
+          target.lineTo(lower ? span+1 : -1,lower ? -24 : 30);
+          target.closePath(); target.clip();
+          target.drawImage(sheet,sx-2,92,2*span+4,92,-1,-20,span+2,46);
+          target.restore();
+        }
+      }
+      if (packCharge) voltSeam(target,points,chargePower(),.75);
     }
     function renderStarter(t) {
-      const rip = ease(currentType.separationStart, .3, t), slide = ease(.28, .72, t);
-      if (!rip) {
+      const burst=game && t<1 ? game.burst : t;
+      if (!burst) {
         ctx.save(); ctx.beginPath(); ctx.ellipse(-pointer * 8, STARTER_H + 16, STARTER_W * .8, 11, 0, 0, Math.PI * 2);
         ctx.shadowColor = '#00000070'; ctx.shadowBlur = 14; ctx.fillStyle = '#00000024'; ctx.fill(); ctx.restore();
-        starterFace();
+        if (game?.p) {
+          starterFace('body');
+          looseStrip(t);
+        } else starterFace();
         return;
       }
-      // The end strip tears away, then the open pack drops to let the ubus out.
-      if (t < .5) {
-        ctx.save(); ctx.globalAlpha = 1 - ease(.25, .5, t);
-        ctx.translate(-rip * 70, -rip * 90); ctx.rotate(-rip * .45);
+
+      // Keep the slit straight as the back of the pouch bows away. Each
+      // ubu passes behind the front panel until it clears the cut edge.
+      const open=ease(.05,.24,burst);
+      const fall=110*ease(.05,.29,burst)+28*ease(.34,emptyAt.starter,burst);
+      const mouth=fall-96, fade=ease(.36,emptyAt.starter,burst);
+      if (fade<1) {
+        ctx.save(); ctx.globalAlpha*=1-fade;
+        ctx.beginPath(); ctx.moveTo(-256,mouth);
+        ctx.quadraticCurveTo(0,mouth-86*open,256,mouth);
+        ctx.closePath();
+        ctx.fillStyle=gradient(ctx,0,mouth-44*open-1,0,mouth,[[0,'#7b7a8d'],[.23,'#393545'],[1,'#110d1f']]);
+        ctx.fill(); ctx.strokeStyle='#fff5d9'; ctx.lineWidth=2*open; ctx.stroke();
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha*=1-fade; ctx.translate(0,fall);
+        starterFace('body'); ctx.restore();
+      }
+      if (game) {
+        if (t<.48) looseStrip(t);
+      } else if (t<.5) {
+        const rip=ease(.05,.3,t);
+        ctx.save(); ctx.globalAlpha*=1-ease(.25,.5,t);
+        ctx.translate(-rip*40,-rip*135); ctx.rotate(-rip*.45);
         starterFace('strip'); ctx.restore();
       }
-      ctx.save(); ctx.globalAlpha = 1 - ease(.62, .78, t);
-      ctx.translate(0, slide * 300);
-      starterFace('body'); ctx.restore();
+      // The detached strip is behind the emerging ubus. Only the straight
+      // front edge of the pouch should hide them on their way out.
+      if (fade<1) {
+        ctx.save(); ctx.beginPath(); ctx.rect(-262,-300,524,300+mouth); ctx.clip();
+        looseUbus(burst,mouth,false);
+        ctx.restore();
+      }
+      looseUbus(burst,mouth,true);
     }
 
     // Compact-support metaballs merge into one surface, then pinch apart.
@@ -904,9 +1374,10 @@
     function setupBlob() {
       if (!blobCanvas) {
         blobCanvas = document.createElement('canvas');
-        blobCanvas.width = 400; blobCanvas.height = 240;
+        // Leave space above and below the play area for stretched lobes.
+        blobCanvas.width = 400; blobCanvas.height = 336;
         blobCtx = blobCanvas.getContext('2d');
-        blobPixels = blobCtx.createImageData(400, 240);
+        blobPixels = blobCtx.createImageData(blobCanvas.width, blobCanvas.height);
       }
       const indices = [];
       while (indices.length < 5) {
@@ -921,32 +1392,45 @@
     }
 
     function renderBlob(t) {
-      const split = ease(currentType.separationStart, .60, t), become = ease(.67, .84, t);
+      const split = ease(currentType.separationStart, .60, t), become = game ? ease(.10, .4, t) : ease(.67, .84, t);
       const radius = mix(96, 66, split);
+      const center = blobCanvas.height / 2;
+      let reach = 0;
       const lobes = Array.from({ length: count }, (_, i) => {
         const angle = i * Math.PI * 2 / count - Math.PI / 2;
-        return {
-          x: mix(Math.cos(angle) * (48 + Math.sin(i * 3) * 12), (i - (count - 1) / 2) * 104, split),
-          y: mix(print && count === 1 ? 0 : Math.sin(angle) * (43 + Math.cos(i * 2) * 12), 0, split) + Math.sin(t * 12 + i * 2) * 5 * Math.sin(split * Math.PI),
-          invRadius2: 1 / (radius * mix(1 + Math.sin(i * 2 + .5) * .13, 1, split)) ** 2
-        };
+        const b = game?.parts[i];
+        const x = b?.x ?? Math.cos(angle) * (48 + Math.sin(i * 3) * 12);
+        const y = b?.y ?? (print && count === 1 ? 0 : Math.sin(angle) * (43 + Math.cos(i * 2) * 12));
+        const size = radius * mix(1 + Math.sin(i * 2 + .5) * .13, 1, split) * (1-.16*(game?.p || 0)*(1-split));
+        // An area-preserving ellipse elongated along the direction of the pull.
+        const stretch = 1 + (b?.stretch || 0)*(1-split);
+        const c = Math.cos(b?.axis || 0), s = Math.sin(b?.axis || 0);
+        const u = 1/(size*size*stretch*stretch), v = stretch*stretch/(size*size);
+        const cy = mix(y,0,split) + Math.sin(t*12+i*2)*5*Math.sin(split*Math.PI);
+        reach = Math.max(reach, Math.abs(cy) + size * stretch);
+        return { x: mix(x,(i-(count-1)/2)*104,split), y: cy,
+          xx:c*c*u+s*s*v, xy:c*s*(u-v), yy:s*s*u+c*c*v };
       });
       const pixels = blobPixels.data;
       if (become < 1) {
-        for (let py = 0; py < 240; py++) {
-          const y = (py + .5) * 1.5 - 180;
+        // Only evaluate rows within reach of the current shape.
+        const rows = Math.min(center, Math.ceil(reach / 1.5));
+        pixels.fill(0, 0, (center - rows) * 400 * 4);
+        pixels.fill(0, (center + rows) * 400 * 4);
+        for (let py = center - rows; py < center + rows; py++) {
+          const y = (py + .5 - center) * 1.5;
           for (let px = 0; px < 400; px++) {
             const x = (px + .5) * 1.5 - 300, offset = (py * 400 + px) * 4;
             let field = 0, nx = 0, ny = 0, red = 0, green = 0, blue = 0, weight = 0;
             for (let i = 0; i < count; i++) {
-              const dx = x - lobes[i].x, dy = y - lobes[i].y;
-              const invRadius2 = lobes[i].invRadius2;
-              const a = Math.max(0, 1 - (dx * dx + dy * dy) * invRadius2);
-              if (!a) continue;
-              const value = a * a * a, pigment = value * value;
+              const l = lobes[i], dx = x-l.x, dy = y-l.y;
+              const u = dx*l.xx+dy*l.xy, v = dx*l.xy+dy*l.yy;
+              const a = 1-dx*u-dy*v;
+              if (a <= 0) continue;
+              const value = a*a*a, pigment = value*value;
               field += value;
-              nx += dx * a * a * invRadius2 * 140;
-              ny += dy * a * a * invRadius2 * 140;
+              nx += u*a*a*140;
+              ny += v*a*a*140;
               const rgb = blobColors[i % 5];
               red += rgb[0] * pigment; green += rgb[1] * pigment; blue += rgb[2] * pigment; weight += pigment;
             }
@@ -966,14 +1450,31 @@
         blobCtx.putImageData(blobPixels, 0, 0);
         if (print) {
           blobCtx.save(); blobCtx.globalCompositeOperation = 'source-atop';
-          blobCtx.setTransform(2/3,0,0,2/3,200,120);
-          blobCtx.globalAlpha = 1 - split;
+          blobCtx.setTransform(2/3,0,0,2/3,200,center);
+          blobCtx.globalAlpha = 1 - (game?.p ?? split);
           ink(blobCtx);
+          blobCtx.restore();
+        } else if (game) {
+          // A stamp surfaces in each isolated bead and dissolves when the
+          // colors flow back together. Stretch it along the same axis as the alloy.
+          blobCtx.save(); blobCtx.globalCompositeOperation = 'source-atop';
+          blobCtx.setTransform(2/3,0,0,2/3,200,center);
+          for (const [i,l] of lobes.entries()) {
+            let gap = Infinity;
+            for (const other of lobes) if (l !== other) gap = Math.min(gap, Math.hypot(l.x-other.x,l.y-other.y));
+            const visible = ease(54,98,gap);
+            if (!visible) continue;
+            const b = game.parts[i], theta = b.axis || 0, stretch = 1+(b.stretch || 0)*(1-split);
+            blobCtx.save(); blobCtx.translate(l.x,l.y); blobCtx.globalAlpha = visible;
+            blobCtx.rotate(theta); blobCtx.scale(stretch,1/stretch); blobCtx.rotate(-theta);
+            press(blobCtx,0,0,33,'#fffffff0','#080823bb',hintHex(i));
+            blobCtx.restore();
+          }
           blobCtx.restore();
         }
         if (packHints?.some(h => h.textured)) {
           blobCtx.save(); blobCtx.globalCompositeOperation = 'source-atop';
-          blobCtx.setTransform(2 / 3, 0, 0, 2 / 3, 200, 120);
+          blobCtx.setTransform(2 / 3, 0, 0, 2 / 3, 200, center);
           // Pearly mica-like flecks embedded throughout the putty body indicate a special finish in the pack.
           for (let i = 0; i < count; i++) {
             const lobe = lobes[i];
@@ -996,8 +1497,9 @@
       if (print) { const scale = 1-split/3; ctx.scale(scale,scale); }
       if (become < 1) {
         ctx.save(); ctx.globalAlpha *= 1 - become;
-        ctx.drawImage(blobCanvas, -300, -180, 600, 360);
+        ctx.drawImage(blobCanvas, -300, -center * 1.5, 600, blobCanvas.height * 1.5);
         if (packCharge) lobes.forEach(({ x, y }, i) => {
+          if (game && Math.hypot(x,y)>90) arc(x, y, 0, 0, i);
           const a = i * Math.PI * 2 / count - Math.PI / 2;
           ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
           edgeCharge(ctx, -15, -24, 15, -24, i);
@@ -1006,14 +1508,16 @@
         ctx.restore();
       }
       if (become) {
-        ctx.globalAlpha *= become;
         for (let i = 0; i < count; i++) {
           const { x, y } = lobes[i], face = !silhouetteReveal && blobFaces[i];
+          ctx.save();
+          ctx.globalAlpha *= become;
           if (face) ctx.drawImage(face, x - 43, y - 43, 86, 86);
           else {
             // Stage reveals keep emerging ubus silhouetted; standalone previews use the brand face.
-            candy(x, y, `rgb(${blobColors[i % 5].join(',')})`, 0, 42);
+            candy(x, y, practice ? hintHex(i) : `rgb(${blobColors[i % 5].join(',')})`, 0, 42);
           }
+          ctx.restore();
         }
       }
       ctx.restore();
@@ -1052,14 +1556,16 @@
       glitter = Array.from({ length: 36 }, (_, i) => ({ a: .15 + u(10 + i) * 2.85, d: .25 + u(50 + i) * .65, s: .8 + u(i + 20) * 1.6 }));
     }
     function renderGumball(t) {
-      const twist = ease(.04, .34, t), pop = ease(currentType.separationStart, .48, t), away = ease(.44, .6, t);
-      const R = 112, base = hintHex(0), shake = Math.sin(t * 110) * 2.4 * Math.sin(Math.PI * twist);
+      const twist = game?.turn ?? ease(.04, .34, t), pop = game?.lift ?? ease(currentType.separationStart, .48, t), away = ease(.44, .6, t);
+      const kick = game && !reduced.matches ? clamp(1 - (paintClock-game.hit)/320) : 0;
+      const R = 112, base = hintHex(0), shake = game ? Math.sin(paintClock*.06)*kick*3 : Math.sin(t * 110) * 2.4 * Math.sin(Math.PI * twist);
       ctx.save(); ctx.translate(shake, 10);
       ctx.save(); ctx.globalAlpha = 1 - away;
+      ctx.translate(0, pop * (game ? 36 : 22) + away * 120);
       ctx.beginPath(); ctx.ellipse(0, R + 6, R * .8, 10, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000038'; ctx.filter = 'blur(6px)'; ctx.fill(); ctx.filter = 'none';
       ctx.restore();
       // Opaque base half, with a lip at the seam.
-      ctx.save(); ctx.globalAlpha = 1 - away; ctx.translate(0, pop * 22 + away * 120);
+      ctx.save(); ctx.globalAlpha = 1 - away; ctx.translate(0, pop * (game ? 36 : 22) + away * 120);
       ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI); ctx.closePath();
       ctx.fillStyle = gradient(ctx, -R, 0, R * .6, R, [[0, tint(base, .3)], [.45, base], [1, tint(base, -.5)]]); ctx.fill();
       if (print) { ctx.save(); ctx.clip(); ink(ctx); ctx.restore(); }
@@ -1077,11 +1583,22 @@
       ctx.restore();
       // Gumballs jump as the dome pops, then give way to the ubus.
       ctx.save(); ctx.globalAlpha = 1 - ease(.44, .58, t);
-      gumballs.forEach((g, i) => ball(g.x, g.y - Math.sin(Math.PI * pop) * (22 + i * 4), 25, hintHex(i)));
+      (game?.parts || gumballs).forEach((g, i) => {
+        const y = game ? g.y - 10 : g.y - Math.sin(Math.PI * pop) * (22 + i * 4);
+        const dye = hintHex(i);
+        ball(g.x,y,25,dye);
+        if (!print) {
+          ctx.save(); ctx.translate(g.x,y); ctx.rotate((g.angle || 0) + .32*Math.sin(i*4));
+          candyFace(ctx,22,dye,looks[i]);
+          ctx.restore();
+        }
+        if (game?.ready && packCharge) edgeCharge(ctx,g.x-12,y+12,g.x+12,y+12,i);
+      });
       ctx.restore();
       // Clear dome: tick marks along its rim travel as it twists; it then flies off.
-      ctx.save(); ctx.globalAlpha = 1 - away;
+      ctx.save(); ctx.globalAlpha = (1 - away) * (1 - .75*(game?.lift || 0));
       ctx.translate(away * 60, -pop * 60 - away * 170); ctx.rotate(-pop * .3 - away * .5);
+      if (game) ctx.translate(0, -game.p*12);
       edgeCharge(ctx, -88, 0, 88, 0);
       ctx.beginPath(); ctx.arc(0, 0, R, Math.PI, Math.PI * 2); ctx.closePath();
       ctx.fillStyle = '#ffffff12'; ctx.fill();
@@ -1091,7 +1608,7 @@
       ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
       ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 2;
       for (let k = 0; k < 9; k++) {
-        const x = ((k * 26 + twist * 140) % 234) - 117;
+        const x = ((k * 26 + twist * 140 + 234) % 234) - 117;
         if (Math.abs(x) > R - 6) continue;
         ctx.beginPath(); ctx.moveTo(x, -12); ctx.lineTo(x, -3); ctx.stroke();
       }
@@ -1102,34 +1619,56 @@
     // --- Speckled Egg ---
     // Speckled in the pack's colours, with an iridescent sheen when a special finish is inside.
     // The player taps it three times to crack it; then it hatches.
-    let speckles = [], crack = [], eggTaps = 0, knockAt = -1e9, awaitTap = null;
+    const shellPrint = [[-19,-73,-.38],[42,-32,.35],[-51,-6,.19],[12,29,-.26],[-30,75,.42]];
+    let speckles = [], crack = [], eggTaps = 0, knockAt = -1e9;
     function setupEgg() {
       const rolls = crypto.getRandomValues(new Uint16Array(260)), u = i => rolls[i] / 65535;
       speckles = Array.from({ length: 70 }, (_, i) => ({ x: u(i) * 180 - 90, y: u(i + 70) * 230 - 115, r: 1.5 + u(i + 140) * 4.5, c: i % 5 }));
       crack = Array.from({ length: 11 }, (_, i) => ({ x: -96 + i * 19.2, y: -6 + (i % 2 ? -1 : 1) * (6 + u(220 + i) * 8) }));
-      eggTaps = 0; knockAt = -1e9; awaitTap = null;
+      eggTaps = 0; knockAt = -1e9;
     }
+    const shellCurves = [[60,-118,94,-28,92,28],[90,88,50,116,0,116],[-50,116,-90,88,-92,28],[-94,-28,-60,-118,0,-118]];
     function eggPath(target) {
       target.beginPath(); target.moveTo(0, -118);
-      target.bezierCurveTo(60, -118, 94, -28, 92, 28); target.bezierCurveTo(90, 88, 50, 116, 0, 116);
-      target.bezierCurveTo(-50, 116, -90, 88, -92, 28); target.bezierCurveTo(-94, -28, -60, -118, 0, -118);
+      for (const curve of shellCurves) target.bezierCurveTo(...curve);
       target.closePath();
     }
-    function eggShell() {
-      const pale = tint(hintHex(0), .62);
-      eggPath(ctx);
-      const body = ctx.createRadialGradient(-30 + pointer * 12, -50 + pointerY * 10, 8, 0, 10, 140);
-      body.addColorStop(0, tint(pale, .6)); body.addColorStop(.55, pale); body.addColorStop(1, tint(hintHex(0), .05));
-      ctx.fillStyle = body; ctx.fill();
-      ctx.save(); eggPath(ctx); ctx.clip();
-      for (const sp of speckles) { ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2); ctx.fillStyle = hintHex(sp.c) + 'cc'; ctx.fill(); }
-      if (special()) {
-        ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha *= .32;
-        ctx.fillStyle = gradient(ctx, -100 + pointer * 40, -120, 100 + pointer * 40, 120, [[0, '#ff9ad5'], [.3, '#9ec5ff'], [.55, '#a8ffd8'], [.8, '#ffe9a0'], [1, '#ff9ad5']]);
-        ctx.fillRect(-100, -120, 200, 240);
+    function eggOutline() {
+      const points = [];
+      for (const [i,curve] of shellCurves.entries()) {
+        const start = shellCurves[(i+3)%4];
+        for (let k=0;k<12;k++) {
+          const t=k/12, s=1-t;
+          const axis = j => s*s*s*start[j+4]+3*s*s*t*curve[j]+3*s*t*t*curve[j+2]+t*t*t*curve[j+4];
+          points.push({x:axis(0),y:axis(1)});
+        }
       }
-      ctx.restore();
-      if (print) { ctx.save(); eggPath(ctx); ctx.clip(); ink(ctx); ctx.restore(); }
+      return points;
+    }
+    function eggShell(target = ctx) {
+      const pale = tint(hintHex(0), .62);
+      eggPath(target);
+      const body = target.createRadialGradient(-30 + pointer * 12, -50 + pointerY * 10, 8, 0, 10, 140);
+      body.addColorStop(0, tint(pale, .6)); body.addColorStop(.55, pale); body.addColorStop(1, tint(hintHex(0), .05));
+      target.fillStyle = body; target.fill();
+      target.save(); eggPath(target); target.clip();
+      for (const sp of speckles) { target.beginPath(); target.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2); target.fillStyle = hintHex(sp.c) + 'cc'; target.fill(); }
+      if (!print) shellPrint.forEach(([x,y,angle],i) => {
+        target.save(); target.translate(x,y); target.rotate(angle);
+        target.scale(1-Math.abs(x)*.003,1-Math.abs(y)*.002);
+        const dye = hintHex(i);
+        target.beginPath(); target.arc(0,0,13,0,7); target.fillStyle = dye; target.fill();
+        candyFace(target,13,dye,looks[i]);
+        target.restore();
+      });
+      if (special()) {
+        target.globalCompositeOperation = 'screen'; target.globalAlpha *= .32;
+        target.fillStyle = gradient(target, -100 + pointer * 40, -120, 100 + pointer * 40, 120, [[0, '#ff9ad5'], [.3, '#9ec5ff'], [.55, '#a8ffd8'], [.8, '#ffe9a0'], [1, '#ff9ad5']]);
+        target.fillRect(-100, -120, 200, 240);
+      }
+      target.restore();
+      if (print) { target.save(); eggPath(target); target.clip(); ink(target); target.restore(); }
+      if (target !== ctx) return;
       const shown = Math.min(1, eggTaps / 3), mid = (crack.length - 1) / 2;
       const chargeShown = packCharge ? Math.min(1, .18 + packCharge * .16 + shown * .45) : 0;
       const crackSpan = Math.max(shown, chargeShown);
@@ -1157,11 +1696,50 @@
       }
     }
     function renderEgg(t) {
+      // Stamp the original artwork once per frame. Every chip keeps the speckles
+      // and printed ink it actually broke off with, even after another split.
+      if (game?.parts.length > 1) {
+        ensureSheet();
+        sheetCtx.setTransform(2,0,0,2,600,360);
+        sheetCtx.clearRect(-110,-125,220,250);
+        eggShell(sheetCtx);
+        for (const [index,ray] of game.cracks.entries()) {
+          sheetCtx.beginPath(); sheetCtx.moveTo(ray[0].x,ray[0].y);
+          for (let j=1;j<ray.length;j++) sheetCtx.lineTo(ray[j].x,ray[j].y);
+          for (let j=ray.length-2;j>=0;j--) sheetCtx.lineTo(ray[j].x+1.9*(1-j/ray.length),ray[j].y+.85);
+          sheetCtx.fillStyle='#3a211bc9'; sheetCtx.fill();
+          if (packCharge && index>=game.cracks.length-18) voltSeam(sheetCtx,ray,chargePower(),.5);
+        }
+        const fly = ease(currentType.separationStart,.5,t);
+        const kick = reduced.matches ? 0 : Math.sin(Math.PI*clamp((paintClock-game.hit)/158));
+        ctx.save(); ctx.translate(0,4);
+        if (!game.ready) ctx.scale(1+.018*kick,1-.035*kick);
+        for (const [i,b] of game.parts.entries()) {
+          ctx.save();
+          ctx.globalAlpha *= 1-fly;
+          ctx.translate(b.x*(1+fly),b.y*(1+fly)+fly*fly*113);
+          ctx.rotate(b.angle + Math.sin(i*3)*fly);
+          ctx.translate(-b.cx,-b.cy);
+          ctx.beginPath();
+          for (const p of b.poly) ctx.lineTo(p.x,p.y);
+          ctx.closePath();
+          ctx.lineJoin='round';
+          const edge = Math.min(1,b.r/11);
+          ctx.strokeStyle='#351f19bd'; ctx.lineWidth=game.ready ? 3*edge : 2;
+          ctx.stroke(); ctx.clip();
+          const r=Math.ceil(b.extent)+1, x=Math.floor(b.cx)-r, y=Math.floor(b.cy)-r;
+          ctx.drawImage(sheet,600+2*x,360+2*y,4*r,4*r,x,y,2*r,2*r);
+          ctx.strokeStyle='#fff6dfce'; ctx.lineWidth=4.4*edge; ctx.stroke();
+          ctx.strokeStyle='#351e18df'; ctx.lineWidth=2*edge; ctx.stroke();
+          if (packCharge && i<8) voltSeam(ctx,b.poly.slice(-7),chargePower(),.85);
+          ctx.restore();
+        }
+        ctx.restore();
+        return;
+      }
       const now = preview ? paintClock : performance.now(), since = now - knockAt;
-      let rock = since < 700 ? Math.sin(since / 34) * Math.exp(-since / 200) * .16 : 0;
-      // While it waits for taps, the egg gives an occasional nudge to invite one.
-      if (awaitTap && since > 1600) rock += Math.sin(now / 90) * Math.max(0, Math.sin(now / 900)) ** 8 * .08;
-      if (awaitTap || since < 700) requestPaint();
+      const rock = since < 700 ? Math.sin(since / 34) * Math.exp(-since / 200) * .16 : 0;
+      if (since < 700) requestPaint();
       const lift = ease(currentType.separationStart, .3, t), drop = ease(.2, .48, t);
       ctx.save(); ctx.translate(0, 4); ctx.rotate(rock);
       ctx.save(); ctx.globalAlpha = 1 - drop;
@@ -1174,7 +1752,8 @@
       ctx.save(); ctx.globalAlpha = 1 - drop; ctx.translate(0, drop * 14);
       half(170); ctx.clip(); eggShell();
       ctx.restore();
-      ctx.save(); ctx.globalAlpha = 1 - ease(.18, .4, t); ctx.translate(lift * 50, -lift * 150); ctx.rotate(lift * .7);
+      const side = game?.x < 0 ? -1 : 1;
+      ctx.save(); ctx.globalAlpha = 1 - ease(.18, .4, t); ctx.translate(side * lift * 86, -lift * 150); ctx.rotate(side * lift * .7);
       half(-170); ctx.clip(); eggShell();
       ctx.restore();
       ctx.restore();
@@ -1182,10 +1761,35 @@
 
     // --- Gift Box ---
     // A box seen from slightly above and to the side: front, side and lid top, each wrapped in
-    // paper striped in the pack's colours, tied with a satin ribbon, or a gold foil ribbon when a
+    // paper printed with skaters in the pack's colours, tied with a satin ribbon, or a gold foil ribbon when a
     // special finish is inside. The view shifts with the pointer. The ribbon slips off, the lid
     // pops and the box falls away.
-    function setupGift() {}
+    let wrappingPaper;
+    function setupGift() { wrappingPaper = null; }
+    // Print one sheet per gift. Every face (including the moving lid) uses
+    // the same scale so the skaters don't stretch with the box perspective.
+    function giftSheet() {
+      const sheet=document.createElement('canvas');
+      sheet.width=624;sheet.height=402;
+      const g=sheet.getContext('2d');
+      g.scale(3,3);
+      g.fillStyle='#222341';g.fillRect(0,0,208,134);
+      for (let row=0;row<4;row++) for (let col=-1;col<6;col++) {
+        const x=16+col*39+(row%2)*18,y=13+row*36;
+        const i=(col+row*2+5)%5;
+        const a=(row+col)%2 ? .35 : -.35;
+        g.save();g.translate(x,y);g.rotate(a);
+        g.beginPath();g.arc(0,0,16,0,7);g.fillStyle='#fff4da';g.fill();
+        player(g,0,0,14,hintHex(i),looks[(i+row)%5]);
+        g.restore();
+        // Little glints in the space between the printed skaters.
+        g.fillStyle=hintHex((i+2)%5);g.beginPath();
+        g.moveTo(x+18,y+7);g.lineTo(x+20,y+12);g.lineTo(x+25,y+13);
+        g.lineTo(x+20,y+14);g.lineTo(x+18,y+19);g.lineTo(x+17,y+14);
+        g.lineTo(x+12,y+13);g.lineTo(x+17,y+12);g.fill();
+      }
+      return sheet;
+    }
     function ribbonFill(x1, y1, x2, y2) {
       return special()
         ? gradient(ctx, x1 + pointer * 30, y1, x2 + pointer * 30, y2, [[0, '#fff0d4'], [.35, '#e2b25e'], [.5, '#8f5f24'], [.62, '#ffe1a8'], [1, '#c48a3c']])
@@ -1193,6 +1797,12 @@
     }
     function paper(w, h) {
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+      if (!print) {
+        wrappingPaper ||= giftSheet();
+        ctx.drawImage(wrappingPaper,0,0,208,134);
+        ctx.restore();
+        return;
+      }
       ctx.fillStyle = tint(hintHex(0), -.12); ctx.fillRect(0, 0, w, h);
       ctx.lineWidth = 15;
       for (let k = -14; k < 14; k++) {
@@ -1208,12 +1818,21 @@
       draw(w, h);
       ctx.restore();
     }
-    // A wrapped block: front w x h at (x, y), with its side and (optionally) top in depth d.
+    // A wrapped block with a printed lid or recessed interior in depth d.
     function block(x, y, w, h, d, top, ribbon, untie) {
       const shade = (w2, h2, fill) => { ctx.fillStyle = fill; ctx.fillRect(0, 0, w2, h2); };
       const band = (fx, fy, fw, fh) => { ctx.save(); ctx.globalAlpha *= 1 - untie; ctx.fillStyle = ribbonFill(fx, fy, fx + fw, fy + fh); ctx.fillRect(fx, fy, fw, fh); ctx.restore(); };
       face(x + w, y, d, [0, h], 60, h, (fw, fh) => { paper(fw, fh); shade(fw, fh, '#00000052'); if (ribbon) band(23, 0, 14, fh); });
-      if (top) face(x, y, [w, 0], d, w, 60, (fw, fh) => { paper(fw, fh); shade(fw, fh, '#ffffff1e'); if (ribbon) { band(fw / 2 - 14, 0, 28, fh); band(0, 23, fw, 14); } });
+      face(x, y, [w, 0], d, w, 60, (fw, fh) => {
+        paper(fw, fh);
+        if (top) {
+          shade(fw, fh, '#ffffff1e');
+          if (ribbon) { band(fw / 2 - 14, 0, 28, fh); band(0, 23, fw, 14); }
+        } else {
+          ctx.fillStyle = gradient(ctx, 0, 0, 0, fh, [[0, tint(hintHex(0), -.85)], [1, tint(hintHex(0), -.47)]]);
+          ctx.fillRect(4, 4, fw - 8, fh - 8);
+        }
+      });
       face(x, y, [w, 0], [0, h], w, h, (fw, fh) => {
         paper(fw, fh);
         shade(fw, fh, gradient(ctx, 0, 0, fw, fh, [[0, '#ffffff22'], [.5, '#ffffff00'], [1, '#00000030']]));
@@ -1222,10 +1841,11 @@
       });
     }
     function renderGift(t) {
-      const untie = ease(.04, .3, t), lid = ease(currentType.separationStart, .44, t), fall = ease(.42, .62, t);
+      const untie = game?.p ?? ease(.04, .3, t), lid = ease(currentType.separationStart, .44, t), fall = ease(.42, .62, t);
       // Depth runs back and up; the pointer turns the box a little.
       const d = [40 + pointer * 14, -26 + pointerY * 7];
       ctx.save(); ctx.translate(-14, 10);
+      if (game?.drag && !game.ready) ctx.rotate(Math.sin(paintClock*.048) * .034 * untie);
       ctx.save(); ctx.globalAlpha = 1 - fall;
       ctx.beginPath(); ctx.ellipse(14, 112, 124, 11, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000038'; ctx.filter = 'blur(6px)'; ctx.fill(); ctx.filter = 'none';
       ctx.restore();
@@ -1235,6 +1855,11 @@
       ctx.restore();
       // The lid overhangs the box a little; the bow sits on its top face.
       ctx.save(); ctx.globalAlpha = 1 - ease(.36, .52, t);
+      if (game) {
+        ctx.translate(game.lid.x+14,game.lid.y-10);
+        ctx.rotate(game.lid.angle);
+        ctx.translate(-20,59);
+      }
       ctx.translate(-lid * 70, -lid * 150); ctx.rotate(-lid * .8);
       block(-104, -64, 208, 36, [d[0] * 1.04, d[1] * 1.04], true, true, untie);
       ctx.fillStyle = '#00000030'; ctx.fillRect(-104, -28, 208, 3);
@@ -1243,6 +1868,7 @@
       ctx.translate(d[0] / 2, -64 + d[1] / 2 - untie * 30); ctx.scale(1 - untie * .6, 1 - untie * .6);
       for (const side of [-1, 1]) {
         ctx.save(); ctx.rotate(side * .5);
+        if (game && side * game.x < 0) ctx.scale(1-untie*.85,1);
         ctx.beginPath(); ctx.ellipse(side * 30, -10, 32, 17, 0, 0, Math.PI * 2); ctx.fillStyle = ribbonFill(side * 60, -28, 0, 8); ctx.fill();
         ctx.beginPath(); ctx.ellipse(side * 30, -10, 15, 6, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000030'; ctx.fill();
         ctx.restore();
@@ -1251,6 +1877,21 @@
       ctx.restore();
       ctx.restore();
       ctx.restore();
+      if (game && untie && !fall) {
+        ctx.save(); ctx.globalAlpha *= 1-lid;
+        const rope=game.rope, end=rope.at(-1);
+        ctx.beginPath(); ctx.moveTo(rope[0].x,rope[0].y);
+        for (let i=1;i<rope.length-1;i++) {
+          const a=rope[i], b=rope[i+1];
+          ctx.quadraticCurveTo(a.x,a.y,(a.x+b.x)/2,(a.y+b.y)/2);
+        }
+        ctx.lineTo(end.x,end.y);
+        ctx.lineJoin='round'; ctx.strokeStyle='#27140f77'; ctx.lineWidth=16; ctx.stroke();
+        ctx.lineWidth=13; ctx.strokeStyle=ribbonFill(rope[0].x,rope[0].y,end.x,end.y); ctx.stroke();
+        ctx.translate(-1,-2); ctx.strokeStyle='#fff8'; ctx.lineWidth=2; ctx.stroke();
+        if (packCharge) voltSeam(ctx,rope,chargePower(),.88);
+        ctx.restore();
+      }
     }
 
     // --- Fortune Cookie ---
@@ -1324,6 +1965,11 @@
       ctx.bezierCurveTo(99, 64, 139, 9, 98, -47); ctx.closePath();
       ctx.fillStyle = '#b77a3355'; ctx.fill();
       for (const c of crumbs) { ctx.beginPath(); ctx.ellipse(c.x, c.y, c.r, c.r * .55, -.4, 0, Math.PI * 2); ctx.fillStyle = '#a86a2a40'; ctx.fill(); }
+      if (!print) {
+        ctx.save(); ctx.translate(42,26); ctx.rotate(-.56); ctx.scale(1,.86);
+        press(ctx,0,0,32,'#ffe299','#a25a20','#cf8a43');
+        ctx.restore();
+      }
       if (grainPattern) { ctx.fillStyle = grainPattern; ctx.fillRect(-125, -105, 255, 220); }
       ctx.save();
       const shellAlpha = ctx.globalAlpha;
@@ -1356,7 +2002,10 @@
       ctx.bezierCurveTo(w / 6, h / 2 + curl, -w / 6, h / 2 - curl, -w / 2, h / 2); ctx.closePath();
       ctx.fillStyle = gradient(ctx, 0, -h / 2, 0, h / 2, [[0, '#fffdf6'], [.6, '#f5f0e2'], [1, '#e4dac4']]); ctx.fill();
       ctx.strokeStyle = '#b7a78c'; ctx.lineWidth = 1; ctx.stroke();
-      for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc((i - 2) * mix(14, 32, unfurl), 0, mix(4.2, 6, unfurl), 0, Math.PI * 2); ctx.fillStyle = hintHex(i); ctx.fill(); }
+      for (let i = 0; i < 5; i++) {
+        const x = (i-2)*mix(13,24,unfurl)-10*unfurl;
+        player(ctx,x,0,mix(5,10.5,unfurl),hintHex(i),looks[i],.18*Math.sin(i*4));
+      }
       ctx.restore();
     }
     function cookieCrease(ctx) {
@@ -1398,7 +2047,9 @@
       ctx.restore();
     }
     function renderCookie(t) {
-      const strain = ease(.04, .26, t), snap = ease(currentType.separationStart, .49, t), apart = ease(.65, .84, t), slip = ease(.27, .49, t);
+      const strain = game?.p ?? ease(.04, .26, t), apart = ease(.65, .84, t);
+      const snap = mix((game?.snap || 0)*.62,1,ease(currentType.separationStart,.49,t));
+      const slip = mix(game?.snap || 0,1,ease(.27,.49,t));
       if (apart === 1) return;
       const shiver = Math.sin(t * 160) * 1.6 * strain * (1 - snap);
       let target = ctx;
@@ -1415,13 +2066,58 @@
       }
       target.save(); target.translate(shiver, 14);
       target.save();
+      target.globalAlpha *= 1-slip;
       target.beginPath(); target.ellipse(0, 115, 110, 10, 0, 0, Math.PI * 2); target.fillStyle = '#00000038'; target.filter = 'blur(6px)'; target.fill();
       target.restore();
       // Only the tip peeks out at rest; the enlarged fortune bridges the open mouths.
-      if (!snap) { fortuneSlip(target, 0, 0); cookieBody(target); target.restore(); return; }
-      for (const side of [-1, 1]) cookieHalf(target, side, snap, apart, false);
+      if (!snap) {
+        if (game) {
+          const squeeze = strain * .13 + (game.drag ? .065 : 0);
+          target.scale(1 - squeeze, 1 + squeeze*.54);
+          target.rotate(squeeze * -.65);
+        }
+        fortuneSlip(target, 0, 0); cookieBody(target);
+        if (game && strain) {
+          target.strokeStyle = '#86431c'; target.lineWidth = 2;
+          target.beginPath(); target.moveTo(-55,63);
+          for (let i=1; i<=strain*14; i++) target.lineTo(-55+8*i,63-9*i+(i%2)*12);
+          target.stroke();
+          const a = clamp((paintClock-game.hit)/460);
+          target.globalAlpha *= 1-a;
+          for (let i=0; i<game.step+2; i++) {
+            target.fillStyle = i%2 ? '#dd9346' : '#ffe3ac';
+            target.fillRect(-55+Math.sin(i*17)*a*70,62+a*a*94-i*3,5,4);
+          }
+        }
+        target.restore(); return;
+      }
+      function halves(shell) {
+        for (const side of [-1,1]) {
+          const b = game?.parts[+(side>0)];
+          target.save();
+          if (b) {
+            target.translate(b.x,b.y-14);
+            target.rotate(b.angle);
+            target.translate(-b.cx,-b.cy);
+            const scale = 1-.24*game.snap*(1-apart);
+            target.scale(scale,scale);
+            target.translate(side<0 ? 65 : -59,side<0 ? 22 : -31);
+          }
+          cookieHalf(target,side,snap,apart,shell);
+          target.restore();
+        }
+      }
+      halves(false);
+      target.save();
+      if (game) {
+        const b=game.paper;
+        target.translate(b.x,b.y-14);
+        target.rotate(b.angle);
+        target.translate(0,-4);
+      }
       fortuneSlip(target, slip, slip);
-      for (const side of [-1, 1]) cookieHalf(target, side, snap, apart, true);
+      target.restore();
+      halves(true);
       target.restore();
       if (apart) {
         ctx.save(); ctx.resetTransform(); ctx.globalAlpha *= 1 - apart;
@@ -1489,12 +2185,21 @@
       ctx.save(); ctx.translate(0, drop); ctx.globalAlpha = 1 - away;
       ctx.beginPath(); ctx.ellipse(0, H / 2 + 8, W * .5, 9, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000038'; ctx.filter = 'blur(6px)'; ctx.fill(); ctx.filter = 'none';
       // The flap folds from pointing down over the envelope to standing open behind it.
-      const tipY = mix(top + 96, top - 96, open), inside = tipY < top;
+      const tipY = mix(top + 96 - (game?.p || 0)*19, top - 96, open), inside = tipY < top;
       const flap = () => {
         ctx.beginPath(); ctx.moveTo(-W / 2, top); ctx.lineTo(W / 2, top); ctx.lineTo(0, tipY); ctx.closePath();
         ctx.fillStyle = inside ? gradient(ctx, 0, top, 0, tipY, [[0, '#d9cdb8'], [1, '#efe6d6']]) : gradient(ctx, 0, top, 0, tipY, [[0, '#f7f0e2'], [1, '#e6dbc7']]);
         ctx.fill(); ctx.strokeStyle = '#00000020'; ctx.lineWidth = 1.2; ctx.stroke();
         if (print && !inside) { ctx.save(); ctx.clip(); ink(ctx); ctx.restore(); }
+        if (!print && inside && packHints) {
+          // The liner folds away with the paper. Leave a border of stock
+          // along the cut edges of the flap.
+          ctx.save(); ctx.translate(0,top); ctx.scale(1,(top-tipY)/96);
+          ctx.beginPath(); ctx.moveTo(-112,0); ctx.lineTo(112,0); ctx.lineTo(0,-86); ctx.closePath(); ctx.clip();
+          ctx.translate(0,-31); ctx.scale(1,.57); hintColors(ctx,61,107);
+          press(ctx,0,0,31,'#ffffffaa','#0f122c88','#fff9d980');
+          ctx.restore();
+        }
         edgeCharge(ctx, -W * .43, mix(top, tipY, .14), 0, tipY);
         edgeCharge(ctx, 0, tipY, W * .43, mix(top, tipY, .14), 1);
       };
@@ -1516,47 +2221,193 @@
       }
       envelopeBody();
       if (!inside) flap();
-      // The seal rides the flap's tip until it cracks apart and falls.
-      if (!inside || open < .55) {
+      if (game) {
+        const pull = game.p, b=game.wax;
+        const x = b.x, y = b.y-drop;
+        const age = clamp((paintClock-game.splat)/360);
+        const splat = Math.sin(3*Math.PI*age)*Math.exp(-age*3.8);
+        ctx.save(); ctx.globalAlpha *= 1-ease(.18,.4,t);
+        if (pull && !game.thrown) {
+          ctx.beginPath(); ctx.moveTo(-25*(1-pull),tipY); ctx.lineTo(x,y); ctx.lineTo(25*(1-pull),tipY);
+          ctx.fillStyle = '#f7ead8'; ctx.fill(); ctx.strokeStyle = '#6a332a66'; ctx.stroke();
+        }
+        if (pull && !game.thrown) arc(0,tipY,x,y);
+        ctx.translate(x,y); ctx.rotate(-.3*pull+b.angle);
+        ctx.scale(1+.22*pull+.42*splat,1-.24*Math.sin(pull*Math.PI)-.38*splat);
+        ctx.shadowColor = '#0008'; ctx.shadowBlur = pull*12; ctx.shadowOffsetY = 10*pull;
+        seal(0); ctx.restore();
+      } else if (!inside || open < .55) {
         ctx.save(); ctx.globalAlpha *= 1 - ease(.18, .32, t); ctx.translate(0, mix(top + 92, top + 92 + 40, ease(.18, .32, t)));
         seal(crackT); ctx.restore();
       }
       ctx.restore();
     }
 
-    // Each wrapper's animation length (ms), when the ubus begin to fan out (null: it shows them
-    // itself), and when the wrapper stops drawing.
-    function renderBooster(t) {
-      // Both torn pieces use the same print coordinates and jagged seam.
-      const rip = ease(.05,.32,t), drop = ease(.28,.74,t);
-      for (const top of [false,true]) {
-        ctx.save();
-        ctx.globalAlpha *= 1 - (top ? ease(.23,.5,t) : ease(.62,.8,t));
-        if (top) { ctx.translate(64*rip,-96*rip); ctx.rotate(.46*rip); }
-        else ctx.translate(0,210*drop);
-        ctx.beginPath(); ctx.moveTo(-106,top ? -160 : 160);
-        for (let i=0; i<=30; i++) ctx.lineTo(-106+212*i/30,-122+Math.sin(i*4.6)*3);
-        ctx.lineTo(106,top ? -160 : 160); ctx.closePath(); ctx.clip();
-        ctx.beginPath();
-        for (const s of [-1,1]) for (let i=0;i<=60;i++) ctx.lineTo(s*(105-i*3.5),s*(156-(i%2)*3));
-        ctx.closePath(); ctx.clip();
-        ink(ctx);
-        ctx.fillStyle = grainPattern; ctx.fillRect(-105,-156,210,312);
-        for (const s of [-1,1]) {
-          ctx.save(); ctx.scale(1,s);
-          ctx.fillStyle = gradient(ctx,0,126,0,156,[[0,'#0000'],[.24,'#0006'],[.32,'#fff5'],[.6,'#0003'],[1,'#fff4']]);
-          ctx.fillRect(-105,126,210,30);
-          for (let x=-104;x<105;x+=3) {
-            ctx.fillStyle = '#fff4'; ctx.fillRect(x,136,1,20);
-            ctx.fillStyle = '#0004'; ctx.fillRect(x+1,136,1,20);
-          }
-          ctx.fillStyle = gradient(ctx,84,0,105,0,[[0,'#0000'],[.45,'#fff3'],[1,'#0007']]);
-          ctx.fillRect(84,-156,21,312); ctx.restore();
+    // Each pleat takes length out of the print locally, leaving the
+    // untouched art and both heat seals full size as the bottom moves up.
+    function boosterFold(i) {
+      const bend=clamp(game.p*9-i);
+      return reduced.matches ? bend : Math.max(0,.32*bend+.68*game.folds[i].value);
+    }
+    function pleatedPrint(folds,skew,bow) {
+      ensureSheet();
+      sheetCtx.setTransform(2,0,0,2,600,360);
+      sheetCtx.clearRect(-106,-157,212,314);
+      ink(sheetCtx);
+      sheetCtx.fillStyle=grainPattern;
+      sheetCtx.fillRect(-105,-156,210,312);
+      for (const side of [-1,1]) boosterSeal(sheetCtx,side);
+      let y=-156;
+      function strip(source, length, height) {
+        ctx.drawImage(sheet,390,360+2*source,420,length*2,-105,y,210,height+.45);
+        y+=height;
+      }
+      // Bend only the sealed margin, keeping the first fold fixed.
+      if (Math.abs(bow)<.4) strip(-156,34,34);
+      else {
+        for (let x=-105;x<105;x+=3) {
+          const offset=bow*(1-((x+1.5)/105)**2);
+          ctx.drawImage(sheet,600+2*x,48,6,68,x,y+offset-.5,3.45,35-offset);
         }
-        ctx.restore();
+        y+=34;
+      }
+      for (let i=7;i>=0;i--) {
+        const fold=folds[i], src=95-i*31;
+        const h=31-16*fold;
+        const top=y, ridge=13-9*fold;
+        strip(src,13,ridge);
+        strip(src+13,18,h-ridge);
+        if (!fold) continue;
+        const x=47*Math.sin(i*4.5)+skew*34, dy=skew*3+Math.cos(i*3)*2;
+        ctx.save(); ctx.globalAlpha*=clamp(fold);
+        ctx.beginPath(); ctx.moveTo(-105,top+ridge-dy);
+        ctx.lineTo(x,top+.7); ctx.lineTo(105,top+ridge+dy);
+        ctx.lineTo(x*.4,y); ctx.closePath();
+        ctx.fillStyle=gradient(ctx,0,top,0,y,[[0,'#fff9'],[ridge/h,'#fff2'],[ridge/h+.04,'#1a0b2980'],[1,'#16082700']]);
+        ctx.fill(); ctx.restore();
+      }
+      strip(126,30,30);
+    }
+    // The heat seal bends with the mouth. Bake its ribs into the same print
+    // as the folds so the two halves of each crimp stay in register.
+    function boosterSeal(target,side) {
+      target.save(); target.scale(1,side);
+      target.fillStyle = gradient(target,0,126,0,156,[[0,'#0000'],[.24,'#0006'],[.32,'#fff5'],[.6,'#0003'],[1,'#fff4']]);
+      target.fillRect(-105,126,210,30);
+      for (let x=-104;x<105;x+=3) {
+        target.fillStyle = '#fff4'; target.fillRect(x,136,1,20);
+        target.fillStyle = '#0004'; target.fillRect(x+1,136,1,20);
+      }
+      target.restore();
+    }
+
+    function boosterLip(bow) {
+      for (let i=0;i<=60;i++) {
+        const x=-105+i*3.5;
+        ctx.lineTo(x,-156+bow*(1-(x/105)**2)+(i%2)*3);
       }
     }
-    const duration = () => (currentType?.duration || 3600) * 100 / (print?.d.speed || 100);
+
+    function boosterLiner(open,bow) {
+      ctx.save();
+      ctx.beginPath();
+      boosterLip(-34*open);
+      ctx.lineTo(105,-151); ctx.quadraticCurveTo(0,-151+2*bow,-105,-151);
+      ctx.closePath(); ctx.clip();
+      ctx.fillStyle=gradient(ctx,-105,0,105,0,[[0,'#464763'],[.18,'#b4bbcd'],[.36,'#686c84'],[.7,'#29263d'],[.89,'#858fa8'],[1,'#252438']]);
+      ctx.fillRect(-105,-200,210,80);
+      ctx.beginPath(); boosterLip(-34*open);
+      ctx.strokeStyle='#f6fcff'; ctx.lineWidth=3; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-105,-156);
+      ctx.quadraticCurveTo(0,-156-41*open,105,-156);
+      ctx.quadraticCurveTo(0,-156+2*bow+10,-105,-156);
+      ctx.fillStyle=gradient(ctx,0,-156-22*open,0,-156+bow,[[0,'#514d66'],[.55,'#252136'],[1,'#151227']]);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Guide each ubu from inside the crimp into the live simulation. Once
+    // free, its position and spin come from the same body the player picks up.
+    function looseUbus(t,mouth,free) {
+      const unit=drawn.unit/drawn.wrapper;
+      const wide=currentType.id==='starter';
+      const shots=game?.shots || createPackToy.packShots(count,wide);
+      ctx.save();
+      if (!silhouetteReveal) ctx.globalAlpha*=1-ease(.96,1,progress);
+      for (const b of shots) {
+        if (free!==(t>=b.exit) || t<b.exit-.09) continue;
+        const slot=b.index-(count-1)/2;
+        const rise=clamp(1+(t-b.exit)/.09);
+        const fan=game ? ease(currentType.separationStart,.94,progress) : ease(b.exit,.9,t);
+        const x=mix(b.x*(wide ? 1 : .68+.32*rise),slot*(count===3 ? 165 : 88)*unit,fan);
+        const y=mix(mix(mouth+56,b.y,rise),(-26+Math.abs(slot)*14)*unit,fan);
+        const size=mix(b.r/104,unit,fan);
+        // Turn the short way back to the fan after any number of full spins.
+        const turn=slot*.1-b.angle;
+        const angle=b.angle+Math.atan2(Math.sin(turn),Math.cos(turn))*fan;
+        ctx.save(); ctx.translate(x,y); ctx.scale(size,size);
+        candy(0,0,candyColors[b.index%5],angle,104,b.index);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function renderBooster(t) {
+      if (game && t<1) t=game.burst;
+      // Finish the squeeze, spring the two lips apart and let the empty
+      // wrapper recoil downwards. The player's pleats survive the release.
+      const pop=ease(.13,.22,t), open=pop*(1+.14*(1-ease(.22,.31,t)))-.28*ease(.42,.66,t);
+      const recoil=30*ease(.05,.135,t)+86*ease(.13,.285,t)-9*ease(.285,.36,t);
+      // Fade the empty pouch before its lower crimp reaches the canvas edge.
+      const floor=(1-drawn.y)*canvas.height/(drawn.wrapper*canvas.width);
+      const fall=Math.max(0,Math.min(180,floor-160))*ease(.41,emptyAt.booster,t), fade=ease(.46,emptyAt.booster,t);
+      if (fade===1) { looseUbus(t,recoil-156,true); return; }
+      const squeeze=ease(game ? .05 : 0,.135,t);
+      const folds=Array.from({length:8},(_,i) => mix(game ? boosterFold(i) : 0,1,squeeze)*(1-.18*pop));
+      const pressure=folds.reduce((sum,value)=>sum+value,0)/8;
+      const skew=pressure*Math.max(-1,Math.min(1,(game?.x || 0)/100))*(1-pop);
+      const bottom=156-128*pressure, bow=22*open-3*pressure**3*(1-pop);
+      function pouch() {
+        ctx.save();
+        ctx.globalAlpha*=1-fade;
+        ctx.translate(0,recoil+fall-122);
+        ctx.transform(1+.055*pressure-.095*pop,0,.1*skew,1,0,0);
+        ctx.translate(0,122);
+      }
+      if (open) {
+        pouch(); boosterLiner(open,bow); ctx.restore();
+        looseUbus(t,recoil-156,false);
+      }
+      pouch();
+      ctx.beginPath(); boosterLip(bow);
+      for (let i=0;i<=60;i++) ctx.lineTo(105-i*3.5,bottom-(i%2)*3);
+      ctx.closePath(); ctx.clip();
+      if (pressure>.001) {
+        pleatedPrint(folds,skew,bow);
+        edgeCharge(ctx,-90,bottom-39,90,bottom-39,1);
+      } else {
+        ink(ctx);
+        ctx.fillStyle=grainPattern; ctx.fillRect(-105,-156,210,312);
+        for (const side of [-1,1]) boosterSeal(ctx,side);
+      }
+      edgeCharge(ctx,-96,-122,96,-122);
+      ctx.fillStyle=gradient(ctx,84,0,105,0,[[0,'#0000'],[.45,'#fff3'],[1,'#0007']]);
+      ctx.fillRect(84,-164,21,320);
+      if (open) {
+        ctx.beginPath(); boosterLip(bow);
+        ctx.strokeStyle='#fff'; ctx.lineWidth=2.5; ctx.globalAlpha*=open*.85; ctx.stroke();
+      }
+      ctx.restore();
+      if (open) looseUbus(t,recoil-156,true);
+    }
+    // The catalog and custom audio keep their original clocks. Interactive packs
+    // finish promptly after the last gesture, regardless of their old wind-up.
+    const duration = () => {
+      const full = currentType?.duration || 3600;
+      if (game?.burst && !game.action) return 560*100/(print?.d.speed || 100);
+      const length = game ? (print?.clip ? full : 1480) / (1 - currentType.separationStart) : full;
+      return length * 100 / (print?.d.speed || 100);
+    };
 
     // Available pack types: randomly chosen when generated
     const PACK_TYPES = [
@@ -1564,18 +2415,19 @@
       { id: 'foil', separationStart: .08, name: 'Crinkly Foil', setup: setupFoil, render: renderFoil, duration: 3600, reveal: .18, end: .96 },
       { id: 'blob', separationStart: .10, name: 'Powdered Alloy', setup: setupBlob, render: renderBlob, duration: 4800, reveal: null, end: 1 },
       { id: 'gumball', separationStart: .34, name: 'Gumball Capsule', setup: setupGumball, render: renderGumball, duration: 3000, reveal: .46, end: .96 },
-      { id: 'egg', separationStart: .02, name: 'Speckled Egg', setup: setupEgg, render: renderEgg, duration: 2600, reveal: .12, end: .96, taps: 3 },
+      { id: 'egg', separationStart: .02, name: 'Speckled Egg', setup: setupEgg, render: renderEgg, duration: 2600, reveal: .12, end: .96 },
       { id: 'gift', separationStart: .28, name: 'Gift Box', setup: setupGift, render: renderGift, duration: 3000, reveal: .38, end: .96 },
       { id: 'cookie', separationStart: .26, name: 'Fortune Cookie', setup: setupCookie, render: renderCookie, duration: 3200, reveal: .68, end: .96 },
       { id: 'envelope', separationStart: .18, name: 'Wax-Sealed Envelope', setup: setupEnvelope, render: renderEnvelope, duration: 3000, reveal: null, end: 1 },
-      { id: 'booster', separationStart: .05, setup: setupStarter, render: renderBooster, duration: 2600, reveal: .26, end: .96, sound: 'foil' },
-      { id: 'starter', separationStart: .05, name: 'Starter Pack', setup: setupStarter, render: renderStarter, duration: 2600, reveal: .26, end: .78, sound: 'foil' }
+      { id: 'booster', separationStart: .05, render: renderBooster, duration: 2600, reveal: null, end: 1 },
+      { id: 'starter', separationStart: .05, name: 'Starter Pack', render: renderStarter, duration: 2600, reveal: null, end: 1, sound: 'foil' }
     ];
 
     function settlePending() {
-      const tap = awaitTap, done = finish;
-      awaitTap = null; finish = null;
-      tap?.(); done?.();
+      game?.end(false); game = null;
+      const done = finish;
+      finish = null;
+      done?.();
     }
 
     function recolor(packTypeId, pick) {
@@ -1597,7 +2449,7 @@
         currentType = PACK_TYPES[roll % (PACK_TYPES.length - 2)]; // Starter packs are never dealt.
       }
       canvas.dataset.pack = currentType.id;
-      currentType.setup();
+      currentType.setup?.();
       requestPaint();
     }
 
@@ -1630,8 +2482,15 @@
 
       // Brand placeholder oomark face
       if (mark.complete && mark.naturalWidth) {
+        const face = (practice || currentType?.lab) && paleBackground(hex) ? darkEyedMark(mark) : mark;
         const faceSize = R * (136 / 104);
-        tCtx.drawImage(mark, -faceSize / 2, -faceSize / 2, faceSize, faceSize);
+        // Rose is exactly the brand bar color. Give the bar a fine keyline
+        // on the printed token without changing the SVG or its proportions.
+        if ((practice || currentType?.lab) && hex.toLowerCase()==='#ff7197') {
+          tCtx.fillStyle='#762844';
+          tCtx.fillRect(-.36*R,.18*R,.72*R,.285*R);
+        }
+        tCtx.drawImage(face, -faceSize / 2, -faceSize / 2, faceSize, faceSize);
       }
 
       // Narrow perimeter rolled edge overlay (94% to 100% of radius)
@@ -1694,12 +2553,12 @@
       return cached;
     }
 
-    function candy(x, y, hex, angle, R = 104, index) {
+    function candy(x, y, hex, angle, R = 104, index, printed = false) {
       if (sampleFaces[index]) {
         ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
         ctx.drawImage(sampleFaces[index],-R,-R,R*2,R*2); ctx.restore(); return;
       }
-      const token = getToken(hex, R, silhouetteReveal);
+      const token = getToken(hex, R, silhouetteReveal && !practice && !printed);
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
@@ -1732,32 +2591,35 @@
         }
         return;
       }
+      if (game?.action) game.tick(now);
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-      else if (fanDrawn && finish && progress >= .78 && progress < 1) {
+      else if (fanDrawn && finish && progress >= .94 && progress < 1) {
         // The fan is stationary and the foil has vanished. Keep the last pixels until handoff.
         requestPaint();
         return;
       }
-      fanDrawn = finish && !print && silhouetteReveal && currentType?.id === 'starter' && progress >= .78;
+      fanDrawn = finish && !print && silhouetteReveal && currentType?.id === 'starter' && progress >= .94;
       ctx.resetTransform(); ctx.clearRect(0, 0, width, height);
       // Centre on the button the canvas is in, even when it runs over its edges to give the opening's pieces room.
       const scale = poster ? Math.min(width / (print.d.shape === 'starter' ? 600 : 400),height / 400) : (host ? host.clientWidth * dpr : width) / (across ?? 600);
       const originX = host ? (host.clientWidth * .5 - canvas.offsetLeft) * dpr : width / 2;
       const middle = print || across ? .5 : .46, originY = host ? (host.clientHeight * middle - canvas.offsetTop) * dpr : height * middle;
       ctx.setTransform(scale, 0, 0, scale, originX, originY);
-      drawn = { x: originX / width, y: originY / height, unit: scale / width * (poster && print.d.shape !== 'starter' ? 2 / 3 : 1) };
+      drawn = { x: originX / width, y: originY / height, wrapper: scale / width, unit: scale / width * (poster && print.d.shape !== 'starter' ? 2 / 3 : 1) };
 
       const revealStart = currentType?.reveal ?? null;
       if (print) {
         const d = print.d;
-        if (!progress && (d.glow || d.shadow)) {
+        const opening=game?.burst ? mix(game.burst,1,progress) : progress;
+        if (!opening && (d.glow || d.shadow)) {
           const light = ctx.createRadialGradient(0,0,8,0,0,192);
           light.addColorStop(0,d.fxColor); light.addColorStop(1,d.fxColor + '00');
           ctx.save(); ctx.globalAlpha = d.glow/100; ctx.fillStyle = light; ctx.fillRect(-192,-192,384,384);
           ctx.globalAlpha = d.shadow/100; ctx.fillStyle = '#000'; ctx.filter = 'blur(10px)';
+          if (game?.folds) ctx.globalAlpha*=1-.75*game.p;
           ctx.beginPath(); ctx.ellipse(0,print.h/2+9,print.w*.44,9,0,0,Math.PI*2); ctx.fill(); ctx.restore();
         }
-        ubuPrint.particles(ctx,d,(progress-.12)/.8);
+        ubuPrint.particles(ctx,d,(opening-.12)/.8);
       }
       if (revealStart !== null && progress > revealStart) {
         const reveal = ease(revealStart, revealStart + .14, progress);
@@ -1772,15 +2634,22 @@
         }
         ctx.restore();
       }
-      if (currentType && progress < currentType.end) {
+      if (currentType && (progress < currentType.end || currentType.reveal === null)) {
         ctx.save();
         // Modest foreshortening plus surface parallax and moving light imply
         // volume without a 3D dependency or transforming the interaction target.
-        const hum = packCharge >= 4 && !reduced.matches && progress === 0 ? (packCharge - 3) * .55 : 0;
+        const hum = packCharge >= 4 && !reduced.matches && progress === 0 && currentType.id !== 'pucks' ? (packCharge - 3) * .55 : 0;
         ctx.translate(pointer * 4 + (hum ? Math.sin(paintClock * .09) * hum : 0), pointerY * 3 + (hum ? Math.cos(paintClock * .11) * hum * .75 : 0));
         ctx.transform(Math.cos(pointer * .22), pointer * pointerY * .035, -pointer * pointerY * .025, Math.cos(pointerY * .20), 0, 0);
         ctx.rotate(pointer * .025);
         currentType.render(progress);
+        if (game && packCharge && !reduced.matches && !(currentType.id === 'pucks' && game.ready)
+          && (game.drag || now - game.hit < 240)) {
+          const x = game.x, y = game.y;
+          ctx.globalAlpha *= game.drag ? 1 : clamp(1 - (now - game.hit) / 240);
+          arc(x * .38 - 30, y * .5, x, y);
+          if (packCharge >= 3) arc(x * .45 + 48, y * .55 - 16, x, y, 1);
+        }
         ctx.restore();
       }
       if (settling || (packCharge > 0 && !reduced.matches && progress < (currentType?.end ?? 1))) requestPaint();
@@ -1798,7 +2667,7 @@
     if (!preview) {
       canvas.parentElement.addEventListener('pointermove', event => {
         if (print && canvas.id === 'pack-preview') return;
-        if (reduced.matches || event.pointerType === 'touch' || finish) return;
+        if (reduced.matches || event.pointerType === 'touch' || finish || game) return;
         const box = canvas.parentElement.getBoundingClientRect ? canvas.parentElement : canvas;
         const r = box.getBoundingClientRect();
         if (!(r.width > 0) || !(r.height > 0)) return;
@@ -1812,7 +2681,7 @@
       reduced.addEventListener('change', () => {
         aimX = aimY = pointer = pointerY = 0;
         if (reduced.matches) {
-          if (awaitTap) { const tap = awaitTap; awaitTap = null; tap(); }
+          game?.end();
           if (finish) started = performance.now() - duration();
         }
         requestPaint();
@@ -1846,7 +2715,7 @@
         print = prepared;
         count = amount;
         color = print.d.base;
-        candyColors = [color,print.d.accent,color,print.d.accent,color];
+        candyColors = print.sampleColors || [color,print.d.accent,color,print.d.accent,color];
         packHints = candyColors.map(background => ({background}));
         blobColors = candyColors.map(hex => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)));
         if (print.clip && !preview) ubuAudio.prepareClip(print.clip);
@@ -1860,44 +2729,26 @@
         const ticket = generation;
         count = amount; aimX = aimY = pointer = pointerY = 0;
         silhouetteReveal = Boolean(options?.silhouette);
+        practice = Boolean(options.practice);
         sampleFaces = options?.sampleFaces || [];
-        if (reduced.matches) return Promise.resolve();
-        if (!print && currentType?.id === 'starter') candyColors = models.map(model => model.attributes.background.hex);
+        if (reduced.matches && !options.practice) return;
+        if (!print && currentType?.id === 'starter' && models.length) candyColors = models.map(model => model.attributes.background.hex);
         if (currentType?.id === 'blob' && !silhouetteReveal) blobFaces = sampleFaces.length ? sampleFaces : await prepareBlobFaces(models);
-        // Tap-to-open wrappers wait here until the player has tapped enough times.
-        if (currentType?.taps && eggTaps < currentType.taps) await new Promise(resolve => { awaitTap = resolve; requestPaint(); });
-        if (reduced.matches || generation !== ticket) return;
-        const custom = print?.clip && await ubuAudio.prepareClip(print.clip);
         if (generation !== ticket) return;
-        started = performance.now(); progress = 0; fanDrawn = false;
-        // The opening sounds share this start, so each lands on its step of the animation.
-        if (navigator.userActivation?.hasBeenActive && print?.d.sound !== 'silent') {
-          const sound = print?.d.sound;
-          const ac = custom && ubuAudio.getAudioContext();
-          if (ac) {
-            const gain = ac.createGain();
-            gain.gain.value = .65 * ubuAudio.getSoundVolume();
-            soundSource = ac.createBufferSource();
-            soundSource.buffer = custom; soundSource.connect(gain); gain.connect(ac.destination);
-            soundSource.onended = () => gain.disconnect();
-            soundSource.start(0,0,Math.min(custom.duration,duration()/1000));
-          } else {
-            const type = !sound || ['default','custom'].includes(sound) ? currentType?.sound || currentType?.id : sound;
-            globalThis.ubuAudio?.playUnwrap?.(['starter','booster'].includes(type) ? 'foil' : type, duration()/1000);
-          }
-        }
+        await playGame(options);
+        if (generation !== ticket) return;
+        if (reduced.matches) { progress = 1; requestPaint(); return; }
+        const custom = !game.burst && print?.clip && await ubuAudio.prepareClip(print.clip);
+        if (generation !== ticket) return;
+        // The player did the wind-up. Continue straight into the release.
+        progress = currentType.separationStart;
+        started = performance.now() - progress * duration(); fanDrawn = false;
+        if (!game.burst) openingSound(custom,progress,duration()/1000);
         return new Promise(resolve => { finish = resolve; requestPaint(); });
       },
-      // True while a tap-to-open wrapper is waiting for the player.
-      awaitingTap() { return Boolean(awaitTap); },
-      tap() {
-        if (!awaitTap) return false;
-        eggTaps++; knockAt = performance.now();
-        if (navigator.userActivation?.hasBeenActive && print?.d.sound !== 'silent') globalThis.ubuAudio?.playPack?.('crack', { stage: eggTaps });
-        if (eggTaps >= currentType.taps) { const resolve = awaitTap; awaitTap = null; resolve(); }
-        requestPaint();
-        return true;
-      },
+      get action() { return game?.action; },
+      get hint() { return game?.hint; },
+      tap(allowReveal=true) { if (game?.action) game.tap(allowReveal); },
       reset(newColor = false, packTypeId) {
         generation++; soundSource?.stop(); soundSource = null;
         settlePending();
@@ -1907,9 +2758,30 @@
       },
       setType(packTypeId) { recolor(packTypeId); },
       // Its colour is picked at random unless it is given, and returned.
-      setStarter(label, pick) { starterLabel = label; recolor('starter', pick); return previousColor; },
-      setHints(packTypeId, hints, charge = 0) {
-        recolor(packTypeId);
+      setStarter(label, pick, hints) {
+        starterLabel = label;
+        recolor('starter', pick);
+        if (hints) {
+          packHints = hints;
+          candyColors = hints.map(hint => hint.background);
+        }
+        return previousColor;
+      },
+      setHints(packTypeId, hints, charge = 0, design) {
+        const wrappers = globalThis.ubuPackWrappers;
+        if (wrappers && Object.hasOwn(wrappers.rules, packTypeId)) {
+          settlePending();
+          tokenCache.clear();
+          print = null;
+          progress = 0;
+          canvas.dataset.pack = packTypeId;
+          const lab = wrappers.createModel(packTypeId, () => packCharge, hints, design);
+          currentType = { id:packTypeId, lab, separationStart:.04, reveal:.19, end:.59,
+            render(t) {
+              lab.draw(ctx,paintClock,packCharge,arc,ease(.04,.56,t),candy,hintColors);
+            }
+          };
+        } else recolor(packTypeId);
         packHints = hints;
         packCharge = Math.max(0, Math.min(5, Math.trunc(charge) || 0));
         canvas.dataset.charge = String(packCharge);
@@ -1923,7 +2795,6 @@
         canvas.dataset.charge = String(packCharge);
         requestPaint();
       },
-      getCharge() { return packCharge; },
       // Where on the page the ubus of an opened pack are, in pixels.
       ubusOut(amount = count) {
         const box = canvas.getBoundingClientRect(), unit = drawn.unit * box.width, isBlob = currentType?.id === 'blob';
@@ -1937,6 +2808,8 @@
   }
 
   createPackScene.makeElectricArcs = makeElectricArcs;
+  createPackScene.art = {printFace,candyFace,player,press,looks};
+  createPackScene.games = games;
   createPackScene.types = ['plastic', 'foil', 'blob', 'gumball', 'egg', 'gift', 'cookie', 'envelope'];
   globalThis.createPackScene = createPackScene;
 })();

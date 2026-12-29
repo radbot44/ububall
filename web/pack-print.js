@@ -1,6 +1,12 @@
 'use strict';
 // Flat print coordinates in the existing pack scene's 600-unit space.
 globalThis.ubuPrint = (() => {
+  function initial() {
+    const design = ubuPackDesign.defaults();
+    design.layers.push({ ...ubuPackDesign.layer('logo'), y:42, w:82, h:20 },
+      { ...ubuPackDesign.layer('title'), name:'Pack name', y:65, w:80, h:8, stroke:7 });
+    return design;
+  }
   const boxes = {
     booster: [210,312], starter: [524,264], plastic: [220,270], foil: [230,230],
     egg: [186,236], gumball: [224,224,0,10], envelope: [250,160,0,16],
@@ -24,7 +30,7 @@ globalThis.ubuPrint = (() => {
     return cache.get(key);
   }
   const radians = n => n * Math.PI / 180;
-  async function prepare(data, title) {
+  async function prepare(data, title, sampleColors) {
     const d = ubuPackDesign.normalize(data);
     const [w,h] = boxes[d.shape], plate = document.createElement('canvas');
     const scale = 1024 / Math.max(w,h);
@@ -33,7 +39,8 @@ globalThis.ubuPrint = (() => {
     c.scale(plate.width / w, plate.height / h);
     const a = radians(d.angle), x = Math.cos(a)*w/2, y = Math.sin(a)*h/2;
     const gradient = c.createLinearGradient(w/2-x,h/2-y,w/2+x,h/2+y);
-    gradient.addColorStop(0,d.base); gradient.addColorStop(1,d.accent);
+    const stops = sampleColors || [d.base,d.accent];
+    stops.forEach((color,i) => gradient.addColorStop(i/(stops.length-1),color));
     c.fillStyle = d.gradient ? gradient : d.base;
     c.globalAlpha = d.mode === 'replace' || d.shape === 'booster' ? 1 : .55;
     c.fillRect(0,0,w,h);
@@ -76,7 +83,7 @@ globalThis.ubuPrint = (() => {
       c.restore();
     });
     const clip = d.sound === 'custom' && d.audio ? { hash: d.audio, loop: false } : null;
-    return { d, plate, clip, w, h };
+    return { d, plate, clip, w, h, sampleColors };
   }
   function draw(print, c, pointer, cx = 0, cy = 0) {
     if (!print) return;
@@ -106,5 +113,5 @@ globalThis.ubuPrint = (() => {
     }
     c.restore();
   }
-  return { prepare, boxes, draw, particles, image };
+  return { initial, prepare, boxes, draw, particles, image };
 })();

@@ -86,7 +86,7 @@ const ububallArcade = (() => {
     if (!btn || btn.matches(':disabled, [aria-disabled=true]')) return;
     // A file label forwards its click to the enclosed input. Count it once.
     if (btn.tagName === 'LABEL' && event.target !== btn.control) return;
-    if (btn.matches('.knob-popover button, .setting[role=switch]')) return;
+    if (btn.matches('.knob-popover button, .setting[role=switch], .is-opening > .candy-pack')) return;
     const impact = keyImpact(btn);
     if (btn.closest('#roster-dialog, #team-versus')) {
       // Wait for the editor to decide whether the pick moves a player

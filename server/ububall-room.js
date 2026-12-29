@@ -1,6 +1,6 @@
 'use strict';
 const rules = require('../shared/ububall-match.js');
-const P = require('../shared/ububall-physics.js');
+const basePhysics = require('../shared/ububall-physics.js');
 const Rules = require('../shared/ububall-rules.js');
 const ubu = require('../shared/ubu.js');
 const { starterTeam } = require('../shared/rarity.js');
@@ -12,8 +12,11 @@ const PAUSE_BUDGET_MS = 60000;
 const PLANNING_MS = 20000;
 const MAX_SIDE = Rules.MAX_TEAM_SIZE, MAX_SEATS = MAX_SIDE * 2;
 // A dropped player's ubus go to a teammate after this long offline, and a side with nobody online forfeits after this long.
-const HANDOFF_MS = 15000, SIDE_GONE_MS = 20000;
+const { HANDOFF_MS, SIDE_GONE_MS, CLAIM_MS } = rules.ONLINE;
 const ROOM_GOALS = [1, 3, 5, 7, 10];
+// An edit can cross a lock, a pause or a deadline while in flight. The
+// sender needs the current turn in that case, not a move validation error.
+class TurnClosed extends Error {}
 // Matchmaking and Discord's Ready and Challenge seat two players on fixed sides with three ubus each. An invite room
 // (team: true) grows as players join: each seat is on a side and owns the ubus it brought, so a seat's ubus are not
 // always three. The first seat still in the room is its host.
@@ -225,7 +228,8 @@ class MatchRoom {
       Boolean(s.quickStart && s.phase === 'plan' && s.turn === 1 && !s.locked.some(Boolean)));
   }
   // The rules in play: the game's, frozen at kickoff, or the lobby mode's before it.
-  currentRules() { return this.state.game?.rules ?? Rules.builtIn(this.state.mode); }
+  currentRules() { return this.state.game ? this.state.game.rules : Rules.builtIn(this.state.mode); }
+  gamePhysics() { return rules.physics(basePhysics, this.state.game.rules); }
   changeRules(owner, mode, gameNumber) {
     this.seat(owner);
     const s = this.state;
@@ -275,7 +279,7 @@ class MatchRoom {
       const model = ubu.decode(ubu.fromCode(entry.dna));
       return { stats: rules.equalStats(gameRules) ? {} : model.stats, superId: entry.superId, supers: model.supers, rating: model.rating };
     });
-    const bodies = rules.kickoffBodies(P, gameRules, skaters, previous);
+    const bodies = rules.kickoffBodies(basePhysics, gameRules, skaters, previous);
     bodies.forEach((b, i) => { if (i < skaters.length) b.playerIndex = i; });
     return { bodies, stats: skaters.map(s => s.stats) };
   }
@@ -389,6 +393,7 @@ class MatchRoom {
     }
     const moves = this.takeTurn(now);
     if (moves) {
+      const P = this.gamePhysics();
       const result = rules.resolveTurn(P, s.game, moves);
       s.game = result.state; s.replay = result.replay;
       s.turn = s.game.turn;
@@ -407,6 +412,7 @@ class MatchRoom {
     this.seat(owner);
     const s = this.state;
     if (s.phase !== 'resolving' || s.replay?.goal == null || s.replay.startedAt !== startedAt || s.playUntil !== null) return;
+    const P = this.gamePhysics();
     const stops = s.replay.stops.reduce((ms, stop) => ms + stop.ms, 0);
     const firstCycleEnd = startedAt + Math.ceil(s.replay.ticks * P.DT * 1000) + stops + rules.replayMilliseconds(P, s.playTicks) + (s.playStops || 0);
     s.playUntil = Math.max(now, firstCycleEnd);
@@ -480,14 +486,15 @@ class MatchRoom {
   }
   submit(owner, turn, moves, lock, now) {
     const s = this.state, i = this.seat(owner);
+    if (typeof lock !== 'boolean') throw new Error('Invalid message.');
     if (s.phase !== 'plan' || s.turn !== turn || s.locked[i] || s.left[i] || !s.owned[i].length || !this.planOpen() ||
-        (s.deadline !== null && now >= s.deadline) || typeof lock !== 'boolean') throw new Error('Turn is not editable.');
+        (s.deadline !== null && now >= s.deadline)) throw new TurnClosed('Turn is not editable.');
     const validated = rules.validatePlans(moves, s.owned[i].length);
-    if (!rules.supersOn(this.currentRules()) && validated.some(p => p.superArm)) throw new Error('These rules have no supers.');
-    if (s.game) validated.forEach((p, index) => {
-      const b = s.game.bodies[s.owned[i][index]];
-      if (p.superArm && (b.stunned || b.meter < 100 || !b.equippedSuper)) throw new Error('Super unavailable.');
-    });
+    if (validated.some(p => p.superArm)) {
+      if (!rules.supersOn(s.game.rules)) throw new Error('These rules have no supers.');
+      const P = this.gamePhysics();
+      if (validated.some((p, index) => p.superArm && !rules.superAvailable(P, s.game.bodies[s.owned[i][index]]))) throw new Error('Super unavailable.');
+    }
     s.drafts[i] = validated; s.locked[i] = lock;
   }
   takeTurn(now) {
@@ -516,7 +523,7 @@ class MatchRoom {
   claimForfeit(owner, now) {
     const s = this.state, i = this.seat(owner), others = this.sideSeats(1 - s.sides[i]);
     if (s.phase === 'over' || !s.connected[i] || !others.length || others.some(other => !s.players[other] || s.connected[other] ||
-        s.disconnectedAt[other] === null || now - s.disconnectedAt[other] < 60000)) throw new Error('Forfeit is not available.');
+        s.disconnectedAt[other] === null || now - s.disconnectedAt[other] < CLAIM_MS)) throw new Error('Forfeit is not available.');
     s.phase = 'over'; s.winner = s.sides[i]; s.deadline = null;
     s.playUntil = null; s.replay = null;
   }
@@ -605,7 +612,7 @@ class MatchRoom {
   }
   watchView() {
     const s = this.state;
-    return { version: s.version, physicsVersion: P.VERSION, spectator: true, mode: s.mode, phase: s.phase, turn: s.turn,
+    return { version: s.version, physicsVersion: basePhysics.VERSION, spectator: true, mode: s.mode, phase: s.phase, turn: s.turn,
       names: [...s.names], seatNumbers: s.seatNumbers, gameNumber: s.gameNumber || 0, connected: [...s.connected], winner: s.winner, deadline: s.deadline, remaining: s.remaining,
       rosters: s.game ? s.rosters.map(team => team.map(({ dna, superId, edition }) => ({ dna, superId, ...(edition && { edition }) }))) : s.players.map(() => null),
       sides: [...s.sides], planningMs: this.planningMs(), team: Boolean(s.team), owners: s.owned ?? null, left: [...s.left],
@@ -626,7 +633,7 @@ class MatchRoom {
   }
   view(owner) {
     const s = this.state, seat = this.seat(owner);
-    return { version: s.version, physicsVersion: P.VERSION, seat, mode: s.mode, phase: s.phase, turn: s.turn,
+    return { version: s.version, physicsVersion: basePhysics.VERSION, seat, mode: s.mode, phase: s.phase, turn: s.turn,
       occupied: s.players.map(Boolean), names: [...s.names], connected: [...s.connected], locked: [...s.locked],
       ...(s.avatars.some(Boolean) && { avatars: [...s.avatars] }),
       seatNumbers: s.seatNumbers, series: this.seriesScore(), offer: s.offer, rematchAt: s.rematchAt,
@@ -646,4 +653,4 @@ class MatchRoom {
       canShareWatch: this.canShareWatch(), watchKey: s.watch?.key ?? null };
   }
 }
-module.exports = { MatchRoom, HANDOFF_MS, SIDE_GONE_MS };
+module.exports = { MatchRoom, HANDOFF_MS, SIDE_GONE_MS, TurnClosed };

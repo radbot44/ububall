@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import roomModule from './ububall-room.js';
-const { MatchRoom } = roomModule;
+const { MatchRoom, TurnClosed } = roomModule;
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const CLIENT_HTTP_ERRORS = new Set([
   'Match already exists.', 'Invalid lobby.', 'Not a match player.', 'Invalid player.', 'Match is full.',
@@ -16,7 +16,7 @@ const CLIENT_HTTP_ERRORS = new Set([
 ]);
 const CLIENT_WS_ERRORS = new Set([
   'Invalid message.', 'Match is not over.', 'Your opponent left the match.', 'Not a match player.',
-  'The game changed. Plan your moves again.', 'Turn is not editable.', 'These rules have no supers.',
+  'The game changed. Plan your moves again.', 'These rules have no supers.',
   'Super unavailable.', 'Submit exactly three moves.', 'Invalid move.', 'Invalid mode.',
   'Unsupported match rules.', 'Both teams must submit.', 'Cannot begin turn.', 'Only the host can start.'
 ]);
@@ -459,8 +459,13 @@ export class UbuballMatch extends DurableObject {
         // Deadline may have passed before the alarm ran; resolve the last accepted draft.
         const before = this.stage();
         this.room.advance(now);
-        if (this.stage() !== before) {
+        const advanced = this.stage() !== before;
+        if (advanced) {
           this.save(); this.broadcast(now); await this.schedule(now);
+        }
+        if (error instanceof TurnClosed) {
+          if (!advanced) ws.send(JSON.stringify(this.snapshot(a.owner, now)));
+          return;
         }
         const safeMessage = clientWsError(error.message) ? error.message : 'Invalid message.';
         try { ws.send(JSON.stringify({ type: 'error', error: safeMessage })); } catch {}
