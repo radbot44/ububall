@@ -22,27 +22,30 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 #arcade {
   width: 100%; height: 100%; display: grid; place-items: center; margin: 0; position: relative;
-  padding: .5rem max(1rem, var(--safe-right)) max(1.25rem, var(--safe-bottom)) max(1rem, var(--safe-left));
+  padding: .5rem max(2.15vw, var(--safe-right)) max(.9rem, var(--safe-bottom)) max(2.15vw, var(--safe-left));
   container: table / size;
   --sand: var(--team-home); --orchid: var(--team-away);
 }
 .go-table {
-  --rail: clamp(17rem, 30cqw, 24rem); --gutter: clamp(1.5rem, 5cqw, 5.75rem);
-  --board: min(100cqh, 100cqw - var(--rail) - var(--gutter), 58rem);
-  display: grid; grid-template-columns: var(--board) var(--rail); align-items: center; gap: var(--gutter);
+  position: relative;
+  --gutter: clamp(.35rem, 1.25cqh, .95rem);
+  --board: min(100cqh, (100cqw - var(--gutter)) * .585, 63rem);
+  --rail: min(100cqw - var(--board) - var(--gutter), max(17rem, var(--board) * .76));
+  display: grid; grid-template-columns: var(--board) var(--rail); grid-template-rows: var(--board); gap: var(--gutter);
 }
 .go-wood {
   position: relative; isolation: isolate; width: 100%; aspect-ratio: 1; container-type: inline-size;
-  background: repeating-linear-gradient(91deg,#a54c1015 0,transparent .12rem,transparent .32rem),
-    repeating-linear-gradient(87deg,#fff2cd16 0,transparent .18rem,transparent .61rem),
-    linear-gradient(119deg,#ffe7b0,#efc482 58%,#dfab67);
-  border-radius: 3%;
-  box-shadow: inset .15rem .18rem .09rem #fff0c8,inset -.16rem -.2rem .12rem #b8783c,
-    0 .32rem #995f30,0 .6rem #683c22,0 .86rem #0a0b0f;
+  --piece: #ecc58b; --key-round: min(3.4cqh, 2.6rem); --key-wall: min(1.55cqh, .95rem);
   user-select: none; -webkit-user-select: none;
+  /* Go keeps the warm playing surface inside the moulded edge. */
+  &:not(.checkerboard)::before {
+    content: ""; position: absolute; inset: 1.1% 1.1% 2.55%; border-radius: 2.5%; box-shadow: var(--well);
+    background: repeating-linear-gradient(91deg,#a54c1015 0,transparent .12rem,transparent .32rem),
+      repeating-linear-gradient(87deg,#fff2cd16 0,transparent .18rem,transparent .61rem), linear-gradient(119deg,#ffe7b0,#efc482 58%,#dfab67);
+  }
 }
 .go-grid {
-  position: absolute; inset: max(4.9%, .92rem) 3.4% 3.4% max(4.9%, .92rem); display: grid; grid-template-rows: repeat(var(--n), 1fr);
+  position: absolute; inset: max(5.6%, .88rem) 4.1% 5.6% max(5.6%, .88rem); display: grid; grid-template-rows: repeat(var(--n), 1fr);
   touch-action: none; outline: none; color: #623818; --line: #603718cd;
   font: 700 clamp(.62rem, 2.3cqw, 1rem)/1 var(--font-body);
   -webkit-tap-highlight-color: transparent;
@@ -84,6 +87,46 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 .go-cell.atari { --ring: #ff4232; }
 .go-cell.chain { --ring: #6effe0; }
 .go-cell.dead .go-stone { opacity: .46; }
+.go-wood.arcade-departing { position: absolute; z-index: 3; pointer-events: none; }
+.checkerboard {
+  --piece: #3c4559;
+  & .go-grid {
+    inset: 4.85% 3.7% 5.1% 4.85%; color: #f9f6ef;
+    box-shadow: 0 0 0 .53cqw #171c26, 0 .28cqw 0 .54cqw #ffffff30;
+    font-family: var(--font-display); font-weight: 800;
+  }
+  & .go-cell[data-file]::before { bottom: calc(100% + 1.4cqw); }
+  & .go-cell[data-rank]::after { right: calc(100% + 1.55cqw); }
+  & .light { background: #d7dce5; }
+  & .dark { background: #272d3b; }
+  & .go-grid::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset .25cqw .38cqw .32cqw #080b1359; }
+  & .go-cell { cursor: default; }
+  & .go-stone {
+    inset: 9% 8% 11%;
+    box-shadow: 0 0 0 .2cqw #301e24, 0 .46cqw var(--rim), 0 .6cqw #26191d, .18cqw .82cqw .47cqw #24151a90;
+  }
+  & .go-stone::after {
+    box-shadow: inset 0 0 0 .28cqw #fff5, inset 0 0 0 .51cqw #43193140, inset 0 .67cqw 0 #fff3;
+  }
+  & .go-cell.movable { cursor: pointer; }
+  & .movable .go-stone { outline: .25cqw solid #fffbd7; outline-offset: .22cqw; }
+  & .go-cell.departed { background-color: color-mix(in srgb, var(--moved) 34%, #272d3b); }
+  & .go-cell.chosen, & .go-cell.landing { background-color: color-mix(in srgb, var(--next) 34%, #272d3b); }
+  & .chosen .go-stone { outline: max(2px,.42cqw) solid white; translate: 0 -5%; z-index: 1; }
+  & .go-cell.landing {
+    cursor: pointer;
+    background-image: radial-gradient(circle closest-side, var(--next) 34%, #fff9db 36% 43%, #24161f 45% 49%, transparent 51%);
+  }
+  & .go-cell.pending { outline-color: white; border-radius: 0; }
+  & .go-cell.last .go-stone { z-index: 2; }
+  & .go-cell.last .go-stone::after { box-shadow: inset 0 0 0 .3cqw #fff9, inset 0 0 0 .58cqw #3615296b; }
+  & .go-grid:focus-visible .cursor { border-radius: .5cqw; outline-color: #26d9e1; }
+}
+.checker-crown {
+  position: absolute; width: 58%; left: 21%; top: -19%; z-index: 1; rotate: -9deg;
+  filter: drop-shadow(.12cqw .25cqw #27101da6);
+  & svg { display: block; width: 100%; }
+}
 .go-cell.dead .go-stone::after { background: linear-gradient(45deg,transparent 45%,#28202c 46% 54%,transparent 55%); }
 .go-stone.go-flying { position: absolute; z-index: 4; inset: auto; }
 .go-lens {
@@ -98,83 +141,233 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   & .amethyst { background: var(--team-away); }
   & :nth-child(5) { outline: 2px solid white; z-index: 1; }
 }
+/* The board and the keys are one height. Keep the seams and lettering
+   proportional to the space the controls have, including in the Activity. */
 .go-rail {
-  width: 100%; display: flex; flex-direction: column; gap: clamp(.65rem, 3cqh, 2rem);
-  max-height: 100cqh; overflow-y: auto; padding: .75rem .65rem; overscroll-behavior: contain;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  container: keys / size; gap: clamp(.32rem,1.12cqh,.9rem); scrollbar-width: thin;
 }
-.go-heading { display: flex; align-items: center; gap: 1.25rem; padding: .3rem 0 .5rem; }
-.go-heading h1 {
-  font: italic 900 clamp(3.25rem, 11cqh, 6.25rem)/.95 var(--font-display); letter-spacing: -.045em;
-  margin: 0; rotate: -5deg; text-transform: uppercase; color: #fff; -webkit-text-stroke: .085em #08090e;
-  paint-order: stroke fill; text-shadow: .06em .07em 0 #08090e;
+.go-rail > * {
+  --gap: clamp(.32rem, min(1.65cqw,1.2cqh), .95rem);
+  --blue: #78aaff;
+  --key-h: clamp(2.4rem, 8cqh, 5.25rem);
+  --s: max(.89rem, min(4.55cqw,3.45cqh));
+  --big: max(1rem, min(7cqw, 6.4cqh));
+  font-family: var(--font-display);
 }
-.go-heading span { font: 800 clamp(1.1rem, 2cqw, 1.55rem)/1.1 var(--font-display); }
-.go-heading button { flex: none; margin-left: auto; }
-.go-panel { display: grid; grid-template-columns: minmax(0,1fr); gap: clamp(.45rem, 1.65cqh, .98rem); align-content: center; }
-.go-options { display: flex; align-items: stretch; gap: .5rem; }
-.go-options > * { flex: 1; min-width: 0; }
-#arcade button { gap: .45rem; padding-inline: .6rem; font-size: clamp(.91rem,1.45cqw,1.11rem); font-weight: 740; }
-#arcade button .icon, .go-dialog .icon { width: 1.2em; height: 1.2em; flex-shrink: 0; }
-#arcade :is(.cabinet, .primary) { min-height: clamp(3rem,7.5cqh,4.375rem); font-size: clamp(1rem,1.95cqw,1.45rem); font-weight: 840; font-style: italic; }
-#arcade .go-options :is(.primary,.cabinet) { font-size: clamp(.94rem,1.5cqw,1.2rem); }
-#arcade .go-choice { background: var(--print-slate) #393f50; box-shadow: var(--bevel); border-radius: .75rem; min-height: 2.8rem; }
-#arcade .go-choice[aria-pressed="true"] { background: var(--print) #fffbec; color: #1d2029; }
-#arcade :is(.go-choice, .go-detail):disabled { opacity: .87; }
-#arcade .go-choice:hover:not(:disabled) { filter: brightness(1.12); }
-#arcade .go-detail { color: #d7dbe4; background: transparent; }
-#arcade :is(.quiet,.go-detail):hover:not(:disabled) { background: var(--elevated); }
-.go-copy { margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; }
-.go-instruction { text-align: left; }
-.go-name { text-align: center; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.go-call,.go-name { font: 800 clamp(1.1rem,1.7cqw,1.47rem)/1.2 var(--font-display); }
-.go-call.saffron, .go-name.saffron, .go-player.saffron { color: var(--team-home); }
-.go-call.amethyst, .go-name.amethyst, .go-player.amethyst { color: #d591ff; }
-.go-player { min-width: 0; display: flex; align-items: center; gap: .6rem; padding: .62rem .38rem; border-radius: .75rem; }
-.go-current { background: var(--print-slate) #303644; box-shadow: var(--bevel); }
+.go-panel, .arcade-settings { display: flex; flex-direction: column; gap: var(--gap); }
+.go-panel { flex: 1 0 auto; }
+.go-options, .arcade-tools { display: flex; gap: var(--gap); }
+.go-options > *, .arcade-tools > * { flex: 1 1 0; min-width: 0; }
+#arcade .go-panel > :is(.go-options,button.cut-key) { min-height: var(--key-h); flex: 1 0 auto; }
+.go-rail :is(.cut-key,.cut-slab) {
+  --piece: #373f52; --key-wall: clamp(.24rem,min(1.6cqw,1.3cqh),.78rem);
+  --key-round: clamp(.44rem,min(2.15cqw,1.7cqh),1.15rem); min-width: 0;
+  overflow: clip;
+}
+.go-rail .cut-slab { clip-path: var(--outline); padding-bottom: var(--depth); }
+#arcade .cut-key {
+  grid-template-columns: 100%; grid-template-rows: 100%;
+  font: italic 800 var(--s)/1 var(--font-display); font-synthesis: style;
+  &.primary { --piece: #ff9954; }
+  &.quiet { --piece: #333b4c; }
+  &.cabinet { --piece: #535d73; }
+  & > .key-label {
+    display: flex; align-items: center; justify-content: center; gap: .36em; position: relative;
+    font-size: calc(var(--letter, 1em) * var(--fit, 1));
+    transition: scale .16s ease-out, translate .16s ease-out;
+  }
+  & .key-label .icon { width: 1.13em; height: 1.13em; flex: none; }
+  & :where(.key-label.block) { --letter: var(--big); --lean: -5deg; transform-origin: center; }
+  &:not(:disabled):is(:hover,:focus-visible) > .block { translate: 0 -.06em; scale: 1.045; }
+  &:active:not(:disabled) > .block { scale: .98; }
+  & > .icon { position: absolute; width: 48%; height: 140%; right: 0; top: -22%; color: #080b14; opacity: .24; rotate: 12deg; }
+}
+#arcade :is(.arcade-games, .arcade-seats, .arcade-friends, .arcade-reply):not(:has(> :only-child)) {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--gap);
+  & > :first-child { margin-right: calc(-1 * var(--join)); padding-right: var(--join); }
+  & > :last-child { padding-left: var(--join); }
+}
+#arcade .go-rail .arcade-games { flex: 0 0 max(2.8rem,17cqh); grid-template-columns: 36fr 64fr; }
+#arcade .go-rail .game-key {
+  --piece: #384056;
+  &[aria-pressed="true"] { --piece: #3bcab0; }
+  &:first-child[aria-pressed="true"] { --piece: #ecc58b; }
+  &:disabled { opacity: 1; }
+  & .block { --letter: max(1.15rem,min(9.85cqw,9cqh)); --lean: -7deg; }
+  &:first-child .block { --letter: max(1.4rem,min(13cqw,10.6cqh)); }
+}
+.game-stamp {
+  pointer-events: none; position: absolute; height: 130%; aspect-ratio: 1; right: -2%; top: -21%; rotate: 15deg;
+  color: #111727; opacity: .29; border-radius: 9%; background: repeating-conic-gradient(currentColor 0 25%,transparent 0 50%) center/50% 50%;
+}
+[data-do="switch:go"] .game-stamp {
+  right: 10%; top: -13%; rotate: -14deg;
+  background: radial-gradient(circle at 33% 67%,currentColor 0 19%,transparent 20%),
+    radial-gradient(circle at 67% 33%,currentColor 0 19%,transparent 20%),
+    linear-gradient(90deg,currentColor 5%,transparent 6% 94%,currentColor 95%) 0 0/33.33% 33.33%,
+    linear-gradient(currentColor 5%,transparent 6% 94%,currentColor 95%) 0 0/33.33% 33.33%;
+}
+.arcade-tools { flex: 0 0 var(--key-h); }
+#arcade .arcade-tools {
+  & button { font-size: max(.84rem,min(4.1cqw,3.1cqh)); }
+  & button:only-child { margin-left: auto; }
+  & [data-do="display"] { flex: 0 0 var(--key-h); }
+  & [data-do="display"] .icon { width: 1.55em; height: 1.55em; }
+}
+.go-copy { margin: 0; padding: .2em 0; text-align: center; font-weight: 720; font-size: max(.9rem,min(3.95cqw,3.25cqh)); line-height: 1.18; }
+.go-instruction { text-align: left; font-family: var(--font-body); }
+.go-copy.go-call { font-size: var(--big); font-weight: 820; font-style: italic; }
+.arcade-rules { font-size: max(.84rem,min(3.6cqw,2.75cqh)); color: #dce4f1; }
 .go-bowl { flex: none; position: relative; width: clamp(2.06rem, 4.1cqw, 3.6rem); aspect-ratio: 1; }
+
+/* Setup: a short bank of toggles, two keys sharing a diagonal and the two ways online. */
+.arcade-settings {
+  --piece: #282f3d; flex: 1.55 0 auto; padding: var(--gap) var(--gap) calc(var(--gap) + var(--depth)); gap: calc(.78 * var(--gap));
+  & > * { flex: 1 0 auto; min-height: max(2rem, 5.9cqh); }
+}
+#arcade .arcade-settings {
+  & .cut-key { --key-wall: max(.18rem, .73cqh); --piece: #465065; font-size: max(.86rem,min(4.1cqw,2.92cqh)); }
+  & .cut-key:disabled { opacity: .95; }
+  & [aria-pressed="true"] { color: #1b202b; --piece: #fffbec; }
+  & .go-detail { --piece: #1f2532; }
+}
+#arcade[data-kind="checkers"] .arcade-settings { flex: .25 0 var(--key-h); padding: 0; & > .cut-face { display: none; } }
+#arcade[data-kind="checkers"] .go-detail { --piece: #404a60; font-size: var(--s); }
+#arcade .go-panel > .cut-key[data-do="cpu"] {
+  flex-grow: 2.6; min-height: calc(max(3rem, 10cqh) + var(--rise) * .8); padding-bottom: calc(var(--depth) + var(--rise) * .26);
+  justify-items: start;
+  & .block { margin-left: 6%; --letter: max(1.15rem,min(9.6cqw, 7.5cqh)); --lean: -6deg; }
+}
+.arcade-lineup {
+  position: absolute; width: 49%; right: 5%; top: 41%; display: flex; justify-content: end; align-items: center; translate: 0 -50%; rotate: -4deg;
+  & .go-bowl { width: min(25%,8.8cqh); }
+  & .go-bowl + .go-bowl { margin-left: -6.25%; }
+  & .go-bowl:nth-child(odd) { translate: 0 7%; }
+  & .go-bowl:nth-child(even) { translate: 0 -10%; }
+}
+#arcade .go-panel > .cut-key.play-key {
+  --piece: #c1cada; flex-grow: 1.8; margin-top: calc(-1 * var(--rise)); padding-top: calc(.54 * var(--rise));
+  min-height: calc(max(2.55rem,8cqh) + var(--rise));
+  & .block { --letter: max(1.08rem,min(8.4cqw,6.1cqh)); }
+}
+#arcade .go-panel > .go-options.arcade-friends {
+  flex-grow: 1.65; grid-template-columns: 55fr 45fr;
+  & .friend-key { --piece: var(--blue); }
+  & .friend-key:last-child { --piece: #525f7d; }
+  & .block { --letter: max(1rem,min(6.4cqw,5.7cqh)); }
+}
+#arcade .go-panel > .go-options.arcade-seats { min-height: max(3.6rem,13cqh); }
+.go-player {
+  display: flex; align-items: center; gap: min(1.7cqw,1.5cqh); padding-inline: min(2.4cqw,2.1cqh);
+  &.saffron { --piece: var(--team-home); color: #271d0f; }
+  &.amethyst { --piece: var(--team-away); }
+  & .go-bowl { width: min(14cqw,9.7cqh); }
+  & .go-bowl > .go-stone { box-shadow: 0 0 0 .38cqw #191623, 0 .98cqw 0 #231b27; }
+  & .empty-seat { border: .35cqw dashed currentColor; border-radius: 50%; opacity: .48; }
+}
 .go-who { min-width: 0; }
-.go-who strong { display: block; font: 800 clamp(.94rem,1.5cqw,1.11rem) var(--font-display); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.go-who small { font-size: clamp(.72rem,1.2cqw,.85rem); display: block; color: #dce0e8; }
-.go-clock { display: block; font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.125rem; }
-.go-totals { display: grid; grid-template-columns: 1fr auto 1fr; text-align: center; color: #e2e4ee; font-variant-numeric: tabular-nums; }
-.go-review { width: 100%; accent-color: var(--primary); }
+.go-who strong { display: block; font: italic 850 max(.95rem,min(5cqw,4.2cqh))/1.05 var(--font-display); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.go-who small { font-weight: 740; font-size: max(.74rem,min(3.55cqw,2.7cqh)); display: block; white-space: nowrap; }
+.go-clock { display: block; font-variant-numeric: tabular-nums; font-weight: 800; font-size: var(--s); }
+.go-totals { display: grid; grid-template-columns: 1fr auto 1fr; text-align: center; padding-top: .2em; color: #e2e4ee; font-variant-numeric: tabular-nums; font-size: max(.85rem,min(3.65cqw,2.85cqh)); }
+.go-review { width: 100%; min-width: 0; margin: 0; accent-color: var(--primary); }
+.arcade-turn.saffron { color: var(--team-home); }
+.arcade-turn.amethyst { color: #d18aff; }
+.arcade-call, .arcade-ask {
+  display: flex; align-items: center; justify-content: center; position: relative; flex: 3 0 auto; isolation: isolate;
+  min-height: max(4.8rem,14cqh);
+}
+.arcade-call {
+  flex-direction: column; gap: min(4.6cqw,3.55cqh); --piece: #2a3141;
+  & > .icon { position: absolute; z-index: -1; width: 65%; height: 120%; opacity: .13; right: -9%; top: -12%; rotate: 16deg; }
+  & .block { --most: 90cqw; font-size: calc(max(1.14rem,min(9cqw,7.6cqh)) * var(--fit, 1)); transform-origin: center; --lean: -6deg; }
+  &.saffron .block { color: var(--team-home); }
+  &.amethyst .block { color: #d18aff; }
+}
+.arcade-hint { font: 740 max(.88rem,min(4.25cqw,3.5cqh))/1.12 var(--font-display); }
+.arcade-ask {
+  container-type: size; justify-content: space-around; min-height: max(5.2rem, 22cqh); padding: 0 2% calc(var(--depth) + var(--rise) * .4);
+  &.saffron { --piece: var(--team-home); }
+  &.amethyst { --piece: var(--team-away); }
+}
+.arcade-speaker { position: relative; width: min(29%, 80cqh); aspect-ratio: 1; rotate: -9deg; }
+.arcade-speaker .go-stone { box-shadow: 0 0 0 max(2px,.86cqw) #101018, .48cqw 1.8cqw #101018; }
+.arcade-question {
+  position: relative; isolation: isolate; width: 56%; min-height: min(26cqw,52cqh); rotate: -5deg; color: #12141e;
+  display: grid; align-items: center; text-align: center; text-wrap: balance;
+  font: italic 800 max(1rem,min(6.8cqw,18cqh))/1.03 var(--font-display); padding: .28em .25em;
+}
+#arcade .go-panel > .go-options.arcade-reply {
+  position: relative;
+  margin-top: calc(-1 * var(--rise)); min-height: calc(var(--rise) + max(2.75rem, 10cqh)); flex-grow: 1.65;
+  grid-template-columns: 58fr 42fr;
+  & button:first-child { padding-top: calc(.76 * var(--rise)); }
+  & button:only-child { padding-top: calc(.5 * var(--rise)); }
+  & button:last-child:not(:only-child) { padding-top: calc(.21 * var(--rise)); }
+  & .primary .block { --letter: max(1.18rem,min(10cqw,7.9cqh)); }
+}
+#arcade .go-rail .cut-key.arcade-series {
+  display: flex; gap: 2%; padding-inline: 4%;
+  & .series-label { font-size: var(--s); display: flex; align-items: center; gap: .27em; margin-right: auto; }
+  & .series-label .icon { width: 1.2em; height: 1.2em; }
+}
+#arcade .go-panel > .cut-key.arcade-series { flex: .56 0 var(--key-h); min-height: max(2.55rem,8cqh); }
+#arcade .arcade-tools .cut-key.arcade-series {
+  padding-inline: 1%; gap: .23em;
+  & .series-label { margin: 0; }
+  & .series-label span, & .series-team span { display: none; }
+  & .series-team b { font-size: 1.24em; }
+}
+.series-team {
+  display: flex; align-items: center; gap: .4em; min-width: 0; max-width: 33%; font-size: max(.87rem,min(4cqw,3cqh));
+  & > span { overflow: hidden; text-overflow: ellipsis; }
+  & > b { font-size: 1.6em; }
+  &.saffron > b { color: var(--team-home); }
+  &.amethyst > b { color: #d696ff; }
+  &:last-child { flex-direction: row-reverse; }
+}
 .go-notice { position: fixed; z-index: 40; top: max(.7rem, var(--safe-top)); left: 50%; translate: -50% 0; background: #262e40;
   box-shadow: var(--bevel); font-weight: 700; padding: .8rem 1.25rem; max-width: 88vw; border-radius: 1rem; pointer-events: none; }
 .go-connection { color: var(--primary); }
 .go-dialog { display: grid; gap: .85rem; min-width: min(18rem, 70vw); overflow-y: auto; max-height: 53dvh; padding: .35rem; }
 .go-dialog p { margin: 0; overflow-wrap: anywhere; }
+.game-dialog:has(.go-opponents) { width: min(29rem, 94vw); }
 .go-opponents {
-  --sand: var(--team-home); --orchid: var(--team-away);
-  gap: .5rem; padding: .35rem .25rem .95rem; max-height: min(36rem, 100dvh - 11rem);
+  --sand: var(--team-home); --orchid: var(--team-away); --face: 3.3rem;
+  gap: .45rem; padding: .25rem .1rem .65rem; max-height: min(38rem, 100dvh - 11rem);
 }
-.go-opponent {
-  display: grid; text-align: left; grid-template-columns: 3rem 1fr auto; gap: .12rem .7rem;
-  padding: .55rem .7rem; align-items: center; border-radius: .85rem;
-  background: var(--print-slate) #373e4c; box-shadow: var(--bevel);
-  & .go-bowl { width: 3rem; grid-row: 1 / 3; }
-  & strong { font: italic 850 1.16rem var(--font-display); }
-  & > span:not(.go-bowl) { font-weight: 760; font-size: .8rem; }
-  & small { grid-column: 2 / -1; font-size: .85rem; }
+:is(#arcade, .game-dialog) .go-opponents {
+  & .go-opponent {
+    --piece: #424d65; --key-lean: .12;
+    text-align: left; grid-template-columns: var(--face) 1fr auto; gap: .25rem .78rem;
+    padding: .48rem 1.1rem calc(.5rem + var(--depth)) 1rem; justify-items: start;
+    &[aria-pressed="true"] { --piece: #79aaff; }
+    & .go-bowl { width: var(--face); grid-row: 1 / 3; }
+    & strong { font-size: 1.48rem; --lean: -4deg; }
+    & .go-level { font: italic 800 .88rem var(--font-display); }
+    & small { grid-column: 2 / -1; font-size: .86rem; }
+    &[aria-pressed="true"] :is(small,.go-level) { color: #111b32; }
+  }
+  & .go-colors button { --piece: #3a4254; min-height: 2.8rem; font: italic 800 1rem var(--font-display); }
+  & .saffron[aria-pressed="true"] { color: #211808; --piece: var(--team-home); }
+  & .amethyst[aria-pressed="true"] { --piece: var(--team-away); }
 }
-.go-opponent[aria-pressed="true"] { color: #201e24; background: var(--print) #fffbec; }
-.go-opponent:hover { filter: brightness(1.12); }
-.go-as { display: grid; gap: .5rem; margin-top: .25rem; }
-.go-colors button { font-weight: 800; border-radius: .75rem; box-shadow: var(--bevel); }
-.go-colors .saffron[aria-pressed="true"] { color: #211808; background: var(--print) var(--team-home); }
-.go-colors .amethyst[aria-pressed="true"] { background: var(--print) var(--team-away); color: white; }
-@media (max-width: 380px), (max-height: 620px) {
-  .go-opponent {
-    grid-template-columns: 2.35rem 1fr auto; gap: .08rem .42rem; padding: .4rem;
-    & .go-bowl { width: 2.35rem; }
-    & strong { font-size: 1rem; }
-    & small { font-size: .78rem; }
+.go-as { display: grid; gap: .4rem; margin-top: .25rem; }
+.go-colors { gap: .4rem; }
+@media (max-width: 450px), (max-height: 720px) {
+  .game-dialog:has(.go-opponents) { padding: 1rem; }
+  .go-opponents { --face: 2.64rem; }
+  :is(#arcade, .game-dialog) .go-opponents .go-opponent {
+    gap: .15rem .55rem; padding: .45rem .82rem calc(.42rem + var(--depth)) .76rem;
+    & strong { font-size: 1.28rem; }
+    & small, & .go-level { font-size: .79rem; }
   }
 }
 @media (min-width: 620px) and (max-height: 550px) {
-  .game-dialog:has(.go-opponents) { width: min(42rem, 96vw); padding: .85rem 1rem; }
-  .go-opponents { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: calc(100dvh - 8rem); padding-bottom: .7rem; }
+  .game-dialog:has(.go-opponents) { width: min(44rem, 96vw); padding: .85rem 1rem; }
+  .go-opponents { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: calc(100dvh - 8rem); }
   .go-as { gap: .2rem; margin: 0; font-size: .9rem; }
-  .go-colors button { min-height: 2.1rem; padding: .4rem .25rem; }
 }
 .go-setting { display: grid; grid-template-columns: 1fr 2.5rem 5.8rem 2.5rem; align-items: center; text-align: center; gap: .3rem; }
 .go-setting span { text-align: left; }
@@ -182,48 +375,62 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 .go-toggle { justify-content: space-between; }
 .go-toggle::after { content: ""; border-radius: 1rem; width: 2.2rem; height: 1.25rem; background: radial-gradient(circle at .65rem,#fff .444rem,transparent .5rem) #50586d; }
 .go-toggle[aria-checked=true]::after { background: radial-gradient(circle at 1.55rem,#fff .444rem,transparent .5rem) #dc7025; }
+/* On a phone the same pieces stack below the board. Give the Go setup
+   enough space for two extra rows without moving anything during play. */
 @container table (aspect-ratio < 1/1) {
-  .go-table { grid-template-columns: min(99cqw, 34rem); grid-template-rows: auto minmax(0,1fr); max-height: 100cqh; gap: 2.6cqh; }
-  .go-wood { width: min(100%,max(43cqh, 100cqh - 17.5rem), 62cqh); justify-self: center; }
-  #arcade:is([data-view="over"],[data-view="score"]) .go-wood { width: min(100%,max(40cqh,100cqh - 23.5rem), 59cqh); }
-  .go-rail { max-height: 100%; min-height: 0; padding: .34rem .4rem; gap: .55rem; }
-  .go-heading { gap: .85rem; padding-block: .15rem; }
-  .go-heading h1 { font-size: 2.15rem; }
-  .go-heading span { font-size: 1.1rem; }
-  .go-panel { gap: .32rem; }
-  #arcade :is(.cabinet,.primary,.go-choice) { min-height: 2.75rem; }
+  .go-table {
+    --reserve: 16.75rem; --gutter: clamp(.42rem,1cqh,.9rem);
+    --board: min(100cqw, max(39cqh,100cqh - var(--reserve)), 56cqh, 36rem);
+    grid-template-columns: min(100cqw, 36rem); grid-template-rows: var(--board) minmax(0,1fr);
+    height: min(100cqh, var(--board) + 35rem);
+  }
+  #arcade[data-kind="go"][data-view="setup"] .go-table { --reserve: 20rem; }
+  #arcade[data-view="review"] .go-table { --reserve: 19.75rem; }
+  #arcade:is([data-view="over"],[data-view="score"],.arcade-room) .go-table { --reserve: 22rem; }
+  #arcade[data-view="over"] .go-table { --reserve: 23.2rem; }
+  .go-wood { width: var(--board); justify-self: center; }
 }
-@container table (aspect-ratio < 1/1) or (height < 480px) {
-  #arcade button { padding-inline: .3rem; font-size: .91rem; }
-  #arcade .go-options .icon { display: none; }
-  #arcade .go-choice, #arcade .quiet, #arcade .go-detail { padding-block: .4rem; min-height: 2.36rem; }
-  .go-heading { padding: 0; }
-  .go-player { padding-block: .28rem; }
+@container keys (height < 550px) {
+  .go-rail > * { --gap: .32rem; --key-h: 2.32rem; }
+  #arcade .go-rail .arcade-games { flex-basis: max(2.4rem, 15cqh); }
+  #arcade .go-rail .game-key .block { --letter: max(1.14rem,min(8.1cqw,8.1cqh)); }
+  #arcade .go-rail .game-key:first-child .block { --letter: max(1.35rem,min(11cqw,9.5cqh)); }
+  #arcade .go-panel > .cut-key[data-do="cpu"] { min-height: max(2.9rem, 14cqh); }
+  #arcade .go-panel > .cut-key.play-key { min-height: calc(2.15rem + var(--rise)); }
+  .arcade-settings { padding: .27rem; padding-bottom: calc(.27rem + var(--depth)); gap: .2rem; }
+  .arcade-settings > * { min-height: 1.98rem; }
+  #arcade .go-panel > .go-options.arcade-seats { min-height: 3.25rem; }
+  .go-rail .go-player .go-bowl { width: 2.25rem; }
+  .arcade-call { gap: .6rem; min-height: 3.7rem; }
+  .arcade-hint { font-size: .86rem; }
+  .arcade-ask { min-height: 4.55rem; }
+  #arcade[data-view="switch"].arcade-live .arcade-games { display: none; }
+  #arcade[data-view="switch"].arcade-live .go-panel > .arcade-reply { min-height: calc(var(--rise) + 2.23rem); }
+  .arcade-question { width: 60%; rotate: -3deg; }
+  #arcade .arcade-tools .key-label .icon:not([data-do="display"] *) { display: none; }
+  #arcade .go-panel > .cut-key.arcade-series { min-height: 2.45rem; }
+  .go-rail .go-copy { padding: 0; }
+  .arcade-rules { font-size: .78rem; }
+  .go-totals {
+    grid-template-columns: 1fr auto 1fr 1fr auto 1fr; line-height: 1.12; padding-block: .28em calc(.28em + var(--depth));
+    & span:nth-of-type(3n+1) { color: var(--team-home); font-weight: 800; }
+    & span:nth-of-type(3n) { color: #dda0ff; font-weight: 800; }
+    & span:nth-of-type(6n+3) { border-right: 1px solid #ffffff47; }
+  }
 }
-@container table (height < 570px) and (aspect-ratio < 1/1) {
-  .go-rail { gap: .2rem; padding-block: 0; }
-  .go-table { gap: 1.05rem; }
-  #arcade[data-view="setup"] .go-wood { width: min(100%, max(45cqh, 100cqh - 17rem)); }
-  #arcade .go-heading button { min-height: 2rem; height: 2rem; }
-  .go-heading h1 { font-size: 1.75rem; }
+@container keys (height < 365px) {
+  .arcade-settings > * { min-height: 1.8rem; }
+  .go-rail > * { --key-h: 2.15rem; }
+  #arcade .go-rail .arcade-games { flex-basis: 2.25rem; }
+  #arcade .key-label.block { --letter: 1.02rem; }
+  #arcade .go-panel .go-copy { font-size: .84rem; }
+  #arcade .go-panel > .cut-key.arcade-series { min-height: var(--key-h); }
+  .arcade-call:not(:has(.arcade-hint)) { min-height: 3rem; }
+  .go-totals { font-size: .8rem; }
 }
-@container table (height < 440px) and (aspect-ratio >= 1/1) {
-  .go-rail { align-self: start; gap: .35rem; padding-top: 0; }
-  .go-heading { padding: .15rem 0; }
-  .go-heading h1 { font-size: 2rem; }
-  .go-panel { gap: .35rem; }
-  #arcade button { min-height: 2.25rem; padding-block: .325rem; }
-  .go-table { --rail: clamp(16rem, 47cqw, 24rem); --gutter: 3cqw; }
-  #arcade .go-panel { gap: .28rem; }
-}
-@container table (height < 290px) and (aspect-ratio >= 1/1) {
-  #arcade[data-view="setup"] .go-rail { position: relative; padding-bottom: .1rem; }
-  #arcade[data-view="setup"] .go-heading span { display: none; }
-  #arcade .go-detail { position: absolute; top: .1rem; left: 22%; width: 59%; font-size: .8rem; min-height: 2rem; white-space: nowrap; }
-  #arcade .go-detail .icon { display: none; }
-  #arcade .go-rail button { min-height: 2.12rem; font-size: .86rem; }
-  #arcade .go-heading button { height: 2.12rem; }
-  #arcade .go-heading { padding: 0; }
-  #arcade .go-panel { gap: .2rem; }
-  .go-copy { font-size: .88rem; }
+@container keys (width < 310px) {
+  #arcade .cut-key .block { --letter: 1.04rem; }
+  #arcade .go-who > small { font-size: .7rem; }
+  #arcade .arcade-tools .key-label { --letter: .78rem; }
+  .go-player .go-bowl { width: 2rem; }
 }

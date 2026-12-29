@@ -80,7 +80,7 @@
     };
     $('invite-share').hidden = !(native ? window.ubuPlatform.canShare() : navigator.share);
     $('invite-share').onclick = async () => {
-      const data = { title: 'Ububall', text: arcade ? 'Play Go with me in the Arcade' : 'Play in my Ububall room', url };
+      const data = { title: 'Ububall', text: arcade ? 'Join me in the Ububall Arcade' : 'Play in my Ububall room', url };
       try { await (native ? window.ubuPlatform.shareUrl(data) : navigator.share(data)); }
       catch (error) { if (error.name !== 'AbortError') feedback.textContent = 'Couldn’t share. Try Copy link.'; }
     };

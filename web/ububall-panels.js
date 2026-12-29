@@ -642,31 +642,32 @@ globalThis.ububallPanels = (() => {
     shrink(columns);
   }
   // How deep a key is goes into its padding, so that is settled before any of them is measured.
-  function keysIn(els, u) {
+  function keysIn(els, u, outline) {
     const keys = els.map(el => {
       const style = getComputedStyle(el), read = name => parseFloat(style.getPropertyValue(name)) || 0;
       return { el, slope: read('--slope'), lean: read('--key-lean'), depth: read('--key-wall') || Math.max(3, 7 * u), round: read('--key-round'), color: inkOf(style, '--piece') };
     });
     for (const { el, depth } of keys) set(el, { depth });
     for (const key of keys) Object.assign(key, { w: key.el.offsetWidth, h: key.el.offsetHeight });
-    return keys.map(key => shapeKey(key, u));
+    return keys.map(key => shapeKey(key, u, outline?.(key.el, key.w, key.h - key.depth)));
   }
   // The same words, small keys and `.cut-slab`s, which are only the face, where there is no board: on a full-screen page
-  // (ububall-screens.js) or in the match's bar (ububall-hud.js).
-  function furnish(root, u) {
+  // (ububall-screens.js) or in the match's bar (ububall-hud.js). For interlocking keys,
+  // outline(element, width, faceHeight) can supply the corners in clockwise order.
+  function furnish(root, u, outline) {
     const words = [...root.querySelectorAll('.fit')].map(wordOf);
     whole(words); widths(words); shrink(words);
-    finish(keysIn([...root.querySelectorAll('.cut-key, .cut-slab')], u));
+    finish(keysIn([...root.querySelectorAll('.cut-key, .cut-slab')], u, outline));
   }
   // Most small keys on a board share a shape, and a side's are made again whenever it changes, so each shape is painted once.
   const printed = new Map();
-  function shapeKey({ el, w, h, slope, lean, depth, round, color }, u) {
+  function shapeKey({ el, w, h, slope, lean, depth, round, color }, u, corners) {
     if (!w || !h) return;
-    const canvas = faceOf(el), plain = el.classList.contains('plain'), key = [w, h, slope, lean, depth, round, color, u.toFixed(3), plain].join();
+    const canvas = faceOf(el), plain = el.classList.contains('plain'), key = [w, h, slope, lean, depth, round, color, u.toFixed(3), plain, corners].join();
     if (canvas.dataset.cut === key) return;
     canvas.dataset.cut = key;
     const rise = Math.abs(slope) * w, top = x => slope < 0 ? rise * (1 - x / w) : rise * x / w, tip = lean * (h - rise - depth);
-    const face = shape([[tip, top(0)], [w, top(w)], [w - tip, h - depth - rise + top(w)], [0, h - depth - rise + top(0)]], round || Math.min(10 * Math.max(u, .6), h * .24));
+    const face = shape(corners ?? [[tip, top(0)], [w, top(w)], [w - tip, h - depth - rise + top(w)], [0, h - depth - rise + top(0)]], round || Math.min(10 * Math.max(u, .6), h * .24));
     const cut = { x: 0, y: 0, w, h, depth, face, body: pushed(face, depth) };
     set(el, { outline: `path("${trace(cut.body)}")` });
     canvas.nextElementSibling.firstChild.setAttribute('d', trace(face));
@@ -828,7 +829,7 @@ globalThis.ububallPanels = (() => {
     if (was?.frame) fly(was, 'out', out, pose, 0);
     if (now?.frame) fly(now, 'in', back, pose, was?.frame && back === 1 ? AFTER_MS : 0);
     // Cover or uncover the other half of the ice unless the rink is turning upright.
-    // On the way to the Go table the shelf stays against the centre line.
+    // On the way to the Arcade table the shelf stays against the centre line.
     const halves = [was, now].map(b => b?.frame?.rink).map(rink => rink?.half === undefined ? null : rink), [from, to] = halves, rink = from ?? to, w = surface.clientWidth;
     if (Boolean(from) !== Boolean(to) && !pose?.turn && w) {
       const clipPath = halves.map(half => crop(rink, half || pose?.pan ? 1 : 0, w));

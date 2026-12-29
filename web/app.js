@@ -60,7 +60,7 @@
       link.addEventListener('error', () => { link.remove(); reject(); }, { once: true });
     });
     try {
-      await Promise.all([style, ...['arcade-go.js', 'arcade-room.js', 'go-board.js', 'arcade-online.js'].map(loadScript)]);
+      await Promise.all([style, ...['arcade-go.js', 'arcade-checkers.js', 'arcade-room.js', 'go-board.js', 'arcade-panels.js', 'arcade-online.js'].map(loadScript)]);
       await loadScript('arcade.js');
     } catch {
       document.getElementById('arcade').textContent = 'Could not load Arcade. Check your connection and try again.';
@@ -71,6 +71,7 @@
   window.loadMp4Script = () => loadScript('mp4.js');
   window.loadQrScript = () => loadScript('qr-code.js');
   window.loadGoCPU = () => loadScript('arcade-cpu.js');
+  window.loadCheckersCPU = () => loadScript('checkers-cpu.js');
   window.setUbuScreenGuard = fn => { guard = typeof fn === 'function' ? fn : null; };
   window.setUbuScreenTransition = fn => { screenTransition = typeof fn === 'function' ? fn : (_, apply) => apply(); };
 

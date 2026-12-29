@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Go = require('../shared/arcade-go');
+const Checkers = require('../shared/arcade-checkers');
 const Room = require('../shared/arcade-room');
 
 test('Go captures precede suicide checks and positional ko survives storage and changed faces', () => {
@@ -60,4 +61,65 @@ test('room clock freezes on a drop, resumes from remaining time, and a side swap
   assert.equal(s.settings.first, 0);
   assert.deepEqual(s.wins, [1, 0]);
   assert.equal(s.number, 2);
+});
+
+test('Checkers enforces a whole jump sequence across storage and stops at the crown row', () => {
+  let g = Checkers.create(Checkers.defaults, 'fixture');
+  g.board.fill(0);
+  g.board[49] = 13; g.board[56] = 14;
+  for (const [i, p] of [42, 26, 10, 12, 5].entries()) g.board[p] = -1 - i;
+  g.taken = [7, 10];
+  const play = (from, point, side = g.turn) => Checkers.play(g, side, { action: 'move', from, point });
+  assert.throws(() => play(49, 40)); // A jump is available elsewhere on this diagonal.
+  play(49, 35);
+  g = structuredClone(g);
+  assert.equal(g.forced, 35);
+  assert.throws(() => play(56, 49));
+  assert.throws(() => play(35, 17, 1));
+  play(35, 17); play(17, 3);
+  assert.equal(g.turn, 1); // The newly crowned piece cannot jump backwards yet.
+  assert.equal(Checkers.king(g.board[3]), true);
+  assert.equal(Checkers.face(g.board[3]), 13);
+  play(5, 14); play(3, 21); play(21, 7);
+  assert.deepEqual(g.result, { winner: 0, reason: 'sweep' });
+});
+
+test('Checkers counts repeated positions including side and crowns and wins by blockade', () => {
+  const g = Checkers.create(Checkers.defaults, 'fixture');
+  g.board.fill(0);
+  g.board[56] = 45; g.board[7] = -35;
+  const play = (from, point) => Checkers.play(g, g.turn, { action: 'move', from, point });
+  for (let i = 0; i < 2; i++) {
+    play(56, 49); play(7, 14); play(49, 56); play(14, 7);
+  }
+  assert.equal(g.result, null);
+  play(56, 49);
+  assert.deepEqual(g.result, { winner: null, reason: 'repetition' });
+  const stuck = Checkers.create(Checkers.defaults, 'fixture');
+  stuck.board.fill(0);
+  stuck.board[40] = -1; stuck.board[58] = 13; stuck.board[56] = 14;
+  Checkers.play(stuck, 0, { action: 'move', from: 56, point: 49 });
+  assert.deepEqual(stuck.result, { winner: 0, reason: 'blocked' });
+});
+
+test('switch requests cannot stop a running clock, persist through a drop or bypass consent', () => {
+  const s = Room.create({ ...Checkers.defaults, minutes: 5 });
+  const offer = { action: 'switch', kind: 'go', alone: true };
+  Room.act(s, 0, { action: 'ready' }, 0);
+  Room.act(s, 1, { action: 'ready' }, 10);
+  Room.act(s, 1, offer, 50);
+  assert.equal(Room.deadline(s), 300010);
+  assert.throws(() => Room.act(s, 1, { action: 'acceptSwitch' }, 55));
+  Room.act(s, 0, { action: 'move', from: 42, point: 35 }, 100);
+  assert.equal(s.offer, null);
+  Room.act(s, 0, offer, 110);
+  Room.presence(s, 1, false, 120);
+  assert.equal(s.offer, null);
+  assert.throws(() => Room.act(s, 0, offer, 130));
+  Room.presence(s, 1, true, 150);
+  Room.act(s, 0, offer, 200);
+  Room.act(s, 1, { action: 'acceptSwitch' }, 300130);
+  assert.equal(s.game.result.reason, 'time');
+  assert.equal(s.offer, null);
+  assert.deepEqual(s.wins, [1, 0]);
 });

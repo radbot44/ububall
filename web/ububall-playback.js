@@ -3888,8 +3888,8 @@
       return `translate(${dx}px, ${dy}px)${turn ? ` rotate(${turn}deg)` : ''} scale(${scale})`;
     }
 
-    // The Go table stands one screen to the right of the rink. Travel is a
-    // single distance (0 = ice, 1 = Go), including when a tab reverses mid-pan.
+    // The Arcade table stands one screen to the right of the rink. Travel is a
+    // single distance (0 = ice, 1 = Arcade), including when a tab reverses mid-pan.
     function panArcade(entering, start, box, rink, to, turn) {
       const rs = getRinkStage(), width = getWin().innerWidth;
       const distance = e => start + (Number(entering) - start) * e;

@@ -785,7 +785,7 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await checked(await lobby(roomMate, 'poll', { match: roomId }))).matches[roomId].room.players, 2);
     for (const socket of sockets) socket.close();
   });
-  await t.test('Arcade admits two seats, validates game and revision, restores Go after eviction', async () => {
+  await t.test('Arcade holds two seats and validates game switches, turns and revisions across eviction', async () => {
     const guest = async () => {
       const res = await fetch('/api/guest', { method: 'POST', headers: { Origin: env.ORIGIN } });
       return { Cookie: res.headers.get('Set-Cookie').split(';')[0], Origin: env.ORIGIN,
@@ -811,7 +811,8 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     const read = async h => (await fetch(base + '/state', { headers: h })).json();
     let s = await read(a);
     const act = async (h, action, point, status = 200, stale = s) => {
-      const res = await post(base + '/action', h, { action, point, number: stale.number, revision: stale.revision });
+      const move = typeof action === 'string' ? { action, point } : action;
+      const res = await post(base + '/action', h, { ...move, number: stale.number, revision: stale.revision });
       assert.equal(res.status, status, await res.clone().text());
       if (res.ok) s = await res.json();
     };
@@ -828,6 +829,31 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     await act(a, 'rematch'); await act(b, 'rematch');
     assert.equal(s.number, 2);
     await act(a, 'place', 2, 409, { ...s, number: 1 });
+    await act(b, { action: 'switch', kind: 'checkers', alone: true });
+    assert.equal(s.game.phase, 'play');
+    await act(b, 'acceptSwitch', null, 400);
+    await act(a, 'acceptSwitch');
+    assert.equal(s.settings.kind, 'checkers');
+    assert.deepEqual(s.ready, [false, false]);
+    await act(a, { action: 'settings', settings }, null, 400);
+    await act(a, 'ready'); await act(b, 'ready');
+    await act(a, 'place', 0, 400);
+    await act(a, { action: 'move', from: 42, point: 35 });
+    await act(b, { action: 'move', from: 17, point: 26 });
+    await server.getWorker().evictDurableObject('ARCADE', { name: id });
+    assert.deepEqual((await read(b)).game, s.game);
+    await act(a, { action: 'move', from: 40, point: 33 }, null, 400);
+    await act(a, { action: 'move', from: 35, point: 17, jump: 1 });
+    assert.equal(s.game.board[26], 0);
+    assert.deepEqual(s.game.taken, [1, 0]);
+    await act(a, 'resign');
+    await act(a, { action: 'switch', kind: 'go' });
+    await act(b, 'acceptSwitch');
+    assert.deepEqual(s.settings, settings);
+    assert.deepEqual(s.history.map(h => h.title), ['Go', 'Checkers']);
+    assert.deepEqual(s.wins, [1, 1]);
+    await act(a, 'ready'); await act(b, 'ready');
+    assert.equal(s.number, 4);
     await post(base + '/leave', a);
     assert.equal((await read(b)).game.result.winner, 1);
     for (const socket of sockets) socket.close();

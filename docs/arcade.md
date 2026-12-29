@@ -4,6 +4,19 @@
 
 The host chooses the board, rules, clock, komi and who goes first. Changes clear both Ready signals. Both players must be ready to start. After a result, offer a rematch or swap sides by agreement. The host can also change settings for the next game. Review moves before starting again. Series wins follow the players across side swaps. The room lists the last 25 results.
 
+Select **Go** or **Checkers** above the controls to flip the board. A host waiting for a friend can switch immediately. Once both seats are taken, either player can ask to switch. The other player can accept or decline. You keep the same room, seats, colors, clock setting, series score and results. Returning to Go restores its board size, rules and komi. Both players ready up again.
+
+Switching during play ends the unfinished game without awarding a win. The clock runs while the request is pending. Playing on, declining or disconnecting cancels the request. On one device, confirm before ending an active game. Pick the same CPU again to continue your series.
+
+## Checkers
+
+Play American checkers on the dark squares of an 8×8 board. Saffron starts at the bottom and moves up. Amethyst moves down. Select a highlighted ubu and then a marked square, drag between them, or use the arrow keys and Enter.
+
+- Step diagonally forward one square. To capture, jump an opposing piece and land on the empty square just beyond it.
+- If any piece can jump, a jump is mandatory. Choose any legal route. Keep jumping with the same piece while it has another jump. Each landing appears in move review.
+- Reach the far row to become a king. Crowning ends the turn. Kings step or jump in either direction.
+- Capture all opposing pieces or leave the other side without a move to win. The game draws on the third occurrence of a position with the same player to move, or after 40 moves per side with no capture or move by an uncrowned piece. The clock, resignation and reconnect rules also apply.
+
 ## Go
 
 Saffron goes first. Choose 9×9, 13×13 or 19×19. Select an intersection to place a stone. On touch screens, slide to aim and use the orange button to commit. With a keyboard, focus the board, move with the arrows and press Enter. Hold a stone or select it with the keyboard to inspect its group and liberties. Display settings control faces, atari highlights and mouse confirmation on this device.
@@ -16,23 +29,27 @@ Saffron goes first. Choose 9×9, 13×13 or 19×19. Select an intersection to pla
 
 ## CPU opponents
 
-All five play Go and First Capture on every board size. Saffron moves first. Pick Amethyst to have the CPU open. A rematch keeps your opponent, including when you swap sides. Choosing a different opponent starts a new series.
+All five play Checkers, Go and First Capture. Saffron moves first. Pick Amethyst to have the CPU open. A rematch keeps your opponent, including when you swap sides. Choosing a different opponent starts a new series.
 
-| Opponent | Difficulty | Style |
-| --- | --- | --- |
-| Chump | Easy | Takes a catch but sometimes overlooks a threat. |
-| Fella | Easy–Medium | Follows your last move and can be drawn away from a fight. |
-| Goon | Medium | Picks fights with weak groups. |
-| Brick | Medium | Connects groups and claims open space. |
-| Charged | Hard | Reads further ahead to find traps and escapes. |
+| Opponent | Difficulty | Go | Checkers |
+| --- | --- | --- | --- |
+| Chump | Easy | Sometimes overlooks a threat. | Takes the jump and often misses the reply. |
+| Fella | Easy–Medium | Follows your last move. | Favors moves near your last landing. |
+| Goon | Medium | Picks fights with weak groups. | Trades pieces and races for crowns. |
+| Brick | Medium | Connects groups and claims space. | Keeps pieces together and guards the back row. |
+| Charged | Hard | Reads ahead for traps and escapes. | Looks deeper into forced exchanges. |
 
 In Go, if you pass on two successive turns and the CPU stands to win or draw, it will pass too. At scoring you decide which groups are dead. Accept the score or resume play to settle it on the board.
 
 ## Implementation
 
-`web/app.js` loads Arcade on first visit to `/arcade`. The [rink camera](rink-stage.md) pans between the persistent rink and the Go table. `web/arcade.js` runs setup, lessons, controls and results. `web/go-board.js` uses the existing miniature renderer. Each game has a fresh random seed. Both peers derive faces from that seed and the placement number, picking for contrast against the side's background. The team tint applies only to the display model. Stones have no mint serial, certificate, ownership or effect on play.
+`web/app.js` loads Arcade on first visit to `/arcade`. The [rink camera](rink-stage.md) pans between the persistent rink and the Arcade table. `web/arcade.js` runs setup, lessons, controls and results. `web/arcade-panels.js` fits the game's interlocking keys and player speech bubbles to the space beside or below the board. `web/go-board.js` renders both games. Both peers derive faces from a fresh game seed and the placement number in Go or the starting piece in Checkers. The team tint applies only to the display model. Pieces have no mint serial, certificate, ownership or effect on play.
 
 `shared/arcade-go.js` owns the rules, scoring and replay. The sign of a board entry identifies its side and the magnitude is the move number. Each move stores a row-major intersection or −1 for a pass. The server rebuilds the repetition index from that list on first placement after hibernation. `shared/arcade-room.js` manages seats, clocks, offers and the series.
+
+`shared/arcade-checkers.js` validates each hop, saves the forced landing and keeps a bounded list of reversible positions. A game switch needs a separate offer and acceptance. Changing ordinary settings cannot switch the game. Older room settings without a game kind still mean Go.
+
+`web/checkers-cpu-worker.js` runs `shared/checkers-cpu.js`. It searches complete turns with iterative deepening and alpha-beta pruning. The same piece keeps jumping within a turn. Charged also follows forced captures beyond the normal search depth.
 
 `web/go-cpu-worker.js` loads `shared/arcade-cpu.js` on the CPU's first turn. It ranks captures, threats, shape and space, with separate priorities for First Capture. Brick and Charged use time-limited Monte Carlo tree search. Branches use the same rules and repetition history as real moves. A worker failure falls back to a shorter search on the page. The CPU occupies the second local seat and submits its move through the same room and clock checks as a person.
 

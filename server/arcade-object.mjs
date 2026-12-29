@@ -96,7 +96,7 @@ export class ArcadeRoom extends DurableObject {
       if (action === 'create') {
         if (this.room) return fail('Room already exists.', 409);
         let state;
-        try { state = Room.create(data?.settings); } catch { return fail('Invalid Go settings.'); }
+        try { state = Room.create(data?.settings); } catch { return fail('Invalid Arcade settings.'); }
         state.away = [now, now];
         this.room = { state, owners: [owner, null], names: [name, null], instance, closed: false, expires: now + day };
         this.ctx.storage.sql.exec('CREATE TABLE arcade (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)');
@@ -153,7 +153,7 @@ export class ArcadeRoom extends DurableObject {
       if (s.away[i] !== null || data.revision !== s.revision || data.number !== s.number) {
         return fail('The room changed. Check the board and try again.', 409);
       }
-      try { Room.act(s, i, data, now); } catch (error) { return fail(error.message); }
+      try { Room.act(s, i, data, now, false, !r.owners[1]); } catch (error) { return fail(error.message); }
       r.expires = now + day;
       await this.save(now);
       return this.snapshot(i, now);
