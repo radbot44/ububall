@@ -356,7 +356,7 @@ globalThis.ububallMint = (() => {
   // Only these controls have fitted words or cut keys. Swapping card art and removing reveal
   // layers must not trigger another measurement of the board.
   const controls = [$('mint'), $('prev-ubu'), $('next-ubu'), $('pause-reveal'), $('reveal-fav'), $('edition-actions'), $('signed-out-panel')];
-  ububallPanels.add({ name: 'mint', watch: controls, shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], placed, after,
+  ububallPanels.add({ name: 'mint', watch: controls, shown: () => document.body.dataset.shot === 'mint', pieces: () => ({}), also: () => [sheet], panHost: sheet, placed, after,
     place(page) {
       // Close enough that the centre circle is bigger than the packs, and there is ice under the whole window however far
       // the camera goes.

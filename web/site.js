@@ -1297,7 +1297,9 @@
     }
   });
   window.addEventListener('ubu:screen', event => {
-    renderSignedOut();
+    // The guest prompt belongs to the departing sheet or shelf until it clears the screen.
+    if (event.detail === 'arcade' && window.ubuStageReady) window.ubuStageReady().then(renderSignedOut);
+    else renderSignedOut();
     if (event.detail !== 'mint') closeRevealImmediate();
     else syncMintStage();
   });

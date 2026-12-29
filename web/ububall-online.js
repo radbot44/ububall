@@ -1076,6 +1076,26 @@ function ububallOnline(hooks) {
     } catch (error) { status(error.message, true); }
     finally { $('online-guest').disabled = false; }
   };
+  // Arcade uses the same authenticated player and Activity connection as Play.
+  // Entering a table withdraws any hockey search before reserving a seat.
+  window.ubuArcadeSession = {
+    async prepare() {
+      if (activity) await lobbyReady;
+      await ensureSession();
+      if (!await switchActivity('arcade') || id || pendingMatch) throw new Error('Finish joining your match first.');
+    },
+    call: (suffix, data, signal) => api('/api/ububall/arcade' + suffix, data, signal),
+    link: room => publicOrigin() + '/arcade?room=' + room,
+    async socket(room, signal) {
+      const path = '/api/ububall/arcade/' + room;
+      let query = activity ? '?connection=' + connection : '';
+      if (window.ubuPlatform?.isNative && !activity) {
+        const { ticket } = await api(path + '/socket-ticket', {}, signal);
+        query = '?ticket=' + encodeURIComponent(ticket);
+      }
+      return window.ubuPlatform.wsUrl(path + '/socket' + query);
+    }
+  };
   if (activity) lobbyReady = startLobby();
   if (watchInvite) {
     if (!activity) open();

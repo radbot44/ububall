@@ -822,14 +822,18 @@ globalThis.ububallPanels = (() => {
     const now = shown();
     if (was === now) return;
     slide?.cancel(); slide = null;
-    if (still.matches || document.hidden || !(was?.frame || now?.frame)) { land(); return; }
+    if (still.matches || root.hasAttribute('data-reduced') || document.hidden || !(was?.frame || now?.frame)) { land(); return; }
     const out = was?.trip?.away() ?? 0, back = now?.trip?.away() ?? 1;
     for (const b of boards) if (b !== was && b !== now) land(b);
     if (was?.frame) fly(was, 'out', out, pose, 0);
     if (now?.frame) fly(now, 'in', back, pose, was?.frame && back === 1 ? AFTER_MS : 0);
-    // The other half of the ice is covered and uncovered along the way, unless the rink is turning upright for a match.
+    // Cover or uncover the other half of the ice unless the rink is turning upright.
+    // On the way to the Go table the shelf stays against the centre line.
     const halves = [was, now].map(b => b?.frame?.rink).map(rink => rink?.half === undefined ? null : rink), [from, to] = halves, rink = from ?? to, w = surface.clientWidth;
-    if (Boolean(from) !== Boolean(to) && !pose?.turn && w) slide = surface.animate({ clipPath: halves.map(half => crop(rink, half ? 1 : 0, w)) }, { duration: pose?.ms ?? ALONE_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+    if (Boolean(from) !== Boolean(to) && !pose?.turn && w) {
+      const clipPath = halves.map(half => crop(rink, half || pose?.pan ? 1 : 0, w));
+      slide = surface.animate({ clipPath }, { duration: pose?.ms ?? ALONE_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' });
+    }
   }
   function fly(b, way, start, pose, wait) {
     calm();
@@ -839,7 +843,15 @@ globalThis.ububallPanels = (() => {
     // The stage's transform at this point of its move, from its old box to its new one.
     const view = e => pose ? new DOMMatrix().translateSelf(pose.x + pose.dx * (1 - e), pose.y + pose.dy * (1 - e))
       .rotateSelf(pose.turn * (1 - e)).scaleSelf(pose.scale + (1 - pose.scale) * e).translateSelf(-pose.x, -pose.y) : new DOMMatrix();
-    const home = way === 'out' ? view(0).inverse() : new DOMMatrix(), camera = t => view(ease(Math.min(1, t * ms / lens))).multiply(home);
+    const home = !pose?.pan && way === 'out' ? view(0).inverse() : new DOMMatrix();
+    const camera = t => {
+      const e = ease(Math.min(1, t * ms / lens));
+      if (!pose?.pan) return view(e).multiply(home);
+      // During a trip to the adjacent table the pieces stay on their side
+      // of the screen, pulled back around the same centre as the ice.
+      const { shift, zoom } = pose.pan(e);
+      return new DOMMatrix().translateSelf(pose.x + shift, pose.y).scaleSelf(zoom).translateSelf(-pose.x, -pose.y);
+    };
     const middle = p => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
     const thrown = (seen, m, reach, away) => seen.translate(cx, cy).rotateSelf(SPIN * away)
       .translateSelf((m.x - cx) * reach * away + m.x - cx, (m.y - cy) * reach * away + m.y - cy).rotateSelf(OWN_SPIN * away).translateSelf(-m.x, -m.y);
@@ -852,7 +864,7 @@ globalThis.ububallPanels = (() => {
       return Math.min(...xs) > W || Math.max(...xs) < 0 || Math.min(...ys) > height || Math.max(...ys) < 0;
     });
     let reach = 1.2;
-    while (reach < 8 && !clear(reach)) reach += .2;
+    while (!pose?.pan && reach < 8 && !clear(reach)) reach += .2;
     const awayAt = t => way === 'out' ? start + (1 - start) * Math.min(1, t * ms / LEAVE_MS) ** 1.5 : start * (1 - ease(clamp(0, (t * ms - wait) / (ms - wait), 1)));
     const moves = [], ride = (el, x, y, matrix) => {
       const keys = [];
@@ -864,7 +876,12 @@ globalThis.ububallPanels = (() => {
     const join = (el, x, y) => { if (way !== 'in') return; ride(el, x, y, camera); moves.at(-1).currentTime = moves[0].currentTime ?? 0; };
     const trip = b.trip = { way, moves, join, away: () => awayAt(Math.min(1, (performance.now() - began) / ms)) };
     mark();
-    for (const { host, cut, from } of hosts) { const m = middle(from); ride(host, cut.x, cut.y, t => thrown(camera(t), m, reach, awayAt(t))); }
+    // Mint has one full-screen sheet in place of individual cut pieces.
+    if (pose?.pan && b.panHost) ride(b.panHost, 0, 0, camera);
+    for (const { host, cut, from } of hosts) {
+      const m = middle(from);
+      ride(host, cut.x, cut.y, pose?.pan ? camera : t => thrown(camera(t), m, reach, awayAt(t)));
+    }
     if (!moves.length) { land(b); return; }
     moves[0].onfinish = () => { if (b.trip === trip) { land(b); settle(); } };
     b.riding?.(trip);

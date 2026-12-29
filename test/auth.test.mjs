@@ -314,6 +314,16 @@ test('match-scoped WebSocket tickets bind strictly to match ID and expire cleanl
   assert.equal(auth.requestOrigin(env, verified), auth.MOBILE_ORIGIN);
   assert.equal(await auth.verifySocketTicket(ticket, matchB, env), null);
 
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const room = await auth.issueSocketTicket({ ...mobSession, expires }, matchA, env, true);
+  assert.equal(await auth.verifySocketTicket(room, matchA, env), null);
+  assert.equal(await auth.verifySocketTicket(ticket, matchA, env, true), null);
+  const admitted = await auth.verifySocketTicket(room, matchA, env, true);
+  assert.equal(admitted.sessionExpires, expires);
+  assert.ok(admitted.expires < expires);
+  const stale = await auth.issueSocketTicket({ ...mobSession, expires: 1000 }, matchA, env, true);
+  assert.equal(await auth.verifySocketTicket(stale, matchA, env, true), null);
+
   const expired = await auth.seal({
     purpose: 'socket', match: matchA, owner: '123456789012345678', mobile: true, csrf: 'A'.repeat(43), expires: 1000
   }, env.SESSION_SECRET);

@@ -65,8 +65,12 @@
     $('duel-wait').replaceChildren(tag('strong', v.ready[other] && v.connected[other] ? 'Taking the ice…' : 'Waiting for ' + (here ? label(v, other) : 'an opponent'), 'block'),
       tag('p', 'Their lineup is revealed at kickoff.'));
   }
-  function invite(url) {
+  function invite(url, arcade = false) {
     const dialog = $('invite-sheet'), link = $('invite-url'), feedback = $('invite-feedback');
+    const inActivity = arcade && window.ubuActivity;
+    dialog.querySelector('label').textContent = inActivity ? 'Ask a friend in this Activity to select Join room in Arcade and paste this link.'
+      : arcade ? 'Share this link with one friend.' : 'Anyone with the link can join before kickoff.';
+    $('invite-title').textContent = arcade ? 'Invite a friend' : 'Invite players';
     const native = window.ubuPlatform?.isNative;
     link.value = url; feedback.textContent = '';
     $('invite-close').onclick = () => dialog.close();
@@ -76,12 +80,13 @@
     };
     $('invite-share').hidden = !(native ? window.ubuPlatform.canShare() : navigator.share);
     $('invite-share').onclick = async () => {
-      const data = { title: 'Ububall', text: 'Play in my Ububall room', url };
+      const data = { title: 'Ububall', text: arcade ? 'Play Go with me in the Arcade' : 'Play in my Ububall room', url };
       try { await (native ? window.ubuPlatform.shareUrl(data) : navigator.share(data)); }
       catch (error) { if (error.name !== 'AbortError') feedback.textContent = 'Couldn’t share. Try Copy link.'; }
     };
     dialog.showModal();
-    void drawCode(url);
+    if (inActivity) $('invite-code').hidden = true;
+    else void drawCode(url);
   }
   // The link as a code to scan. What draws it comes with the first invite; without it the link still works.
   async function drawCode(url) {

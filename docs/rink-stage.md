@@ -1,6 +1,6 @@
 # Rink stage — current design contract
 
-The rink remains the common stage for Play, Ubu Mint, Collection and their menus. This document holds approved decisions, current implementation and invariants, **not** a running plan. The completed seven-phase plan, proposals and chronological log are preserved in [the implementation archive](archive/rink-stage-implementation-2026-11.md).
+The rink remains the common stage for Play, Ubu Mint, Collection and their menus. The [Arcade](arcade.md) table sits one screen to its right. This document holds approved decisions, current implementation and invariants, **not** a running plan. The completed seven-phase plan, proposals and chronological log are preserved in [the implementation archive](archive/rink-stage-implementation-2026-11.md).
 
 ## Goal
 
@@ -19,10 +19,11 @@ rink while it is open (decision 26), and the rink is still there when it closes.
 
 Working now:
 
-- `.arena-layout` lives in the shared `.ball-page` shell across Play, Ubu Mint and Collection;
+- `.arena-layout` lives in the shared `.ball-page` shell across Play, Ubu Mint, Collection and Arcade;
   `app.js` routes screen switches through `setUbuScreenTransition` (preserving Discord Activity
   launch query parameters when embedded) so `setShot(name)` (`home`, `lobby`, `rules`, `team`,
-  `match`, `replay`, `tour`, `mint`, `collection`) drives all three screens on one persistent rink stage.
+  `match`, `replay`, `tour`, `arcade`, `mint`, `collection`) drives all four screens on one persistent rink stage.
+- Opening Arcade waits for the table assets, then uses the rink camera's 520 ms move. The camera pulls back by 10% halfway across. The rink and its panels travel left together while the Go board enters from the right with its controls following. Mint takes its pack and lights with it. Collection keeps the shelf against the half-rink and its preview in place on the ice. Leaving Arcade reverses the move directly into the selected view. The header stays put. A mid-move reversal starts at the current position. Direct loads and reduced motion show the destination immediately.
 - `#roster-dialog` is a plain `<section>` with the pieces of the setup and team boards (decisions 13
   and 5), while `#roster-slots` lives permanently inside `.rink-stage` with `.formation-slot` cards
   over your kickoff positions, art at real size. With any team size or rink every card stands on its

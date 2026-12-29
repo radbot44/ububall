@@ -1,0 +1,229 @@
+/* The table and the persistent rink share the viewport during a pan. */
+body[data-shot="arcade"] {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  & .site-header { flex-shrink: 0; }
+  & .ball-page { flex: 1; min-height: 0; display: flex; width: 100%; margin: 0; padding: 0; }
+  & .arena-layout { visibility: hidden; position: absolute; pointer-events: none; }
+  & .stadium.camera-moving .rink-stage { visibility: visible; pointer-events: none; }
+  & main[data-screen="mint"] { transition: none; }
+}
+/* Keep the pack, lights and keys together for the pan instead of fading in place. */
+body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
+  display: contents !important;
+  interactivity: inert;
+  & #mint-stage { transform-origin: 0 0; opacity: 1; transition: none; }
+}
+#arcade.go-travel {
+  z-index: 31; pointer-events: none;
+  &[hidden] { display: grid !important; position: fixed; }
+}
+#arcade {
+  width: 100%; height: 100%; display: grid; place-items: center; margin: 0; position: relative;
+  padding: .5rem max(1rem, var(--safe-right)) max(1.25rem, var(--safe-bottom)) max(1rem, var(--safe-left));
+  container: table / size;
+  --sand: var(--team-home); --orchid: var(--team-away);
+}
+.go-table {
+  --rail: clamp(17rem, 30cqw, 24rem); --gutter: clamp(1.5rem, 5cqw, 5.75rem);
+  --board: min(100cqh, 100cqw - var(--rail) - var(--gutter), 58rem);
+  display: grid; grid-template-columns: var(--board) var(--rail); align-items: center; gap: var(--gutter);
+}
+.go-wood {
+  position: relative; isolation: isolate; width: 100%; aspect-ratio: 1; container-type: inline-size;
+  background: repeating-linear-gradient(91deg,#a54c1015 0,transparent .12rem,transparent .32rem),
+    repeating-linear-gradient(87deg,#fff2cd16 0,transparent .18rem,transparent .61rem),
+    linear-gradient(119deg,#ffe7b0,#efc482 58%,#dfab67);
+  border-radius: 3%;
+  box-shadow: inset .15rem .18rem .09rem #fff0c8,inset -.16rem -.2rem .12rem #b8783c,
+    0 .32rem #995f30,0 .6rem #683c22,0 .86rem #0a0b0f;
+  user-select: none; -webkit-user-select: none;
+}
+.go-grid {
+  position: absolute; inset: max(4.9%, .92rem) 3.4% 3.4% max(4.9%, .92rem); display: grid; grid-template-rows: repeat(var(--n), 1fr);
+  touch-action: none; outline: none; color: #623818; --line: #603718cd;
+  font: 700 clamp(.62rem, 2.3cqw, 1rem)/1 var(--font-body);
+  -webkit-tap-highlight-color: transparent;
+}
+.go-row { display: grid; grid-template-columns: repeat(var(--n), 1fr); }
+.go-grid > svg { position: absolute; width: 100%; height: 100%; fill: none; stroke: var(--line); stroke-width: 1.25px; }
+.go-cell { position: relative; display: grid; place-items: center; }
+.go-cell::before, .go-cell::after { position: absolute; pointer-events: none; }
+.go-cell[data-file]::before { content: attr(data-file); bottom: calc(100% + .65cqw); }
+.go-cell[data-rank]::after { content: attr(data-rank); right: calc(100% + .65cqw); }
+.go-cell.star { background-image: radial-gradient(circle closest-side,#50341c 15%,transparent 17%); }
+.go-grid[data-mode="place"], .go-grid[data-mode="mark"] .go-cell:has(.go-stone) { cursor: pointer; }
+.go-cell:has(.go-stone) { cursor: help; }
+.go-cell:is(.ghost,.pending,.liberty), .go-grid:focus-visible .cursor {
+  outline: max(2px,.36cqw) solid #2d2724; outline-offset: -.45cqw; border-radius: 50%;
+}
+.go-cell:is(.ghost,.pending) { background-color: color-mix(in srgb,var(--next) 76%,transparent); }
+.go-cell.ghost { outline-style: dashed; }
+.go-cell.liberty { background-color: #fffff1ae; }
+.go-cell[data-area="0"] { background-color: #ffda05ad; }
+.go-cell[data-area="1"] { background-color: #8c2bdba6; }
+.go-grid:focus-visible .cursor { outline-color: #14709e; z-index: 2; }
+.go-stone {
+  display: block; position: absolute; inset: 2%; border-radius: 50%; background: var(--team); pointer-events: none;
+  box-shadow: 0 0 0 min(1px,.17cqw) #2a1a16,0 .31cqw 0 var(--rim),.17cqw .45cqw .41cqw #3c211d70;
+}
+.go-stone.saffron { --team: var(--sand); --rim: #916425; }
+.go-stone.amethyst { --team: var(--orchid); --rim: #572377; }
+.go-stone::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(circle at 33% 29%,#fffcdd1c,transparent 47%,#491c1911 63%,#2610204d 83%);
+  box-shadow: inset .19cqw .23cqw .12cqw #fff9,inset -.12cqw -.18cqw .1cqw #39151b50;
+}
+.go-face { width: 100%; height: 100%; display: block; }
+.go-plain .go-face { display: none; }
+.go-cell.last .go-stone::after, .go-cell.chain .go-stone::after, .go-cell.atari .go-stone::after {
+  box-shadow: inset 0 0 0 max(1.5px,.43cqw) var(--ring,#fff),inset 0 0 0 max(2.5px,.61cqw) #321922;
+}
+.go-cell.atari { --ring: #ff4232; }
+.go-cell.chain { --ring: #6effe0; }
+.go-cell.dead .go-stone { opacity: .46; }
+.go-cell.dead .go-stone::after { background: linear-gradient(45deg,transparent 45%,#28202c 46% 54%,transparent 55%); }
+.go-stone.go-flying { position: absolute; z-index: 4; inset: auto; }
+.go-lens {
+  position: absolute; translate: -50% -125%; z-index: 3; border-radius: 1rem; background: #f6d096;
+  display: grid; grid-template-columns: repeat(3, 1fr); padding: .35rem; width: 7.5rem; height: 7.5rem; font: 800 .85rem var(--font-display);
+  color: #151622; box-shadow: 0 0 0 .18rem #262936, 0 .26rem 0 #090a0e; pointer-events: none;
+  &.go-below { translate: -50% 45%; }
+  & span { display: grid; place-items: center; aspect-ratio: 1; }
+  & .go-neighbor { background: linear-gradient(#7e4d29 0 0) center / 100% 1px no-repeat,linear-gradient(#7e4d29 0 0) center / 1px 100% no-repeat; }
+  & :is(.saffron,.amethyst,:nth-child(5)) { border: 1px solid #151622; border-radius: 50%; }
+  & .saffron { background: var(--team-home); }
+  & .amethyst { background: var(--team-away); }
+  & :nth-child(5) { outline: 2px solid white; z-index: 1; }
+}
+.go-rail {
+  width: 100%; display: flex; flex-direction: column; gap: clamp(.65rem, 3cqh, 2rem);
+  max-height: 100cqh; overflow-y: auto; padding: .75rem .65rem; overscroll-behavior: contain;
+}
+.go-heading { display: flex; align-items: center; gap: 1.25rem; padding: .3rem 0 .5rem; }
+.go-heading h1 {
+  font: italic 900 clamp(3.25rem, 11cqh, 6.25rem)/.95 var(--font-display); letter-spacing: -.045em;
+  margin: 0; rotate: -5deg; text-transform: uppercase; color: #fff; -webkit-text-stroke: .085em #08090e;
+  paint-order: stroke fill; text-shadow: .06em .07em 0 #08090e;
+}
+.go-heading span { font: 800 clamp(1.1rem, 2cqw, 1.55rem)/1.1 var(--font-display); }
+.go-heading button { flex: none; margin-left: auto; }
+.go-panel { display: grid; grid-template-columns: minmax(0,1fr); gap: clamp(.45rem, 1.65cqh, .98rem); align-content: center; }
+.go-options { display: flex; align-items: stretch; gap: .5rem; }
+.go-options > * { flex: 1; min-width: 0; }
+#arcade button { gap: .45rem; padding-inline: .6rem; font-size: clamp(.91rem,1.45cqw,1.11rem); font-weight: 740; }
+#arcade button .icon, .go-dialog .icon { width: 1.2em; height: 1.2em; flex-shrink: 0; }
+#arcade :is(.cabinet, .primary) { min-height: clamp(3rem,7.5cqh,4.375rem); font-size: clamp(1rem,1.95cqw,1.45rem); font-weight: 840; font-style: italic; }
+#arcade .go-options :is(.primary,.cabinet) { font-size: clamp(.94rem,1.5cqw,1.2rem); }
+#arcade .go-choice { background: var(--print-slate) #393f50; box-shadow: var(--bevel); border-radius: .75rem; min-height: 2.8rem; }
+#arcade .go-choice[aria-pressed="true"] { background: var(--print) #fffbec; color: #1d2029; }
+#arcade :is(.go-choice, .go-detail):disabled { opacity: .87; }
+#arcade .go-choice:hover:not(:disabled) { filter: brightness(1.12); }
+#arcade .go-detail { color: #d7dbe4; background: transparent; }
+#arcade :is(.quiet,.go-detail):hover:not(:disabled) { background: var(--elevated); }
+.go-copy { margin: 0; text-align: center; font-size: 1rem; line-height: 1.35; }
+.go-instruction { text-align: left; }
+.go-name { text-align: center; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.go-call,.go-name { font: 800 clamp(1.1rem,1.7cqw,1.47rem)/1.2 var(--font-display); }
+.go-call.saffron, .go-name.saffron, .go-player.saffron { color: var(--team-home); }
+.go-call.amethyst, .go-name.amethyst, .go-player.amethyst { color: #d591ff; }
+.go-player { min-width: 0; display: flex; align-items: center; gap: .6rem; padding: .62rem .38rem; border-radius: .75rem; }
+.go-current { background: var(--print-slate) #303644; box-shadow: var(--bevel); }
+.go-bowl { flex: none; position: relative; width: clamp(2.06rem, 4.1cqw, 3.6rem); aspect-ratio: 1; }
+.go-who { min-width: 0; }
+.go-who strong { display: block; font: 800 clamp(.94rem,1.5cqw,1.11rem) var(--font-display); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.go-who small { font-size: clamp(.72rem,1.2cqw,.85rem); display: block; color: #dce0e8; }
+.go-clock { display: block; font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.125rem; }
+.go-totals { display: grid; grid-template-columns: 1fr auto 1fr; text-align: center; color: #e2e4ee; font-variant-numeric: tabular-nums; }
+.go-review { width: 100%; accent-color: var(--primary); }
+.go-notice { position: fixed; z-index: 40; top: max(.7rem, var(--safe-top)); left: 50%; translate: -50% 0; background: #262e40;
+  box-shadow: var(--bevel); font-weight: 700; padding: .8rem 1.25rem; max-width: 88vw; border-radius: 1rem; pointer-events: none; }
+.go-connection { color: var(--primary); }
+.go-dialog { display: grid; gap: .85rem; min-width: min(18rem, 70vw); overflow-y: auto; max-height: 53dvh; padding: .35rem; }
+.go-dialog p { margin: 0; overflow-wrap: anywhere; }
+.go-opponents {
+  --sand: var(--team-home); --orchid: var(--team-away);
+  gap: .5rem; padding: .35rem .25rem .95rem; max-height: min(36rem, 100dvh - 11rem);
+}
+.go-opponent {
+  display: grid; text-align: left; grid-template-columns: 3rem 1fr auto; gap: .12rem .7rem;
+  padding: .55rem .7rem; align-items: center; border-radius: .85rem;
+  background: var(--print-slate) #373e4c; box-shadow: var(--bevel);
+  & .go-bowl { width: 3rem; grid-row: 1 / 3; }
+  & strong { font: italic 850 1.16rem var(--font-display); }
+  & > span:not(.go-bowl) { font-weight: 760; font-size: .8rem; }
+  & small { grid-column: 2 / -1; font-size: .85rem; }
+}
+.go-opponent[aria-pressed="true"] { color: #201e24; background: var(--print) #fffbec; }
+.go-opponent:hover { filter: brightness(1.12); }
+.go-as { display: grid; gap: .5rem; margin-top: .25rem; }
+.go-colors button { font-weight: 800; border-radius: .75rem; box-shadow: var(--bevel); }
+.go-colors .saffron[aria-pressed="true"] { color: #211808; background: var(--print) var(--team-home); }
+.go-colors .amethyst[aria-pressed="true"] { background: var(--print) var(--team-away); color: white; }
+@media (max-width: 380px), (max-height: 620px) {
+  .go-opponent {
+    grid-template-columns: 2.35rem 1fr auto; gap: .08rem .42rem; padding: .4rem;
+    & .go-bowl { width: 2.35rem; }
+    & strong { font-size: 1rem; }
+    & small { font-size: .78rem; }
+  }
+}
+@media (min-width: 620px) and (max-height: 550px) {
+  .game-dialog:has(.go-opponents) { width: min(42rem, 96vw); padding: .85rem 1rem; }
+  .go-opponents { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: calc(100dvh - 8rem); padding-bottom: .7rem; }
+  .go-as { gap: .2rem; margin: 0; font-size: .9rem; }
+  .go-colors button { min-height: 2.1rem; padding: .4rem .25rem; }
+}
+.go-setting { display: grid; grid-template-columns: 1fr 2.5rem 5.8rem 2.5rem; align-items: center; text-align: center; gap: .3rem; }
+.go-setting span { text-align: left; }
+.go-setting button { padding-inline: .4rem; }
+.go-toggle { justify-content: space-between; }
+.go-toggle::after { content: ""; border-radius: 1rem; width: 2.2rem; height: 1.25rem; background: radial-gradient(circle at .65rem,#fff .444rem,transparent .5rem) #50586d; }
+.go-toggle[aria-checked=true]::after { background: radial-gradient(circle at 1.55rem,#fff .444rem,transparent .5rem) #dc7025; }
+@container table (aspect-ratio < 1/1) {
+  .go-table { grid-template-columns: min(99cqw, 34rem); grid-template-rows: auto minmax(0,1fr); max-height: 100cqh; gap: 2.6cqh; }
+  .go-wood { width: min(100%,max(43cqh, 100cqh - 17.5rem), 62cqh); justify-self: center; }
+  #arcade:is([data-view="over"],[data-view="score"]) .go-wood { width: min(100%,max(40cqh,100cqh - 23.5rem), 59cqh); }
+  .go-rail { max-height: 100%; min-height: 0; padding: .34rem .4rem; gap: .55rem; }
+  .go-heading { gap: .85rem; padding-block: .15rem; }
+  .go-heading h1 { font-size: 2.15rem; }
+  .go-heading span { font-size: 1.1rem; }
+  .go-panel { gap: .32rem; }
+  #arcade :is(.cabinet,.primary,.go-choice) { min-height: 2.75rem; }
+}
+@container table (aspect-ratio < 1/1) or (height < 480px) {
+  #arcade button { padding-inline: .3rem; font-size: .91rem; }
+  #arcade .go-options .icon { display: none; }
+  #arcade .go-choice, #arcade .quiet, #arcade .go-detail { padding-block: .4rem; min-height: 2.36rem; }
+  .go-heading { padding: 0; }
+  .go-player { padding-block: .28rem; }
+}
+@container table (height < 570px) and (aspect-ratio < 1/1) {
+  .go-rail { gap: .2rem; padding-block: 0; }
+  .go-table { gap: 1.05rem; }
+  #arcade[data-view="setup"] .go-wood { width: min(100%, max(45cqh, 100cqh - 17rem)); }
+  #arcade .go-heading button { min-height: 2rem; height: 2rem; }
+  .go-heading h1 { font-size: 1.75rem; }
+}
+@container table (height < 440px) and (aspect-ratio >= 1/1) {
+  .go-rail { align-self: start; gap: .35rem; padding-top: 0; }
+  .go-heading { padding: .15rem 0; }
+  .go-heading h1 { font-size: 2rem; }
+  .go-panel { gap: .35rem; }
+  #arcade button { min-height: 2.25rem; padding-block: .325rem; }
+  .go-table { --rail: clamp(16rem, 47cqw, 24rem); --gutter: 3cqw; }
+  #arcade .go-panel { gap: .28rem; }
+}
+@container table (height < 290px) and (aspect-ratio >= 1/1) {
+  #arcade[data-view="setup"] .go-rail { position: relative; padding-bottom: .1rem; }
+  #arcade[data-view="setup"] .go-heading span { display: none; }
+  #arcade .go-detail { position: absolute; top: .1rem; left: 22%; width: 59%; font-size: .8rem; min-height: 2rem; white-space: nowrap; }
+  #arcade .go-detail .icon { display: none; }
+  #arcade .go-rail button { min-height: 2.12rem; font-size: .86rem; }
+  #arcade .go-heading button { height: 2.12rem; }
+  #arcade .go-heading { padding: 0; }
+  #arcade .go-panel { gap: .2rem; }
+  .go-copy { font-size: .88rem; }
+}

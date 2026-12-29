@@ -48,6 +48,8 @@ Secret values belong in ignored local configuration or Cloudflare secrets, never
 
 ## Requests and ownership
 
+The Arcade uses the same guest and Discord sessions, origin and CSRF checks, Activity membership and mobile socket tickets. Each private table has a separate SQLite `ArcadeRoom` object under the `ARCADE` binding (`arcade-1` migration). Its [game state and reconnect rules](arcade.md) are independent of the hockey queue and mint registry.
+
 - `GET /api/avatar` returns the signed-in owner's selected avatar (serial, name, portrait) or null. `POST /api/avatar` takes only `{"serial":"000000000001"}` or `{"serial":null}` to clear it. The usual origin and CSRF checks apply. Guests cannot read or set an avatar.
 
 - `GET /api/config` returns configured mint identity/public keys, login availability and the lifetime limit. This is the site's explicit public trust configuration, never a key URL chosen by an imported certificate. If mint configuration is absent, custom viewing remains available.

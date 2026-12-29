@@ -166,7 +166,7 @@
     try {
       const parsed = new URL(targetPath, window.location.origin);
       if (parsed.pathname === '/invite') parsed.pathname = '/';
-      if (parsed.pathname === '/mint' || parsed.pathname === '/collection') {
+      if (['/arcade', '/mint', '/collection'].includes(parsed.pathname)) {
         void window.navigateUbuScreen?.(parsed.pathname + parsed.search + parsed.hash);
         return;
       }
@@ -419,8 +419,8 @@
         return;
       }
     }
-    // 4. Step back from Mint or Collection to Play
-    if (window.location.pathname === '/mint' || window.location.pathname === '/collection') {
+    // 4. Return to Play from the other tabs.
+    if (['/arcade', '/mint', '/collection'].includes(window.location.pathname)) {
       void window.navigateUbuScreen?.('/');
       return;
     }

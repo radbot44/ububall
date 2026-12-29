@@ -54,7 +54,7 @@
   liveField.anonymous = false;
   let restoredMatch = false;
   // The screen the page opens on.
-  const startShot = location.pathname === '/mint' ? 'mint' : location.pathname === '/collection' ? 'collection' : (inDiscord ? 'lobby' : 'home');
+  const startShot = /^\/(arcade|mint|collection)$/.exec(location.pathname)?.[1] || (inDiscord ? 'lobby' : 'home');
   if (document.body?.dataset) document.body.dataset.shot = startShot;
   liveField.field = null;
   const clockNow = () => state.videoClock ?? state.activePlayback?.clock ?? performance.now();
@@ -3517,7 +3517,7 @@
   }
   let cupRules = null; // The rules of the tournament whose bracket is open.
   function targetRinkFor(nextShot) {
-    if (['mint', 'collection', 'tour'].includes(nextShot)) return ububallRink.STANDARD_SHOWN;
+    if (['arcade', 'mint', 'collection', 'tour'].includes(nextShot)) return ububallRink.STANDARD_SHOWN;
     if (nextShot === 'rules' || nextShot === 'team') {
       if (state.setupFor === 'cpu' || managing()) {
         const r = chosenRules();
@@ -4869,7 +4869,7 @@
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target || link.hasAttribute('download')) return;
     const url = new URL(link.href, location.origin);
     if (url.origin !== location.origin || url.pathname === '/') return;
-    if (url.pathname !== '/mint' && url.pathname !== '/collection') return;
+    if (!['/arcade', '/mint', '/collection'].includes(url.pathname)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!(await state.online.leave())) return;
@@ -5396,7 +5396,7 @@
   // Tour stops (docs/tutorial.md): the tour leaves the rink for a real screen, and its bubble points at what is there.
   // `stop`: { screen: 'play' | 'mint' | 'collection', board: true for the New match board, open: what Show me
   // opens ('custom', 'online', 'replays') }. Nothing is saved: the board's choices only stick when a match starts.
-  const appScreen = () => /^\/(mint|collection)\b/.exec(location.pathname)?.[1] || 'play';
+  const appScreen = () => /^\/(arcade|mint|collection)\b/.exec(location.pathname)?.[1] || 'play';
   function closeTourStop() {
     if ($('replays-dialog').open) $('replays-dialog').close();
     state.online.closeBoard();

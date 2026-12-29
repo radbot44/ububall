@@ -1290,7 +1290,7 @@
       if (state.firstTurnStep !== null) fn('animateFirstTurnGuide')(time, active);
       fn('flushMeters')();
       const canSleep = !active && !state.online?.active && !state.dragDirty && state.firstTurnStep === null &&
-        (Boolean(getDoc()?.hidden) || state.shot === 'mint' || state.shot === 'collection' || state.shot === 'tour');
+        (Boolean(getDoc()?.hidden) || state.shot === 'mint' || state.shot === 'collection' || state.shot === 'arcade' || state.shot === 'tour');
       if (!canSleep) scheduleFrame();
     }
 
@@ -3391,7 +3391,7 @@
     const loc = getLoc();
     const homeShot = state.inDiscord ? 'lobby' : 'home';
     if (!('shot' in state)) {
-      state.shot = loc?.pathname === '/mint' ? 'mint' : loc?.pathname === '/collection' ? 'collection' : homeShot;
+      state.shot = /^\/(arcade|mint|collection)$/.exec(loc?.pathname)?.[1] || homeShot;
     }
     if (!('returnShot' in state)) state.returnShot = homeShot;
     if (!('returnPortrait' in state)) state.returnPortrait = false;
@@ -3849,6 +3849,7 @@
 
     function cancelActiveCamera() {
       stopRinkMorph();
+      arcadeTrip?.stop();
       state.pendingRinkOverride = undefined;
       if (state.cameraMove) { state.cameraMove.cancel(); state.cameraMove = null; }
       getStadium()?.classList?.remove?.('camera-moving');
@@ -3857,6 +3858,7 @@
 
     function finishCameraMove() {
       stopRinkMorph();
+      arcadeTrip?.stop();
       if (state.pendingRinkOverride !== undefined && state.fieldView) {
         state.fieldView.rinkOverride = state.pendingRinkOverride;
       }
@@ -3871,6 +3873,9 @@
 
     // Every change of view: the rink stage plays from its old box to its new one, and the pieces around it ride along.
     const CAMERA_MS = 520;
+    const cameraEase = p => cubicBezier(.3, .8, .2, 1, p);
+    const cameraTiming = { duration: CAMERA_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' };
+    let arcadeTrip = null;
     function camera(change, nextShot = state.shot) {
       const panels = getWin()?.ububallPanels, was = panels?.shown();
       state.cameraPose = null;
@@ -3879,8 +3884,50 @@
     }
     // Where the stage starts, relative to `to`, the box it ends in.
     function startPose(to, dx, dy, scale, turn) {
-      state.cameraPose = { x: to.left + to.width / 2, y: to.top + to.height / 2, dx, dy, scale, turn, ms: CAMERA_MS, ease: p => cubicBezier(.3, .8, .2, 1, p) };
+      state.cameraPose = { x: to.left + to.width / 2, y: to.top + to.height / 2, dx, dy, scale, turn, ms: CAMERA_MS, ease: cameraEase };
       return `translate(${dx}px, ${dy}px)${turn ? ` rotate(${turn}deg)` : ''} scale(${scale})`;
+    }
+
+    // The Go table stands one screen to the right of the rink. Travel is a
+    // single distance (0 = ice, 1 = Go), including when a tab reverses mid-pan.
+    function panArcade(entering, start, box, rink, to, turn) {
+      const rs = getRinkStage(), width = getWin().innerWidth;
+      const distance = e => start + (Number(entering) - start) * e;
+      const pan = e => {
+        const p = distance(e);
+        return { shift: -width * p, tableX: width * (1 - p), zoom: 1 - .4 * p * (1 - p) };
+      };
+      const x = rink.left + rink.width / 2, y = rink.top + rink.height / 2;
+      state.cameraPose = { x, y, pan, ms: CAMERA_MS, ease: cameraEase };
+      // Only the visible endpoint defines the rink's size. The hidden
+      // .arena-layout has no panel measurements of its own.
+      const scale = rink.width / (turn ? to.height : to.width);
+      const unit = rs.offsetWidth / to.width;
+      const dx = x - to.left - to.width / 2, dy = y - to.top - to.height / 2;
+      const frames = draw => Array.from({ length: 33 }, (_, i) => ({ transform: draw(pan(i / 32)) }));
+      const timing = { ...cameraTiming, fill: 'both' };
+      const ice = frames(({ shift, zoom }) =>
+        `translate(${(dx + shift) * unit}px, ${dy * unit}px) rotate(${turn}deg) scale(${zoom * scale})`);
+      // Mint is zoomed in so far that more ice would follow behind the table.
+      // Keep just its visible window, in the stage's unrotated coordinates.
+      if (rink.width > width) {
+        const inset = [-rink.top, rink.right - width, rink.bottom - getWin().innerHeight, -rink.left]
+          .map((d, i) => 100 * Math.max(0, d) / (i % 2 ? rink.width : rink.height) + '%');
+        const clip = inset.map((_, i) => inset[(i + 4 + turn / 90) % 4]).join(' ');
+        for (const key of ice) key.clipPath = `inset(${clip})`;
+      }
+      const move = rs.animate(ice, timing);
+      const stopTable = getWin().ubuArcade.travel(entering, box, frames, timing);
+      arcadeTrip = {
+        rink, box,
+        position: () => distance(move.effect.getComputedTiming().progress ?? 0),
+        stop() {
+          move.cancel();
+          stopTable();
+          arcadeTrip = null;
+        }
+      };
+      return move;
     }
 
     function moveCamera(change, nextShot) {
@@ -3889,6 +3936,11 @@
       const fromRink = pres?.shownRink?.() ?? null;
       const targetOverride = fn('targetRinkFor')(nextShot) ?? null;
       const from = rs.getBoundingClientRect(), stood = Boolean(fv?.portrait);
+      const entering = nextShot === 'arcade';
+      const table = entering !== (state.shot === 'arcade') && getWin()?.ubuArcade ? $('arcade') : null;
+      const prior = arcadeTrip;
+      const start = prior?.position() ?? Number(!entering);
+      const oldBox = prior?.box ?? (table && !entering ? table.getBoundingClientRect() : null);
       if (state.cameraMove || state.rinkMorphRaf) cancelActiveCamera();
       change();
       const toRink = targetOverride ?? pres?.worldRink?.() ?? null;
@@ -3901,16 +3953,17 @@
       const to = rs.getBoundingClientRect(), stands = Boolean(fv?.portrait), turn = stood === stands ? 0 : stands ? 90 : -90;
       const dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2;
       const boxMoved = turn || Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || Math.abs(from.width - to.width) >= 1;
-      if (!to.width || !boxMoved && !morphNeeded) {
+      if (!to.width || !boxMoved && !morphNeeded && !table) {
         if (fv && fv.rinkOverride !== targetOverride) { fv.rinkOverride = targetOverride; fn('draw')(); }
         return;
       }
       st?.classList?.add?.('camera-moving');
       state.cameraDone = new Promise(resolve => { state.resolveCameraDone = resolve; });
-      const move = state.cameraMove = rs.animate(
-        boxMoved ? [{ transform: startPose(to, dx, dy, from.width / (turn ? to.height : to.width), turn) }, { transform: 'none' }] : [{ opacity: 1 }, { opacity: 1 }],
-        { duration: CAMERA_MS, easing: 'cubic-bezier(.3, .8, .2, 1)' }
-      );
+      const move = state.cameraMove = table
+        ? panArcade(entering, start, oldBox ?? table.getBoundingClientRect(),
+          entering ? prior?.rink ?? from : to, to, entering ? turn : 0)
+        : rs.animate(boxMoved ? [{ transform: startPose(to, dx, dy, from.width / (turn ? to.height : to.width), turn) }, { transform: 'none' }]
+          : [{ opacity: 1 }, { opacity: 1 }], cameraTiming);
       if (morphNeeded) startRinkMorph(fromRink, toRink, CAMERA_MS, targetOverride);
       else state.pendingRinkOverride = targetOverride;
       posSpinCtrl(); updateFirstTurnGuide(); updateFoulInfo();

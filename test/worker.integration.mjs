@@ -785,6 +785,54 @@ test('Cloudflare Worker, assets, OAuth sessions and SQLite Durable Object', { ti
     assert.equal((await checked(await lobby(roomMate, 'poll', { match: roomId }))).matches[roomId].room.players, 2);
     for (const socket of sockets) socket.close();
   });
+  await t.test('Arcade admits two seats, validates game and revision, restores Go after eviction', async () => {
+    const guest = async () => {
+      const res = await fetch('/api/guest', { method: 'POST', headers: { Origin: env.ORIGIN } });
+      return { Cookie: res.headers.get('Set-Cookie').split(';')[0], Origin: env.ORIGIN,
+        'Content-Type': 'application/json', 'X-Ubu-CSRF': (await res.json()).csrf };
+    };
+    const a = await guest(), b = await guest(), third = headers;
+    const root = '/api/ububall/arcade';
+    const post = (url, h, data = {}) => fetch(url, { method: 'POST', headers: h, body: JSON.stringify(data) });
+    const settings = { size: 9, firstCapture: true, komi: 7.5, minutes: 0, first: 0 };
+    const { id } = await (await post(root, a, { settings })).json();
+    const base = root + '/' + id;
+    assert.equal((await post(base + '/join', b)).status, 200);
+    assert.equal((await post(base + '/join', third)).status, 409);
+    assert.equal((await fetch(base + '/state', { headers: third })).status, 403);
+    assert.equal((await fetch(base + '/socket', { headers: { ...a, Origin: 'https://evil.example', Upgrade: 'websocket' } })).status, 403);
+    const sockets = [];
+    for (const h of [a, b]) {
+      const res = await fetch(base + '/socket', { headers: { ...h, Upgrade: 'websocket' } });
+      assert.equal(res.status, 101);
+      res.webSocket.accept();
+      sockets.push(res.webSocket);
+    }
+    const read = async h => (await fetch(base + '/state', { headers: h })).json();
+    let s = await read(a);
+    const act = async (h, action, point, status = 200, stale = s) => {
+      const res = await post(base + '/action', h, { action, point, number: stale.number, revision: stale.revision });
+      assert.equal(res.status, status, await res.clone().text());
+      if (res.ok) s = await res.json();
+    };
+    await act(b, 'settings', null, 400);
+    await act(a, 'ready'); await act(b, 'ready');
+    const previous = s;
+    await act(b, 'place', 1, 400);
+    await act(a, 'place', 1); await act(b, 'place', 0);
+    await act(a, 'place', 9, 409, previous);
+    await server.getWorker().evictDurableObject('ARCADE', { name: id });
+    assert.deepEqual((await read(a)).game, s.game);
+    await act(a, 'place', 9);
+    assert.deepEqual(s.game.result, { winner: 0, reason: 'capture' });
+    await act(a, 'rematch'); await act(b, 'rematch');
+    assert.equal(s.number, 2);
+    await act(a, 'place', 2, 409, { ...s, number: 1 });
+    await post(base + '/leave', a);
+    assert.equal((await read(b)).game.result.winner, 1);
+    for (const socket of sockets) socket.close();
+  });
+
   await t.test('guests play given teams against Discord users, never reach the mint and keep their seat on sign-in', async () => {
     assert.equal((await fetch('/api/guest', { method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403);
     const start = await fetch('/api/guest', { method: 'POST', headers: { Origin: env.ORIGIN } });

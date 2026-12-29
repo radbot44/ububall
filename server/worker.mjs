@@ -7,10 +7,12 @@ const administrator = (env, owner) => Boolean(owner) && String(env.UBU_ADMIN_IDS
 import * as auth from './auth.mjs';
 export { UbuballQueue } from './ububall-queue.mjs';
 export { UbuballMatch } from './ububall-object.mjs';
+export { ArcadeRoom } from './arcade-object.mjs';
 const { Mint, purgeOwnerStorage } = mintModule;
 const ID = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const uuid = new RegExp('^' + UUID + '$');
+const arcadeRoute = new RegExp('^/api/ububall/arcade/(' + UUID + ')/(join|state|socket|socket-ticket|action|leave)$');
 const watchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(watch-state|watch-socket)$');
 const matchRoute = new RegExp('^/api/ububall/(' + UUID + ')/(join|team|side|room-ready|start|remove|rules|unready|state|socket|socket-ticket|forfeit|rematch|skip-replay|leave|allow-watch|share-watch|activity-watch-state|activity-watch-socket)$');
 const COLLECTION_PAGE = 200;
@@ -356,9 +358,9 @@ export default {
     const url = new URL(request.url), path = url.pathname;
     if (path === '/redeem' || path.startsWith('/redeem/')) return redemptionPage(request, env, url);
     if (path === '/invite') return invitePage(request, env, url);
-    // Ubu Mint and Collection are screens of the single-page app at /.
+    // The main tabs share the application shell at /.
     if (path === '/mint.html') return Response.redirect(new URL('/mint' + url.search, url), 301);
-    if (path === '/mint' || path === '/collection') return env.ASSETS.fetch(new Request(new URL('/', url), request));
+    if (path === '/mint' || path === '/collection' || path === '/arcade') return env.ASSETS.fetch(new Request(new URL('/', url), request));
     if (path === '/effects.html' || path === '/terms.html' || path === '/privacy.html') {
       return Response.redirect(new URL(path.slice(0, -5) + url.search, url), 301);
     }
@@ -469,10 +471,11 @@ export default {
         }));
         return withCors(watchRes, cors);
       }
-      const match = path.match(matchRoute);
+      const arcade = path.match(arcadeRoute);
+      const match = arcade || path.match(matchRoute);
       let session = await auth.session(request, env);
       if (!session && match && match[2] === 'socket' && request.method === 'GET') {
-        session = await auth.verifySocketTicket(url.searchParams.get('ticket') || '', match[1], env);
+        session = await auth.verifySocketTicket(url.searchParams.get('ticket') || '', match[1], env, Boolean(arcade));
       }
       if (session && await isDiscordSessionRevoked(session, env)) {
         const cleared = auth.logoutCookie(env, session);
@@ -615,10 +618,11 @@ export default {
         const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
         return reply(await queue.watch('activity:' + instance));
       }
-      if (path === '/api/ububall' && request.method === 'POST') {
+      const createArcade = path === '/api/ububall/arcade';
+      if ((path === '/api/ububall' || createArcade) && request.method === 'POST') {
         let data;
         try { data = await body(request); } catch { return reply({ error: 'Invalid match request.' }, 400); }
-        if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.mode !== 'string' || Object.keys(data).some(k => !['mode', 'team', 'side'].includes(k))) return reply({ error: 'Invalid match request.' }, 400);
+        if (!createArcade && (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.mode !== 'string' || Object.keys(data).some(k => !['mode', 'team', 'side'].includes(k)))) return reply({ error: 'Invalid match request.' }, 400);
         const queue = env.QUEUE.get(env.QUEUE.idFromName('ububall'));
         const clientIp = request.headers.get('CF-Connecting-IP') || 'local';
         if (!await queue.allow('match:' + session.owner, 10, 60000) ||
@@ -626,7 +630,8 @@ export default {
           return reply({ error: 'Too many matches created. Try again shortly.' }, 429);
         }
         const id = crypto.randomUUID();
-        const response = await env.UBUBALL.get(env.UBUBALL.idFromName(id)).fetch(new Request('https://match/create', {
+        const rooms = createArcade ? env.ARCADE : env.UBUBALL;
+        const response = await rooms.get(rooms.idFromName(id)).fetch(new Request('https://match/create', {
           method: 'POST', headers: { 'X-Match-Owner': session.owner, 'X-Match-Guest': session.guest ? '1' : '', 'X-Match-Name': encodeURIComponent(session.name || ''), 'X-Match-Instance': session.instance || '', 'Content-Type': 'application/json' }, body: JSON.stringify(data)
         }));
         const result = await response.json();
@@ -637,7 +642,7 @@ export default {
         if (action === 'socket-ticket') {
           if (request.method !== 'POST') return reply({ error: 'Method not allowed.' }, 405);
           if (session.instance) return reply({ error: 'Socket tickets are only used outside Discord Activities.' }, 400);
-          return reply({ ticket: await auth.issueSocketTicket(session, id, env) });
+          return reply({ ticket: await auth.issueSocketTicket(session, id, env, Boolean(arcade)) });
         }
         const socket = action === 'socket' || action === 'activity-watch-socket';
         const get = action === 'state' || socket || activityWatch;
@@ -649,11 +654,14 @@ export default {
         let data;
         if (!get) { try { data = await body(request, 2048); } catch { return reply({ error: 'Invalid match request.' }, 400); } }
         const allowAlias = !get || socket || request.headers.get('X-Ubu-CSRF') === session.csrf;
-        const matchRes = await env.UBUBALL.get(env.UBUBALL.idFromName(id)).fetch(new Request('https://match/' + (activityWatch ? action.slice(9) : action), {
+        if (arcade && socket && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return reply({ error: 'Expected WebSocket.' }, 400);
+        const rooms = arcade ? env.ARCADE : env.UBUBALL;
+        const expires = arcade && session.purpose === 'arcade-socket' ? session.sessionExpires : session.expires;
+        const matchRes = await rooms.get(rooms.idFromName(id)).fetch(new Request('https://match/' + (activityWatch ? action.slice(9) : action), {
           method: request.method,
           headers: { 'X-Match-Owner': session.owner, 'X-Match-Guest': session.guest ? '1' : '', 'X-Match-Alias': allowAlias ? (session.alias || '') : '',
             'X-Match-Name': encodeURIComponent(session.name || ''), 'X-Match-Instance': session.instance || '',
-            'X-Match-Expires': session.expires ? String(session.expires * 1000) : '',
+            'X-Match-Expires': expires ? String(expires * 1000) : '',
             'X-Match-Connection': activityConnection,
             ...(activityWatch ? { 'X-Match-Activity': session.instance } : {}),
             'Content-Type': 'application/json', ...(socket ? { Upgrade: 'websocket' } : {}) },

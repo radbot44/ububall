@@ -148,7 +148,7 @@ body.match-fullscreen .stadium { border: 0; border-radius: 0; box-shadow: none; 
 }
 /* Every page is around the one rink, in .arena-layout inside .ball-page. */
 main[data-screen="play"]:not([hidden]) { display: contents; }
-body:not([data-shot="collection"]) #collection-world { display: none !important; }
+body:not([data-shot="collection"], [data-shot="arcade"][data-boards~="collection"]) #collection-world { display: none !important; }
 body:is([data-shot="home"], [data-shot="lobby"], [data-shot="team"], [data-shot="rules"]) .arena-layout { pointer-events: none; }
 body:not([data-shot="match"], [data-shot="replay"]) :is(.team-column, #game-status, .stadium-actions, #field-spin, #skip-goal-replay) { display: none; }
 /* Pulse backdrop behind the rink. */

@@ -133,6 +133,6 @@
   /* The rink is placed against the page, so the body can only clip its move by being its container. */
   &[data-board] { position: relative; }
   /* The next page's controls wait for the pieces to clear them. */
-  &[data-panels="out"] :is(main:not([data-screen="play"]), .team-column, .match-tools, .stadium-actions, .scoreboard):not(:has(.cut)) { animation: board-clear .52s ease-out; }
+  &[data-panels="out"] :is(main:not([data-screen="play"], [data-screen="arcade"]), .team-column, .match-tools, .stadium-actions, .scoreboard):not(:has(.cut)) { animation: board-clear .52s ease-out; }
 }
 @keyframes board-clear { 0%, 45% { opacity: 0; } }

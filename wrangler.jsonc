@@ -9,13 +9,13 @@
   "assets": {
     "directory": "./dist/public",
     "binding": "ASSETS",
-    "run_worker_first": ["/redeem", "/redeem/*", "/invite", "/admin", "/admin.html", "/admin/", "/api/*", "/auth/*", "/.well-known/assetlinks.json", "/mint", "/mint.html", "/collection", "/effects", "/effects.html", "/terms", "/terms.html", "/privacy", "/privacy.html"]
+    "run_worker_first": ["/redeem", "/redeem/*", "/invite", "/admin", "/admin.html", "/admin/", "/api/*", "/auth/*", "/.well-known/assetlinks.json", "/arcade", "/mint", "/mint.html", "/collection", "/effects", "/effects.html", "/terms", "/terms.html", "/privacy", "/privacy.html"]
   },
   "r2_buckets": [{ "binding": "EDITION_ART", "bucket_name": "ububall-edition-art" }],
   "durable_objects": {
-    "bindings": [{ "name": "MINT", "class_name": "MintRegistry" }, { "name": "UBUBALL", "class_name": "UbuballMatch" }, { "name": "QUEUE", "class_name": "UbuballQueue" }]
+    "bindings": [{ "name": "MINT", "class_name": "MintRegistry" }, { "name": "UBUBALL", "class_name": "UbuballMatch" }, { "name": "QUEUE", "class_name": "UbuballQueue" }, { "name": "ARCADE", "class_name": "ArcadeRoom" }]
   },
-  "migrations": [{ "tag": "registry-1", "new_sqlite_classes": ["MintRegistry"] }, { "tag": "ububall-1", "new_sqlite_classes": ["UbuballMatch"] }, { "tag": "queue-1", "new_sqlite_classes": ["UbuballQueue"] }],
+  "migrations": [{ "tag": "registry-1", "new_sqlite_classes": ["MintRegistry"] }, { "tag": "ububall-1", "new_sqlite_classes": ["UbuballMatch"] }, { "tag": "queue-1", "new_sqlite_classes": ["UbuballQueue"] }, { "tag": "arcade-1", "new_sqlite_classes": ["ArcadeRoom"] }],
   "vars": {
     "BATCH_SIZE": "1000",
     "LIFETIME_MINT_LIMIT": "0"

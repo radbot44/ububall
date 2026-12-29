@@ -141,10 +141,13 @@ export function logoutCookie(env, value) {
   if (value?.mobile) return null;
   return value?.instance ? activityCookie(env, '', 0) : setCookie(sessionName, '', 0);
 }
-export async function issueSocketTicket(sessionValue, matchId, env) {
+export async function issueSocketTicket(sessionValue, matchId, env, arcade = false) {
   if (!sessionValue || sessionValue.instance || !uuidPattern.test(matchId || '')) throw new Error('Invalid socket ticket request.');
+  // The short ticket bounds the upgrade. An Arcade notification socket
+  // already admitted stays valid only as long as the original session.
   return seal({
-    purpose: 'socket',
+    purpose: arcade ? 'arcade-socket' : 'socket',
+    ...(arcade ? { sessionExpires: sessionValue.expires } : {}),
     match: matchId,
     owner: sessionValue.owner,
     ...(Number.isSafeInteger(sessionValue.issued) ? { issued: sessionValue.issued } : {}),
@@ -156,10 +159,11 @@ export async function issueSocketTicket(sessionValue, matchId, env) {
     expires: Math.floor(Date.now() / 1000) + 30
   }, env.SESSION_SECRET);
 }
-export async function verifySocketTicket(ticket, matchId, env) {
+export async function verifySocketTicket(ticket, matchId, env, arcade = false) {
   if (!ticket || !uuidPattern.test(matchId || '')) return null;
-  const value = await unseal(ticket, env.SESSION_SECRET, 'socket');
+  const value = await unseal(ticket, env.SESSION_SECRET, arcade ? 'arcade-socket' : 'socket');
   if (!value || value.match !== matchId || !validDiscordOrGuest(value)) return null;
+  if (arcade && (!Number.isSafeInteger(value.sessionExpires) || value.sessionExpires * 1000 <= Date.now())) return null;
   return value.mobile ? { ...value, mobile: true } : value;
 }
 

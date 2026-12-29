@@ -277,7 +277,7 @@ html:has(.tool-nav) { scroll-padding-top: 3.5rem; }
   }
   #identity .identity-name { max-width: 10ch; }
 }
-@media (orientation: landscape) and (max-width: 44rem) {
+@media (orientation: landscape) and (max-width: 48rem) {
   .site-nav svg, #identity::after { display: none; }
   .site-brand img { height: 1.375rem; }
   .site-nav :is(a, button) { padding-inline: .4375rem; }
@@ -286,10 +286,10 @@ html:has(.tool-nav) { scroll-padding-top: 3.5rem; }
 @media (orientation: landscape) and ((max-height: 600px) or (width < 56rem)) {
   .site-header { margin-block: .25rem .375rem; }
 }
-@media (orientation: landscape) and (max-width: 36rem) {
+@media (orientation: landscape) and (max-width: 50rem) {
   .site-header { grid-template-columns: auto 1fr auto; }
 }
-@media (orientation: landscape) and (max-width: 30rem) {
+@media (orientation: landscape) and (max-width: 35rem) {
   .site-header { grid-template-columns: 1fr auto; gap: .25rem; }
   .site-nav { grid-area: 2 / 1 / 3 / -1; }
 }
@@ -330,7 +330,7 @@ html:has(.tool-nav) { scroll-padding-top: 3.5rem; }
   .discord-activity .site-header { justify-content: center; }
   .site-nav {
     position: fixed; inset: auto 0 0; width: 100%; justify-self: stretch; z-index: 50;
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .125rem;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .125rem;
     padding: .375rem max(.5rem, var(--safe-right, env(safe-area-inset-right))) calc(.375rem + var(--safe-bottom, env(safe-area-inset-bottom))) max(.5rem, var(--safe-left, env(safe-area-inset-left)));
     background: var(--print-slate) #262b37;
     box-shadow: inset 0 .1875rem .25rem -.125rem rgb(255 255 255 / .34), 0 -.125rem 0 #090b10;
@@ -343,7 +343,7 @@ html:has(.tool-nav) { scroll-padding-top: 3.5rem; }
   .site-nav svg { width: 1.5rem; height: 1.5rem; }
   .site-nav :is(a[aria-current="page"], .active) { color: var(--primary); }
   .site-nav :is(a[aria-current="page"], .active) svg { filter: drop-shadow(0 0 .5rem color-mix(in srgb, var(--primary) 60%, transparent)); }
-  .discord-activity .site-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .discord-activity .site-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* Account popup dialog matching uburoom */
