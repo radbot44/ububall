@@ -11,7 +11,7 @@
     { id: 'builder', face: 51, name: 'Brick', level: 'Medium', style: 'Walls off territory.', checkers: 'Pairs up and guards the back row.', chess: 'Builds a pawn wall around the king.' },
     { id: 'tactician', face: 78, name: 'Charged', level: 'Hard', style: 'Reads ahead and sets traps.', checkers: 'Sets up long jumping traps.', chess: 'Looks for traps in long exchanges.' }
   ];
-  let cpu, worker, job, cpuFailed = false;
+  let cpu, last, worker, job, cpuFailed = false;
   const opponentSeed = opponent => 'opponent/' + opponent.face;
   const uid = () => crypto.randomUUID();
   const previewSeed = uid();
@@ -25,6 +25,33 @@
   const now = () => Date.now() + offset;
   const store = (key, value) => { try { localStorage.setItem('arcade-' + key, String(value)); } catch {} };
   const read = (key, fallback) => { try { return (localStorage.getItem('arcade-' + key) ?? String(fallback)) === 'true'; } catch { return fallback; } };
+  // The table on this device survives a reload. Rooms are kept by the server.
+  let loaded = false;
+  function save() {
+    if (online || !loaded) return;
+    if (cpu) last = { id: cpu.id, side: Room.seat(table, 0) };
+    store('table', JSON.stringify({ table, cpu: cpu?.id, last, at: now() }));
+  }
+  function restore(activeOnly = false) {
+    loaded = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem('arcade-table'));
+      if (!saved) return;
+      last = saved.last;
+      const t = saved.table, rules = Room.rules(t.settings);
+      if (activeOnly && !Room.active(t)) return;
+      rules.options(t.settings);
+      if (t.game && rules.replay(t.game).board.join() !== t.game.board.join()) return;
+      // The clock stops while the page is closed.
+      if (t.since !== null) {
+        t.remaining[t.game.turn] -= Math.max(0, saved.at - t.since);
+        t.since = now();
+      }
+      table = t;
+      cpu = opponents.find(o => o.id === saved.cpu);
+      return true;
+    } catch {} // Storage may be off, or from an older version.
+  }
   const preferences = { faces: read('faces', true), atari: read('atari', false), confirm: read('confirm', false) };
   const sideOf = () => online ? Room.seat(table, table.seat) : cpu ? Room.seat(table, 0) : table.game?.turn ?? 0;
   const cpuTurn = () => cpu && table.game?.phase === 'play' && table.game.turn !== sideOf();
@@ -75,6 +102,8 @@
   root.append(menu);
   gameUi.dropdown(menuKey, menu, { align: 'end', prepare() {
     const items = [['How to play', 'help'], ['Display settings', 'display']];
+    // A CPU that opened has a move of its own that you can't take back.
+    if (!online && table.game.moves.length > (cpu ? sideOf() : 0)) items.unshift(['Undo', 'undo']);
     if (!table.offer && (!online || joined())) for (const kind of Room.kinds) {
       if (kind !== Room.kind(table.settings)) items.push(['Switch to ' + gameTitle(kind), 'switch:' + kind]);
     }
@@ -212,9 +241,21 @@
       } else panel.append(button('Invite a friend', 'invite', 'primary', false, 'share'));
       tools.append(button('How to play', 'help', 'quiet', false, 'help'), button('Leave room', 'exit', 'quiet', false, 'arrow-left'));
     } else {
-      const versus = button('vs CPU', 'cpu', 'primary', connecting);
-      versus.setAttribute('aria-label', 'Play against CPU');
-      versus.append(challengers);
+      let versus = button('vs CPU', 'cpu', 'primary', connecting);
+      const rival = opponents.find(o => o.id === last?.id);
+      if (rival) {
+        // Your last opponent is one tap away.
+        const again = button('vs ' + rival.name, 'again', 'primary', connecting), face = element('span', 'go-bowl');
+        face.append(goStone(opponentSeed(rival), last.side ? 1 : -1));
+        again.append(face);
+        const others = button('Others', 'cpu', 'cabinet', connecting);
+        others.setAttribute('aria-label', 'Choose another opponent');
+        versus = row(again, others);
+        versus.classList.add('arcade-versus');
+      } else {
+        versus.setAttribute('aria-label', 'Play against CPU');
+        versus.append(challengers);
+      }
       const local = button('Play locally', 'ready', 'play-key', connecting);
       local.prepend(gameUi.icon('arrows-left-right'));
       const inviteKey = button(connecting ? 'Connecting…' : 'Invite a friend', 'host', 'friend-key', connecting);
@@ -269,11 +310,14 @@
     const ok = await answer;
     resize.disconnect();
     if (!ok || before !== table || table.game || online || root.hidden) return;
+    return challenge(picked, side);
+  }
+  function challenge(picked, side) {
     const settings = { ...table.settings, first: side };
     if (cpu !== picked) table = Room.create(settings);
     else Room.act(table, 0, { action: 'settings', settings }, now(), true);
     cpu = picked;
-    await send({ action: 'ready' });
+    return send({ action: 'ready' });
   }
 
   function localName(seat) {
@@ -316,7 +360,7 @@
   // One entry per turn, so a checkers chain reads as one move. Chess replays
   // only the moves added since the last call to write their notation.
   function moveList(g) {
-    if (log?.seed !== g.seed) {
+    if (log?.seed !== g.seed || log.count > g.moves.length) {
       const el = element('div', 'arcade-moves cut-slab'), list = element('ol', '');
       list.tabIndex = 0;
       list.setAttribute('aria-label', 'Moves');
@@ -405,7 +449,7 @@
   function updateClock() {
     if (root.hidden || !table.game || review != null) return;
     const t = now();
-    if (!online && Room.expire(table, t)) { render(); return; }
+    if (!online && Room.expire(table, t)) { save(); render(); return; }
     panel.querySelectorAll('.go-clock').forEach((el, i) => {
       el.textContent = time(table.remaining[i] - (table.since !== null && table.game.turn === i ? t - table.since : 0));
     });
@@ -481,7 +525,7 @@
   // classes and text, so the canvas keys are not cut and painted again.
   function playPanel(g) {
     const id = [g.seed, online && table.names].join();
-    const fresh = live?.id !== id || !live.hint.isConnected;
+    const fresh = live?.id !== id || !live.hint.isConnected || live.count > g.moves.length;
     if (fresh) {
       panel.replaceChildren();
       tools.replaceChildren();
@@ -837,6 +881,7 @@ const lessons = [
         try {
           Room.act(table, 1, move, now(), true);
           job = null;
+          save();
           render();
         } catch { failed(); }
       }, Math.max(0, delay));
@@ -877,6 +922,7 @@ const lessons = [
         Room.act(table, seat, data, now(), true);
         if (!table.game) review = null;
         if (cpu && data.action === 'accept') Room.act(table, 1, data, now(), true);
+        save();
       }
     } catch (error) { notice(gameUi.errorMessage(error)); }
     finally { busy = false; render(); }
@@ -925,10 +971,13 @@ const lessons = [
       catch (error) { notice(gameUi.errorMessage(error)); return false; }
     }
     stopCpu();
+    const room = online;
     online = invite = pending = selected = review = tutorial = cpu = null;
     offset = 0;
     liveMessage = '';
-    table = Room.create(table.settings);
+    // A game left on this device is still there after a room.
+    if (!room || !restore(true)) table = Room.create(table.settings);
+    save();
     if (!changing) { remember(null); render(); }
     return true;
   }
@@ -940,7 +989,7 @@ const lessons = [
     invite = url.searchParams.get('room');
     if (invite) {
       try { if (sessionStorage.getItem('arcade-room') === invite) { void enter(invite); return; } } catch {}
-    }
+    } else if (!loaded) restore();
     render();
     if (invite && !validRoom(invite)) notice('Invalid room link.');
   }
@@ -1064,6 +1113,8 @@ const lessons = [
         return send({ action, kind: value });
       }
       case 'cpu': return pickOpponent();
+      case 'again': return challenge(opponents.find(o => o.id === last.id), last.side);
+      case 'undo': stopCpu(); return send({ action, side: cpu ? sideOf() : null });
       case 'retry': cpuFailed = false; break;
       case 'ready': switchToHuman(); return send({ action });
       case 'host': return enter();
@@ -1095,7 +1146,9 @@ case 'help': return help();
         tutorial.step--;
         break;
       case 'advance': if (++tutorial.step >= lessons.length) tutorial = null; break;
-      case 'back': tutorial = invite = null; remember(null); break;
+      case 'back':
+        if (invite && !loaded) restore();
+        tutorial = invite = null; remember(null); break;
       case 'exit': return exit();
       case 'clear': pending = selected = null; break;
       case 'promote':
@@ -1128,6 +1181,8 @@ case 'help': return help();
     if (online || table.game?.result) return exit();
     return window.navigateUbuScreen('/');
   });
+  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   window.addEventListener('ubu:screen', event => {
     if (event.detail !== 'arcade') clearInterval(turnTimer);
   });

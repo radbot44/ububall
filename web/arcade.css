@@ -104,7 +104,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 .go-cell.atari { --ring: #ff4232; }
 .go-cell.chain { --ring: #6effe0; }
 .go-cell.dead .go-stone { opacity: .46; }
-.go-wood.arcade-departing { position: absolute; z-index: 3; pointer-events: none; }
+#arcade .go-wood.arcade-departing { position: absolute; z-index: 3; pointer-events: none; }
 .checkerboard {
   --piece: #3c4559;
   & .go-grid {
@@ -236,7 +236,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   &:active:not(:disabled) > .block { scale: .98; }
   & > .icon { position: absolute; width: 48%; height: 140%; right: 0; top: -22%; color: #080b14; opacity: .24; rotate: 12deg; }
 }
-#arcade :is(.arcade-games, .arcade-seats, .arcade-friends, .arcade-reply):not(:has(> :only-child)) {
+#arcade :is(.arcade-games, .arcade-seats, .arcade-friends, .arcade-reply, .arcade-versus):not(:has(> :only-child)) {
   display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--gap);
   & > :first-child { margin-right: calc(-1 * var(--join)); padding-right: var(--join); }
   & > :last-child { padding-left: var(--join); }
@@ -294,10 +294,21 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 #arcade:not([data-kind="go"]) .arcade-settings { flex: .25 0 var(--key-h); padding: 0; & > .cut-face { display: none; } }
 #arcade:not([data-kind="go"]) .go-detail { --piece: #404a60; font-size: var(--s); }
+#arcade .go-panel > :is(.cut-key[data-do="cpu"], .go-options.arcade-versus) {
+  flex-grow: 2.6; min-height: calc(max(3rem, 10cqh) + var(--rise) * .8);
+}
 #arcade .go-panel > .cut-key[data-do="cpu"] {
-  flex-grow: 2.6; min-height: calc(max(3rem, 10cqh) + var(--rise) * .8); padding-bottom: calc(var(--depth) + var(--rise) * .26);
-  justify-items: start;
+  padding-bottom: calc(var(--depth) + var(--rise) * .26); justify-items: start;
   & .block { margin-left: 6%; --letter: max(1.15rem,min(9.6cqw, 7.5cqh)); --lean: -6deg; }
+}
+/* Once you have played a CPU, it has the bigger half of the key. */
+#arcade .go-panel > .go-options.arcade-versus {
+  grid-template-columns: 66fr 34fr;
+  & > button { padding-bottom: calc(var(--depth) + var(--rise) * .4); }
+  & [data-do="again"] { grid-template-columns: minmax(0,1fr) auto; padding-inline: 5% calc(var(--join) + 2%); }
+  & [data-do="again"] .block { --letter: max(1.15rem,min(8.4cqw,7cqh)); }
+  & [data-do="cpu"] .block { --letter: max(1rem,min(5.8cqw,5.2cqh)); }
+  & .go-bowl { width: min(12cqw,9cqh); }
 }
 .arcade-lineup {
   position: absolute; width: max-content; right: 5%; top: 41%; display: flex; align-items: center; translate: 0 -50%; rotate: -4deg;
@@ -554,7 +565,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   #arcade .go-rail .arcade-games { flex-basis: max(2.4rem, 15cqh); }
   #arcade .go-rail .game-key .block { --letter: max(1.06rem,min(7.8cqw,7.6cqh)); --lean: -5deg; }
   #arcade .go-rail .game-key:first-child .block { --letter: max(1.24rem,min(10cqw,8.7cqh)); }
-  #arcade .go-panel > .cut-key[data-do="cpu"] { min-height: max(2.9rem, 14cqh); }
+  #arcade .go-panel > :is(.cut-key[data-do="cpu"], .go-options.arcade-versus) { min-height: max(2.9rem, 14cqh); }
   #arcade .go-panel > .cut-key.play-key { min-height: calc(2.15rem + var(--rise)); }
   .arcade-settings { padding: .27rem; padding-bottom: calc(.27rem + var(--depth)); gap: .2rem; }
   .arcade-settings > * { min-height: 1.98rem; }
@@ -605,7 +616,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   .arcade-settings { padding: .2rem; gap: .16rem; }
   .arcade-settings > * { min-height: 1.68rem; }
   #arcade .go-panel > .go-options.arcade-seats { min-height: 2.96rem; }
-  #arcade .go-panel > .cut-key[data-do="cpu"] { min-height: 2.5rem; }
+  #arcade .go-panel > :is(.cut-key[data-do="cpu"], .go-options.arcade-versus) { min-height: 2.5rem; }
   #arcade .go-panel > .cut-key.play-key { min-height: calc(1.9rem + var(--rise)); }
   .go-totals { padding-block: .15em calc(.15em + var(--depth)); }
   .arcade-call { gap: .36rem; min-height: 3.35rem; }

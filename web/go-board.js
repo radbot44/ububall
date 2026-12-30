@@ -405,7 +405,10 @@ function createArcadeBoard(wood, { select, report }) {
       if (!squares) cell.setAttribute('aria-label', Go.pointName(size, p) + ', ' + (v ? team(v) : 'empty') +
         (dead.includes(p) ? ', dead' : danger.has(p) ? ', atari' : p === last ? ', last move' : ''));
     });
-    if (animate && last >= 0) ububallArcade.cue('seat');
+    if (animate) {
+      if (last >= 0) ububallArcade.cue('seat');
+      window.ubuPlatform?.haptic(lifted ? 'medium' : 'light');
+    }
     if (lifted) ububallArcade.cue('lift', .12);
     if (voice && !document.hidden && !window.__ubuBench?.flags.noAudio) {
       window.ubuAudio?.playVoice(voice, null, { overlap: true, volume: .22 });

@@ -73,6 +73,13 @@ const arcadeGo = (() => {
     }
     return { board, taken };
   }
+  // The game as it stood after `count` moves. Two passes that led back to play no longer count.
+  function rewind(game, count) {
+    const moves = game.moves.slice(0, count);
+    let passes = 0;
+    while (moves.at(-1 - passes) === -1) passes++;
+    return { ...create(game.rules, game.seed), ...replay(game, count), moves, turn: count % 2, passes: passes % 2 };
+  }
   function historyOf(game) {
     if (!positions.has(game)) {
       const history = new Set();
@@ -158,6 +165,6 @@ const arcadeGo = (() => {
     } else throw new Error('Invalid Go action.');
     game.turn = other(player);
   }
-  return { defaults, options, create, side, pointName, neighbors, group, play, legal, fork, replay, score, end };
+  return { defaults, options, create, side, pointName, neighbors, group, play, legal, fork, replay, rewind, score, end };
 })();
 if (typeof module === 'object' && module.exports) module.exports = arcadeGo;

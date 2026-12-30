@@ -66,6 +66,15 @@ const arcadeRoom = (() => {
     s.remaining = [0, 0];
     s.ready = [false, false];
   }
+  // Go back to the start of the last turn, or of the given side's last one.
+  function undo(game, side) {
+    const { rewind = games[kind(game.rules)].replay } = games[kind(game.rules)];
+    for (let count = game.moves.length - 1; count >= 0; count--) {
+      const back = rewind(game, count);
+      if (back.forced == null && (side == null || back.turn === side)) return back;
+    }
+    throw new Error('Nothing to undo.');
+  }
   function act(s, i, data, now, local = false, alone = false) {
     const { action } = data;
     if (expire(s, now)) return;
@@ -117,6 +126,9 @@ const arcadeRoom = (() => {
       const gone = s.away[1 - i];
       if (gone === null || now < gone + grace) throw new Error('Your opponent still has time to reconnect.');
       rules(s.settings).end(game, seat(s, i), 'disconnect');
+    } else if (action === 'undo') {
+      if (!local || game.phase !== 'play') throw new Error('Undo unavailable.');
+      s.game = undo(game, data.side);
     } else {
       if (!here(s) && action !== 'resign') throw new Error('Waiting for your opponent to reconnect.');
       rules(s.settings).play(game, seat(s, i), data);

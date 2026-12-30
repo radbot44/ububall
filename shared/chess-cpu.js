@@ -6,9 +6,9 @@ const chessCpu = (() => {
   const styles = {
     rookie:    { depth: 1, noise: 240 },
     fella:     { depth: 2, noise: 85, follow: 9 },
-    scrapper:  { depth: 3, noise: 28, attack: 46, trade: 22 },
-    builder:   { depth: 3, noise: 20, shelter: 22, center: 7 },
-    tactician: { depth: 6, noise: 5, extend: 3, shelter: 12, center: 5 }
+    scrapper:  { depth: 3, noise: 28, extend: 1, attack: 46, trade: 22 },
+    builder:   { depth: 3, noise: 27, extend: 1, shelter: 22, center: 7 },
+    tactician: { depth: 4, noise: 50, extend: 3, shelter: 12, center: 5 }
   };
   const points = [0, 100, 320, 335, 505, 925, 0];
   const distance = (a, b) => Math.abs(a % 8 - b % 8) + Math.abs((a >> 3) - (b >> 3));
@@ -49,7 +49,7 @@ const chessCpu = (() => {
       if (!(++nodes % 32) && performance.now() >= deadline) throw timeout;
       if (g.result) return g.result.winner === null ? 0 : ply - 50000;
       let best = -Infinity;
-      // Charged plays out exchanges, including all replies to a check.
+      // Play out exchanges, including all replies to a check. Charged follows them furthest.
       if (depth <= 0) {
         if (!style.extend || depth <= -style.extend) return value(g, style);
         if (!g.check) {

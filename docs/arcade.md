@@ -6,11 +6,13 @@ The host chooses the board, rules, clock, komi and who goes first. Changes clear
 
 Select **Go**, **Checkers** or **Chess** above the controls to flip the board, or **…** during a game. A host waiting for a friend can switch immediately. Once both seats are taken, either player can ask to switch. The other player can accept or decline. You keep the same room, seats, colors, clock setting, series score and results. Returning to Go restores its board size, rules and komi. Both players ready up again.
 
-During a game the board fills the screen and the site header steps aside, as it does for a match. Only the two players stay beside it, with whose turn it is lit. Each card has the name, the captured pieces (a count in Go) and the clock. **Pass**, a move waiting to be confirmed, a promotion or **Claim win** appears only when it applies, and a line of help only for what the board can't show, such as check or a jump you have to take. **How to play**, **Display settings**, switching games, **Resign** and the way out are behind **…**. Screens with height to spare beside the board also list the moves. Elsewhere, **Review moves** has them after the game. The result names the winner.
+During a game the board fills the screen and the site header steps aside, as it does for a match. Only the two players stay beside it, with whose turn it is lit. Each card has the name, the captured pieces (a count in Go) and the clock. **Pass**, a move waiting to be confirmed, a promotion or **Claim win** appears only when it applies, and a line of help only for what the board can't show, such as check or a jump you have to take. **Undo**, **How to play**, **Display settings**, switching games, **Resign** and the way out are behind **…**. Screens with height to spare beside the board also list the moves. Elsewhere, **Review moves** has them after the game. The result names the winner.
 
 Pinch the board to zoom in, up to 3× in Go and 2× in Chess and Checkers. A trackpad pinch or Ctrl and the wheel does the same. Zoomed in, drag with one finger or two to move around; starting on a piece you can move drags the piece instead. A move made out of sight slides into view, and a new game or a result zooms back out.
 
-Playing the CPU takes one tap on an opponent, after picking a side if you want Amethyst. The easier ones answer in about a quarter of a second, once your piece has landed. The panel is built once per game and a move changes only its text and classes: don't cut its keys again on a tap.
+**Undo** takes back the last turn on one device, or your last turn and the reply against a CPU. A chain of jumps is one turn. It isn't offered in rooms, and time already spent stays spent. Games on one device are saved after every move and come back after a reload, with their series. Their clock stops while the page is closed. Joining a room from its link leaves the saved game alone, and it is there again when you leave.
+
+Playing the CPU takes one tap on an opponent, after picking a side if you want Amethyst. After that, setup offers the same opponent and side as a key of its own, with **Others** beside it. The easier ones answer in about a quarter of a second, once your piece has landed. In the phone app a landing piece gives a light buzz and a capture a firmer one. The panel is built once per game and a move changes only its text and classes: don't cut its keys again on a tap.
 
 Switching during play ends the unfinished game without awarding a win. The clock runs while the request is pending. Playing on, declining or disconnecting cancels the request. On one device, confirm before ending an active game. Pick the same CPU again to continue your series.
 
@@ -52,6 +54,8 @@ All five play Chess, Checkers, Go and First Capture. Saffron moves first. Pick A
 | Goon | Medium | Picks fights with weak groups. | Trades pieces and races for crowns. | Seeks checks and trades. |
 | Brick | Medium | Connects groups and claims space. | Keeps pieces together and guards the back row. | Shelters the king behind pawns. |
 | Charged | Hard | Reads ahead for traps and escapes. | Looks deeper into forced exchanges. | Searches further through captures and checks. |
+
+In Chess, Charged wins most games against Goon and Brick but not all of them, and those two are evenly matched. Both still nearly always beat Fella, and Fella beats Chump.
 
 In Go, if you pass on two successive turns and the CPU stands to win or draw, it will pass too. At scoring you decide which groups are dead. Accept the score or resume play to settle it on the board.
 

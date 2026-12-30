@@ -676,7 +676,7 @@ globalThis.ububallPanels = (() => {
     const scale = sharpness();
     return { canvas, w: w * scale, h: h * scale, draw() {
       if (!printed.has(key)) {
-        if (printed.size > 50) printed.clear();
+        if (printed.size > 90) printed.clear(); // All three Arcade games fit, so switching back is quick.
         const print = document.createElement('canvas');
         paint(print, cut, { color, u: Math.max(u, .62), round: 5.2 * Math.max(u, .6), dots: plain ? { dark: '#0000', bright: '#0000' } : bright(color) ? DOTS : NIGHT_DOTS });
         printed.set(key, print);

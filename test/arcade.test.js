@@ -159,3 +159,63 @@ test('switch requests cannot stop a running clock, persist through a drop or byp
   assert.equal(s.offer, null);
   assert.deepEqual(s.wins, [1, 0]);
 });
+
+test('undo goes back a whole turn on one device and never in a room', () => {
+  const start = rules => {
+    const s = Room.create(rules);
+    Room.act(s, 0, { action: 'ready' }, 0, true);
+    return s;
+  };
+  const act = (s, data) => Room.act(s, Room.seat(s, s.game.turn), data, 0, true);
+  const undo = (s, side) => Room.act(s, 0, { action: 'undo', side }, 0, true);
+
+  const go = start({ ...Go.defaults });
+  assert.throws(() => undo(go), /Nothing/);
+  for (const point of [1, 0, 9]) act(go, { action: 'place', point }); // Takes the corner.
+  assert.deepEqual(go.game.taken, [1, 0]);
+  undo(go);
+  assert.deepEqual([go.game.taken, go.game.turn, go.game.board[0]], [[0, 0], 0, -2]);
+  act(go, { action: 'place', point: 9 });
+  assert.throws(() => Go.play(structuredClone(go.game), 1, { action: 'place', point: 0 }));
+  // Resuming cleared the passes, so going back there needs two more to score.
+  for (const action of ['pass', 'pass', 'resume', 'pass']) act(go, { action });
+  undo(go);
+  act(go, { action: 'pass' });
+  assert.equal(go.game.phase, 'play');
+  act(go, { action: 'pass' });
+  assert.equal(go.game.phase, 'over');
+
+  const chess = start({ ...Chess.defaults });
+  for (const [from, point] of [[52, 36], [12, 28], [62, 45]]) act(chess, { action: 'move', from, point });
+  undo(chess, 0);
+  assert.equal(chess.game.moves.length, 2);
+  undo(chess, 0);
+  assert.equal(chess.game.moves.length, 0);
+  assert.throws(() => undo(chess, 0), /Nothing/);
+
+  // A chain of jumps is one turn.
+  const s = start({ ...Checkers.defaults });
+  let n = 7;
+  while (s.game.phase === 'play') {
+    const before = structuredClone(s.game), turn = before.turn;
+    let hops = 0;
+    do {
+      const all = Checkers.legal(s.game), m = all[(n = n * 48271 % 2147483647) % all.length];
+      act(s, { action: 'move', from: m.from, point: m.point });
+      hops++;
+    } while (s.game.phase === 'play' && s.game.turn === turn);
+    if (hops > 1 && s.game.phase === 'play') {
+      undo(s);
+      assert.deepEqual(s.game, before);
+      n = -1;
+      break;
+    }
+  }
+  assert.equal(n, -1);
+
+  const room = Room.create({ ...Chess.defaults });
+  Room.act(room, 0, { action: 'ready' }, 0);
+  Room.act(room, 1, { action: 'ready' }, 0);
+  Room.act(room, 0, { action: 'move', from: 52, point: 36 }, 0);
+  assert.throws(() => Room.act(room, 0, { action: 'undo' }, 0), /unavailable/);
+});
