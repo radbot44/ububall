@@ -81,6 +81,19 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 .go-face { width: 100%; height: 100%; display: block; }
 .go-plain .go-face { display: none; }
+.go-wood:has(.arcade-cover) {
+  --piece: #5389d3; clip-path: var(--outline);
+  &::before, & .go-grid, & .go-lens { display: none; }
+}
+.arcade-cover {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  & > .go-stone { inset: auto; width: 30%; aspect-ratio: 1; box-shadow: 0 0 0 .95cqw #131421, 0 1.7cqw var(--rim), 0 2.6cqw #131421; }
+  & > :first-child { left: 9%; top: 24%; rotate: -15deg; }
+  & > .chess-piece { top: 7%; width: 44%; rotate: -5deg; box-shadow: none; }
+  & > :nth-child(3) { right: 10%; top: 22%; rotate: 16deg; }
+  & > .block { position: absolute; top: 45%; --lean: -7deg; transform-origin: center; font-size: 21cqw; }
+  & > .block:last-child { top: 72%; font-size: 9cqw; color: var(--sand); }
+}
 .go-cell.last .go-stone::after, .go-cell.chain .go-stone::after, .go-cell.atari .go-stone::after {
   box-shadow: inset 0 0 0 max(1.5px,.43cqw) var(--ring,#fff),inset 0 0 0 max(2.5px,.61cqw) #321922;
 }
@@ -129,6 +142,39 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 .go-cell.dead .go-stone::after { background: linear-gradient(45deg,transparent 45%,#28202c 46% 54%,transparent 55%); }
 .go-stone.go-flying { position: absolute; z-index: 4; inset: auto; }
+/* Chess uses the same table grid. Keep the moulds independent of the face
+   so the piece, its shadow and any promotion travel together. */
+.chessboard {
+  --piece: #32445e;
+  & .light { --square: #f3e5ce; }
+  & .dark { --square: #52736e; }
+  & .go-cell:is(.light,.dark) { background-color: var(--square); }
+  & .go-cell:is(.last,.departed) { background-color: color-mix(in srgb, var(--previous) 45%, var(--square)); }
+  & .go-cell.chosen { background: #8fd3fa; box-shadow: inset 0 0 0 .38cqw white; }
+  & .go-cell.in-check { background: #ee566f; box-shadow: inset 0 0 0 .45cqw #a72143; }
+  & .go-cell.landing:has(.go-stone) {
+    background-image: radial-gradient(circle closest-side, #ef485f33 79%, #ffefce 81% 86%, #db2d4a 88% 100%);
+  }
+  & .movable:hover .chess-piece { translate: 0 -5%; }
+  & .go-grid:focus-visible .cursor { border-radius: 0; outline-color: #fff; }
+}
+.go-stone.chess-piece {
+  background: none; border-radius: 0; box-shadow: none; filter: drop-shadow(0 .22cqw 0 #1314268c);
+  &::after { display: none; }
+  & .chess-shell { width: 100%; height: 100%; display: block; }
+  & .go-face { position: absolute; top: var(--face-y); left: var(--face-x); width: var(--face-size); height: var(--face-size); }
+}
+.chessboard .go-cell .chess-piece { inset: 1%; outline: none; }
+#arcade .chess-promote .cut-key {
+  grid-template-rows: 1fr auto; text-transform: capitalize; padding-block: .2em calc(.65em + var(--depth));
+  & .chess-piece { position: relative; inset: auto; width: min(96%,18cqh); aspect-ratio: 1; }
+}
+@container keys (height < 350px) {
+  #arcade .chess-promote .cut-key {
+    padding-block: .08em calc(.3em + var(--depth));
+    & .chess-piece { width: min(94%,12cqh); }
+  }
+}
 .go-lens {
   position: absolute; translate: -50% -125%; z-index: 3; border-radius: 1rem; background: #f6d096;
   display: grid; grid-template-columns: repeat(3, 1fr); padding: .35rem; width: 7.5rem; height: 7.5rem; font: 800 .85rem var(--font-display);
@@ -155,6 +201,9 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   --big: max(1rem, min(7cqw, 6.4cqh));
   font-family: var(--font-display);
 }
+/* Allow synthetic bold on ports that only render the default variable font weight. */
+#arcade :is(.block,.go-who strong,.key-label,.go-clock,.arcade-question strong),
+.go-dialog .block { font-weight: 900; font-synthesis: weight style; }
 .go-panel, .arcade-settings { display: flex; flex-direction: column; gap: var(--gap); }
 .go-panel { flex: 1 0 auto; }
 .go-options, .arcade-tools { display: flex; gap: var(--gap); }
@@ -188,18 +237,26 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   & > :first-child { margin-right: calc(-1 * var(--join)); padding-right: var(--join); }
   & > :last-child { padding-left: var(--join); }
 }
-#arcade .go-rail .arcade-games { flex: 0 0 max(2.8rem,17cqh); grid-template-columns: 36fr 64fr; }
+#arcade .go-rail .arcade-games {
+  flex: 0 0 max(2.8rem,16cqh); grid-template-columns: 21fr 45fr 34fr;
+  & > :nth-child(2) { margin-right: calc(-1 * var(--join)); padding-inline: var(--join); }
+}
 #arcade .go-rail .game-key {
   --piece: #384056;
   &[aria-pressed="true"] { --piece: #3bcab0; }
   &:first-child[aria-pressed="true"] { --piece: #ecc58b; }
+  &:last-child[aria-pressed="true"] { --piece: #fa7097; }
   &:disabled { opacity: 1; }
-  & .block { --letter: max(1.15rem,min(9.85cqw,9cqh)); --lean: -7deg; }
-  &:first-child .block { --letter: max(1.4rem,min(13cqw,10.6cqh)); }
+  & .block { --letter: max(1.15rem,min(8cqw,8cqh)); --lean: -7deg; }
+  &:first-child .block { --letter: max(1.4rem,min(11cqw,10cqh)); }
 }
 .game-stamp {
   pointer-events: none; position: absolute; height: 130%; aspect-ratio: 1; right: -2%; top: -21%; rotate: 15deg;
   color: #111727; opacity: .29; border-radius: 9%; background: repeating-conic-gradient(currentColor 0 25%,transparent 0 50%) center/50% 50%;
+}
+[data-do="switch:chess"] .game-stamp {
+  height: 103%; top: -3%; right: -4%; background: currentColor;
+  clip-path: polygon(44% 0,56% 0,56% 11%,68% 11%,68% 22%,56% 22%,56% 32%,87% 26%,71% 68%,87% 88%,87% 99%,13% 99%,13% 88%,29% 68%,13% 26%,44% 32%,44% 22%,32% 22%,32% 11%,44% 11%);
 }
 [data-do="switch:go"] .game-stamp {
   right: 10%; top: -13%; rotate: -14deg;
@@ -216,7 +273,6 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   & [data-do="display"] .icon { width: 1.55em; height: 1.55em; }
 }
 .go-copy { margin: 0; padding: .2em 0; text-align: center; font-weight: 720; font-size: max(.9rem,min(3.95cqw,3.25cqh)); line-height: 1.18; }
-.go-instruction { text-align: left; font-family: var(--font-body); }
 .go-copy.go-call { font-size: var(--big); font-weight: 820; font-style: italic; }
 .arcade-rules { font-size: max(.84rem,min(3.6cqw,2.75cqh)); color: #dce4f1; }
 .go-bowl { flex: none; position: relative; width: clamp(2.06rem, 4.1cqw, 3.6rem); aspect-ratio: 1; }
@@ -232,17 +288,18 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   & [aria-pressed="true"] { color: #1b202b; --piece: #fffbec; }
   & .go-detail { --piece: #1f2532; }
 }
-#arcade[data-kind="checkers"] .arcade-settings { flex: .25 0 var(--key-h); padding: 0; & > .cut-face { display: none; } }
-#arcade[data-kind="checkers"] .go-detail { --piece: #404a60; font-size: var(--s); }
+#arcade:not([data-kind="go"]) .arcade-settings { flex: .25 0 var(--key-h); padding: 0; & > .cut-face { display: none; } }
+#arcade:not([data-kind="go"]) .go-detail { --piece: #404a60; font-size: var(--s); }
 #arcade .go-panel > .cut-key[data-do="cpu"] {
   flex-grow: 2.6; min-height: calc(max(3rem, 10cqh) + var(--rise) * .8); padding-bottom: calc(var(--depth) + var(--rise) * .26);
   justify-items: start;
   & .block { margin-left: 6%; --letter: max(1.15rem,min(9.6cqw, 7.5cqh)); --lean: -6deg; }
 }
 .arcade-lineup {
-  position: absolute; width: 49%; right: 5%; top: 41%; display: flex; justify-content: end; align-items: center; translate: 0 -50%; rotate: -4deg;
-  & .go-bowl { width: min(25%,8.8cqh); }
-  & .go-bowl + .go-bowl { margin-left: -6.25%; }
+  position: absolute; width: max-content; right: 5%; top: 41%; display: flex; align-items: center; translate: 0 -50%; rotate: -4deg;
+  --disc: min(12cqw,8.6cqh);
+  & .go-bowl { width: var(--disc); }
+  & .go-bowl + .go-bowl { margin-left: calc(-.25 * var(--disc)); }
   & .go-bowl:nth-child(odd) { translate: 0 7%; }
   & .go-bowl:nth-child(even) { translate: 0 -10%; }
 }
@@ -264,14 +321,35 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   &.amethyst { --piece: var(--team-away); }
   & .go-bowl { width: min(14cqw,9.7cqh); }
   & .go-bowl > .go-stone { box-shadow: 0 0 0 .38cqw #191623, 0 .98cqw 0 #231b27; }
+  &.go-current .go-bowl > .go-stone { box-shadow: 0 0 0 .55cqw #fffbea, 0 0 0 .9cqw #191623, 0 1.38cqw 0 #231b27; }
   & .empty-seat { border: .35cqw dashed currentColor; border-radius: 50%; opacity: .48; }
 }
-.go-who { min-width: 0; }
+.go-who { min-width: 0; max-width: 100%; }
+.go-who small .icon { vertical-align: -.16em; margin-right: .15em; }
+@container keys (height >= 550px) {
+  #arcade.arcade-room[data-view="setup"]:not([data-kind="go"]) {
+    & .go-player { flex-direction: column; justify-content: center; text-align: center; }
+    & .go-bowl { width: min(21cqw,14cqh); }
+    & :is([data-do="ready"],[data-do="invite"]) .block { --letter: min(11cqw,8cqh); }
+  }
+}
 .go-who strong { display: block; font: italic 850 max(.95rem,min(5cqw,4.2cqh))/1.05 var(--font-display); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .go-who small { font-weight: 740; font-size: max(.74rem,min(3.55cqw,2.7cqh)); display: block; white-space: nowrap; }
-.go-clock { display: block; font-variant-numeric: tabular-nums; font-weight: 800; font-size: var(--s); }
+.go-clock { display: block; font-variant-numeric: tabular-nums; font-weight: 800; font-size: var(--s); line-height: 1.05; }
 .go-totals { display: grid; grid-template-columns: 1fr auto 1fr; text-align: center; padding-top: .2em; color: #e2e4ee; font-variant-numeric: tabular-nums; font-size: max(.85rem,min(3.65cqw,2.85cqh)); }
-.go-review { width: 100%; min-width: 0; margin: 0; accent-color: var(--primary); }
+.go-review {
+  width: 100%; min-width: 0; margin: 0; appearance: none; cursor: pointer;
+  height: clamp(1.5rem,6.5cqh,3.5rem); border-radius: 1rem; background: transparent;
+  --track: #191b26; --knob: #ff9954; --diameter: clamp(1.15rem,4cqh,2.2rem);
+  &::-webkit-slider-runnable-track { background: var(--track); border-radius: 1rem; box-shadow: var(--well); height: .78rem; }
+  &::-moz-range-track { background: var(--track); border-radius: 1rem; box-shadow: var(--well); height: .78rem; }
+  &::-webkit-slider-thumb {
+    appearance: none; width: var(--diameter); height: var(--diameter); margin-top: calc(.32rem - var(--diameter)/2);
+    border-radius: 40%; background: var(--knob); box-shadow: var(--bevel);
+  }
+  &::-moz-range-thumb { width: var(--diameter); height: var(--diameter); border: 0; border-radius: 40%; background: var(--knob); box-shadow: var(--bevel); }
+}
+#arcade [data-do="next"] .key-label { flex-direction: row-reverse; }
 .arcade-turn.saffron { color: var(--team-home); }
 .arcade-turn.amethyst { color: #d18aff; }
 .arcade-call, .arcade-ask {
@@ -285,7 +363,26 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   &.saffron .block { color: var(--team-home); }
   &.amethyst .block { color: #d18aff; }
 }
-.arcade-hint { font: 740 max(.88rem,min(4.25cqw,3.5cqh))/1.12 var(--font-display); }
+.arcade-hint { font: 740 max(.88rem,min(4.25cqw,3.5cqh))/1.12 var(--font-display); max-width: 95%; text-align: center; text-wrap: balance; }
+.arcade-call:has(.arcade-token) {
+  container: turn / size; flex-basis: 23cqh;
+  & .block { font-size: calc(max(1.15rem,min(9cqw,21cqh)) * var(--fit, 1)); }
+  & .arcade-hint { font-size: max(.86rem,min(4.3cqw,11cqh)); }
+}
+.arcade-token {
+  display: block; position: relative; width: min(21cqw,33cqh); aspect-ratio: 1; rotate: -8deg;
+  & .go-stone:not(.chess-piece) { box-shadow: 0 0 0 .56cqw #12131c, 0 .8cqw var(--rim), 0 1.42cqw #151524; }
+  &:has(.chess-piece) { width: min(26cqw,42cqh); }
+}
+@container turn (height < 11rem) {
+  .arcade-token { display: none; }
+}
+.arcade-call.arcade-victory {
+  &.saffron { --piece: var(--team-home); color: #231b12; }
+  &.amethyst { --piece: var(--team-away); }
+  & .block { color: #fff; }
+  & > .icon { opacity: .23; color: #170e24; }
+}
 .arcade-ask {
   container-type: size; justify-content: space-around; min-height: max(5.2rem, 22cqh); padding: 0 2% calc(var(--depth) + var(--rise) * .4);
   &.saffron { --piece: var(--team-home); }
@@ -298,6 +395,19 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   display: grid; align-items: center; text-align: center; text-wrap: balance;
   font: italic 800 max(1rem,min(6.8cqw,18cqh))/1.03 var(--font-display); padding: .28em .25em;
 }
+.arcade-lesson {
+  & .arcade-speaker { width: min(22%,54cqh); }
+  & .arcade-question {
+    width: 65%; rotate: -3deg; padding: .85em; min-height: auto; gap: .48em; text-align: left;
+    text-wrap: pretty; font: 700 clamp(.85rem,min(4.28cqw,6.4cqh),2rem)/1.2 var(--font-body);
+  }
+  & strong { font: italic 800 1.36em/1 var(--font-display); }
+}
+#arcade .go-panel > .go-options.arcade-reply.lesson-keys {
+  flex: 0 0 calc(20cqh + var(--rise)); grid-template-columns: 40fr 60fr;
+  & .primary .block { --letter: max(1.18rem,min(8.4cqw,6.8cqh)); }
+}
+.arcade-tools > .lesson-step { display: grid; place-content: center; flex: 0 0 27%; font-size: var(--s); font-weight: 800; }
 #arcade .go-panel > .go-options.arcade-reply {
   position: relative;
   margin-top: calc(-1 * var(--rise)); min-height: calc(var(--rise) + max(2.75rem, 10cqh)); flex-grow: 1.65;
@@ -331,7 +441,38 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   box-shadow: var(--bevel); font-weight: 700; padding: .8rem 1.25rem; max-width: 88vw; border-radius: 1rem; pointer-events: none; }
 .go-connection { color: var(--primary); }
 .go-dialog { display: grid; gap: .85rem; min-width: min(18rem, 70vw); overflow-y: auto; max-height: 53dvh; padding: .35rem; }
-.go-dialog p { margin: 0; overflow-wrap: anywhere; }
+.game-dialog .go-dialog p { margin: 0; overflow-wrap: anywhere; color: #e7eaf3; font: 530 .96rem/1.32 var(--font-body); }
+.game-dialog:has(.arcade-guide) { width: min(34rem, 95vw); }
+.arcade-guide {
+  --sand: var(--team-home); --orchid: var(--team-away); padding-right: .55rem;
+  max-height: min(65dvh,100dvh - 10rem);
+}
+.guide-row {
+  display: flex; gap: .85rem; align-items: center;
+  & strong { font: italic 800 1.13rem/1.25 var(--font-display); color: var(--primary); }
+  & .go-bowl { width: 3rem; }
+  & .go-stone:not(.chess-piece) { box-shadow: var(--bevel); }
+}
+.arcade-history { gap: .44rem; }
+.history-totals {
+  display: grid; grid-template-columns: 1fr 1fr; gap: .44rem; position: sticky; top: 0; background: #222733;
+  & div {
+    min-width: 0; display: flex; gap: .4rem; align-items: center; justify-content: space-between;
+    padding: .72rem; border-radius: .8rem; box-shadow: var(--bevel); font: italic 800 1rem var(--font-display);
+  }
+  & span { overflow-wrap: anywhere; }
+  & .saffron { background: var(--print) var(--team-home); color: #231b12; }
+  & .amethyst { background: var(--print) var(--team-away); }
+  & strong { font-size: 1.7rem; --lean: -6deg; }
+}
+.history-game {
+  display: grid; grid-template-columns: 2rem 1.3fr 1fr; align-items: center; gap: .5rem;
+  background: #383f51; padding: .65rem; border-radius: .65rem; font-weight: 760;
+  & span:first-child, & small { color: #d5dcee; font-size: .8rem; }
+  & small { margin-left: .35rem; white-space: nowrap; }
+  & strong { justify-self: end; overflow-wrap: anywhere; }
+  & .icon { color: var(--team-home); margin-right: .28em; vertical-align: middle; }
+}
 .game-dialog:has(.go-opponents) { width: min(29rem, 94vw); }
 .go-opponents {
   --sand: var(--team-home); --orchid: var(--team-away); --face: 3.3rem;
@@ -369,6 +510,10 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   .go-opponents { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: calc(100dvh - 8rem); }
   .go-as { gap: .2rem; margin: 0; font-size: .9rem; }
 }
+@media (max-height: 340px) {
+  .game-dialog:has(.go-dialog) { padding: .65rem 1rem; max-height: 96dvh; }
+  .game-dialog .go-dialog { max-height: calc(96dvh - 7.8rem); gap: .5rem; }
+}
 .go-setting { display: grid; grid-template-columns: 1fr 2.5rem 5.8rem 2.5rem; align-items: center; text-align: center; gap: .3rem; }
 .go-setting span { text-align: left; }
 .go-setting button { padding-inline: .4rem; }
@@ -385,16 +530,40 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
     height: min(100cqh, var(--board) + 35rem);
   }
   #arcade[data-kind="go"][data-view="setup"] .go-table { --reserve: 20rem; }
+  #arcade[data-view="setup"] .go-table:has(.arcade-cover) { --reserve: 11.5rem; }
   #arcade[data-view="review"] .go-table { --reserve: 19.75rem; }
   #arcade:is([data-view="over"],[data-view="score"],.arcade-room) .go-table { --reserve: 22rem; }
   #arcade[data-view="over"] .go-table { --reserve: 23.2rem; }
   .go-wood { width: var(--board); justify-self: center; }
 }
+/* On short portrait screens, the space beside the board fits all three
+   game keys. Keep the play controls within reach above the navigation. */
+@container table (aspect-ratio < 1/1) and (height < 34rem) {
+  #arcade .go-table:has(.arcade-games:not([hidden])) {
+    --board: min(100cqw - 6.5rem, max(39cqh, 100cqh - var(--space, 16.45rem)));
+    --gutter: .4rem;
+    & .go-wood { justify-self: start; }
+    & .go-rail { position: relative; overflow: visible; }
+    & .go-rail .arcade-games {
+      position: absolute; bottom: calc(100% + .4rem); right: 0;
+      width: calc(100% - var(--board-side) - .4rem); height: var(--board-side);
+      grid-template-columns: 1fr; grid-template-rows: repeat(3,1fr);
+      & button.game-key { margin: 0; padding-inline: 0; }
+    }
+  }
+  #arcade[data-view="play"] .go-table { --space: 13.4rem; }
+  #arcade[data-view="switch"].arcade-live .go-rail .arcade-games { display: grid; }
+}
+@container (width < 320px) {
+  .checkerboard .go-grid { inset: max(.76rem,6.5%) 3.6% 6% max(.76rem,6.5%); }
+  .go-grid { font-size: .54rem; }
+}
 @container keys (height < 550px) {
+  .arcade-lineup { rotate: -2deg; }
   .go-rail > * { --gap: .32rem; --key-h: 2.32rem; }
   #arcade .go-rail .arcade-games { flex-basis: max(2.4rem, 15cqh); }
-  #arcade .go-rail .game-key .block { --letter: max(1.14rem,min(8.1cqw,8.1cqh)); }
-  #arcade .go-rail .game-key:first-child .block { --letter: max(1.35rem,min(11cqw,9.5cqh)); }
+  #arcade .go-rail .game-key .block { --letter: max(1.06rem,min(7.8cqw,7.6cqh)); --lean: -5deg; }
+  #arcade .go-rail .game-key:first-child .block { --letter: max(1.24rem,min(10cqw,8.7cqh)); }
   #arcade .go-panel > .cut-key[data-do="cpu"] { min-height: max(2.9rem, 14cqh); }
   #arcade .go-panel > .cut-key.play-key { min-height: calc(2.15rem + var(--rise)); }
   .arcade-settings { padding: .27rem; padding-bottom: calc(.27rem + var(--depth)); gap: .2rem; }
@@ -404,6 +573,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   .arcade-call { gap: .6rem; min-height: 3.7rem; }
   .arcade-hint { font-size: .86rem; }
   .arcade-ask { min-height: 4.55rem; }
+  .arcade-lesson .arcade-question { font-size: clamp(.84rem,min(4.6cqw,6.7cqh),1.2rem); padding: .72em; }
   #arcade[data-view="switch"].arcade-live .arcade-games { display: none; }
   #arcade[data-view="switch"].arcade-live .go-panel > .arcade-reply { min-height: calc(var(--rise) + 2.23rem); }
   .arcade-question { width: 60%; rotate: -3deg; }
@@ -420,8 +590,9 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 @container keys (height < 365px) {
   .arcade-settings > * { min-height: 1.8rem; }
-  .go-rail > * { --key-h: 2.15rem; }
-  #arcade .go-rail .arcade-games { flex-basis: 2.25rem; }
+  .go-rail > * { --key-h: 2.15rem; --gap: .24rem; }
+  .go-rail { gap: .24rem; }
+  #arcade .go-rail .arcade-games { flex-basis: 2.42rem; }
   #arcade .key-label.block { --letter: 1.02rem; }
   #arcade .go-panel .go-copy { font-size: .84rem; }
   #arcade .go-panel > .cut-key.arcade-series { min-height: var(--key-h); }
@@ -433,4 +604,41 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   #arcade .go-who > small { font-size: .7rem; }
   #arcade .arcade-tools .key-label { --letter: .78rem; }
   .go-player .go-bowl { width: 2rem; }
+}
+@container keys (height < 285px) {
+  #arcade[data-view="switch"].arcade-live {
+    & .arcade-turn { display: none; }
+    & .arcade-ask { min-height: 3.5rem; }
+    & .arcade-question { font-size: .92rem; padding: .18em .25em; rotate: -1deg; }
+  }
+  .go-rail > * { --gap: .22rem; --key-h: 2rem; }
+  .arcade-settings { padding: .2rem; gap: .16rem; }
+  .arcade-settings > * { min-height: 1.68rem; }
+  #arcade .go-panel > .go-options.arcade-seats { min-height: 2.96rem; }
+  #arcade .go-panel > .cut-key[data-do="cpu"] { min-height: 2.5rem; }
+  #arcade .go-panel > .cut-key.play-key { min-height: calc(1.9rem + var(--rise)); }
+  .go-totals { padding-block: .15em calc(.15em + var(--depth)); }
+  .arcade-call { gap: .36rem; min-height: 3.35rem; }
+  .arcade-lesson .arcade-question { width: 70%; padding: .55em; rotate: -2deg; line-height: 1.12; }
+}
+/* Sideways with the browser bars up, give the game choices and tools
+   their own column. The board stays as tall as the available space. */
+@container table (height < 295px) and (width >= 535px) {
+  .go-table { --rail: min(100cqw - var(--board) - var(--gutter), 34rem); }
+  #arcade[data-view="over"] .arcade-ask { min-height: 4rem; }
+  #arcade .go-rail:has(.arcade-games:not([hidden])) {
+    display: grid; grid-template-columns: min(30%, 9rem) minmax(0,1fr); grid-template-rows: 1fr auto;
+    & .go-panel { grid-area: 1 / 2 / 3 / 3; }
+    & .arcade-question { rotate: -1deg; }
+    & .arcade-games {
+      display: grid; grid-template-columns: 1fr; grid-template-rows: repeat(3,1fr);
+      & button.game-key { margin: 0; padding-inline: 0; }
+    }
+    & .arcade-tools {
+      display: grid; grid-template-columns: minmax(0,1fr) var(--key-h); grid-auto-rows: var(--key-h);
+      & > :nth-last-child(n+3) { grid-column: 1 / -1; }
+      & .key-label { --letter: .83rem; }
+    }
+    & .arcade-lineup { --disc: min(7.5cqw,10cqh); }
+  }
 }

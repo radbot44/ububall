@@ -1,15 +1,15 @@
 'use strict';
 (() => {
-  const Go = arcadeGo, Checkers = arcadeCheckers, Room = arcadeRoom, net = window.ubuArcadeSession;
+  const Go = arcadeGo, Checkers = arcadeCheckers, Chess = arcadeChess, Room = arcadeRoom, net = window.ubuArcadeSession;
   const root = document.getElementById('arcade');
   const $ = selector => root.querySelector(selector);
   const sides = ['Saffron', 'Amethyst'];
   const opponents = [
-    { id: 'rookie', face: 81, name: 'Chump', level: 'Easy', style: 'Spots a catch. Misses a trap.', checkers: 'Jumps right into trouble.' },
-    { id: 'fella', face: 94, name: 'Fella', level: 'Easy–Medium', style: 'Shadows your last move.' },
-    { id: 'scrapper', face: 107, name: 'Goon', level: 'Medium', style: 'Hunts weak groups.', checkers: 'Trades pieces and races for crowns.' },
-    { id: 'builder', face: 51, name: 'Brick', level: 'Medium', style: 'Walls off territory.', checkers: 'Pairs up and guards the back row.' },
-    { id: 'tactician', face: 78, name: 'Charged', level: 'Hard', style: 'Reads ahead and sets traps.', checkers: 'Sets up long jumping traps.' }
+    { id: 'rookie', face: 81, name: 'Chump', level: 'Easy', style: 'Spots a catch. Misses a trap.', checkers: 'Jumps right into trouble.', chess: 'Takes the bait.' },
+    { id: 'fella', face: 94, name: 'Fella', level: 'Easy–Medium', style: 'Shadows your last move.', chess: 'Chases the last piece you moved.' },
+    { id: 'scrapper', face: 107, name: 'Goon', level: 'Medium', style: 'Hunts weak groups.', checkers: 'Trades pieces and races for crowns.', chess: 'Loves a check and a trade.' },
+    { id: 'builder', face: 51, name: 'Brick', level: 'Medium', style: 'Walls off territory.', checkers: 'Pairs up and guards the back row.', chess: 'Builds a pawn wall around the king.' },
+    { id: 'tactician', face: 78, name: 'Charged', level: 'Hard', style: 'Reads ahead and sets traps.', checkers: 'Sets up long jumping traps.', chess: 'Looks for traps in long exchanges.' }
   ];
   let cpu, worker, job, cpuFailed = false;
   const opponentSeed = opponent => 'opponent/' + opponent.face;
@@ -18,7 +18,9 @@
   let bowlSeed, bowlStones;
   let table = Room.create(Go.defaults), online, invite, pending, selected, review, tutorial, busy = false, connecting = false;
   const checkers = () => Room.kind(table.settings) === 'checkers';
-  const gameTitle = kind => kind === 'checkers' ? 'Checkers' : 'Go';
+  const chess = () => Room.kind(table.settings) === 'chess';
+  const go = () => Room.kind(table.settings) === 'go';
+  const gameTitle = Room.label;
   let liveMessage = '', offset = 0, lastUrl, rendered, turnTimer, noticeTimer;
   const now = () => Date.now() + offset;
   const store = (key, value) => { try { localStorage.setItem('arcade-' + key, String(value)); } catch {} };
@@ -37,10 +39,12 @@
   // A legal example. E4 takes the last liberty of the two stones at E5 and F5.
   const examples = new Map();
   function sample(n) {
-    if (examples.has(n)) return examples.get(n);
+    const key = n === 8 ? Room.kind(table.settings) : n;
+    if (examples.has(key)) return examples.get(key);
     if (n === 8) {
-      const game = Checkers.create(Checkers.defaults, previewSeed);
-      examples.set(n, game);
+      const rules = Room.rules(table.settings);
+      const game = rules.create(rules.defaults, previewSeed + '/' + key);
+      examples.set(key, game);
       return game;
     }
     const g = Go.create({ ...Go.defaults, size: n }, previewSeed);
@@ -58,7 +62,7 @@
     '<div class="go-rail"><div class="arcade-games" role="group" aria-label="Game"></div>' +
     '<div class="go-panel"></div><div class="arcade-tools"></div></div></section><div class="go-notice" role="status" hidden></div>';
   const panel = $('.go-panel'), tools = $('.arcade-tools'), rail = $('.go-rail');
-  for (const kind of ['go', 'checkers']) {
+  for (const kind of Room.kinds) {
     const key = button(gameTitle(kind), 'switch:' + kind, 'game-key');
     key.prepend(element('span', 'game-stamp'));
     $('.arcade-games').append(key);
@@ -66,7 +70,8 @@
   const displayKey = button('', 'display', 'quiet', false, 'dots');
   displayKey.setAttribute('aria-label', 'Display settings');
   const dress = arcadePanels(root);
-  const board = createArcadeBoard($('.go-wood'), { select, report: notice });
+  const wood = $('.go-wood');
+  const board = createArcadeBoard(wood, { select, report: notice });
   function notice(text) {
     const el = $('.go-notice');
     clearTimeout(noticeTimer);
@@ -125,7 +130,10 @@
   }
   function seriesKey() {
     const key = button('', 'series', 'arcade-series');
-    key.setAttribute('aria-label', 'Series · ' + table.wins.join(' – '));
+    key.setAttribute('aria-label', 'Series · ' + [0, 1].map(side => {
+      const seat = Room.seat(table, side);
+      return tableName(seat) + ' ' + table.wins[seat];
+    }).join(' – '));
     const label = element('span', 'series-label block');
     label.append(gameUi.icon('trophy'), element('span', '', 'Series'));
     key.append(label);
@@ -148,7 +156,9 @@
       if (!waiting) disc.append(goStone(online.id + '/seat', side ? -2 : 1));
       else disc.classList.add('empty-seat');
       const info = element('div', 'go-who');
-      info.append(element('strong', '', tableName(i)), element('small', '', table.ready[i] ? 'Ready!' : sides[side]));
+      const status = element('small', '', table.ready[i] ? 'Ready!' : sides[side]);
+      if (table.ready[i]) status.prepend(gameUi.icon('check'));
+      info.append(element('strong', '', tableName(i)), status);
       seat.append(disc, info);
       names.append(seat);
     }
@@ -157,19 +167,21 @@
   function setup() {
     const o = table.settings;
     if (invite) {
-      line('Private room', 'go-call');
-      panel.append(button('Join room', 'join', 'primary', connecting, 'player-play'));
+      promptPanel('Ready to play?', goStone(previewSeed, -2), 1);
+      const join = row(button('Join room', 'join', 'primary', connecting, 'player-play'));
+      join.classList.add('arcade-reply');
+      panel.append(join);
       tools.append(button('Back to Arcade', 'back', 'quiet', connecting, 'arrow-left'));
       return;
     }
     if (online) seats();
     const settings = element('div', 'arcade-settings cut-slab');
-    if (!checkers()) {
+    if (go()) {
       settings.append(choice('size', [9, 13, 19].map(sizeLabel), [9, 13, 19], o.size),
         choice('rules', ['Area scoring', 'First Capture'], [0, 1], Number(o.firstCapture)));
     }
     const summary = [o.minutes ? o.minutes + ' min each' : 'Untimed'];
-    if (checkers()) summary.unshift('8×8');
+    if (!go()) summary.unshift('8×8');
     else if (!o.firstCapture) summary.push(o.komi + ' komi');
     const rules = button(summary.join(' · '), 'options', 'go-detail', busy || connecting || online && (table.seat !== 0 || !online.live || table.closed));
     if (!rules.disabled) rules.firstChild.append(gameUi.icon('chevron-right'));
@@ -207,7 +219,7 @@
       const b = button('', '', 'go-opponent cut-key');
       const face = element('span', 'go-bowl');
       b.append(face, element('strong', 'block', opponent.name), element('span', 'go-level', opponent.level),
-        element('small', '', checkers() ? opponent.checkers ?? opponent.style : opponent.style));
+        element('small', '', opponent[Room.kind(table.settings)] ?? opponent.style));
       b.onclick = () => { picked = opponent; refresh(); };
       return b;
     });
@@ -288,8 +300,9 @@
     const margin = reason === 'score' ? Math.abs(Go.score(g).total[0] - Go.score(g).total[1]) : 0;
     const victor = winner === null ? 'Draw' : sides[winner] + ' wins' + (margin ? ' by ' + margin : '');
     const cause = { capture: 'First capture', time: 'Time ran out', resign: sides[1 - winner] + (table.closed ? ' left' : ' resigned'), disconnect: 'Opponent disconnected', passes: 'Both players passed',
+      mate: 'Checkmate', stalemate: 'Stalemate', material: 'Insufficient material', fifty: '50 moves each without a capture or pawn move',
       sweep: 'All pieces captured', blocked: 'No legal moves left', repetition: 'Same position three times', quiet: '40 king moves each without a capture' }[reason];
-    callout(victor, winner, cause, 'trophy');
+    callout(victor, winner, cause, 'trophy').classList.add('arcade-victory');
     if (table.offer) {
       roomQuestion(table.offer.action === 'swap' ? 'Swap sides and play again?' : 'Play again?', 'Accept', table.offer.action);
     } else if (!table.closed) {
@@ -322,15 +335,37 @@
     plate.append(call);
     if (hint) plate.append(element('span', 'arcade-hint', hint));
     panel.append(plate);
+    return plate;
+  }
+  // The large piece is the next Go stone, the selected piece or the
+  // current side's king. Use the same face and promotions as the board.
+  function turnPiece(g) {
+    if (go()) return goStone(g.seed, (g.turn ? -1 : 1) * (g.moves.length + 1));
+    const rules = Room.rules(g.rules);
+    const p = g.forced ?? selected ?? (chess()
+      ? g.board.findIndex(v => Chess.role(v) === 6 && Chess.side(v) === g.turn)
+      : Checkers.legal(g)[0]?.from);
+    const piece = goStone(g.seed, rules.face(g.board[p]));
+    if (chess()) chessPieces.dress(piece, Chess.role(g.board[p]));
+    else if (Checkers.king(g.board[p])) board.crown(piece, false);
+    return piece;
+  }
+  function reviewLabel(g) {
+    const point = g.moves.at(-1);
+    if (point == null) return 'Opening board';
+    if (chess()) return g.lastMove;
+    if (checkers()) return point.map(Checkers.name).join('–');
+    return point === -1 ? 'Pass' : Go.pointName(g.rules.size, point);
   }
   function controls(g, switching = false) {
-    if (!checkers() && !switching && !g.result && review == null) line(title(g.rules) + ' · ' + sizeLabel(g.rules.size), 'arcade-rules');
+    if (go() && !switching && !g.result && review == null) line(title(g.rules) + ' · ' + sizeLabel(g.rules.size), 'arcade-rules');
     if (!g.result || !table.offer || review != null) players(g, switching);
     if (review != null) {
       const n = g.moves.length, max = table.game.moves.length;
-      const point = g.moves.at(-1);
-      const move = !n ? '' : checkers() ? point.map(Checkers.name).join('–') : point === -1 ? 'Pass' : Go.pointName(g.rules.size, point);
-      callout(n ? 'Move ' + n + ' of ' + max + ' · ' + move : 'Opening board', null, '', 'rotate');
+      const step = () => 'Move ' + review + ' of ' + max;
+      const card = callout(reviewLabel(g), null, step(), 'rotate');
+      const previous = button('Previous', 'prev', 'cabinet', !n, 'chevron-left');
+      const next = button('Next', 'next', 'cabinet', n === max, 'chevron-right');
       const slider = element('input', 'go-review');
       slider.type = 'range'; slider.min = 0; slider.max = max; slider.value = n;
       slider.setAttribute('aria-label', 'Move');
@@ -338,11 +373,17 @@
         review = Number(slider.value);
         const frame = position();
         drawOnly(frame);
-        $('.go-call').textContent = 'Move ' + review + ' of ' + max;
+        card.querySelector('.go-call').textContent = reviewLabel(frame);
+        card.querySelector('.arcade-hint').textContent = step();
+        previous.disabled = !review;
+        next.disabled = review === max;
+        slider.setAttribute('aria-valuetext', step());
         panel.querySelectorAll('.go-who small').forEach((el, i) => { el.textContent = frame.taken[i] + ' captured'; });
+        dress();
       };
-      slider.onchange = () => render();
-      panel.append(slider, row(button('Previous', 'prev', 'cabinet', !n), button('Next', 'next', 'cabinet', n === max)), button('Results', 'done'));
+      slider.setAttribute('aria-valuetext', step());
+      panel.append(slider, row(previous, next));
+      tools.append(button('Back to results', 'done', 'quiet', false, 'trophy'));
       return;
     }
     if (g.result) { result(g); return; }
@@ -366,37 +407,105 @@
       let hint = g.passes === 1 ? sides[1 - g.turn] + ' passed' : '';
       if (checkers() && can && pending == null) hint = g.forced !== null ? 'Keep jumping with the same ubu.' :
         Checkers.legal(g)[0]?.jump != null ? 'You have to jump.' : selected != null ? 'Pick a highlighted square.' : 'Choose a piece to move.';
-      if (switching) line(turn, 'arcade-turn ' + (g.turn ? 'amethyst' : 'saffron'));
-      else callout(turn, g.turn, hint, checkers() ? 'hand-finger-down' : 'player-play');
+      if (chess()) {
+        const last = g.lastMove ? 'Last move ' + g.lastMove : '';
+        hint = g.check ? 'Check! ' + last : selected != null ? 'Move the ' + Chess.names[Chess.role(g.board[selected])] + ' to a marked square.' :
+          last || (can ? 'Saffron moves first. Pick a piece.' : 'Saffron moves first.');
+      }
+      if (pending?.promotion) promotionKeys(g);
+      else if (switching) line(turn, 'arcade-turn ' + (g.turn ? 'amethyst' : 'saffron'));
+      else {
+        const card = callout(turn, g.turn, hint);
+        const token = element('span', 'arcade-token');
+        token.setAttribute('aria-hidden', 'true');
+        token.append(turnPiece(g));
+        card.prepend(token);
+      }
       if (cpuFailed && cpuTurn()) panel.append(button('Try again', 'retry', 'primary'));
-      else if (pending != null) {
-        const destination = checkers() ? Checkers.name(pending.point) : Go.pointName(g.rules.size, pending);
+      else if (pending != null && !pending.promotion) {
+        const destination = !go() ? Room.rules(g.rules).name(pending.point) : Go.pointName(g.rules.size, pending);
         panel.append(row(button('Play ' + destination, 'commit', 'primary', !can), button('Cancel', 'clear')));
-      } else if (!checkers()) panel.append(button('Pass', 'pass', 'cabinet', !can));
+      } else if (go()) panel.append(button('Pass', 'pass', 'cabinet', !can));
     }
     tools.append(button('How to play', 'help', 'quiet', false, 'help'), button('Resign', 'resign', 'quiet', busy));
     if (online) tools.append(button('Leave room', 'exit', 'quiet'));
   }
-  const lessons = [
-    'Place one ubu on an empty intersection. Stones connect across lines, never diagonally.',
-    'Hold a stone to see its group and the empty points next to it. These are its liberties.',
-    'The pair at E5 and F5 has one liberty left. Play Saffron at E4 to capture both.',
-    'In Go, keep playing to surround empty space. A move cannot repeat a board position or leave your group without liberties.',
-    'Pass when you’re done. Two passes start scoring. Mark dead groups together or resume play to settle a dispute. Living stones and surrounded points count, plus komi for Amethyst.'
-  ];
-  const checkerLessons = [
-    'Saffron goes first, moving up the board. Amethyst moves down. Select a piece, then tap a marked square or drag there.',
-    'Step one dark square diagonally forward. To capture, jump over an opponent into the empty square beyond.',
-    'If you can jump, you must. Choose any available jump, then keep jumping with the same ubu until it runs out of jumps.',
-    'Reach the far row to earn a crown. That ends the turn. Kings can step and jump backwards too.',
-    'Win by taking every opposing piece or blocking all their moves. Draw if the same position occurs three times with the same side to play, or if each side makes 40 king moves without a capture or a regular piece moving.'
+const lessons = [
+    ['Place a stone', 'Play on an empty intersection. Stones of the same color connect along the lines, never diagonally.'],
+    ['Liberties', 'Hold a stone to see its group. The empty points right next to it are its liberties.'],
+    ['Capture', 'The pair at E5 and F5 has one liberty left. Play Saffron at E4 to take them both.'],
+    ['Surround territory', 'That wins First Capture! In regular Go, keep playing. You can’t repeat a board or leave your group without liberties.'],
+    ['Count the score', 'Two passes start scoring. Mark dead groups together. Count living stones and surrounded points. Amethyst gets komi.']
   ];
   function lesson() {
-    line('How to play · ' + (tutorial.step + 1) + ' / ' + lessons.length, 'go-call');
-    line((tutorial.step === 3 ? 'First Capture ends here. ' : '') + lessons[tutorial.step], 'go-instruction');
-    if (tutorial.step !== 2) panel.append(button(tutorial.step === lessons.length - 1 ? 'Got it' : 'Next', 'advance', 'primary'));
-    else panel.append(button('Play E4', 'example', 'primary'));
+    const { step } = tutorial;
+    const [heading, text] = lessons[step];
+    const token = goStone(previewSeed, 1);
+    const card = promptPanel(text, token, 0);
+    card.classList.add('arcade-lesson');
+    const bubble = card.querySelector('.arcade-question');
+    bubble.prepend(element('strong', '', heading));
+    const next = step === 2 ? button('Play E4', 'example', 'primary') :
+      button(step === lessons.length - 1 ? 'Got it' : 'Next', 'advance', 'primary');
+    const actions = row(button('Back', 'rewind', 'cabinet', !step, 'chevron-left'), next);
+    actions.classList.add('arcade-reply', 'lesson-keys');
+    panel.append(actions);
     tools.append(button('Back to Arcade', 'back', 'quiet', false, 'arrow-left'));
+    tools.append(element('span', 'lesson-step', 'Go · ' + (step + 1) + ' / ' + lessons.length));
+  }
+
+  // A pocket rules sheet is also available during play, without leaving the table.
+  function help() {
+    const box = element('div', 'go-dialog arcade-guide');
+    box.classList.toggle('go-plain', !preferences.faces);
+    const entry = (title, text, stone) => {
+      const item = element('div', 'guide-row');
+      if (stone) {
+        const portrait = element('span', 'go-bowl');
+        portrait.append(stone);
+        item.append(portrait);
+      }
+      const copy = element('div');
+      copy.append(element('strong', '', title), element('p', '', text));
+      item.append(copy);
+      box.append(item);
+    };
+    if (chess()) {
+      const moves = [
+        ['Pawn', 'Advance one square, or two on your first move. Capture diagonally forward.'],
+        ['Knight', 'Jump two squares one way and one across. You can jump over pieces.'],
+        ['Bishop', 'Move diagonally any distance.'],
+        ['Rook', 'Move any distance along a row or column.'],
+        ['Queen', 'Move like a bishop or a rook.'],
+        ['King', 'Step one square in any direction. Stay out of check.']
+      ];
+      entry('Checkmate wins', 'Saffron plays White and starts. Put the other king in check with no escape. Tap a piece for legal moves or drag it. Rings mark captures.');
+      moves.forEach(([name, text], i) => {
+        const piece = goStone(previewSeed, i % 2 ? -i - 1 : i + 1);
+        chessPieces.dress(piece, i + 1);
+        entry(name, text, piece);
+      });
+      entry('Castling', 'Move the king two squares toward a rook. Both must be unmoved, the path empty and the king safe before, during and after the move.');
+      entry('En passant', 'When an opposing pawn moves two squares past yours, you can capture it on the skipped square on your very next move.');
+      entry('Promotion', 'Reach the far row with a pawn and choose a queen, rook, bishop or knight.');
+      entry('Draws', 'Stalemate, insufficient material, threefold repetition and 50 moves each without a pawn move or capture draw automatically.');
+    } else if (checkers()) {
+      entry('Take every piece or block every move', 'Saffron starts and moves up the board. Amethyst moves down. Tap a piece and a marked square or drag there.');
+      entry('Step', 'Move one dark square diagonally forward.', goStone(previewSeed, 1));
+      entry('Jump', 'Jump over an opponent into the empty square beyond. If you can jump, you must. Keep going with the same ubu until it runs out of jumps.', goStone(previewSeed, -2));
+      const king = goStone(previewSeed, 3);
+      board.crown(king, false);
+      entry('King', 'Reach the far row to earn a crown and end the turn. Kings can step and jump backwards too.', king);
+      entry('Draws', 'Draw if the same position occurs three times or if each side makes 40 king moves without a capture or a regular piece moving.');
+    } else {
+      const quick = table.settings.firstCapture;
+      entry(quick ? 'First Capture' : 'Area scoring', quick ? 'Make the first capture to win. Two passes draw the game.' : 'Surround empty space. Each living stone and each enclosed empty point scores one. Amethyst adds ' + table.settings.komi + ' komi.');
+      entry(...lessons[0], goStone(previewSeed, 1));
+      entry(...lessons[1], goStone(previewSeed, -2));
+      entry('Capture', 'Fill a group’s last liberty to remove it. Don’t repeat a board or leave a group without liberties.');
+      if (!quick) entry('Pass', 'Two passes start scoring. Mark dead groups together. Resume play to settle disputes. If both pass again immediately, all remaining stones count as alive.');
+    }
+    return gameUi.confirm({ title: 'How to play ' + gameTitle(Room.kind(table.settings)), preview: box, confirmLabel: 'Got it', cancelLabel: null });
   }
   function position() {
     if (tutorial) return tutorial.game;
@@ -404,29 +513,48 @@
     const g = table.game;
     return { ...g, ...Room.rules(g.rules).replay(g, review), phase: 'review', result: null, dead: [], moves: g.moves.slice(0, review) };
   }
+  // An invite identifies the room, but we don't know which game is on the table until we join.
+  function inviteCover() {
+    const cover = element('div', 'arcade-cover');
+    const stone = goStone(previewSeed, 1), knight = goStone(previewSeed, -4), king = goStone(previewSeed, 3);
+    chessPieces.dress(knight, 2);
+    board.crown(king, false);
+    cover.append(stone, knight, king, element('span', 'block', 'Arcade'), element('span', 'block', 'Private room'));
+    return cover;
+  }
   function drawOnly(g = position()) {
+    const cover = wood.querySelector('.arcade-cover');
+    if (invite) {
+      if (!cover) wood.append(inviteCover());
+      return;
+    }
+    cover?.remove();
     let interaction = 'inspect';
     if (tutorial) interaction = tutorial.step === 2 ? 'place' : 'inspect';
     else if (!table.game) interaction = 'demo';
     else if (!unavailable() && review == null) {
       if (g.phase === 'score') interaction = 'mark';
-      else if (g.phase === 'play' && sideOf() === g.turn) interaction = checkers() ? 'move' : 'place';
+      else if (g.phase === 'play' && sideOf() === g.turn) interaction = go() ? 'place' : 'move';
     }
     const same = rendered?.seed === g.seed && rendered.phase !== 'review' && review == null;
-    board.draw(g, { interaction, selected, atari: preferences.atari && interaction !== 'demo', pending: tutorial?.step === 2 ? 49 : pending,
+    board.draw(g, { interaction, selected, reversed: chess() && !!(cpu || online) && sideOf() === 1, atari: preferences.atari && interaction !== 'demo', pending: tutorial?.step === 2 ? 49 : pending,
       animate: same && rendered.count + 1 === g.moves.length, celebrate: same && rendered.phase !== 'over' && !!g.result });
     rendered = { seed: g.seed, count: g.moves.length, phase: g.phase };
   }
-  function roomQuestion(text, label, action) {
-    const own = table.offer.from === table.seat;
-    const side = Room.seat(table, table.offer.from);
+  function promptPanel(text, face, side) {
     const ask = element('div', 'arcade-ask cut-slab ' + (side ? 'amethyst' : 'saffron'));
     const speaker = element('div', 'arcade-speaker');
-    speaker.append(goStone(online.id + '/seat', side ? -2 : 1));
+    speaker.append(face);
     const request = element('div', 'arcade-question', text);
     request.setAttribute('role', 'status');
     ask.append(speaker, request);
     panel.append(ask);
+    return ask;
+  }
+  function roomQuestion(text, label, action) {
+    const own = table.offer.from === table.seat;
+    const side = Room.seat(table, table.offer.from);
+    promptPanel(text, goStone(online.id + '/seat', side ? -2 : 1), side);
     const reply = row(button(own ? 'Cancel' : 'Decline', 'cancel', 'cabinet', busy));
     reply.classList.add('arcade-reply');
     if (!own) {
@@ -455,7 +583,7 @@
     tools.replaceChildren();
     root.classList.toggle('go-plain', !preferences.faces);
     const switching = table.offer?.action === 'switch';
-    $('.arcade-games').hidden = !!invite;
+    $('.arcade-games').hidden = !!(invite || tutorial);
     for (const b of root.querySelectorAll('.arcade-games button')) {
       const current = b.dataset.do === 'switch:' + Room.kind(table.settings);
       b.setAttribute('aria-pressed', current);
@@ -487,8 +615,21 @@
     if (cpuTurn() && !job && !cpuFailed) think();
   }
 
-  function selectChecker(g, point, touch, start) {
-    const moves = Checkers.legal(g);
+  function promotionKeys(g) {
+    line('Promote on ' + Chess.name(pending.point), 'go-call');
+    const choices = row();
+    choices.classList.add('chess-promote');
+    for (const role of Chess.promotions) {
+      const key = button(Chess.names[role], 'promote:' + role, 'quiet');
+      const piece = goStone(g.seed, Chess.face(g.board[pending.from]));
+      chessPieces.dress(piece, role);
+      key.prepend(piece);
+      choices.append(key);
+    }
+    panel.append(choices, button('Cancel', 'clear', 'quiet'));
+  }
+  function selectPiece(g, point, touch, start) {
+    const moves = Room.rules(g.rules).legal(g);
     const drag = start != null && start !== point && moves.some(m => m.from === start);
     const from = g.forced ?? (drag ? start : selected);
     pending = null;
@@ -496,12 +637,14 @@
       selected = selected === point ? null : point;
     } else if (moves.some(m => m.from === from && m.point === point)) {
       const move = { action: 'move', from, point };
-      if (touch || !preferences.confirm) return send(move);
+      if (moves.some(m => m.from === from && m.point === point && m.promote)) move.promotion = true;
+      else if (touch || !preferences.confirm) return send(move);
       selected = from;
       pending = move;
     } else {
       selected = null;
-      notice(g.forced !== null ? 'Keep jumping with the same ubu.' : moves[0]?.jump != null ? 'You have to jump.' : 'Choose a highlighted piece.');
+      notice(chess() ? (g.check ? 'Get your king out of check.' : 'Pick a piece, then a marked square.') :
+        g.forced !== null ? 'Keep jumping with the same ubu.' : moves[0]?.jump != null ? 'You have to jump.' : 'Choose a highlighted piece.');
     }
     render();
   }
@@ -515,7 +658,7 @@
       return;
     }
     const g = table.game;
-    if (checkers()) return selectChecker(g, point, touch, start);
+    if (!go()) return selectPiece(g, point, touch, start);
     if (g.phase === 'score') { void send({ action: 'mark', point }); return; }
     if (touch || preferences.confirm) {
       try { Go.legal(g, point); } catch (error) { notice(error.message); return; }
@@ -580,12 +723,12 @@
       worker?.terminate();
       worker = null;
       try {
-        await (checkers() ? window.loadCheckersCPU() : window.loadGoCPU());
-        if (current()) finish((checkers() ? checkersCpu : arcadeCpu).choose(game, cpu.id, Math.min(24, budget)));
+        await (chess() ? window.loadChessCPU() : checkers() ? window.loadCheckersCPU() : window.loadGoCPU());
+        if (current()) finish((chess() ? chessCpu : checkers() ? checkersCpu : arcadeCpu).choose(game, cpu.id, Math.min(24, budget)));
       } catch { failed(); }
     }
     try {
-      worker ||= new Worker(checkers() ? '/checkers-cpu-worker.js' : '/go-cpu-worker.js');
+      worker ||= new Worker('/' + Room.kind(game.rules) + '-cpu-worker.js');
       worker.onmessage = event => finish(event.data);
       worker.onmessageerror = worker.onerror = fallback;
       task.timer = setTimeout(fallback, Math.min(3500, left / 3));
@@ -731,7 +874,7 @@
       box.append(el);
     }
     setting('Clock', 'minutes', configs, v => v ? v + ' min each' : 'Untimed');
-    if (!checkers() && !opts.firstCapture) {
+    if (go() && !opts.firstCapture) {
       setting('Komi', 'komi', Array.from({ length: 31 }, (_, i) => i / 2), v => '+' + v);
       box.append(element('p', '', 'Saffron goes first. Amethyst gets komi to balance the first move.'));
     }
@@ -744,7 +887,7 @@
   function display() {
     const box = element('div', 'go-dialog');
     for (const [key, label] of [['faces', 'Ubu faces'], ['atari', 'Show groups in atari'], ['confirm', 'Confirm mouse moves']]) {
-      if (key === 'atari' && checkers()) continue;
+      if (key === 'atari' && !go()) continue;
       const b = button(label, '', 'go-toggle');
       b.setAttribute('role', 'switch');
       b.setAttribute('aria-checked', preferences[key]);
@@ -756,14 +899,27 @@
       };
       box.append(b);
     }
-    box.append(element('p', '', checkers() ? 'Select a piece and a highlighted square, or drag between them.' : 'Hold a stone to see its liberties. Touch moves always ask for confirmation.'));
+    box.append(element('p', '', !go() ? 'Select a piece and a highlighted square, or drag between them.' : 'Hold a stone to see its liberties. Touch moves always ask for confirmation.'));
     void gameUi.confirm({ title: 'Display settings', preview: box, confirmLabel: 'Done', cancelLabel: null });
   }
   function series() {
-    const box = element('div', 'go-dialog');
+    const box = element('div', 'go-dialog arcade-history');
+    const totals = element('div', 'history-totals');
+    for (const side of [0, 1]) {
+      const seat = Room.seat(table, side);
+      const team = element('div', side ? 'amethyst' : 'saffron');
+      team.append(element('span', '', tableName(seat)), element('strong', 'block', table.wins[seat]));
+      totals.append(team);
+    }
+    box.append(totals);
     for (const h of table.history.slice().reverse()) {
-      const winner = h.victor === null ? 'Draw' : online ? h.victor === table.seat ? 'You' : table.names[h.victor] : localName(h.victor);
-      box.append(element('p', '', h.number + '. ' + title(h) + ' ' + sizeLabel(h.size) + ' · ' + winner));
+      const item = element('div', 'history-game');
+      const label = element('span', '', title(h));
+      label.append(element('small', '', sizeLabel(h.size)));
+      const winner = element('strong', '', h.victor === null ? 'Draw' : tableName(h.victor));
+      if (h.victor !== null) winner.prepend(gameUi.icon('trophy'));
+      item.append(element('span', '', '#' + h.number), label, winner);
+      box.append(item);
     }
     void gameUi.confirm({ title: 'Series', preview: box, confirmLabel: 'Done', cancelLabel: null });
   }
@@ -803,22 +959,23 @@
       case 'options': return details();
       case 'series': return series();
       case 'display': return display();
-      case 'help': {
-        const box = element('div', 'go-dialog');
-        const instructions = checkers() ? checkerLessons : [lessons[0], lessons[1], 'Fill the last liberty of an opposing group to capture it. First Capture ends with the first catch.', lessons[3], lessons[4],
-          'If you resume and both pass immediately, all remaining stones count as alive.'];
-        for (const text of instructions) box.append(element('p', '', text));
-        return gameUi.confirm({ title: 'How to play', preview: box, confirmLabel: 'Got it', cancelLabel: null });
-      }
+case 'help': return help();
       case 'lesson':
-        if (checkers()) return command('help');
+        if (!go()) return command('help');
         tutorial = { step: 0, game: structuredClone(sample(9)) }; break;
       case 'example': return select(49, false);
+      case 'rewind':
+        if (tutorial.step === 3) tutorial.game = structuredClone(sample(9));
+        tutorial.step--;
+        break;
       case 'advance': if (++tutorial.step >= lessons.length) tutorial = null; break;
       case 'back': tutorial = invite = null; remember(null); break;
       case 'exit': return exit();
       case 'clear': pending = selected = null; break;
-      case 'commit': return send(checkers() ? pending : { action: 'place', point: pending });
+      case 'promote':
+        if (pending?.promotion) return send({ action: 'move', from: pending.from, point: pending.point, promote: Number(value) });
+        return;
+      case 'commit': return send(!go() ? pending : { action: 'place', point: pending });
       case 'review': review = 0; break;
       case 'prev': review--; break;
       case 'next': review++; break;

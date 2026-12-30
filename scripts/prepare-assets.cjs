@@ -11,7 +11,8 @@ const requireOtaSignature = process.argv.includes('--require-ota-signature');
 
 // Explicit public files only; repository contents and secrets are never an asset root.
 const webFiles = [
-  'arcade.js', 'arcade-online.js', 'arcade-panels.js', 'arcade.css', 'go-board.js', 'go-cpu-worker.js', 'checkers-cpu-worker.js',
+  'arcade.js', 'arcade-online.js', 'arcade-panels.js', 'arcade.css', 'go-board.js', 'chess-pieces.js',
+  'go-cpu-worker.js', 'checkers-cpu-worker.js', 'chess-cpu-worker.js',
   'ububall.html', 'ububall-board.js', 'ububall.css', 'ububall-hud.css', 'ububall-hud.js', 'ububall-mould.js', 'ububall-pause.css', 'ububall-pause.js', 'ububall.js', 'ububall-webgl.js', 'ububall-material-trails.js', 'ububall-rink.js', 'ububall-first.js', 'ububall-presentation.js', 'ububall-playback.js', 'ububall-analysis.js', 'ububall-stats.js', 'ububall-paper.js', 'ububall-paper.css', 'ububall-replays.js', 'ububall-replays.css', 'ububall-results.js', 'ububall-results.css', 'ububall-lobby.js', 'ububall-lobby.css', 'ububall-panels.js', 'ububall-panels.css', 'ububall-screens.js', 'ububall-screens.css', 'ububall-cuts.js', 'ububall-cuts.css', 'ububall-blueprint.js', 'ububall-blueprint.css', 'ububall-speech.js', 'ububall-tour-map.js', 'ububall-mint.js', 'ububall-mint.css', 'ububall-tour.css', 'ububall-home.js', 'ububall-home.css', 'ububall-arcade.js', 'ububall-arcade.css', 'ububall-moulded.css', 'ububall-share.js', 'ububall-stats-worker.js', 'ububall-theater.js', 'ububall-viewer.js', 'ububall-viewer.css', 'ububall-bench.js', 'mp4.js', 'ububall-online.js', 'ububall-live.js', 'ububall-live.css', 'ububall-cpu-worker.js', 'ububall-cpu-client.js', 'ububall-rules-editor.js', 'ububall-tour.js', 'ububall-tour-sim.js', 'ububall-minirink.js', 'ububall-tour-lessons.js', 'ububall-tournament-store.js', 'ububall-tournament-ui.js',
   'redeem.js', 'pack-print.js', 'pack-studio.js', 'distribution.js', 'admin.html', 'admin-workspace.js', 'admin.js', 'admin-art.js', 'admin-designer.js', 'admin-audio.js', 'admin.css', 'index.html', 'platform.js', 'app.js', 'qr-code.js', 'site.css', 'site.js', 'site-header.js', 'ubu-avatar.js', 'pack-scene.js', 'ubu-card.js', 'starter.js', 'ubu-list.js', 'game-ui.js', 'ububall-activity.js',
   'voice.html', 'demo.html', 'demo.js', 'effects.html', 'effects.css', 'effects.js', 'auth-complete.html',
@@ -19,7 +20,7 @@ const webFiles = [
   'favicon.svg', 'favicon.ico', 'apple-touch-icon.png'
 ];
 const sharedFiles = [
-  'arcade-go.js', 'arcade-checkers.js', 'arcade-room.js', 'arcade-cpu.js', 'checkers-cpu.js',
+  'arcade-go.js', 'arcade-checkers.js', 'arcade-chess.js', 'arcade-room.js', 'arcade-cpu.js', 'checkers-cpu.js', 'chess-cpu.js',
   'pack-design.js', 'editions.js', 'ububall-rules.js', 'ububall-match.js', 'ububall-physics.js', 'ububall-replay.js', 'ububall-cpu.js', 'ubu.js', 'ubu-archetype.js', 'ubu-file.js', 'ubu-render.js', 'ubu-audio.js', 'rarity.js', 'ability.js', 'ububall-sim.js', 'ububall-tournament.js', 'ububall-team-words.js'
 ];
 const optionalAssets = ['ububall-net-standard.bin', 'ububall-net-pulse.bin', 'ububall-net.bin', 'ububall-net-custom.bin']

@@ -36,7 +36,7 @@ function goStone(seed, value) {
 }
 
 function createArcadeBoard(wood, { select, report }) {
-  const Go = arcadeGo, C = arcadeCheckers;
+  const Go = arcadeGo, C = arcadeCheckers, Chess = arcadeChess;
   const grid = document.createElement('div');
   grid.className = 'go-grid';
   grid.tabIndex = 0;
@@ -47,12 +47,18 @@ function createArcadeBoard(wood, { select, report }) {
   lens.hidden = true;
   wood.append(lens);
   let size, cells, values = [], seed, game, mode, focus = 0, drag, highlighted = [], hover;
-  function reset(n, checkers) {
+  let kind, flipped;
+  const logical = p => flipped ? 63 - p : p;
+  function reset(n, id, reversed) {
     size = n;
-    focus = checkers ? 42 : Math.floor(n * n / 2);
-    wood.classList.toggle('checkerboard', checkers);
+    kind = id;
+    flipped = reversed;
+    const squares = kind !== 'go';
+    focus = kind === 'chess' ? (flipped ? 12 : 52) : squares ? 42 : Math.floor(n * n / 2);
+    wood.classList.toggle('checkerboard', squares);
+    wood.classList.toggle('chessboard', kind === 'chess');
     grid.style.setProperty('--n', n);
-    grid.setAttribute('aria-label', (checkers ? 'Checkers' : 'Go') + ', ' + n + ' by ' + n + '. Use arrow keys and Enter.');
+    grid.setAttribute('aria-label', arcadeRoom.label(kind) + ', ' + n + ' by ' + n + '. Use arrow keys and Enter.');
     grid.replaceChildren();
     values = [];
     cells = [];
@@ -63,7 +69,7 @@ function createArcadeBoard(wood, { select, report }) {
     path.setAttribute('d', Array.from({ length: n }, (_, i) => 'M0 ' + i + 'H' + (n - 1) + 'M' + i + ' 0V' + (n - 1)).join(''));
     path.setAttribute('vector-effect', 'non-scaling-stroke');
     lines.append(path);
-    if (!checkers) grid.append(lines);
+    if (!squares) grid.append(lines);
     const offset = n === 9 ? 2 : 3, middle = (n - 1) / 2;
     const stars = [offset, middle, n - 1 - offset];
     for (let row = 0; row < n; row++) {
@@ -72,16 +78,16 @@ function createArcadeBoard(wood, { select, report }) {
       line.setAttribute('role', 'row');
       grid.append(line);
       for (let col = 0; col < n; col++) {
-        const p = cells.length, cell = document.createElement('div');
+        const p = logical(row * n + col), cell = document.createElement('div');
         cell.className = 'go-cell';
         cell.setAttribute('role', 'gridcell');
         cell.id = wood.id + '-pt-' + p;
         cell.dataset.point = p;
-        if (checkers) cell.classList.add((col + row) % 2 ? 'dark' : 'light');
+        if (squares) cell.classList.add((col + row) % 2 ? 'dark' : 'light');
         else if (stars.includes(col) && stars.includes(row) && (n === 19 || (col === middle) === (row === middle))) cell.classList.add('star');
-        if (!row) cell.dataset.file = Go.pointName(n, p)[0];
-        if (!col) cell.dataset.rank = n - row;
-        cells.push(cell);
+        if (!row) cell.dataset.file = kind === 'chess' ? Chess.name(p)[0] : Go.pointName(n, p)[0];
+        if (!col) cell.dataset.rank = flipped ? row + 1 : n - row;
+        cells[p] = cell;
         line.append(cell);
       }
     }
@@ -111,7 +117,7 @@ function createArcadeBoard(wood, { select, report }) {
   function hit(e) {
     const r = grid.getBoundingClientRect();
     const col = Math.floor((e.clientX - r.left) * size / r.width), row = Math.floor((e.clientY - r.top) * size / r.height);
-    return Math.min(col, row) < 0 || Math.max(col, row) >= size ? -1 : row * size + col;
+    return Math.min(col, row) < 0 || Math.max(col, row) >= size ? -1 : logical(row * size + col);
   }
   function aim(e) {
     clear();
@@ -167,7 +173,7 @@ function createArcadeBoard(wood, { select, report }) {
     e.stopPropagation(); e.preventDefault();
     clear();
     if (delta) {
-      const next = focus + delta;
+      const next = focus + (flipped ? -delta : delta);
       if (cells[next] && (Math.abs(delta) === size || Math.floor(focus / size) === Math.floor(next / size))) cursor(next);
     } else if (mode === 'move' || mode === 'mark' || (mode === 'place' && !values[focus])) select(focus, false);
     else if (size !== 8 && values[focus]) inspect(focus);
@@ -189,7 +195,7 @@ function createArcadeBoard(wood, { select, report }) {
   }
   // Turn the board over on the table. Only the live side has controls or IDs.
   let outgoing, flip;
-  function turnBoard(checkers) {
+  function turnBoard(forward) {
     outgoing?.remove();
     flip?.cancel();
     if (!size || ububallArcade.motion.matches || !wood.offsetWidth) return;
@@ -203,7 +209,7 @@ function createArcadeBoard(wood, { select, report }) {
     old.classList.add('arcade-departing');
     Object.assign(old.style, { left: wood.offsetLeft + 'px', top: wood.offsetTop + 'px', width: wood.offsetWidth + 'px' });
     wood.after(old);
-    const edge = direction => 'perspective(90rem) rotateY(' + direction * (checkers ? 90 : -90) + 'deg) scale(.88)';
+    const edge = direction => 'perspective(90rem) rotateY(' + direction * (forward ? 90 : -90) + 'deg) scale(.88)';
     const away = old.animate([{ transform: 'none' }, { transform: edge(1) }], { duration: 165, easing: 'ease-in', fill: 'forwards' });
     away.onfinish = away.oncancel = () => old.remove();
     flip = wood.animate([{ transform: edge(-1) }, { transform: 'none' }], { delay: 165, duration: 230, easing: 'ease-out', fill: 'backwards' });
@@ -217,62 +223,75 @@ function createArcadeBoard(wood, { select, report }) {
       { transform: 'translateY(-120%) scale(1.6)', opacity: 0 }, { transform: 'scale(.83)', offset: .72 }, { transform: 'none' }
     ], { duration: 285, delay: 185, fill: 'backwards' });
   }
-  function movePiece(node, from, to) {
+  function movePiece(node, from, to, jump) {
     if (ububallArcade.motion.matches) return;
     const dx = cells[from].offsetLeft - cells[to].offsetLeft, dy = cells[from].offsetTop - cells[to].offsetTop;
-    const jump = Math.abs(to - from) > 9;
     node.animate([
       { transform: 'translate(' + dx + 'px,' + dy + 'px)' },
       { transform: 'translate(' + dx / 2 + 'px,' + (dy / 2 - node.offsetHeight * (jump ? .42 : .1)) + 'px) scale(' + (jump ? 1.23 : 1.05) + ')' },
       { transform: 'translateY(3%) scale(.96)', offset: .86 }, { transform: 'none' }
     ], { duration: jump ? 300 : 205, easing: 'ease-in-out' });
   }
-  function draw(next, { interaction, atari, pending, selected, animate, celebrate }) {
+  function draw(next, { interaction, atari, pending, selected, animate, celebrate, reversed }) {
     clear();
     game = next;
     mode = interaction;
-    const checkers = game.rules.kind === 'checkers';
-    if (size !== game.rules.size) {
-      if (checkers || size === 8) turnBoard(checkers);
-      reset(game.rules.size, checkers);
+    const id = arcadeRoom.kind(game.rules), rules = arcadeRoom.rules(game.rules);
+    const chess = id === 'chess', squares = id !== 'go';
+    if (size !== game.rules.size || kind !== id || flipped !== reversed) {
+      if (kind !== id) turnBoard(arcadeRoom.kinds.indexOf(id) > arcadeRoom.kinds.indexOf(kind));
+      reset(game.rules.size, id, reversed);
+      animate = false;
     }
     grid.tabIndex = mode === 'demo' ? -1 : 0;
     grid.dataset.mode = mode;
     grid.style.setProperty('--next', game.turn ? 'var(--team-away)' : 'var(--team-home)');
+    grid.style.setProperty('--previous', game.turn ? 'var(--team-home)' : 'var(--team-away)');
     const { board, dead = [] } = game;
     const areas = game.phase === 'score' || game.result?.reason === 'score' ? Go.score(game).areas : null;
     const seen = new Set(), danger = new Set();
-    if (!checkers && atari && game.phase === 'play') board.forEach((v, p) => {
+    if (!squares && atari && game.phase === 'play') board.forEach((v, p) => {
       if (!v || seen.has(p)) return;
       const chain = Go.group(board, p);
       for (const q of chain.points) { seen.add(q); if (chain.liberties.size === 1) danger.add(q); }
     });
-    const [from, last] = checkers ? game.moves.at(-1) ?? [] : [null, game.moves.at(-1)];
-    const choices = mode === 'move' ? C.legal(game) : [];
-    const moving = animate && checkers ? cells[from].firstElementChild : null;
+    const [from, last] = squares ? game.moves.at(-1) ?? [] : [null, game.moves.at(-1)];
+    const choices = mode === 'move' ? rules.legal(game) : [];
+    // Save both pieces before drawing either end of a castle. A capture may
+    // replace a piece on the destination or remove one next to it en passant.
+    const moving = new Map();
+    if (animate && squares) {
+      const travel = (a, b) => moving.set(b, { node: cells[a].firstElementChild, start: a });
+      travel(from, last);
+      if (chess && Chess.role(values[from]) === 6 && Math.abs(last - from) === 2) {
+        travel(from + (last > from ? 3 : -4), (from + last) / 2);
+      }
+    }
     const source = game.forced ?? selected;
     let lifted = false, voice;
     cells.forEach((cell, p) => {
       const v = board[p];
       if (seed !== game.seed || values[p] !== v) {
-        if (animate && !v && values[p] && p !== from) {
+        if (animate && values[p] && Go.side(values[p]) !== Go.side(board[last]) && p !== from) {
           voice ??= cell.firstElementChild.goVoice;
           capture(cell.firstElementChild, 1 - Go.side(values[p]));
           lifted = true;
         }
         cell.replaceChildren();
         if (v) {
-          const node = moving && p === last ? moving : goStone(game.seed, checkers ? C.face(v) : v);
+          const trip = moving.get(p);
+          const node = trip?.node ?? goStone(game.seed, squares ? rules.face(v) : v);
           cell.append(node);
-          if (checkers && C.king(v) && !node.querySelector('.checker-crown')) crown(node, animate);
-          if (moving && p === last) movePiece(node, from, last);
+          if (chess) chessPieces.dress(node, Chess.role(v));
+          if (id === 'checkers' && C.king(v) && !node.querySelector('.checker-crown')) crown(node, animate);
+          if (trip) movePiece(node, trip.start, p, chess ? Chess.role(values[trip.start]) === 2 : Math.abs(p - from) > 9);
           else if (animate && p === last && !ububallArcade.motion.matches) node.animate([
             { transform: 'translateY(-26%) scale(1.18)' }, { transform: 'scale(.93)', offset: .7 }, { transform: 'none' }], 215);
         }
       }
       cell.classList.toggle('last', p === last && mode !== 'demo' && !areas);
-      cell.classList.toggle('pending', p === (checkers ? pending?.point : pending));
-      if (checkers) {
+      cell.classList.toggle('pending', p === (squares ? pending?.point : pending));
+      if (squares) {
         const movable = choices.some(m => m.from === p);
         const target = choices.some(m => m.from === source && m.point === p);
         cell.classList.toggle('movable', movable);
@@ -281,7 +300,10 @@ function createArcadeBoard(wood, { select, report }) {
         cell.classList.toggle('departed', p === from && mode !== 'demo');
         if (p === from) cell.style.setProperty('--moved', board[last] > 0 ? 'var(--team-home)' : 'var(--team-away)');
         cell.setAttribute('aria-selected', movable && p === source);
-        cell.setAttribute('aria-label', C.name(p) + ', ' + (v ? team(v) + (C.king(v) ? ' king' : ' piece') : 'empty') +
+        const check = chess && game.check && Chess.role(v) === 6 && Chess.side(v) === game.turn;
+        cell.classList.toggle('in-check', check);
+        const piece = chess ? Chess.names[Chess.role(v)] : C.king(v) ? 'king' : 'piece';
+        cell.setAttribute('aria-label', rules.name(p) + ', ' + (v ? team(v) + ' ' + piece : 'empty') + (check ? ', in check' : '') +
           (target ? ', destination' : movable ? ', movable' : ''));
       }
       cell.classList.toggle('atari', danger.has(p));
@@ -291,7 +313,7 @@ function createArcadeBoard(wood, { select, report }) {
       if (celebrate && v && !dead.includes(p) && Go.side(v) === game.result.winner && !ububallArcade.motion.matches) {
         cell.firstElementChild.animate([{ translate: '0 0' }, { translate: '0 -19%' }, { translate: '0 0' }], { duration: 330, delay: (p % size) * 42 });
       }
-      if (!checkers) cell.setAttribute('aria-label', Go.pointName(size, p) + ', ' + (v ? team(v) : 'empty') +
+      if (!squares) cell.setAttribute('aria-label', Go.pointName(size, p) + ', ' + (v ? team(v) : 'empty') +
         (dead.includes(p) ? ', dead' : danger.has(p) ? ', atari' : p === last ? ', last move' : ''));
     });
     if (animate && last >= 0) ububallArcade.cue('seat');
@@ -304,5 +326,5 @@ function createArcadeBoard(wood, { select, report }) {
     seed = game.seed;
     cursor(focus);
   }
-  return { draw };
+  return { draw, crown };
 }

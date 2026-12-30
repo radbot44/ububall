@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Go = require('../shared/arcade-go');
 const Checkers = require('../shared/arcade-checkers');
+const Chess = require('../shared/arcade-chess');
 const Room = require('../shared/arcade-room');
 
 test('Go captures precede suicide checks and positional ko survives storage and changed faces', () => {
@@ -100,6 +101,41 @@ test('Checkers counts repeated positions including side and crowns and wins by b
   stuck.board[40] = -1; stuck.board[58] = 13; stuck.board[56] = 14;
   Checkers.play(stuck, 0, { action: 'move', from: 56, point: 49 });
   assert.deepEqual(stuck.result, { winner: 0, reason: 'blocked' });
+});
+
+test('Chess preserves castling rights, en passant and check across storage and replay', () => {
+  let g = Chess.create(Chess.defaults, 'fixture');
+  const play = (from, point) => Chess.play(g, g.turn, { action: 'move', from, point });
+  play(52, 36); play(8, 16); play(36, 28); play(11, 27);
+  g = JSON.parse(JSON.stringify(g));
+  play(28, 19);
+  assert.equal(g.board[27], 0);
+  assert.equal(g.lastMove, 'exd6');
+  play(12, 19); play(62, 45); play(1, 18); play(61, 52); play(6, 21);
+  const rook = g.board[63];
+  play(60, 62);
+  assert.equal(g.board[61], rook);
+  assert.equal(g.rights, 12);
+  assert.deepEqual(Chess.replay(g), g);
+  g = Chess.create(Chess.defaults, 'fixture');
+  play(53, 45); play(12, 28); play(54, 38); play(3, 39);
+  assert.deepEqual(g.result, { winner: 1, reason: 'mate' });
+  assert.equal(g.lastMove, 'Qh4#');
+  assert.deepEqual(Chess.replay(g), g);
+});
+
+test('Chess validates promotion and keeps the original ubu when a pawn takes a rook', () => {
+  const g = Chess.create(Chess.defaults, 'fixture'), face = Chess.face(g.board[48]);
+  const play = (from, point, promote) => Chess.play(g, g.turn, { action: 'move', from, point, promote });
+  play(48, 32); play(15, 31); play(32, 24); play(31, 39);
+  play(24, 16); play(39, 47); play(16, 9); play(47, 54);
+  assert.throws(() => play(9, 0));
+  assert.throws(() => play(9, 0, 6));
+  play(9, 0, 2);
+  assert.equal(Chess.names[Chess.role(g.board[0])], 'knight');
+  assert.equal(Chess.face(g.board[0]), face);
+  assert.equal(g.rights, 7);
+  assert.deepEqual(Chess.replay(g), g);
 });
 
 test('switch requests cannot stop a running clock, persist through a drop or bypass consent', () => {

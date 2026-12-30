@@ -4,9 +4,17 @@
 
 The host chooses the board, rules, clock, komi and who goes first. Changes clear both Ready signals. Both players must be ready to start. After a result, offer a rematch or swap sides by agreement. The host can also change settings for the next game. Review moves before starting again. Series wins follow the players across side swaps. The room lists the last 25 results.
 
-Select **Go** or **Checkers** above the controls to flip the board. A host waiting for a friend can switch immediately. Once both seats are taken, either player can ask to switch. The other player can accept or decline. You keep the same room, seats, colors, clock setting, series score and results. Returning to Go restores its board size, rules and komi. Both players ready up again.
+Select **Go**, **Checkers** or **Chess** above the controls to flip the board. A host waiting for a friend can switch immediately. Once both seats are taken, either player can ask to switch. The other player can accept or decline. You keep the same room, seats, colors, clock setting, series score and results. Returning to Go restores its board size, rules and komi. Both players ready up again.
 
 Switching during play ends the unfinished game without awarding a win. The clock runs while the request is pending. Playing on, declining or disconnecting cancels the request. On one device, confirm before ending an active game. Pick the same CPU again to continue your series.
+
+## Chess
+
+Saffron plays White and moves first. In a private room or against a CPU, your pieces start at the bottom. Local two-player games keep Saffron at the bottom. Pick a piece and tap a marked square, drag between squares or use the arrow keys and Enter. A red ring marks a capture and a red king square means check.
+
+Move the king two squares to castle. Capture en passant by moving onto the square the opposing pawn skipped on its last move. On promotion, choose a queen, rook, bishop or knight. The pawn keeps its face. Move review uses algebraic notation, including check (+) and checkmate (#).
+
+Checkmate wins. Arcade draws automatically on stalemate, insufficient material (bare kings, a single minor piece or only bishops on one color), three occurrences of the same position or 50 moves by each side without a pawn move or capture. The room's usual clock, resignation and disconnect rules apply.
 
 ## Checkers
 
@@ -29,23 +37,25 @@ Saffron goes first. Choose 9×9, 13×13 or 19×19. Select an intersection to pla
 
 ## CPU opponents
 
-All five play Checkers, Go and First Capture. Saffron moves first. Pick Amethyst to have the CPU open. A rematch keeps your opponent, including when you swap sides. Choosing a different opponent starts a new series.
+All five play Chess, Checkers, Go and First Capture. Saffron moves first. Pick Amethyst to have the CPU open. A rematch keeps your opponent, including when you swap sides. Choosing a different opponent starts a new series.
 
-| Opponent | Difficulty | Go | Checkers |
-| --- | --- | --- | --- |
-| Chump | Easy | Sometimes overlooks a threat. | Takes the jump and often misses the reply. |
-| Fella | Easy–Medium | Follows your last move. | Favors moves near your last landing. |
-| Goon | Medium | Picks fights with weak groups. | Trades pieces and races for crowns. |
-| Brick | Medium | Connects groups and claims space. | Keeps pieces together and guards the back row. |
-| Charged | Hard | Reads ahead for traps and escapes. | Looks deeper into forced exchanges. |
+| Opponent | Difficulty | Go | Checkers | Chess |
+| --- | --- | --- | --- | --- |
+| Chump | Easy | Sometimes overlooks a threat. | Takes the jump and often misses the reply. | Grabs loose pieces without looking ahead. |
+| Fella | Easy–Medium | Follows your last move. | Favors moves near your last landing. | Chases the piece you just moved. |
+| Goon | Medium | Picks fights with weak groups. | Trades pieces and races for crowns. | Seeks checks and trades. |
+| Brick | Medium | Connects groups and claims space. | Keeps pieces together and guards the back row. | Shelters the king behind pawns. |
+| Charged | Hard | Reads ahead for traps and escapes. | Looks deeper into forced exchanges. | Searches further through captures and checks. |
 
 In Go, if you pass on two successive turns and the CPU stands to win or draw, it will pass too. At scoring you decide which groups are dead. Accept the score or resume play to settle it on the board.
 
 ## Implementation
 
-`web/app.js` loads Arcade on first visit to `/arcade`. The [rink camera](rink-stage.md) pans between the persistent rink and the Arcade table. `web/arcade.js` runs setup, lessons, controls and results. `web/arcade-panels.js` fits the game's interlocking keys and player speech bubbles to the space beside or below the board. `web/go-board.js` renders both games. Both peers derive faces from a fresh game seed and the placement number in Go or the starting piece in Checkers. The team tint applies only to the display model. Pieces have no mint serial, certificate, ownership or effect on play.
+`web/app.js` loads Arcade on first visit to `/arcade`. The [rink camera](rink-stage.md) pans between the persistent rink and the Arcade table. `web/arcade.js` runs setup, lessons, controls and results. `web/arcade-panels.js` fits the game's interlocking keys and player speech bubbles to the space beside or below the board. `web/go-board.js` renders all three games. Both peers derive faces from a fresh game seed and the placement number in Go or the starting piece in Checkers and Chess. The team tint applies only to the display model. Pieces have no mint serial, certificate, ownership or effect on play.
 
 `shared/arcade-go.js` owns the rules, scoring and replay. The sign of a board entry identifies its side and the magnitude is the move number. Each move stores a row-major intersection or −1 for a pass. The server rebuilds the repetition index from that list on first placement after hibernation. `shared/arcade-room.js` manages seats, clocks, offers and the series.
+
+`shared/arcade-chess.js` validates moves and reconstructs captures, castling and notation. A replay stores source, destination and an optional promotion. Repetition ignores face identity and counts castling rights and legal en passant targets. `web/chess-pieces.js` fits the generated face to its piece. `web/chess-cpu-worker.js` runs the local search in `shared/chess-cpu.js` with a time budget and iterative deepening.
 
 `shared/arcade-checkers.js` validates each hop, saves the forced landing and keeps a bounded list of reversible positions. A game switch needs a separate offer and acceptance. Changing ordinary settings cannot switch the game. Older room settings without a game kind still mean Go.
 

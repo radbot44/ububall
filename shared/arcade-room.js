@@ -3,12 +3,15 @@
 const arcadeRoom = (() => {
   const Go = typeof module === 'object' && module.exports ? require('./arcade-go.js') : arcadeGo;
   const Checkers = typeof module === 'object' && module.exports ? require('./arcade-checkers.js') : arcadeCheckers;
+  const Chess = typeof module === 'object' && module.exports ? require('./arcade-chess.js') : arcadeChess;
+  const games = { go: Go, checkers: Checkers, chess: Chess };
+  const kinds = Object.keys(games);
+  const label = id => id[0].toUpperCase() + id.slice(1);
   const grace = 60000;
   // Original Go rooms have no kind. Keep their stored games and invites valid.
   const kind = settings => settings.kind ?? 'go';
   function rules(settings) {
-    if (kind(settings) === 'checkers') return Checkers;
-    if (kind(settings) === 'go') return Go;
+    if (kinds.includes(kind(settings))) return games[kind(settings)];
     throw new Error('Unknown Arcade game.');
   }
   function create(settings) {
@@ -30,7 +33,7 @@ const arcadeRoom = (() => {
     const { winner, reason } = s.game.result;
     const victor = winner === null ? null : seat(s, winner);
     if (victor !== null) s.wins[victor]++;
-    const title = kind(s.settings) === 'checkers' ? 'Checkers' : 'Go';
+    const title = label(kind(s.settings));
     s.history.push({ number: s.number, title, size: s.settings.size, firstCapture: !!s.settings.firstCapture, victor, reason });
     if (s.history.length > 25) s.history.shift();
     s.offer = null;
@@ -57,7 +60,7 @@ const arcadeRoom = (() => {
   function changeGame(s, target) {
     const { first, minutes } = s.settings;
     if (kind(s.settings) === 'go') s.goSettings = s.settings;
-    const settings = target === 'go' ? s.goSettings ?? Go.defaults : Checkers.defaults;
+    const settings = target === 'go' ? s.goSettings ?? Go.defaults : games[target].defaults;
     s.settings = { ...settings, first, minutes };
     s.game = s.offer = s.since = null;
     s.remaining = [0, 0];
@@ -71,7 +74,7 @@ const arcadeRoom = (() => {
     if (action === 'cancel' && s.offer) { s.offer = null; return; }
     if (action === 'switch') {
       const target = data.kind;
-      if (!['go', 'checkers'].includes(target) || target === kind(s.settings) || s.offer) throw new Error('Switch unavailable.');
+      if (!kinds.includes(target) || target === kind(s.settings) || s.offer) throw new Error('Switch unavailable.');
       if (local || (alone && i === 0 && !s.number)) return changeGame(s, target);
       if (!here(s)) throw new Error('Wait for your opponent to reconnect.');
       s.offer = { action, kind: target, from: i };
@@ -123,6 +126,6 @@ const arcadeRoom = (() => {
     s.since = game.phase === 'play' && s.settings.minutes ? now : null;
     if (game.result) record(s);
   }
-  return { create, kind, rules, active, seat, here, act, expire, presence, deadline, grace };
+  return { create, kind, kinds, label, rules, active, seat, here, act, expire, presence, deadline, grace };
 })();
 if (typeof module === 'object' && module.exports) module.exports = arcadeRoom;
