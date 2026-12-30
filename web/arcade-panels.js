@@ -5,8 +5,11 @@ function arcadePanels(root) {
   const rail = root.querySelector('.go-rail');
   const board = root.querySelector('#arcade-board');
   const { furnish, set, clamp } = ububallPanels;
+  let dressed;
+  const extent = () => [rail.clientWidth, rail.clientHeight, board.offsetWidth].join();
   function dress() {
     if (root.hidden || !rail.clientWidth) return;
+    dressed = extent();
     const width = rail.querySelector('.go-panel').clientWidth, size = Math.min(width, rail.clientHeight * .75);
     const u = clamp(.46, size / 680, 1.55), join = Math.round(size * .052);
     const rise = Math.round(size * (rail.clientHeight < 550 ? .049 : .076));
@@ -14,6 +17,7 @@ function arcadePanels(root) {
     function outline(el, w, h) {
       if (el.matches('.game-key') && el.parentElement.offsetHeight > h * 2) return;
       const pair = el.parentElement.matches('.arcade-games, .arcade-seats, .arcade-friends, .arcade-reply');
+      if (pair && el.parentElement.offsetHeight > h * 2) return; // One above the other.
       const left = pair && el.nextElementSibling, right = pair && el.previousElementSibling;
       const high = el.matches('[data-do="cpu"], .arcade-ask');
       const low = el.matches('.play-key, .arcade-reply > button');
@@ -41,7 +45,7 @@ function arcadePanels(root) {
       ububallSpeech.draw(speech, box, ububallSpeech.tail(box, person, unit), unit);
     }
   }
-  const size = new ResizeObserver(dress);
+  const size = new ResizeObserver(() => { if (extent() !== dressed) dress(); });
   size.observe(rail);
   size.observe(board);
   document.fonts.ready.then(dress);

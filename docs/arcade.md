@@ -4,7 +4,13 @@
 
 The host chooses the board, rules, clock, komi and who goes first. Changes clear both Ready signals. Both players must be ready to start. After a result, offer a rematch or swap sides by agreement. The host can also change settings for the next game. Review moves before starting again. Series wins follow the players across side swaps. The room lists the last 25 results.
 
-Select **Go**, **Checkers** or **Chess** above the controls to flip the board. A host waiting for a friend can switch immediately. Once both seats are taken, either player can ask to switch. The other player can accept or decline. You keep the same room, seats, colors, clock setting, series score and results. Returning to Go restores its board size, rules and komi. Both players ready up again.
+Select **Go**, **Checkers** or **Chess** above the controls to flip the board, or **…** during a game. A host waiting for a friend can switch immediately. Once both seats are taken, either player can ask to switch. The other player can accept or decline. You keep the same room, seats, colors, clock setting, series score and results. Returning to Go restores its board size, rules and komi. Both players ready up again.
+
+During a game the board fills the screen and the site header steps aside, as it does for a match. Only the two players stay beside it, with whose turn it is lit. Each card has the name, the captured pieces (a count in Go) and the clock. **Pass**, a move waiting to be confirmed, a promotion or **Claim win** appears only when it applies, and a line of help only for what the board can't show, such as check or a jump you have to take. **How to play**, **Display settings**, switching games, **Resign** and the way out are behind **…**. Screens with height to spare beside the board also list the moves. Elsewhere, **Review moves** has them after the game. The result names the winner.
+
+Pinch the board to zoom in, up to 3× in Go and 2× in Chess and Checkers. A trackpad pinch or Ctrl and the wheel does the same. Zoomed in, drag with one finger or two to move around; starting on a piece you can move drags the piece instead. A move made out of sight slides into view, and a new game or a result zooms back out.
+
+Playing the CPU takes one tap on an opponent, after picking a side if you want Amethyst. The easier ones answer in about a quarter of a second, once your piece has landed. The panel is built once per game and a move changes only its text and classes: don't cut its keys again on a tap.
 
 Switching during play ends the unfinished game without awarding a win. The clock runs while the request is pending. Playing on, declining or disconnecting cancels the request. On one device, confirm before ending an active game. Pick the same CPU again to continue your series.
 
@@ -27,7 +33,7 @@ Play American checkers on the dark squares of an 8×8 board. Saffron starts at t
 
 ## Go
 
-Saffron goes first. Choose 9×9, 13×13 or 19×19. Select an intersection to place a stone. On touch screens, slide to aim and use the orange button to commit. With a keyboard, focus the board, move with the arrows and press Enter. Hold a stone or select it with the keyboard to inspect its group and liberties. Display settings control faces, atari highlights and mouse confirmation on this device.
+Saffron goes first. Choose 9×9, 13×13 or 19×19. Select an intersection to place a stone. On touch screens, slide to aim, then tap the same point again or use the orange button to commit. With a keyboard, focus the board, move with the arrows and press Enter. Hold a stone or select it with the keyboard to inspect its group and liberties. Display settings control faces, atari highlights and mouse confirmation on this device.
 
 - Stones connect horizontally and vertically. Remove neighboring opposing groups with no liberties before checking the new stone's group for suicide. A placement may never recreate an earlier position. This compares colors only. Passes are always legal.
 - **First Capture** ends on the first capture. Two passes produce a draw.

@@ -649,7 +649,9 @@ globalThis.ububallPanels = (() => {
     });
     for (const { el, depth } of keys) set(el, { depth });
     for (const key of keys) Object.assign(key, { w: key.el.offsetWidth, h: key.el.offsetHeight });
-    return keys.map(key => shapeKey(key, u, outline?.(key.el, key.w, key.h - key.depth)));
+    // Read every outline before the first key is cut. Cutting one sets a style, and a read after that lays the page out again.
+    const corners = keys.map(key => outline?.(key.el, key.w, key.h - key.depth));
+    return keys.map((key, i) => shapeKey(key, u, corners[i]));
   }
   // The same words, small keys and `.cut-slab`s, which are only the face, where there is no board: on a full-screen page
   // (ububall-screens.js) or in the match's bar (ububall-hud.js). For interlocking keys,

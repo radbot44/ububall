@@ -41,7 +41,13 @@ function createArcadeBoard(wood, { select, report }) {
   grid.className = 'go-grid';
   grid.tabIndex = 0;
   grid.setAttribute('role', 'grid');
-  wood.append(grid);
+  // The rim stays put. The sheet with the playing surface zooms inside it.
+  const view = document.createElement('div'), sheet = document.createElement('div');
+  view.className = 'go-view';
+  sheet.className = 'go-sheet';
+  sheet.append(grid);
+  view.append(sheet);
+  wood.append(view);
   const lens = document.createElement('span');
   lens.className = 'go-lens';
   lens.hidden = true;
@@ -70,6 +76,7 @@ function createArcadeBoard(wood, { select, report }) {
     path.setAttribute('vector-effect', 'non-scaling-stroke');
     lines.append(path);
     if (!squares) grid.append(lines);
+    look(1, 0, 0);
     const offset = n === 9 ? 2 : 3, middle = (n - 1) / 2;
     const stars = [offset, middle, n - 1 - offset];
     for (let row = 0; row < n; row++) {
@@ -119,6 +126,76 @@ function createArcadeBoard(wood, { select, report }) {
     const col = Math.floor((e.clientX - r.left) * size / r.width), row = Math.floor((e.clientY - r.top) * size / r.height);
     return Math.min(col, row) < 0 || Math.max(col, row) >= size ? -1 : logical(row * size + col);
   }
+  // Zoom is a scale and an offset in board widths, so it survives a resize.
+  let zoom = 1, left = 0, top = 0;
+  const limit = z => Math.max(1, Math.min(size === 8 ? 2 : 3, z));
+  const touches = new Map();
+  let gesture;
+  function look(z, x, y, ease = false) {
+    zoom = limit(z);
+    left = Math.max(1 - zoom, Math.min(0, x));
+    top = Math.max(1 - zoom, Math.min(0, y));
+    view.classList.toggle('zoomed', zoom > 1);
+    sheet.style.transition = ease && !ububallArcade.motion.matches ? 'transform .16s ease-out' : 'none';
+    sheet.style.transform = zoom > 1 ? 'translate(' + left * 100 + '%,' + top * 100 + '%) scale(' + zoom + ')' : '';
+    // Lines grow more slowly than the stones on them.
+    if (size !== 8) grid.firstElementChild.style.strokeWidth = 1.25 / Math.sqrt(zoom) + 'px';
+  }
+  // Keep the board point that was at (x, y) under (toX, toY) at the new scale.
+  function anchor(z, x, y, toX = x, toY = y) {
+    z = limit(z);
+    look(z, toX - (x - left) * z / zoom, toY - (y - top) * z / zoom);
+  }
+  function at(e) {
+    const r = wood.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  }
+  // Slide a point that is out of sight, such as the other player's move, into view.
+  function reveal(p) {
+    if (zoom === 1 || gesture || drag) return;
+    const cell = cells[p], w = wood.offsetWidth, half = cell.offsetWidth / 2, edge = half * zoom / w + .04;
+    const x = (grid.offsetLeft + cell.offsetLeft + half) / w * zoom, y = (grid.offsetTop + cell.offsetTop + half) / w * zoom;
+    const nx = Math.max(edge - x, Math.min(1 - edge - x, left)), ny = Math.max(edge - y, Math.min(1 - edge - y, top));
+    if (nx !== left || ny !== top) look(zoom, nx, ny, true);
+  }
+  function hands() {
+    const [a, b = a] = touches.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+  // Two fingers zoom and pan. Whichever is left can carry on panning.
+  wood.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || mode === 'demo') return;
+    if (e.isPrimary) { touches.clear(); gesture = null; }
+    if (touches.size === 2) return;
+    touches.set(e.pointerId, at(e));
+    if (touches.size < 2) return;
+    grid.setPointerCapture(e.pointerId); // Its piece may be captured meanwhile.
+    drag = null;
+    clear();
+    gesture = hands();
+  }, true);
+  wood.addEventListener('pointermove', e => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, at(e));
+    if (!gesture) return;
+    const last = gesture;
+    gesture = hands();
+    anchor(last.spread && gesture.spread ? zoom * gesture.spread / last.spread : zoom, last.x, last.y, gesture.x, gesture.y);
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) wood.addEventListener(type, e => {
+    if (!touches.delete(e.pointerId) || !gesture) return;
+    gesture = touches.size ? hands() : null;
+    if (!gesture && zoom < 1.1) look(1, 0, 0, true);
+  }, true);
+  // A trackpad pinch arrives as a wheel with Ctrl held.
+  wood.addEventListener('wheel', e => {
+    if (mode === 'demo' || (!e.ctrlKey && zoom === 1)) return;
+    e.preventDefault();
+    clear();
+    const p = at(e), w = wood.offsetWidth;
+    if (e.ctrlKey) anchor(zoom * Math.exp(-Math.max(-30, Math.min(30, e.deltaY)) * .01), p.x, p.y);
+    else look(zoom, left - e.deltaX / w, top - e.deltaY / w);
+  }, { passive: false });
   function aim(e) {
     clear();
     const p = hit(e);
@@ -129,7 +206,7 @@ function createArcadeBoard(wood, { select, report }) {
     if (mode !== 'place' || values[p]) return;
     hover = cells[p];
     hover.classList.add('ghost');
-    if (drag && e.pointerType !== 'mouse') {
+    if (drag && e.pointerType !== 'mouse' && zoom === 1) {
       const cell = cells[p];
       lens.style.left = 'clamp(4rem,' + (grid.offsetLeft + cell.offsetLeft + cell.offsetWidth / 2) + 'px,100% - 4rem)';
       lens.style.top = (grid.offsetTop + cell.offsetTop + cell.offsetHeight / 2) + 'px';
@@ -153,15 +230,27 @@ function createArcadeBoard(wood, { select, report }) {
   grid.onpointerdown = e => {
     if (!e.isPrimary || e.button !== 0 || mode === 'demo') return;
     grid.setPointerCapture(e.pointerId);
-    drag = { id: e.pointerId, game, mode, start: hit(e) };
+    const start = hit(e);
+    // Zoomed in, a drag moves the view unless it starts on a piece you can move.
+    drag = { id: e.pointerId, game, mode, start, from: at(e), free: zoom > 1 && !cells[start]?.classList.contains('movable') };
     aim(e);
   };
-  grid.onpointermove = e => { if (e.isPrimary && (drag || e.pointerType === 'mouse')) aim(e); };
+  grid.onpointermove = e => {
+    if (!e.isPrimary || !(drag || e.pointerType === 'mouse')) return;
+    if (!drag?.free) return aim(e);
+    const p = at(e), { from } = drag;
+    if (!drag.panning) {
+      if (Math.hypot(p.x - from.x, p.y - from.y) * wood.offsetWidth < 9) return;
+      drag.panning = true;
+      clear();
+    } else anchor(zoom, from.x, from.y, p.x, p.y);
+    drag.from = p;
+  };
   grid.onpointerleave = () => { if (!drag) clear(); };
   grid.onpointercancel = () => { drag = null; clear(); };
   grid.onpointerup = e => {
     if (drag?.id !== e.pointerId) return;
-    const valid = game === drag.game && mode === drag.mode, from = drag.start;
+    const valid = !drag.panning && game === drag.game && mode === drag.mode, from = drag.start;
     drag = null;
     clear();
     const p = hit(e);
@@ -174,7 +263,7 @@ function createArcadeBoard(wood, { select, report }) {
     clear();
     if (delta) {
       const next = focus + (flipped ? -delta : delta);
-      if (cells[next] && (Math.abs(delta) === size || Math.floor(focus / size) === Math.floor(next / size))) cursor(next);
+      if (cells[next] && (Math.abs(delta) === size || Math.floor(focus / size) === Math.floor(next / size))) { cursor(next); reveal(next); }
     } else if (mode === 'move' || mode === 'mark' || (mode === 'place' && !values[focus])) select(focus, false);
     else if (size !== 8 && values[focus]) inspect(focus);
   };
@@ -210,9 +299,9 @@ function createArcadeBoard(wood, { select, report }) {
     Object.assign(old.style, { left: wood.offsetLeft + 'px', top: wood.offsetTop + 'px', width: wood.offsetWidth + 'px' });
     wood.after(old);
     const edge = direction => 'perspective(90rem) rotateY(' + direction * (forward ? 90 : -90) + 'deg) scale(.88)';
-    const away = old.animate([{ transform: 'none' }, { transform: edge(1) }], { duration: 165, easing: 'ease-in', fill: 'forwards' });
+    const away = old.animate([{ transform: 'none' }, { transform: edge(1) }], { duration: 90, easing: 'ease-in', fill: 'forwards' });
     away.onfinish = away.oncancel = () => old.remove();
-    flip = wood.animate([{ transform: edge(-1) }, { transform: 'none' }], { delay: 165, duration: 230, easing: 'ease-out', fill: 'backwards' });
+    flip = wood.animate([{ transform: edge(-1) }, { transform: 'none' }], { delay: 90, duration: 140, easing: 'ease-out', fill: 'backwards' });
   }
   function crown(node, promote) {
     const mark = document.createElement('span');
@@ -323,6 +412,8 @@ function createArcadeBoard(wood, { select, report }) {
     }
     if (celebrate) ububallArcade.cue('win', .24);
     values = board.slice();
+    if (celebrate || mode === 'demo' || seed !== game.seed) look(1, 0, 0, true);
+    else if (animate && last >= 0) reveal(last);
     seed = game.seed;
     cursor(focus);
   }

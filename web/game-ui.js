@@ -120,7 +120,8 @@
       field.readOnly = Boolean(input.readOnly);
     }
     const showCancel = cancelLabel !== null && cancelLabel !== false && cancelLabel !== '';
-    const confirmBtn = el('button', { type: 'submit', className: danger ? 'game-dialog-danger' : 'primary', textContent: confirmLabel });
+    const confirmBtn = el('button', { type: 'submit', className: danger ? 'game-dialog-danger' : 'primary', textContent: confirmLabel ?? '' });
+    confirmBtn.hidden = confirmLabel === null; // The preview submits the form itself.
     const cancelBtn = showCancel ? el('button', { type: 'button', className: 'quiet', textContent: cancelLabel }) : null;
     const actions = el('div', { className: 'game-dialog-actions' }, ...(cancelBtn ? [cancelBtn] : []), confirmBtn);
     // `input.random` (a function giving a new value) adds a button that fills the field with one.
