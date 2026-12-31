@@ -66,6 +66,8 @@ In Go, if you pass on two successive turns and the CPU stands to win or draw, it
 
 `shared/arcade-go.js` owns the rules, scoring and replay. The sign of a board entry identifies its side and the magnitude is the move number. Each move stores a row-major intersection or −1 for a pass. The server rebuilds the repetition index from that list on first placement after hibernation. `shared/arcade-room.js` manages seats, clocks, offers and the series.
 
+`web/chess-pieces.js` draws each Chess piece once as a shared symbol, built from moulded parts on a foot. Every piece on the board points at it and adds its own face, so change a shape there and it changes everywhere.
+
 `shared/arcade-chess.js` validates moves and reconstructs captures, castling and notation. A replay stores source, destination and an optional promotion. Repetition ignores face identity and counts castling rights and legal en passant targets. `web/chess-pieces.js` fits the generated face to its piece. `web/chess-cpu-worker.js` runs the local search in `shared/chess-cpu.js` with a time budget and iterative deepening.
 
 `shared/arcade-checkers.js` validates each hop, saves the forced landing and keeps a bounded list of reversible positions. A game switch needs a separate offer and acceptance. Changing ordinary settings cannot switch the game. Older room settings without a game kind still mean Go.

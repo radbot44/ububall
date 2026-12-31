@@ -195,7 +195,10 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   &::after { display: none; }
   & .chess-shell { width: 100%; height: 100%; display: block; }
   & .go-face { position: absolute; top: var(--face-y); left: var(--face-x); width: var(--face-size); height: var(--face-size); }
+  & .go-face > g > g:first-child { display: none; } /* The disc behind the features. The mould is the head. */
 }
+.chess-piece.saffron { --shade: #c06f0c; }
+.chess-piece.amethyst { --shade: var(--rim); }
 .chessboard .go-cell .chess-piece { inset: 1%; outline: none; }
 /* The losing king lies in its own square, tipped from the foot of its base. */
 .chessboard .toppled .chess-piece { transform-origin: 50% 90%; rotate: calc(var(--fall) * 90deg); translate: calc(var(--fall) * -34%) -31%; }
