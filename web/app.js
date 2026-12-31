@@ -60,7 +60,7 @@
       link.addEventListener('error', () => { link.remove(); reject(); }, { once: true });
     });
     try {
-      await Promise.all([style, ...['arcade-go.js', 'arcade-checkers.js', 'arcade-chess.js', 'arcade-room.js', 'chess-pieces.js', 'go-board.js', 'arcade-panels.js', 'arcade-online.js'].map(loadScript)]);
+      await Promise.all([style, ...['arcade-go.js', 'arcade-checkers.js', 'arcade-chess.js', 'arcade-room.js', 'chess-pieces.js', 'go-territory.js', 'go-board.js', 'arcade-panels.js', 'arcade-online.js'].map(loadScript)]);
       await loadScript('arcade.js');
     } catch {
       document.getElementById('arcade').textContent = 'Could not load Arcade. Check your connection and try again.';

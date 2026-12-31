@@ -680,6 +680,12 @@ const lessons = [
     cover.append(stone, knight, king, element('span', 'block', 'Arcade'), element('span', 'block', 'Private room'));
     return cover;
   }
+  // The board adds the score up. The cards follow, and the result waits for it.
+  function tally(totals) {
+    root.classList.toggle('arcade-counting', !!totals);
+    const shown = totals ?? (table.game?.result?.reason === 'score' ? Go.score(table.game).total : null);
+    if (shown) panel.querySelectorAll('.go-who small').forEach((el, i) => { el.textContent = shown[i] + (shown[i] === 1 ? ' point' : ' points'); });
+  }
   function drawOnly(g = position()) {
     const cover = wood.querySelector('.arcade-cover');
     if (invite) {
@@ -696,7 +702,7 @@ const lessons = [
     }
     const same = rendered?.seed === g.seed && rendered.phase !== 'review' && review == null;
     board.draw(g, { interaction, selected, reversed: chess() && !!(cpu || online) && sideOf() === 1, atari: preferences.atari && interaction !== 'demo', pending: tutorial?.step === 2 ? 49 : pending,
-      animate: same && rendered.count + 1 === g.moves.length, celebrate: same && rendered.phase !== 'over' && !!g.result });
+      tally, animate: same && rendered.count + 1 === g.moves.length, celebrate: same && rendered.phase !== 'over' && !!g.result });
     rendered = { seed: g.seed, count: g.moves.length, phase: g.phase };
   }
   function promptPanel(text, face, side) {

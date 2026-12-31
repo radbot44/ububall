@@ -35,13 +35,12 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 .go-wood {
   position: relative; isolation: isolate; width: 100%; aspect-ratio: 1; container-type: inline-size;
-  --piece: #ecc58b; --key-round: min(3.4cqh, 2.6rem); --key-wall: min(1.55cqh, .95rem);
+  --piece: #c98148; --key-round: min(3.4cqh, 2.6rem); --key-wall: min(1.55cqh, .95rem);
   user-select: none; -webkit-user-select: none; touch-action: none;
   /* Go keeps the warm playing surface inside the moulded edge. */
   &:not(.checkerboard) .go-sheet::before {
     content: ""; position: absolute; inset: 1.1% 1.1% 2.55%; border-radius: 2.5%; box-shadow: var(--well);
-    background: repeating-linear-gradient(91deg,#a54c1015 0,transparent .12rem,transparent .32rem),
-      repeating-linear-gradient(87deg,#fff2cd16 0,transparent .18rem,transparent .61rem), linear-gradient(119deg,#ffe7b0,#efc482 58%,#dfab67);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 600' preserveAspectRatio='none'%3E%3Cpath fill='%238f431c' fill-opacity='.2' d='M171 28Q347.5 35.21221036473356 524 31.9Q347.5 46.78778963526644 171 28zM37 71Q165.5 77.36665581068294 294 74.3Q165.5 86.63334418931706 37 71zM364 73Q457.5 59.17410370504987 551 69.7Q457.5 64.82589629495013 364 73zM-39 118Q142.0 110.09867821284841 323 117.4Q142.0 121.90132178715159 -39 118zM394 122Q542.5 119.83982966260622 691 122.6Q542.5 128.16017033739377 394 122zM-28 171Q84.5 154.2674168641658 197 167.1Q84.5 161.7325831358342 -28 171zM242 173Q315.5 181.5325398242962 389 176.9Q315.5 190.4674601757038 242 173zM40 214Q211.0 202.0071832178263 382 211.9Q211.0 211.9928167821737 40 214zM443 207Q523.5 210.30240828416106 604 209.1Q523.5 217.69759171583894 443 207zM-18 262Q177.5 251.91722379235645 373 260.2Q177.5 260.0827762076435 -18 262zM417 263Q523.5 266.3285954105218 630 264.8Q523.5 271.6714045894782 417 263zM-5 309Q208.0 299.7177621112234 421 307.5Q208.0 308.2822378887766 -5 309zM452 315Q522.0 316.887595971649 592 316.5Q522.0 323.112404028351 452 315zM143 352Q301.5 335.2145231115634 460 348.4Q301.5 344.7854768884366 143 352zM502 357Q606.5 365.5914571925316 711 360.6Q606.5 372.4085428074684 502 357zM149 404Q351.0 389.4231298872092 553 400.7Q351.0 396.5768701127908 149 404zM189 451Q316.5 453.2339736034909 444 453.1Q316.5 462.7660263965091 189 451zM502 452Q596.0 440.0353246259947 690 449.9Q596.0 449.9646753740053 502 452zM136 498Q255.5 491.62188427171003 375 497.4Q255.5 500.37811572828997 136 498zM418 491Q522.5 488.32559853844174 627 491.6Q522.5 497.67440146155826 418 491zM-50 547Q81.5 533.6960310161983 213 544.3Q81.5 542.3039689838017 -50 547zM297 549Q440.5 555.1592013947587 584 551.7Q440.5 560.8407986052413 297 549zM-56 590Q147.5 590.8789248084663 351 591.5Q147.5 599.1210751915337 -56 590zM399 589Q478.0 581.2217256172279 557 587.5Q478.0 586.7782743827721 399 589z'/%3E%3Cpath fill='%23ffd79b' fill-opacity='.27' d='M191 50Q375.5 58.87541329178191 560 53.9Q375.5 67.12458670821809 191 50zM115 93Q290.5 101.3277259787655 466 96.3Q290.5 106.6722740212345 115 93zM279 140Q356.0 133.91976691183504 433 139.4Q356.0 142.08023308816496 279 140zM127 193Q334.5 176.37717705741068 542 189.1Q334.5 183.62282294258932 127 193zM102 236Q318.0 224.60445321912013 534 233.9Q318.0 233.39554678087987 102 236zM248 284Q437.0 275.29493886038097 626 282.2Q437.0 280.70506113961903 248 284zM-14 331Q268.0 322.7866199011901 550 329.5Q268.0 329.2133800988099 -14 331zM119 374Q317.0 359.47121592885446 515 370.4Q317.0 364.52878407114554 119 374zM11 426Q221.5 412.38620253441195 432 422.7Q221.5 417.61379746558805 11 426zM353 473Q408.0 476.70346205813394 463 475.1Q408.0 483.29653794186606 353 473zM371 520Q476.0 514.9221242152452 581 519.4Q476.0 521.0778757847548 371 520zM34 569Q259.0 556.6610708058571 484 566.3Q259.0 563.3389291941429 34 569zM66 612Q322.5 613.290483929502 579 613.5Q322.5 620.709516070498 66 612z'/%3E%3C/svg%3E") 0 0 / 100% 100%, linear-gradient(119deg,#e9ad6c,#d68f50 58%,#c67c41);
   }
 }
 /* Zooming scales the sheet and cuts it off at the rim. */
@@ -49,9 +48,9 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 .go-sheet { transform-origin: 0 0; }
 .go-view.zoomed { clip-path: inset(1.1% 1.1% 2.55% round 2.5%); }
 .go-grid {
-  position: absolute; inset: max(5.6%, .88rem) 4.1% 5.6% max(5.6%, .88rem); display: grid; grid-template-rows: repeat(var(--n), 1fr);
-  touch-action: none; outline: none; color: #623818; --line: #603718cd;
-  font: 700 clamp(.62rem, 2.3cqw, 1rem)/1 var(--font-body);
+  --edge: max(5.6%, .88rem); position: absolute; left: var(--edge); top: var(--edge); width: calc(95.3% - var(--edge)); aspect-ratio: 1; display: grid; grid-template-rows: repeat(var(--n), 1fr);
+  touch-action: none; outline: none; color: #43200d; --line: #5b2c10d9;
+  font: 800 clamp(.62rem, 2.4cqw, 1.1rem)/1 var(--font-display);
   -webkit-tap-highlight-color: transparent;
 }
 .go-row { display: grid; grid-template-columns: repeat(var(--n), 1fr); }
@@ -60,7 +59,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 .go-cell::before, .go-cell::after { position: absolute; pointer-events: none; }
 .go-cell[data-file]::before { content: attr(data-file); bottom: calc(100% + .65cqw); }
 .go-cell[data-rank]::after { content: attr(data-rank); right: calc(100% + .65cqw); }
-.go-cell.star { background-image: radial-gradient(circle closest-side,#50341c 15%,transparent 17%); }
+.go-cell.star { background-image: radial-gradient(circle closest-side,#4a230e 17%,transparent 19%); }
 .go-grid[data-mode="place"], .go-grid[data-mode="mark"] .go-cell:has(.go-stone) { cursor: pointer; }
 .go-cell:has(.go-stone) { cursor: help; }
 .go-cell:is(.ghost,.pending,.liberty), .go-grid:focus-visible .cursor {
@@ -69,8 +68,25 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 .go-cell:is(.ghost,.pending) { background-color: color-mix(in srgb,var(--next) 76%,transparent); }
 .go-cell.ghost { outline-style: dashed; }
 .go-cell.liberty { background-color: #fffff1ae; }
-.go-cell[data-area="0"] { background-color: #ffda05ad; }
-.go-cell[data-area="1"] { background-color: #8c2bdba6; }
+/* Scored areas: a moulded slab in the side's colour, deeper than its stones. */
+.go-slabs { overflow: visible; }
+.go-slab {
+  --slab: color-mix(in oklab, var(--team-home), #c26a00 46%); --slab-dark: #6b3503; transform-box: fill-box; transform-origin: center;
+  &.amethyst { --slab: color-mix(in oklab, var(--team-away), #47138c 48%); --slab-dark: #270b52; }
+  & path { stroke: none; }
+  & .slab-cast { fill: #3a160466; transform: translate(.05px,.13px); }
+  & .slab-wall { fill: var(--slab-dark); transform: translate(0,.075px); }
+  & .slab-face { fill: var(--slab); }
+  & .slab-dots { fill: #1d082226; }
+  & .slab-lines { fill: none; stroke: var(--slab-dark); stroke-opacity: .5; stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+  & .slab-shade { fill: none; stroke: var(--slab-dark); stroke-opacity: .42; stroke-width: .1; transform: translate(-.05px,-.05px); }
+  & .slab-light { fill: none; stroke: #fff; stroke-opacity: .5; stroke-width: .07; transform: translate(.035px,.035px); }
+}
+.go-counts {
+  position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  & .block { position: absolute; translate: -50% -50%; --lean: -6deg; line-height: 1; font-weight: 900; font-synthesis: weight style; transform-origin: center; }
+}
+.arcade-counting .go-panel > :not(.arcade-seats) { visibility: hidden; }
 .go-grid:focus-visible .cursor { outline-color: #14709e; z-index: 2; }
 .go-stone {
   display: block; position: absolute; inset: 2%; border-radius: 50%; background: var(--team); pointer-events: none;
@@ -103,12 +119,24 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 }
 .go-cell.atari { --ring: #ff4232; }
 .go-cell.chain { --ring: #6effe0; }
-.go-cell.dead .go-stone { opacity: .46; }
+/* A Go stone is a glossy dome, thickest in the middle, resting on the wood. The face lies under the gloss.
+   Kept weak so the rings and marks above and below win. */
+:where(.go-wood:not(.checkerboard, :has(.arcade-cover)), #arcade[data-kind="go"] .go-bowl, .go-wood:not(.checkerboard) .go-cell) > .go-stone {
+  background: radial-gradient(circle at 37% 31%, color-mix(in oklab, var(--team), #fff 34%) 0, var(--team) 43%, color-mix(in oklab, var(--team), var(--rim) 62%) 79%, color-mix(in oklab, var(--rim), #1c0a12 34%) 100%);
+  box-shadow: .1cqw .2cqw .12cqw #2b0f05b8, .32cqw .62cqw .62cqw #2b0f0573;
+  & .go-face { width: 84%; height: 84%; margin: 7% 8% 9%; }
+  &::after {
+    background: radial-gradient(ellipse 34% 20% at 36% 19%, #ffffffc9, #fff8 45%, transparent),
+      radial-gradient(circle at 41% 35%, transparent 56%, #1c0a1226 78%, #1c0a126b 100%);
+    box-shadow: none;
+  }
+}
+.go-cell.dead .go-stone { opacity: .5; scale: .8; }
 #arcade .go-wood.arcade-departing { position: absolute; z-index: 3; pointer-events: none; }
 .checkerboard {
   --piece: #3c4559;
   & .go-grid {
-    inset: 4.85% 3.7% 5.1% 4.85%; color: #f9f6ef;
+    inset: 4.85% 3.7% 5.1% 4.85%; width: auto; aspect-ratio: auto; color: #f9f6ef;
     box-shadow: 0 0 0 .53cqw #171c26, 0 .28cqw 0 .54cqw #ffffff30;
     font-family: var(--font-display); font-weight: 800;
   }
@@ -248,7 +276,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
 #arcade .go-rail .game-key {
   --piece: #384056;
   &[aria-pressed="true"] { --piece: #3bcab0; }
-  &:first-child[aria-pressed="true"] { --piece: #ecc58b; }
+  &:first-child[aria-pressed="true"] { --piece: #dd9c5c; }
   &:last-child[aria-pressed="true"] { --piece: #fa7097; }
   &:disabled { opacity: 1; }
   & .block { --letter: max(1.15rem,min(8cqw,8cqh)); --lean: -7deg; }

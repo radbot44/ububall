@@ -52,6 +52,7 @@ function createArcadeBoard(wood, { select, report }) {
   lens.className = 'go-lens';
   lens.hidden = true;
   wood.append(lens);
+  const territory = createGoTerritory(grid);
   let size, cells, values = [], seed, game, mode, focus = 0, drag, highlighted = [], hover;
   let kind, flipped;
   const logical = p => flipped ? 63 - p : p;
@@ -65,11 +66,13 @@ function createArcadeBoard(wood, { select, report }) {
     wood.classList.toggle('chessboard', kind === 'chess');
     grid.style.setProperty('--n', n);
     grid.setAttribute('aria-label', arcadeRoom.label(kind) + ', ' + n + ' by ' + n + '. Use arrow keys and Enter.');
+    territory.clear();
     grid.replaceChildren();
     values = [];
     cells = [];
     const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     lines.setAttribute('viewBox', '-.5 -.5 ' + n + ' ' + n);
+    lines.setAttribute('preserveAspectRatio', 'none'); // Meet the stones even if the board isn't quite square.
     lines.setAttribute('aria-hidden', 'true');
     const path = document.createElementNS(lines.namespaceURI, 'path');
     path.setAttribute('d', Array.from({ length: n }, (_, i) => 'M0 ' + i + 'H' + (n - 1) + 'M' + i + ' 0V' + (n - 1)).join(''));
@@ -312,16 +315,32 @@ function createArcadeBoard(wood, { select, report }) {
       { transform: 'translateY(-120%) scale(1.6)', opacity: 0 }, { transform: 'scale(.83)', offset: .72 }, { transform: 'none' }
     ], { duration: 285, delay: 185, fill: 'backwards' });
   }
-  function movePiece(node, from, to, jump) {
-    if (ububallArcade.motion.matches) return;
-    const dx = cells[from].offsetLeft - cells[to].offsetLeft, dy = cells[from].offsetTop - cells[to].offsetTop;
-    node.animate([
-      { transform: 'translate(' + dx + 'px,' + dy + 'px)' },
-      { transform: 'translate(' + dx / 2 + 'px,' + (dy / 2 - node.offsetHeight * (jump ? .42 : .1)) + 'px) scale(' + (jump ? 1.23 : 1.05) + ')' },
-      { transform: 'translateY(3%) scale(.96)', offset: .86 }, { transform: 'none' }
-    ], { duration: jump ? 300 : 205, easing: 'ease-in-out' });
+  // How each game's piece comes to rest: a domed stone rocks, a flat disc chatters and a tall piece
+  // teeters on its base. `at` is ms after contact. The taps in shared/audio/interface.js fall on the same beats.
+  const landings = {
+    go: { sounds: ['shell', 'slate'], at: [0, 85, 150, 200, 238, 266], lean: 30, keep: .72, turn: .55 },
+    checkers: { sounds: ['maple', 'walnut'], at: [0, 38, 68, 91, 108, 120, 135], lean: 27, keep: .8, turn: .14 },
+    chess: { sounds: ['boxwood', 'ebony'], at: [0, 105, 185, 245], lean: 11, keep: .56 }
+  };
+  // Follow `path` to the square, touch down after `contact` ms and settle.
+  function land(node, path, contact, delay = 0) {
+    const { at, lean, keep, turn } = landings[kind], duration = contact + at.at(-1);
+    const depth = turn ? 'perspective(' + node.offsetWidth * 2.4 + 'px) ' : '', transformOrigin = turn ? '50% 50%' : '50% 90%';
+    const rest = at.map((ms, i) => {
+      const a = i === at.length - 1 ? 0 : lean * keep ** i * (i % 2 ? -1 : 1);
+      return { offset: (contact + ms) / duration, easing: 'ease-in-out', transformOrigin, transform: depth + 'translate(0px,0px) scale(' + (i ? 1 : .94) + ') ' +
+        (turn ? 'rotate3d(' + (1 - i * .22) + ',' + (.35 + i * .2) + ',0,' + a + 'deg) rotate(' + a * turn + 'deg)' : 'rotate(' + a + 'deg)') };
+    });
+    node.animate([...path.map(([x, y, scale], i) => ({ offset: i * contact / path.length / duration, transformOrigin,
+      transform: depth + 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')', easing: i === path.length - 1 ? 'ease-in' : 'ease-out' })), ...rest], { duration, delay, fill: 'backwards' });
   }
-  function draw(next, { interaction, atari, pending, selected, animate, celebrate, reversed }) {
+  const DROP = 65, SLIDE = 175, JUMP = 255, SECOND = 110;
+  const placePiece = node => land(node, [[0, -node.offsetHeight * .34, 1.24]], DROP);
+  function movePiece(node, from, to, jump, delay) {
+    const dx = cells[from].offsetLeft - cells[to].offsetLeft, dy = cells[from].offsetTop - cells[to].offsetTop;
+    land(node, [[dx, dy, 1], [dx / 2, dy / 2 - node.offsetHeight * (jump ? .42 : .1), jump ? 1.23 : 1.05]], jump ? JUMP : SLIDE, delay);
+  }
+  function draw(next, { interaction, atari, pending, selected, animate, celebrate, reversed, tally }) {
     clear();
     game = next;
     mode = interaction;
@@ -337,7 +356,8 @@ function createArcadeBoard(wood, { select, report }) {
     grid.style.setProperty('--next', game.turn ? 'var(--team-away)' : 'var(--team-home)');
     grid.style.setProperty('--previous', game.turn ? 'var(--team-home)' : 'var(--team-away)');
     const { board, dead = [] } = game;
-    const areas = game.phase === 'score' || game.result?.reason === 'score' ? Go.score(game).areas : null;
+    const score = game.phase === 'score' || game.result?.reason === 'score' ? Go.score(game) : null, areas = score?.areas;
+    territory.draw(board, dead, areas, size);
     const seen = new Set(), danger = new Set();
     if (!squares && atari && game.phase === 'play') board.forEach((v, p) => {
       if (!v || seen.has(p)) return;
@@ -357,7 +377,8 @@ function createArcadeBoard(wood, { select, report }) {
       }
     }
     const source = game.forced ?? selected;
-    let lifted = false, voice;
+    const moves = animate && !ububallArcade.motion.matches;
+    let lifted = false, contact = DROP, second = 0, voice;
     cells.forEach((cell, p) => {
       const v = board[p];
       if (seed !== game.seed || values[p] !== v) {
@@ -372,10 +393,17 @@ function createArcadeBoard(wood, { select, report }) {
           const node = trip?.node ?? goStone(game.seed, squares ? rules.face(v) : v);
           cell.append(node);
           if (chess) chessPieces.dress(node, Chess.role(v));
-          if (id === 'checkers' && C.king(v) && !node.querySelector('.checker-crown')) crown(node, animate);
-          if (trip) movePiece(node, trip.start, p, chess ? Chess.role(values[trip.start]) === 2 : Math.abs(p - from) > 9);
-          else if (animate && p === last && !ububallArcade.motion.matches) node.animate([
-            { transform: 'translateY(-26%) scale(1.18)' }, { transform: 'scale(.93)', offset: .7 }, { transform: 'none' }], 215);
+          if (id === 'checkers' && C.king(v) && !node.querySelector('.checker-crown')) {
+            crown(node, animate);
+            second = 390; // The crown lands like a second disc on top.
+          }
+          if (trip) {
+            const jump = chess ? Chess.role(values[trip.start]) === 2 : Math.abs(p - from) > 9;
+            const rook = p !== last; // Castling sets the king down first.
+            if (rook) second = SLIDE + SECOND;
+            else contact = jump ? JUMP : SLIDE;
+            if (moves) movePiece(node, trip.start, p, jump, rook ? SECOND : 0);
+          } else if (moves && p === last) placePiece(node);
         }
       }
       cell.classList.toggle('last', p === last && mode !== 'demo' && !areas);
@@ -397,23 +425,36 @@ function createArcadeBoard(wood, { select, report }) {
       }
       cell.classList.toggle('atari', danger.has(p));
       cell.classList.toggle('dead', dead.includes(p));
-      if (areas?.[p] != null) cell.dataset.area = areas[p];
-      else delete cell.dataset.area;
-      if (celebrate && v && !dead.includes(p) && Go.side(v) === game.result.winner && !ububallArcade.motion.matches) {
-        cell.firstElementChild.animate([{ translate: '0 0' }, { translate: '0 -19%' }, { translate: '0 0' }], { duration: 330, delay: (p % size) * 42 });
-      }
       if (!squares) cell.setAttribute('aria-label', Go.pointName(size, p) + ', ' + (v ? team(v) : 'empty') +
         (dead.includes(p) ? ', dead' : danger.has(p) ? ', atari' : p === last ? ', last move' : ''));
     });
     if (animate) {
-      if (last >= 0) ububallArcade.cue('seat');
+      if (last >= 0) {
+        const sound = landings[id].sounds[Go.side(board[last])];
+        ububallArcade.cue(sound, moves ? contact / 1000 : 0);
+        if (second) ububallArcade.cue(sound, (moves ? second : SECOND) / 1000);
+      }
       window.ubuPlatform?.haptic(lifted ? 'medium' : 'light');
     }
     if (lifted) ububallArcade.cue('lift', .12);
     if (voice && !document.hidden && !window.__ubuBench?.flags.noAudio) {
       window.ubuAudio?.playVoice(voice, null, { overlap: true, volume: .22 });
     }
-    if (celebrate) ububallArcade.cue('win', .24);
+    const cheer = () => {
+      ububallArcade.cue('win', .24);
+      if (!ububallArcade.motion.matches) cells.forEach((cell, p) => {
+        if (board[p] && !dead.includes(p) && Go.side(board[p]) === game.result.winner) cell.firstElementChild?.animate(
+          [{ translate: '0 0' }, { translate: '0 -19%' }, { translate: '0 0' }], { duration: 330, delay: (p % size) * 42 });
+      });
+    };
+    if (celebrate) {
+      if (score && !ububallArcade.motion.matches && !document.hidden) territory.count(score, game.result.winner, totals => {
+        tally(totals);
+        if (totals) ububallArcade.cue('seat');
+        else if (game === next) cheer();
+      });
+      else cheer();
+    }
     values = board.slice();
     if (celebrate || mode === 'demo' || seed !== game.seed) look(1, 0, 0, true);
     else if (animate && last >= 0) reveal(last);

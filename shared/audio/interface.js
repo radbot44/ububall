@@ -56,11 +56,32 @@ function lowKnock(samples, hz, stop) {
   levelSample(samples, hz, .15 * (stop ? .017 : .0093 * 10 ** (-5 / 20)));
 }
 
+// Arcade pieces, Saffron's then Amethyst's for each game. `body` is the piece and `board` what it lands on,
+// as [frequency, amplitude, decay time]. `taps` are [ms, weight] as it settles, and match `landings` in
+// go-board.js. Light and dark pieces differ in material, so whose move it was can be heard.
+const wood = [[236, .62, 26], [398, .46, 17], [611, .24, 10], [934, .1, 6]];
+const tabletop = [[318, .5, 13], [467, .44, 11], [742, .3, 7], [1130, .15, 4.5]];
+const felt = [[148, .7, 30], [231, .5, 21], [356, .26, 12], [540, .1, 7]];
+const rocking = [[85, .3], [150, .19], [200, .12], [238, .07]];
+const flutter = [[38, .42], [68, .31], [91, .22], [108, .15], [120, .09]];
+const teeter = [[105, .24], [185, .1]];
+const pieces = {
+  // Domed stones on a thick wooden board.
+  shell: { body: [[2960, .42, 5.5], [4350, .26, 3.6], [6100, .12, 2.2]], air: 1.1, decay: 1.6, cutoff: 7500, strike: 1.5, board: wood, rate: 1.08, taps: rocking },
+  slate: { body: [[1480, .5, 8], [2170, .26, 5], [3300, .08, 2.4]], air: .9, decay: 2.4, cutoff: 3600, strike: 1.35, board: wood, rate: .86, taps: rocking },
+  // Flat discs clack down and chatter like a dropped coin.
+  maple: { body: [[1240, .5, 9], [1985, .4, 6.5], [3120, .2, 3.6]], air: 1.3, decay: 2, cutoff: 5200, strike: 1.3, board: tabletop, rate: 1.15, taps: flutter },
+  walnut: { body: [[760, .55, 11], [1215, .36, 7.5], [1890, .16, 4]], air: 1.1, decay: 2.8, cutoff: 2900, strike: 1.2, board: tabletop, rate: .84, taps: flutter },
+  // Tall weighted pieces with felt under the base.
+  boxwood: { body: [[1010, .5, 12], [1610, .27, 7], [2560, .1, 3.6]], air: .55, decay: 3.4, cutoff: 2500, strike: 1.9, board: felt, rate: 1.16, taps: teeter },
+  ebony: { body: [[590, .55, 14], [930, .28, 8.5], [1480, .1, 4]], air: .5, decay: 4.2, cutoff: 1600, strike: 1.7, board: felt, rate: .85, taps: teeter }
+};
+
 function cabinetSample(ctx, cue) {
   const hz = ctx.sampleRate;
   const dial = cue === 'knob' || cue === 'stop';
-  const key = cue === 'press' || cue === 'deep', deep = cue === 'deep';
-  const buffer = ctx.createBuffer(1, Math.floor(hz * (dial ? .105 : key ? .19 : .18)), hz);
+  const key = cue === 'press' || cue === 'deep', deep = cue === 'deep', piece = pieces[cue];
+  const buffer = ctx.createBuffer(1, Math.floor(hz * (dial ? .105 : key ? .19 : piece ? .34 : .18)), hz);
   const samples = buffer.getChannelData(0);
   if (dial) {
     lowKnock(samples, hz, cue === 'stop');
@@ -98,6 +119,17 @@ function cabinetSample(ctx, cue) {
     hit(deep ? 10 : 5, .68, rate, [[171, .46, 18], [264, .21, 9], [572, .3, 6]], .5, 4, 750, .22);
     hit(deep ? 15 : 8, .29, rate, [[641, .32, 7], [1047, .18, 4]], .67, 4.6, 2400);
     levelSample(samples, hz, deep ? .0077 : .0057);
+    return buffer;
+  }
+  if (piece) {
+    const { body, air, decay, cutoff, strike, board, rate, taps } = piece;
+    hit(0, strike, 1, body, air, decay, cutoff);
+    hit(1, 1, rate, board, .7, 4.2, 1500, .12);
+    taps.forEach(([at, weight], i) => {
+      hit(at, weight, 1.04 + i * .03, body, air, decay, cutoff);
+      hit(at + 1, weight * .5, rate * 1.2, board, .4, 3, 1500);
+    });
+    levelSample(samples, hz, .05, .2);
     return buffer;
   }
   const latch = [[618,.46,6], [877,.42,4.7], [1351,.34,4.3], [2155,.25,2.6], [3220,.1,1.3]];
@@ -164,12 +196,20 @@ function playInterface(cue = 'press', delay = 0) {
     case 'off':
     case 'lift':
     case 'seat':
+    case 'shell':
+    case 'slate':
+    case 'maple':
+    case 'walnut':
+    case 'boxwood':
+    case 'ebony':
     case 'press':
     case 'deep': {
       const source = ctx.createBufferSource();
       if (!samplesByCue.has(cue)) samplesByCue.set(cue, cabinetSample(ctx, cue));
       source.buffer = samplesByCue.get(cue);
       if (cue === 'knob') source.playbackRate.value = 2 ** (-4 / 12);
+      // No two pieces land quite alike.
+      if (pieces[cue]) source.playbackRate.value = 2 ** ((Math.random() - .5) / 10);
       source.connect(output);
       source.onended = () => source.disconnect();
       source.start(ctx.currentTime + .004 + delay);
