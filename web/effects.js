@@ -129,7 +129,7 @@
         {
           id: 'arcade-feedback',
           title: 'Arcade Interface',
-          when: 'Soft thock on buttons. Low knock on the dials, firmer at full power and zero spin. Switches snap and players click into the lineup. Arcade pieces sound like what they are made of, Saffron’s brighter than Amethyst’s: shell and slate stones in Go, maple and walnut discs in Checkers, felted boxwood and ebony in Chess. Each rattles as it settles. Castling and crowning sound twice. A falling king and the last jump at Checkers land with a heavier knock. In all three, Remove and a captured ubu’s voice follow a capture, and Match win marks the result.',
+          when: 'Soft thock on buttons. Low knock on the dials, firmer at full power and zero spin. Switches snap and players click into the lineup. Arcade pieces sound like what they are made of, Saffron’s brighter than Amethyst’s: shell and slate stones in Go, maple and walnut discs in Checkers, felted boxwood and ebony in Chess. Each rattles as it settles. Castling and crowning sound twice. A falling king and the last jump at Checkers land with a heavier knock. A clock ticks through its last ten seconds. In all three, Remove and a captured ubu’s voice follow a capture, and Match win marks the result.',
           visual: 'Action keys sink into the panel and spring back on release. Start, Ready and Rematch have deeper sockets. Players settle into formation and a short confetti burst marks a win. Online, the search pulses and room notices slide in. The camera pulls back as the rink slides left and the Arcade table arrives from the right. The Arcade keys press into the table. In a private room, an ubu calls for a game switch or rematch in a speech bubble. Switching games turns the board over. In Chess, knights jump, both pieces move when castling and a pawn keeps its face when promoted. Chess pieces teeter on their bases as they land and the losing king topples. The jump that wins at Checkers sends the last piece spinning off the board. Checkers pieces hop over captures, chatter flat and earn a crown on the far row. The pack and lights in Ubu Mint or the shelf and preview in Collection move with the ice. Leaving Arcade reverses the move. Go stones drop and rock to a stop, fly to the bowl when captured and jump in sequence on a win. Go territory is counted up slab by slab. Reduced motion skips these effects.',
           variants: Object.entries({
             press: 'Soft thock · Flush mount', deep: 'Soft thock · Deep socket',
@@ -139,6 +139,7 @@
             maple: 'Checkers · Saffron, maple', walnut: 'Checkers · Amethyst, walnut',
             boxwood: 'Chess · Saffron, boxwood', ebony: 'Chess · Amethyst, ebony',
             topple: 'Chess · King falls', slam: 'Checkers · Winning jump',
+            tick: 'Low clock · Tick', tock: 'Low clock · Tock',
             advance: 'Advance', upset: 'Upset', out: 'Eliminated', win: 'Match win',
             join: 'Room arrival', ready: 'Ready', challenge: 'Challenge', matched: 'Match found'
           }).map(([id, label]) => ({ id, label })),

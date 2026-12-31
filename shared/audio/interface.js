@@ -77,7 +77,10 @@ const pieces = {
   ebony: { body: [[590, .55, 14], [930, .28, 8.5], [1480, .1, 4]], air: .5, decay: 4.2, cutoff: 1600, strike: 1.7, board: felt, rate: .85, taps: teeter },
   // The endings, heavier than any move: a king falling on its side, and the jump that wins at Checkers.
   topple: { body: [[640, .5, 16], [1040, .32, 10], [1720, .14, 4.5]], air: .8, decay: 3.4, cutoff: 2600, strike: 1.7, board: wood, rate: .72, taps: [[160, .45], [250, .2]], level: .085 },
-  slam: { body: [[700, .5, 12], [1150, .38, 8], [2050, .22, 4]], air: 1.4, decay: 3, cutoff: 3600, strike: 1.6, board: wood, rate: .66, taps: flutter, level: .085 }
+  slam: { body: [[700, .5, 12], [1150, .38, 8], [2050, .22, 4]], air: 1.4, decay: 3, cutoff: 3600, strike: 1.6, board: wood, rate: .66, taps: flutter, level: .085 },
+  // The last ten seconds on a clock.
+  tick: { body: [[1850, .5, 3.4], [2900, .22, 2.2]], air: .5, decay: 1.1, cutoff: 4800, strike: .9, board: tabletop, rate: 1.6, taps: [], level: .02 },
+  tock: { body: [[1390, .5, 4], [2210, .2, 2.4]], air: .5, decay: 1.3, cutoff: 3900, strike: .9, board: tabletop, rate: 1.25, taps: [], level: .02 }
 };
 
 function cabinetSample(ctx, cue) {
@@ -207,6 +210,8 @@ function playInterface(cue = 'press', delay = 0) {
     case 'ebony':
     case 'topple':
     case 'slam':
+    case 'tick':
+    case 'tock':
     case 'press':
     case 'deep': {
       const source = ctx.createBufferSource();

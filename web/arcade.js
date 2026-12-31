@@ -446,12 +446,28 @@
     if (g.moves.length) tools.append(button('Review moves', 'review', 'quiet', false, 'rotate'));
     tools.append(button(online ? 'Leave room' : 'Back to Arcade', 'exit', 'quiet', false, 'arrow-left'));
   }
+  // The last ten seconds pulse, and tick when the clock is yours. Beat on the second, not on the
+  // slower poll that moves the numbers.
+  const LOW = 10000;
+  let beatTimer, beaten;
+  function beat(el, left, side) {
+    clearTimeout(beatTimer);
+    if (left > 0) beatTimer = setTimeout(updateClock, left % 1000 + 5);
+    const second = Math.ceil(left / 1000), key = table.game.seed + side + '/' + second;
+    if (second < 1 || key === beaten) return;
+    beaten = key;
+    if (!ububallArcade.motion.matches) el.animate([{ scale: 1.3 }, { scale: 1 }], { duration: 380, easing: 'ease-out' });
+    if (side === sideOf()) ububallArcade.cue(second % 2 ? 'tock' : 'tick');
+  }
   function updateClock() {
     if (root.hidden || !table.game || review != null) return;
     const t = now();
     if (!online && Room.expire(table, t)) { save(); render(); return; }
     panel.querySelectorAll('.go-clock').forEach((el, i) => {
-      el.textContent = time(table.remaining[i] - (table.since !== null && table.game.turn === i ? t - table.since : 0));
+      const running = table.since !== null && table.game.turn === i, left = table.remaining[i] - (running ? t - table.since : 0);
+      el.textContent = time(left);
+      el.classList.toggle('low', left <= LOW);
+      if (running && left <= LOW) beat(el, left, i);
     });
     const claim = $('[data-do="claim"]');
     if (claim && table.away[1 - table.seat] !== null) {
