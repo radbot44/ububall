@@ -86,7 +86,7 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   position: absolute; inset: 0; pointer-events: none; z-index: 1;
   & .block { position: absolute; translate: -50% -50%; --lean: -6deg; line-height: 1; font-weight: 900; font-synthesis: weight style; transform-origin: center; }
 }
-.arcade-counting .go-panel > :not(.arcade-seats) { visibility: hidden; }
+.arcade-ending .go-panel > :not(.arcade-seats) { visibility: hidden; }
 .go-grid:focus-visible .cursor { outline-color: #14709e; z-index: 2; }
 .go-stone {
   display: block; position: absolute; inset: 2%; border-radius: 50%; background: var(--team); pointer-events: none;
@@ -197,6 +197,8 @@ body[data-boards~="mint"] #arcade.go-travel ~ main[data-screen="mint"] {
   & .go-face { position: absolute; top: var(--face-y); left: var(--face-x); width: var(--face-size); height: var(--face-size); }
 }
 .chessboard .go-cell .chess-piece { inset: 1%; outline: none; }
+/* The losing king lies in its own square, tipped from the foot of its base. */
+.chessboard .toppled .chess-piece { transform-origin: 50% 90%; rotate: calc(var(--fall) * 90deg); translate: calc(var(--fall) * -34%) -31%; }
 #arcade .chess-promote .cut-key {
   grid-template-rows: 1fr auto; text-transform: capitalize; padding-block: .2em calc(.65em + var(--depth));
   & .chess-piece { position: relative; inset: auto; width: min(96%,18cqh); aspect-ratio: 1; }

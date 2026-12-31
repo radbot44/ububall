@@ -285,6 +285,52 @@ function createArcadeBoard(wood, { select, report }) {
       { transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(230deg) scale(.35)', opacity: .2 }], { duration: 390, easing: 'ease-in' });
     flight.onfinish = flight.oncancel = () => node.remove();
   }
+  const FLIGHT = 640;
+  // The jump that wins sends the last piece spinning off the board, the way the jump was going.
+  function launch(node, from, to, delay) {
+    const r = node.getBoundingClientRect(), origin = wood.getBoundingClientRect(), w = origin.width;
+    const x = Math.sign(cells[to].offsetLeft - cells[from].offsetLeft), y = Math.sign(cells[to].offsetTop - cells[from].offsetTop);
+    // Far enough to clear the edge it is heading for.
+    const out = x * ((x > 0 ? origin.right - r.left : r.right - origin.left) + r.width * .6);
+    node.classList.add('go-thrown');
+    const flight = node.animate([{ transform: 'none', zIndex: 1, easing: 'ease-out' }, { zIndex: 4, offset: .01 }, // Under the jump, then over everything.
+      { zIndex: 4, transform: 'translate(' + out * .24 + 'px,' + (y * w * .1 - w * .16) + 'px) rotate(' + x * 260 + 'deg) scale(1.9)', offset: .38, easing: 'ease-in' },
+      { transform: 'translate(' + out * .94 + 'px,' + (y * w * .5 + w * .12) + 'px) rotate(' + x * 900 + 'deg) scale(1.5)', zIndex: 4, opacity: 1, offset: .92 },
+      { transform: 'translate(' + out * 1.05 + 'px,' + (y * w * .6 + w * .2) + 'px) rotate(' + x * 980 + 'deg) scale(1.4)', zIndex: 4, opacity: 0 }],
+    { duration: FLIGHT, delay, fill: 'backwards' });
+    flight.onfinish = flight.oncancel = () => node.remove();
+  }
+  // The losing king sways, tips away from the last move and bounces once. It stays down (`.toppled`).
+  const FALL = 560;
+  function topple(cell, delay) {
+    const way = Number(cell.style.getPropertyValue('--fall')), rest = getComputedStyle(cell.firstElementChild).translate;
+    const pose = (ms, angle, translate = rest) => ({ offset: ms / (FALL + 250), rotate: way * angle + 'deg', translate });
+    cell.firstElementChild.animate([pose(0, 0, '0 0'), pose(80, -8, '0 0'), pose(200, 11, '0 0'), pose(300, 5, '0 0'), pose(FALL, 90),
+      pose(FALL + 80, 78), pose(FALL + 160, 90), pose(FALL + 205, 86), pose(FALL + 250, 90)].map((frame, i) => ({ ...frame, easing: i === 3 ? 'cubic-bezier(.6,0,1,.7)' : 'ease-in-out' })),
+    { duration: FALL + 250, delay, fill: 'backwards' });
+  }
+  // Hold the result until the ending has played. A tap or a key skips to it.
+  let finish;
+  function finale(impact, end, sound, hold, done) {
+    const skip = new AbortController();
+    hold(true);
+    const hit = setTimeout(() => {
+      ububallArcade.cue(sound);
+      window.ubuPlatform?.haptic('heavy');
+      wood.animate([{ translate: '0 0' }, { translate: '0 .55%' }, { translate: '0 -.25%' }, { translate: '0 0' }], 190);
+    }, impact);
+    const timer = setTimeout(() => finish?.(), end);
+    finish = () => {
+      finish = null;
+      clearTimeout(hit);
+      clearTimeout(timer);
+      skip.abort();
+      for (const node of wood.querySelectorAll('.toppled .chess-piece, .go-thrown')) node.getAnimations().forEach(a => a.finish());
+      hold(false);
+      done();
+    };
+    for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => finish?.(), { capture: true, signal: skip.signal });
+  }
   // Turn the board over on the table. Only the live side has controls or IDs.
   let outgoing, flip;
   function turnBoard(forward) {
@@ -331,7 +377,7 @@ function createArcadeBoard(wood, { select, report }) {
       return { offset: (contact + ms) / duration, easing: 'ease-in-out', transformOrigin, transform: depth + 'translate(0px,0px) scale(' + (i ? 1 : .94) + ') ' +
         (turn ? 'rotate3d(' + (1 - i * .22) + ',' + (.35 + i * .2) + ',0,' + a + 'deg) rotate(' + a * turn + 'deg)' : 'rotate(' + a + 'deg)') };
     });
-    node.animate([...path.map(([x, y, scale], i) => ({ offset: i * contact / path.length / duration, transformOrigin,
+    node.animate([...path.map(([x, y, scale], i) => ({ offset: i * contact / path.length / duration, transformOrigin, zIndex: 3, // Pass over the other pieces.
       transform: depth + 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')', easing: i === path.length - 1 ? 'ease-in' : 'ease-out' })), ...rest], { duration, delay, fill: 'backwards' });
   }
   const DROP = 65, SLIDE = 175, JUMP = 255, SECOND = 110;
@@ -340,8 +386,9 @@ function createArcadeBoard(wood, { select, report }) {
     const dx = cells[from].offsetLeft - cells[to].offsetLeft, dy = cells[from].offsetTop - cells[to].offsetTop;
     land(node, [[dx, dy, 1], [dx / 2, dy / 2 - node.offsetHeight * (jump ? .42 : .1), jump ? 1.23 : 1.05]], jump ? JUMP : SLIDE, delay);
   }
-  function draw(next, { interaction, atari, pending, selected, animate, celebrate, reversed, tally }) {
+  function draw(next, { interaction, atari, pending, selected, animate, celebrate, reversed, hold, tally }) {
     clear();
+    if (next !== game) finish?.();
     game = next;
     mode = interaction;
     const id = arcadeRoom.kind(game.rules), rules = arcadeRoom.rules(game.rules);
@@ -378,16 +425,23 @@ function createArcadeBoard(wood, { select, report }) {
     }
     const source = game.forced ?? selected;
     const moves = animate && !ububallArcade.motion.matches;
-    let lifted = false, contact = DROP, second = 0, voice;
+    const winner = game.result?.winner ?? null, ending = celebrate && winner !== null && !ububallArcade.motion.matches && !document.hidden;
+    const thrown = ending && moves && id === 'checkers';
+    let lifted = false, fallen, loser, contact = DROP, second = 0, voice;
     cells.forEach((cell, p) => {
       const v = board[p];
       if (seed !== game.seed || values[p] !== v) {
         if (animate && values[p] && Go.side(values[p]) !== Go.side(board[last]) && p !== from) {
           voice ??= cell.firstElementChild.goVoice;
-          capture(cell.firstElementChild, 1 - Go.side(values[p]));
+          if (thrown) loser = cell.firstElementChild;
+          else capture(cell.firstElementChild, 1 - Go.side(values[p]));
           lifted = true;
         }
         cell.replaceChildren();
+        if (loser && !loser.isConnected) {
+          cell.append(loser); // It waits in its square to be hit.
+          launch(loser, from, last, JUMP);
+        }
         if (v) {
           const trip = moving.get(p);
           const node = trip?.node ?? goStone(game.seed, squares ? rules.face(v) : v);
@@ -419,6 +473,14 @@ function createArcadeBoard(wood, { select, report }) {
         cell.setAttribute('aria-selected', movable && p === source);
         const check = chess && game.check && Chess.role(v) === 6 && Chess.side(v) === game.turn;
         cell.classList.toggle('in-check', check);
+        const down = chess && winner !== null && Chess.role(v) === 6 && Chess.side(v) !== winner;
+        cell.classList.toggle('toppled', down);
+        if (down) {
+          // Fall away from the last move, or to the right if it came straight at the king.
+          const dx = last === undefined ? 0 : cell.offsetLeft - cells[last].offsetLeft;
+          cell.style.setProperty('--fall', dx < 0 ? -1 : 1);
+          fallen = cell;
+        }
         const piece = chess ? Chess.names[Chess.role(v)] : C.king(v) ? 'king' : 'piece';
         cell.setAttribute('aria-label', rules.name(p) + ', ' + (v ? team(v) + ' ' + piece : 'empty') + (check ? ', in check' : '') +
           (target ? ', destination' : movable ? ', movable' : ''));
@@ -431,12 +493,12 @@ function createArcadeBoard(wood, { select, report }) {
     if (animate) {
       if (last >= 0) {
         const sound = landings[id].sounds[Go.side(board[last])];
-        ububallArcade.cue(sound, moves ? contact / 1000 : 0);
+        if (!thrown || !lifted) ububallArcade.cue(sound, moves ? contact / 1000 : 0);
         if (second) ububallArcade.cue(sound, (moves ? second : SECOND) / 1000);
       }
       window.ubuPlatform?.haptic(lifted ? 'medium' : 'light');
     }
-    if (lifted) ububallArcade.cue('lift', .12);
+    if (lifted) ububallArcade.cue('lift', thrown ? JUMP / 1000 + .05 : .12);
     if (voice && !document.hidden && !window.__ubuBench?.flags.noAudio) {
       window.ubuAudio?.playVoice(voice, null, { overlap: true, volume: .22 });
     }
@@ -448,11 +510,18 @@ function createArcadeBoard(wood, { select, report }) {
       });
     };
     if (celebrate) {
-      if (score && !ububallArcade.motion.matches && !document.hidden) territory.count(score, game.result.winner, totals => {
+      const done = () => { if (game === next) cheer(); };
+      if (score && ending) territory.count(score, game.result.winner, totals => {
+        hold(!!totals);
         tally(totals);
         if (totals) ububallArcade.cue('seat');
-        else if (game === next) cheer();
+        else done();
       });
+      else if (fallen && ending) {
+        const start = animate ? contact : 0;
+        topple(fallen, start);
+        finale(start + FALL, start + FALL + 260, 'topple', hold, done);
+      } else if (thrown && lifted) finale(JUMP, JUMP + FLIGHT, 'slam', hold, done);
       else cheer();
     }
     values = board.slice();

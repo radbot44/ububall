@@ -74,7 +74,10 @@ const pieces = {
   walnut: { body: [[760, .55, 11], [1215, .36, 7.5], [1890, .16, 4]], air: 1.1, decay: 2.8, cutoff: 2900, strike: 1.2, board: tabletop, rate: .84, taps: flutter },
   // Tall weighted pieces with felt under the base.
   boxwood: { body: [[1010, .5, 12], [1610, .27, 7], [2560, .1, 3.6]], air: .55, decay: 3.4, cutoff: 2500, strike: 1.9, board: felt, rate: 1.16, taps: teeter },
-  ebony: { body: [[590, .55, 14], [930, .28, 8.5], [1480, .1, 4]], air: .5, decay: 4.2, cutoff: 1600, strike: 1.7, board: felt, rate: .85, taps: teeter }
+  ebony: { body: [[590, .55, 14], [930, .28, 8.5], [1480, .1, 4]], air: .5, decay: 4.2, cutoff: 1600, strike: 1.7, board: felt, rate: .85, taps: teeter },
+  // The endings, heavier than any move: a king falling on its side, and the jump that wins at Checkers.
+  topple: { body: [[640, .5, 16], [1040, .32, 10], [1720, .14, 4.5]], air: .8, decay: 3.4, cutoff: 2600, strike: 1.7, board: wood, rate: .72, taps: [[160, .45], [250, .2]], level: .085 },
+  slam: { body: [[700, .5, 12], [1150, .38, 8], [2050, .22, 4]], air: 1.4, decay: 3, cutoff: 3600, strike: 1.6, board: wood, rate: .66, taps: flutter, level: .085 }
 };
 
 function cabinetSample(ctx, cue) {
@@ -122,14 +125,14 @@ function cabinetSample(ctx, cue) {
     return buffer;
   }
   if (piece) {
-    const { body, air, decay, cutoff, strike, board, rate, taps } = piece;
+    const { body, air, decay, cutoff, strike, board, rate, taps, level = .05 } = piece;
     hit(0, strike, 1, body, air, decay, cutoff);
     hit(1, 1, rate, board, .7, 4.2, 1500, .12);
     taps.forEach(([at, weight], i) => {
       hit(at, weight, 1.04 + i * .03, body, air, decay, cutoff);
       hit(at + 1, weight * .5, rate * 1.2, board, .4, 3, 1500);
     });
-    levelSample(samples, hz, .05, .2);
+    levelSample(samples, hz, level, level * 4);
     return buffer;
   }
   const latch = [[618,.46,6], [877,.42,4.7], [1351,.34,4.3], [2155,.25,2.6], [3220,.1,1.3]];
@@ -202,6 +205,8 @@ function playInterface(cue = 'press', delay = 0) {
     case 'walnut':
     case 'boxwood':
     case 'ebony':
+    case 'topple':
+    case 'slam':
     case 'press':
     case 'deep': {
       const source = ctx.createBufferSource();
