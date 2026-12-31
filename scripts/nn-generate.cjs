@@ -174,7 +174,7 @@ function playAndRecordMatch(job, rowSink, teacherModel = null) {
     const allMoves = [...exec0, ...exec1];
     history.push({
       roundTurns: state.roundTurns || 0,
-      bodies: state.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })),
+      bodies: state.bodies.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, meter: b.meter, stunned: b.stunned, carded: b.carded })),
       plans: allMoves
     });
     if (history.length > 24) history.shift();

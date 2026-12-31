@@ -54,6 +54,7 @@
     };
 
     return {
+      timeoutMs: TIMEOUT_MS,
       cancel(team) {
         for (const s of [...slots]) {
           if (!s.active) continue;
@@ -113,7 +114,7 @@
           } catch { failed(); }
         });
       },
-      plan(state, config, team = 1, advance = null) {
+      plan(state, config, team = 1, advance = null, timeoutMs = TIMEOUT_MS) {
         return new Promise(resolve => {
           if (disposed) { resolve(null); return; }
           let snapshot, nextAdvance;
@@ -187,7 +188,7 @@
             };
             worker.onerror = failed;
             worker.onmessageerror = failed;
-            timer = setTimeout(failed, TIMEOUT_MS);
+            timer = setTimeout(() => finish({ error: true, reason: 'timeout' }, 'hard'), timeoutMs);
             worker.postMessage(nextAdvance ? { id, state: snapshot, config, team, advance: nextAdvance } : { id, state: snapshot, config, team });
           } catch { failed(); }
         });

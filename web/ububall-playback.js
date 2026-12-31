@@ -1298,7 +1298,9 @@
   }
 
   function createCpuTurnPlanner(deps = {}) {
-    const { state, fn, getP } = makeLookup(deps);
+    const { state, fn, getP, getPerf, getWin } = makeLookup(deps);
+    let debug = false;
+    try { debug = getWin().localStorage?.getItem('ububall-cpu-debug') === '1'; } catch {}
     const MATE_PREPLAN_DEBOUNCE_MS = 120;
     const setTimer = deps.setTimeout ?? root.setTimeout ?? setTimeout;
     const clearTimer = deps.clearTimeout ?? root.clearTimeout ?? clearTimeout;
@@ -1358,7 +1360,7 @@
         if (!t?.bodies || t.bodies.length < L.total || !t.plans || t.plans.length < L.skaters) continue;
         history.push({
           roundTurns: isKick ? 0 : Math.max(1, curRt),
-          bodies: t.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })),
+          bodies: t.bodies.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, meter: b.meter, stunned: b.stunned, carded: b.carded })),
           plans: t.plans
         });
       }
@@ -1401,9 +1403,59 @@
       };
     }
 
+    // Compare only the public state. A player may already have started editing the next turn.
+    function matchesProjection(p, turn, roundTurns, bodies) {
+      const threshold = getP().option('supers.meter.threshold', 100);
+      return p.turn === turn && p.roundTurns === roundTurns && p.clock === state.matchTicks &&
+        p.scores.every((score, i) => score === state.scores[i]) && p.bodies.length === bodies.length &&
+        p.bodies.every((b, i) => {
+          const actual = bodies[i];
+          return Math.hypot(b.x - actual.x, b.y - actual.y) <= 0.01 &&
+            Math.hypot(b.vx - actual.vx, b.vy - actual.vy) <= 0.01 &&
+            Math.abs((b.omega ?? 0) - (actual.omega ?? 0)) <= 0.01 &&
+            Math.abs((b.meter ?? 0) - (actual.meter ?? 0)) <= 1e-5 &&
+            (b.meter >= threshold) === (actual.meter >= threshold) &&
+            Boolean(b.stunned) === Boolean(actual.stunned) && Boolean(b.carded) === Boolean(actual.carded) &&
+            (b.superActive ?? null) === (actual.superActive ?? null) && Boolean(b.holding) === Boolean(actual.holding);
+        });
+    }
+
+    function reportDecision(team, result) {
+      if (!debug || state.demo || state.online?.active) return;
+      console.debug('Ububall CPU decision', {
+        team, turn: state.turn, effective: result?.diagnostics?.level ?? 'fallback',
+        brawn: !state.mixed && !state.tournamentMatch ? state.lastCpuSetup?.brawn : undefined
+      });
+    }
+
+    // The client clones its inputs synchronously. Never yield before handing it the unlaunched bodies.
+    async function requestPlan(snapshot, config, team, advance = null, deadline = null) {
+      const started = getPerf().now();
+      const remaining = deadline == null ? undefined : Math.ceil(deadline - started);
+      let result;
+      try {
+        result = remaining <= 0 ? { error: true, reason: 'timeout' }
+          : await state.cpuClient.plan(snapshot, config, team, advance, remaining);
+      } catch {
+        result = { error: true };
+      }
+      if (debug && result && !state.demo && !state.online?.active) {
+        const d = result.diagnostics;
+        console.debug('Ububall CPU request', {
+          team, turn: snapshot.turn + (advance ? 1 : 0), seed: config.seed, requested: config.level,
+          searched: d?.level, model: d?.model, format: d?.nnFormat,
+          path: advance ? 'projection' : deadline != null ? 'retry' : 'direct',
+          elapsedMs: Math.round(getPerf().now() - started), searchMs: d?.milliseconds,
+          reason: result.error ? result.reason || 'worker' : result.ended ? 'ended'
+            : config.level === 'ballistic' && d?.level === 'god' ? 'weights unavailable' : undefined
+        });
+      }
+      return result;
+    }
+
     // Starts planning `targetTurn` in the worker during turn playback or post-goal celebration, keeping
     // the result private until prepareCPU adopts it once the rink actually reaches `targetTurn`.
-    function startPreplan(targetTurn, snapshot, config, advance = null) {
+    function startPreplan(targetTurn, snapshot, config, advance = null, retry = null) {
       if (state.online?.active || state.demo || state.tourTurn || !state.cpuClient?.plan) return;
       const solo = cpuPlayers().filter(cpu => !hasHumanTeammate(cpu));
       if (!solo.length) return;
@@ -1416,33 +1468,26 @@
         recording: state.recording || null,
         level: config.level,
         soloSig: soloSignature(solo),
-        plansByTeam: new Map(),
-        searched: 0,
-        ended: false,
+        resultsByTeam: retry?.resultsByTeam || new Map(),
+        advanced: Boolean(advance),
+        deadline: retry?.deadline ?? (state.cpuClient.timeoutMs ? getPerf().now() + state.cpuClient.timeoutMs : null),
         cancelled: false,
         done: false,
         promise: null
       };
       preplan = entry;
-      entry.promise = Promise.resolve().then(() => Promise.all(solo.map(({ team, level }) => {
-        if (entry.ended || entry.cancelled || state.online?.active) return;
-        const expectedGen = entry.adoptedGeneration ?? entry.sourceGeneration;
-        if ((entry.adoptedGeneration === null && preplan !== entry) || (state.cpuGeneration || 0) !== expectedGen) {
+      // Reveal moves can be off, in which case the live launch follows immediately in this same task.
+      entry.promise = Promise.all(solo.map(async ({ team, level }) => {
+        if (entry.resultsByTeam.has(team)) return;
+        const result = await requestPlan(snapshot, teamConfig(config, team, level), team, advance, retry?.deadline);
+        const curGen = entry.adoptedGeneration ?? entry.sourceGeneration;
+        if ((entry.adoptedGeneration === null && preplan !== entry) || (state.cpuGeneration || 0) !== curGen || state.online?.active || !result) {
           entry.cancelled = true;
           return;
         }
-        return state.cpuClient.plan(snapshot, teamConfig(config, team, level), team, advance).then(result => {
-          const curGen = entry.adoptedGeneration ?? entry.sourceGeneration;
-          if ((entry.adoptedGeneration === null && preplan !== entry) || (state.cpuGeneration || 0) !== curGen || state.online?.active || !result) {
-            entry.cancelled = true;
-            return;
-          }
-          if (result.ended) { entry.ended = true; return; }
-          if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
-          entry.plansByTeam.set(team, result.plans);
-          entry.searched++;
-        });
-      }))).then(() => {
+        if (!result.error && !result.ended) entry.resultsByTeam.set(team, result);
+        else if (!advance) console.warn('CPU search unavailable; using baseline plan.');
+      })).then(() => {
         entry.done = true;
       });
     }
@@ -1456,7 +1501,7 @@
       const recorded = state.recording?.turns?.at(-1)?.turn === state.turn;
       const normalizedPlans = turnPlans.map(p => ({ angle: p.angle, power: p.power, spin: p.spin || 0, superArm: Boolean(p.superArm), guard: Boolean(p.guard) }));
       const pendingTurn = !state.demo && state.recording && !recorded ? {
-        bodies: state.simBodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })),
+        bodies: state.simBodies, // buildHistory copies just the public fields before launch
         plans: normalizedPlans,
         goal: null
       } : null;
@@ -1473,13 +1518,12 @@
       if (!solo.length) return;
       const nextTurn = (state.turn || 0) + 1;
       const curGen = state.cpuGeneration || 0;
-      if (preplan && !preplan.cancelled && !preplan.ended && (!preplan.done || preplan.searched === solo.length) &&
+      const current = preplan && !preplan.cancelled &&
           preplan.sourceGeneration === curGen && preplan.turn === nextTurn &&
           preplan.matchSeed === state.cpuMatchSeed && preplan.rules === state.fieldView.rules &&
           preplan.recording === (state.recording || null) && preplan.level === activeLevel() &&
-          preplan.soloSig === soloSignature(solo)) {
-        return;
-      }
+          preplan.soloSig === soloSignature(solo);
+      if (current && (!preplan.done || !preplan.advanced || preplan.resultsByTeam.size === solo.length)) return;
       const baseP = deps.P ?? state.P ?? root.ububallPhysics;
       const ububallMatch = deps.ububallMatch ?? state.ububallMatch;
       const rules = state.fieldView.rules, L = layoutOf(rules);
@@ -1502,7 +1546,12 @@
         play: ububallMatch.newPlay(null, L.skaters)
       };
       const config = { level: activeLevel(), turn: nextTurn, seed: seedForTeamTurn(nextTurn, 1), history: buildHistory(L) };
-      startPreplan(nextTurn, snapshot, config, null);
+      if (current) {
+        for (const [team, result] of preplan.resultsByTeam) {
+          if (result.projection && !matchesProjection(result.projection, nextTurn, 0, bodies)) preplan.resultsByTeam.delete(team);
+        }
+      }
+      startPreplan(nextTurn, snapshot, config, null, current ? preplan : null);
     }
 
     const inPlanPhase = () => state.phase === 'plan' || state.phase === 'handoff';
@@ -1592,14 +1641,14 @@
           rules: state.fieldView.rules,
           level: target.effectiveLevel,
           fixedKey: target.fixedKey,
-          plans: null,
+          result: null,
           cancelled: false,
           done: false,
           promise: null
         };
         matePreplans.set(entry.team, entry);
         activeMateEntries.set(entry.team, entry);
-        entry.promise = state.cpuClient.plan(
+        entry.promise = requestPlan(
           snapshot,
           teamConfig(config, entry.team, target.level, { fixed: target.fixed }),
           entry.team
@@ -1609,7 +1658,7 @@
             if (matePreplans.get(entry.team) === entry) matePreplans.delete(entry.team);
             return;
           }
-          entry.plans = result.plans;
+          entry.result = result;
         }).finally(() => {
           entry.done = true;
           if (activeMateEntries.get(entry.team) === entry) activeMateEntries.delete(entry.team);
@@ -1655,13 +1704,15 @@
         if (matchesMateEntry(cached, generation, effectiveLevel, fixedKey)) {
           if (!cached.done && cached.promise) await cached.promise;
           if (generation !== state.cpuGeneration || state.online?.active) return;
-          if (!cached.cancelled && cached.plans) {
-            for (const i of indices) state.plans[i] = cached.plans[i - start];
+          if (!cached.cancelled && cached.result) {
+            reportDecision(team, cached.result);
+            for (const i of indices) state.plans[i] = cached.result.plans[i - start];
             return;
           }
         }
-        const result = await state.cpuClient.plan(snapshot, teamConfig(config, team, level, { fixed }), team);
+        const result = await requestPlan(snapshot, teamConfig(config, team, level, { fixed }), team);
         if (generation !== state.cpuGeneration || state.online?.active || !result) return;
+        reportDecision(team, result);
         if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
         for (const i of indices) state.plans[i] = result.plans[i - start];
       }))).finally(() => {
@@ -1698,57 +1749,64 @@
         scheduleTeammatePreplan(0);
         return;
       }
-      const canAdopt = !restored && candidatePreplan && !candidatePreplan.cancelled && !candidatePreplan.ended &&
+      const canAdopt = !restored && candidatePreplan && !candidatePreplan.cancelled &&
         candidatePreplan.sourceGeneration === prevGeneration && candidatePreplan.turn === state.turn &&
         candidatePreplan.matchSeed === state.cpuMatchSeed && candidatePreplan.rules === state.fieldView.rules &&
         candidatePreplan.recording === (state.recording || null) && candidatePreplan.level === activeLevel() &&
         candidatePreplan.soloSig === soloSignature(solo);
-      if (canAdopt) {
-        const applyPreplan = () => {
-          for (const { team, indices } of solo) {
-            const plans = candidatePreplan.plansByTeam.get(team);
-            if (!plans) continue;
-            const start = team ? L.counts[0] : 0;
-            for (const i of indices) state.plans[i] = plans[i - start];
-          }
-        };
-        if (candidatePreplan.done) {
-          applyPreplan();
-          if (candidatePreplan.searched === solo.length) state.cpuDone = true;
-          state.cpuReady = Promise.resolve();
-          scheduleTeammatePreplan(0);
-          return;
-        }
-        candidatePreplan.adoptedGeneration = generation;
-        applyPreplan();
-        scheduleTeammatePreplan(0);
-        state.cpuReady = candidatePreplan.promise.then(() => {
-          if (generation !== state.cpuGeneration || candidatePreplan.cancelled || candidatePreplan.ended || state.online?.active) return;
-          applyPreplan();
-          if (candidatePreplan.searched < solo.length) return;
-          state.cpuDone = true;
-          if (state.phase === 'plan') fn('saveActiveMatch')(null, { fromCpu: true });
-        });
-        return;
-      }
-      state.cpuClient?.cancel?.();
-      const { snapshot, config } = searchInput();
-      // Two-CPU matches run both teams concurrently across `cpuClient`'s two pooled workers.
-      let searched = 0;
-      state.cpuReady = Promise.resolve().then(() => Promise.all(solo.map(({ team, indices, level }) => {
-        if (generation !== state.cpuGeneration || state.online?.active) return;
-        return state.cpuClient.plan(snapshot, teamConfig(config, team, level), team).then(result => {
-          if (generation !== state.cpuGeneration || !result || state.online?.active) return;
-          if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return; }
-          const start = team ? L.counts[0] : 0;
-          for (const i of indices) state.plans[i] = result.plans[i - start];
-          searched++;
-        });
-      }))).then(() => {
-        if (generation !== state.cpuGeneration || searched < solo.length || state.online?.active) return;
+      const current = () => generation === state.cpuGeneration && !state.online?.active;
+      const apply = ({ team, indices }, plans) => {
+        const start = team ? L.counts[0] : 0;
+        for (const i of indices) state.plans[i] = plans[i - start];
+      };
+      const complete = () => {
         state.cpuDone = true;
         if (state.phase === 'plan') fn('saveActiveMatch')(null, { fromCpu: true });
-      });
+      };
+      const searchFresh = async (teams, deadline = null) => {
+        if (!current()) return;
+        const { snapshot, config } = searchInput();
+        const searched = await Promise.all(teams.map(async cpu => {
+          const result = await requestPlan(snapshot, teamConfig(config, cpu.team, cpu.level), cpu.team, null, deadline);
+          if (!current() || !result) return false;
+          reportDecision(cpu.team, result);
+          if (result.error) { console.warn('CPU search unavailable; using baseline plan.'); return false; }
+          apply(cpu, result.plans);
+          return true;
+        }));
+        if (current() && searched.every(Boolean)) complete();
+      };
+      if (canAdopt) {
+        candidatePreplan.adoptedGeneration = generation;
+        const applyPreplan = () => {
+          if (!current() || candidatePreplan.cancelled) return;
+          const missing = [];
+          for (const cpu of solo) {
+            const result = candidatePreplan.resultsByTeam.get(cpu.team);
+            if (result?.projection && !matchesProjection(result.projection, state.turn, state.roundTurns, state.simBodies)) {
+              if (debug) console.debug('Ububall CPU', { team: cpu.team, turn: state.turn, reason: 'stale projection' });
+              missing.push(cpu);
+            } else if (!result) missing.push(cpu);
+            else {
+              reportDecision(cpu.team, result);
+              apply(cpu, result.plans);
+            }
+          }
+          // Retry only failed predictions from the actual position, once, inside the original timeout.
+          if (missing.length) {
+            if (candidatePreplan.advanced) return searchFresh(missing, candidatePreplan.deadline);
+            for (const cpu of missing) reportDecision(cpu.team, null);
+            return;
+          }
+          if (alreadyDone) state.cpuDone = true;
+          else complete();
+        };
+        const alreadyDone = candidatePreplan.done;
+        state.cpuReady = alreadyDone ? Promise.resolve(applyPreplan()) : candidatePreplan.promise.then(applyPreplan);
+      } else {
+        state.cpuClient?.cancel?.();
+        state.cpuReady = Promise.resolve().then(() => searchFresh(solo));
+      }
       scheduleTeammatePreplan(0);
     }
 
@@ -2372,6 +2430,17 @@
     };
   }
 
+  // The celebration keeps moving after finishTurn has assigned next-turn stuns. Stop the real
+  // bodies to expire active Supers and pay their refunds, keeping those newly assigned stuns.
+  function splitGoalBodies(P, bodies) {
+    const celebration = structuredClone(bodies);
+    P.stop(bodies);
+    for (let i = 0; i < bodies.length; i++) {
+      if (celebration[i].stunned) bodies[i].stunned = true;
+    }
+    return celebration;
+  }
+
   function createMatchLifecycleController(deps = {}) {
     const { state, fn, $, getP, getDoc, getWin, getPerf } = makeLookup(deps);
     const getUbu = () => deps.ubu ?? state.ubu;
@@ -2907,8 +2976,7 @@
       viewBodies.slice(0, L.skaters).forEach(b => state.dirtyMeters?.add(b));
       state.accumulator = 0; state.layoutDirty = true;
       if (goal !== null) {
-        const celebSim = structuredClone(state.simBodies);
-        P.stop(state.simBodies);
+        const celebSim = splitGoalBodies(P, state.simBodies);
         state.authoritativeBodies = structuredClone(state.simBodies);
         state.phase = outcome.ended ? 'over' : 'goal';
         const segment = state.playSegments?.at(-1);
@@ -5024,6 +5092,7 @@
     bindSpinSlider,
     createDemoFingerController,
     createGoalReplayController,
+    splitGoalBodies,
     createMatchLifecycleController,
     createOnlineMatchController,
     createStageController

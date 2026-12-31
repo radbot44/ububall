@@ -123,6 +123,19 @@ module.exports = function build(K) {
     return baseChance + openDanger;
   }
 
+  // A puck can stop inside the mouth or hit a post. Confirm only potential
+  // goals with the world's loose-ball physics, including the depth of the net.
+  function coastGoal(ball, horizon) {
+    const b = M.cloneFastBall(ball), sim = [b];
+    const ticks = Math.round(horizon / P.DT);
+    for (let t = 1; t <= ticks; t++) {
+      const goal = P.step(sim, P.DT);
+      if (goal !== null) return { goal, x: b.x, y: b.y, time: t * P.DT };
+      if (!b.vx && !b.vy) break;
+    }
+    return null;
+  }
+
   function evaluateBodies(bodies, fouls, team, goal, weights, complexity = 0, scorer = null, teamTouches = false, tmw = 0.5, partial = false, isPulse = false, nnCtx = null) {
     if (goal !== null && goal !== undefined && goal >= 0) {
       if (goal !== team) return -weights.goal;
@@ -191,7 +204,7 @@ module.exports = function build(K) {
         if (pbx <= RINK_LEFT + 4 && pby > gOpenTop0 && pby < gOpenBot0) impendingGoalBonus = (team === 1 ? 1 : -1) * weights.goal * 0.76;
         else if (pbx >= RINK_RIGHT - 4 && pby > gOpenTop1 && pby < gOpenBot1) impendingGoalBonus = (team === 0 ? 1 : -1) * weights.goal * 0.76;
       }
-    } else if (projectMotion && (bvx0 * bvx0 + bvy0 * bvy0 > 400)) {
+    } else if (projectMotion && (bvx0 || bvy0)) {
       let cx = bx, cy = by, cvx = bvx0, cvy = bvy0, cw = ball.omega || 0;
       const bFric = ball.friction ?? 85;
       const bSpd0 = Math.sqrt(cvx * cvx + cvy * cvy);
@@ -202,11 +215,11 @@ module.exports = function build(K) {
       const bCurve = P.ballCurveFactor ? P.ballCurveFactor(ball, Boolean(ball.onFire)) : ((ball.onFire ? 0.08 : 0.06) * (ball.curveMult ?? 1));
       const xMin = RINK_LEFT + ballR, xMax = RINK_RIGHT - ballR;
       const yMin = RINK_TOP + ballR, yMax = RINK_BOTTOM - ballR;
-      let elapsedT = 0;
+      let crossing;
 
       for (let s = 0; s < steps && dtC > 1e-4; s++) {
         const bSpd2 = cvx * cvx + cvy * cvy;
-        if (bSpd2 < 100) break;
+        if (!bSpd2) break;
         const bSpd = Math.sqrt(bSpd2);
         const ux0 = cvx / bSpd, uy0 = cvy / bSpd;
         const decel = (bFric + AIR_DRAG * bSpd2) * dtC;
@@ -230,8 +243,16 @@ module.exports = function build(K) {
           cvy = uy0 * nextSpd;
         }
         const cx0 = cx, cy0 = cy;
-        const nx = cx0 + ux * midSpd * stepT;
-        const ny = cy0 + uy * midSpd * stepT;
+        let nx = cx0 + ux * midSpd * stepT;
+        let ny = cy0 + uy * midSpd * stepT;
+        // Include coasts already partway into the net. Probe at most once,
+        // and still check skaters along each segment up to the scoring tick.
+        if (crossing === undefined && (
+          (Math.min(cx0, nx) <= xMin && Math.min(cy0, ny) <= GOALS[0].bottom && Math.max(cy0, ny) >= GOALS[0].top) ||
+          (Math.max(cx0, nx) >= xMax && Math.min(cy0, ny) <= GOALS[1].bottom && Math.max(cy0, ny) >= GOALS[1].top)
+        )) crossing = coastGoal(ball, maxT);
+        const scores = crossing && (crossing.time <= (s + 1) * dtC || s === steps - 1 || !nextSpd);
+        if (scores) { nx = crossing.x; ny = crossing.y; }
         const segDx = nx - cx0, segDy = ny - cy0, segLen2 = segDx * segDx + segDy * segDy;
 
         let hitT = 2;
@@ -259,25 +280,10 @@ module.exports = function build(K) {
         cx = nx;
         cy = ny;
 
-        let goalForTeam = -1, goalLineX = 0, tCross = 1;
-        if (cx <= RINK_LEFT && cx0 > RINK_LEFT) {
-          tCross = (cx0 - RINK_LEFT) / Math.max(1e-4, cx0 - cx);
-          const yCross = cy0 + tCross * (cy - cy0);
-          if (yCross > gOpenTop0 && yCross < gOpenBot0) {
-            goalForTeam = 1; goalLineX = RINK_LEFT; cy = yCross;
-          }
-        } else if (cx >= RINK_RIGHT && cx0 < RINK_RIGHT) {
-          tCross = (RINK_RIGHT - cx0) / Math.max(1e-4, cx - cx0);
-          const yCross = cy0 + tCross * (cy - cy0);
-          if (yCross > gOpenTop1 && yCross < gOpenBot1) {
-            goalForTeam = 0; goalLineX = RINK_RIGHT; cy = yCross;
-          }
-        }
-        if (goalForTeam >= 0 && midSpd > 35) {
-          cx = goalLineX;
-          const sign = goalForTeam === team ? 1 : -1;
-          const freshness = 1 - s / steps;
-          const defTeam = 1 - goalForTeam;
+        if (scores) {
+          const sign = crossing.goal === team ? 1 : -1;
+          const freshness = 1 - crossing.time / maxT;
+          const defTeam = 1 - crossing.goal;
           const defTr = teamRange(bodies, defTeam);
           if (!isPulse) {
             let nearBlocker = false;
@@ -285,16 +291,16 @@ module.exports = function build(K) {
               const db = bodies[di];
               if (db.carded) continue;
               const blkR = db.guarding ? guardReachRadius(db) : contactRadius(db);
-              if (Math.hypot(slideX[di] - goalLineX, slideY[di] - cy) <= blkR + ballR + 16) { nearBlocker = true; break; }
+              if (Math.hypot(slideX[di] - cx, slideY[di] - cy) <= blkR + ballR + 16) { nearBlocker = true; break; }
             }
             if (!nearBlocker) impendingGoalBonus = sign * weights.goal * (0.76 + 0.12 * freshness);
           } else {
-            const crossTime = elapsedT + stepT * tCross;
+            const crossTime = crossing.time;
             let saveable = false;
             for (let di = defTr.start; di < defTr.start + defTr.count; di++) {
               const db = bodies[di];
               if (unavailable(db)) continue;
-              const ddx = goalLineX - db.x, ddy = cy - db.y;
+              const ddx = cx - db.x, ddy = cy - db.y;
               const dRaw = Math.hypot(ddx, ddy);
               const blkR = db.guarding ? guardReachRadius(db) : contactRadius(db);
               const distToLine = Math.max(0, dRaw - blkR - ballR);
@@ -308,12 +314,11 @@ module.exports = function build(K) {
           break;
         }
 
-        elapsedT += stepT;
         if (cy < yMin) { cy = 2 * yMin - cy; cvy = -cvy * WALL_RESTITUTION; cw *= 0.5; }
         else if (cy > yMax) { cy = 2 * yMax - cy; cvy = -cvy * WALL_RESTITUTION; cw *= 0.5; }
         if (cx < xMin && (cy <= gOpenTop0 || cy >= gOpenBot0)) { cx = 2 * xMin - cx; cvx = -cvx * WALL_RESTITUTION; }
         else if (cx > xMax && (cy <= gOpenTop1 || cy >= gOpenBot1)) { cx = 2 * xMax - cx; cvx = -cvx * WALL_RESTITUTION; }
-        cx = Math.max(RINK_LEFT - 5, Math.min(RINK_RIGHT + 5, cx));
+        cx = Math.max(RINK_LEFT - GOALS[0].depth + ballR, Math.min(RINK_RIGHT + GOALS[1].depth - ballR, cx));
       }
       coastDx = (cx - bx) * (isPulse ? 0.20 : 0.25);
       if (!isPulse) {

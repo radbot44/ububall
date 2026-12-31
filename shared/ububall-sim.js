@@ -78,7 +78,7 @@
 
     function applyMoves(moves) {
       const entry = replay && R.addTurn(replay, { turn: state.turn, scores: state.scores, fouls: state.fouls, bodies: state.bodies, plans: moves, clock: state.clock, overtime: state.overtime });
-      history.push({ roundTurns: state.roundTurns || 0, bodies: state.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })), plans: moves });
+      history.push({ roundTurns: state.roundTurns || 0, bodies: state.bodies.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, meter: b.meter, stunned: b.stunned, carded: b.carded })), plans: moves });
       if (history.length > HISTORY) history.shift();
       const result = M.resolveTurn(P, state, moves, { effects: false });
       const r = result.replay;

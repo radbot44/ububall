@@ -150,6 +150,23 @@ test('restoreEntry restores Stalwart ID 0 and mastery metadata, preserving null 
   assert.equal(restoredPractice.equippedSuper.key, 'stalwart');
 });
 
+test('a local goal keeps Knockout and expires a whiffed Super exactly as the match engine does', () => {
+  const rules = ububallRules.builtIn('pulse'), bodies = P.kickoff();
+  bodies[1].stunnedNext = true;
+  Object.assign(bodies[5], {
+    vx: 320, meter: 0, equippedSuper: { ...P.SUPERS[5], bonusRefund: 5 },
+    superActive: 'colossus', usedSuperThisTurn: true, superHit: false
+  });
+  const expected = structuredClone(bodies);
+  ububallMatch.finishTurn(P, expected, [], [0, 0], 0, rules);
+  ububallMatch.finishTurn(P, bodies, [], [0, 0], 0, rules, { keepMotion: true });
+  const celebration = ububallPlayback.splitGoalBodies(P, bodies);
+  assert.equal(celebration[5].vx, 320);
+  assert.equal(celebration[5].superActive, 'colossus');
+  assert.ok(bodies[1].stunned && bodies[5].meter > 0);
+  assert.deepEqual(bodies, expected);
+});
+
 test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU planning exactly without leaking mid-turn state', async () => {
   const rules = ububallRules.builtIn('standard');
   const entries = await Promise.all(Array.from({ length: 6 }, async (_, i) => {
@@ -166,7 +183,7 @@ test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU 
   }));
 
   function makeHarness({ defer = false } = {}) {
-    let calls = 0, searches = 0, pendingReply = null;
+    let calls = 0, searches = 0, pendingReply = null, projectedBodies;
     const cpuClient = createCPUClient(() => ({
       terminated: false,
       postMessage(data) {
@@ -179,8 +196,10 @@ test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU 
             this.onmessage?.({ data: { result: { ended: true } } });
             return;
           }
+          if (data.advance) projectedBodies = target.bodies;
           searches++;
           const result = ububallCPU.plan(target, data.team ?? 1, { ...data.config, candidates: 6, counterBudget: 0, lookaheadTop: 0 });
+          if (data.advance) result.projection = target;
           this.onmessage?.({ data: { result } });
         };
         if (defer) pendingReply = run;
@@ -218,17 +237,18 @@ test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU 
     });
     const planner = ububallPlayback.createCpuTurnPlanner({ state, P, ububallMatch, ububallCPU });
     state.cancelPreplan = () => planner.cancelPreplan();
-    return { state, planner, getCalls: () => calls, getSearches: () => searches, flush: () => { const fn = pendingReply; pendingReply = null; fn?.(); } };
+    return { state, planner, getCalls: () => calls, getSearches: () => searches, getProjection: () => projectedBodies,
+      flush: () => { const fn = pendingReply; pendingReply = null; fn?.(); } };
   }
 
   // 1. Non-goal turn: preplanNextTurn fast-forwards Turn 1 and matches fresh Turn-2 planning bit-for-bit.
-  const pre = makeHarness(), fresh = makeHarness();
+  const pre = makeHarness(), fresh = makeHarness(), retry = makeHarness(), stale = makeHarness();
   pre.planner.prepareCPU(); fresh.planner.prepareCPU();
   await pre.state.cpuReady; await fresh.state.cpuReady;
   assert.deepEqual(pre.state.plans, fresh.state.plans);
 
   const turn1Plans = ububallMatch.validatePlans([
-    { angle: 0.2, power: 0.25, spin: 0, superArm: false, guard: false },
+    { angle: 0.2, power: 0.25, spin: 0.5, superArm: false, guard: false },
     { angle: -0.2, power: 0.25, spin: 0, superArm: false, guard: false },
     { angle: 0, power: 0, spin: 0, superArm: false, guard: true },
     { angle: Math.PI, power: 0.25, spin: 0, superArm: false, guard: false },
@@ -237,16 +257,28 @@ test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU 
   ], 6);
 
   const plansSnapshotBeforePlay = structuredClone(pre.state.plans);
-  pre.state.phase = 'reveal';
+  pre.state.phase = 'play';
   pre.planner.preplanNextTurn(turn1Plans);
-  ububallReplay.addTurn(pre.state.recording, { turn: 1, scores: pre.state.scores, fouls: pre.state.fouls, bodies: pre.state.simBodies, plans: turn1Plans, clock: 0, overtime: null });
-  ububallReplay.addTurn(fresh.state.recording, { turn: 1, scores: fresh.state.scores, fouls: fresh.state.fouls, bodies: fresh.state.simBodies, plans: turn1Plans, clock: 0, overtime: null });
+  const search = retry.state.cpuClient.plan.bind(retry.state.cpuClient);
+  retry.state.cpuClient.plan = (s, config, team, advance) => {
+    if (advance) throw new Error('Cannot advance this turn');
+    return search(s, config, team);
+  };
+  retry.planner.preplanNextTurn(turn1Plans);
+  stale.planner.preplanNextTurn(turn1Plans);
+  for (const h of [pre, fresh, retry, stale]) {
+    ububallReplay.addTurn(h.state.recording, { turn: 1, scores: h.state.scores, fouls: h.state.fouls, bodies: h.state.simBodies, plans: turn1Plans, clock: 0, overtime: null });
+  }
 
+  // With Reveal moves off the rink applies the launch before the next microtask.
+  const startingBodies = structuredClone(pre.state.simBodies);
+  P.startTurn(pre.state.simBodies, turn1Plans);
   await new Promise(r => setImmediate(r));
+  pre.state.simBodies = startingBodies;
   assert.equal(pre.getCalls(), 2, 'pre-plan ran in background during reveal/play');
   assert.deepEqual(pre.state.plans, plansSnapshotBeforePlay, 'live state.plans untouched before finishTurn');
 
-  for (const h of [pre, fresh]) {
+  for (const h of [pre, fresh, retry, stale]) {
     const res = ububallMatch.resolveTurn(P, {
       version: ububallMatch.VERSION, rules, bodies: h.state.simBodies, stats: h.state.stats,
       scores: h.state.scores, turn: h.state.turn, fouls: h.state.fouls, clock: h.state.matchTicks,
@@ -264,12 +296,21 @@ test('launch-time fast-forward and kickoff pre-planning match start-of-turn CPU 
     h.state.plans = ububallMatch.idlePlans(6);
   }
 
+  const motion = bodies => bodies.map(({ x, y, vx, vy, omega, rotation, meter }) => [x, y, vx, vy, omega, rotation, meter]);
+  assert.deepEqual(motion(pre.getProjection()), motion(fresh.state.simBodies));
   pre.planner.prepareCPU();
   assert.equal(pre.state.cpuDone, true, 'completed pre-plan makes Turn 2 ready synchronously');
   assert.equal(pre.getCalls(), 2, 'no duplicate worker call on Turn 2');
   fresh.planner.prepareCPU();
-  await fresh.state.cpuReady;
+  retry.planner.prepareCPU();
+  // A tiny meter difference can change whether an armed launch is legal.
+  stale.getProjection()[3].meter = 100;
+  stale.state.simBodies[3].meter = 99.999999;
+  stale.planner.prepareCPU();
+  await Promise.all([fresh.state.cpuReady, retry.state.cpuReady, stale.state.cpuReady]);
+  assert.equal(stale.getSearches(), 2, 'a change in Super availability invalidates the projection');
   assert.deepEqual(pre.state.plans.slice(3), fresh.state.plans.slice(3), 'Turn 2 pre-planned moves match fresh search bit-for-bit');
+  assert.deepEqual(retry.state.plans.slice(3), fresh.state.plans.slice(3), 'A failed prediction recovers from the real Turn 2 position');
 
   // 2. Goal turn -> post-goal kickoff pre-planning (both via launch fast-forward and via preplanKickoff fallback).
   const goalViaLaunch = makeHarness(), goalViaCelebration = makeHarness(), goalFresh = makeHarness();

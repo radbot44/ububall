@@ -282,6 +282,15 @@ async function handlePlan(data) {
       return;
     }
     if (modelFile && result.diagnostics?.nn) result.diagnostics.model = modelFile;
+    // The UI can reject a speculative plan without simulating the turn a second time.
+    if (data.advance) {
+      const { turn, clock, roundTurns, scores, bodies } = targetState;
+      result.projection = {
+        turn, clock, roundTurns, scores,
+        bodies: bodies.map(({ x, y, vx, vy, omega, meter, stunned, carded, superActive, holding }) =>
+          ({ x, y, vx, vy, omega, meter, stunned, carded, superActive, holding }))
+      };
+    }
     self.postMessage(withId(id, { result }));
   } finally {
     if (id !== undefined) cancelledJobs.delete(id);

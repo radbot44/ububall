@@ -92,6 +92,14 @@ module.exports = function build(K) {
 
           const base = legacy(sNode, side);
           addPlay(base);
+          // A shot set up in this Pulse can score next Pulse without another
+          // touch. Test that continuation inside the existing reply budget.
+          if (pulse && side !== team) {
+            const shot = traceIncomingShot(sBall, team);
+            if (shot?.crosses && shot.time <= M.liveTurnTicks(sNode.rules, sNode.clock, sNode.overtime) * P.DT) {
+              addPlay(new Array(sOwnCount).fill(HOLD));
+            }
+          }
 
           let defI = sJobs.indexOf('defend');
           if (defI < 0) defI = 0;

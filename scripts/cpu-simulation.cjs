@@ -1,5 +1,7 @@
 'use strict';
 const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 require('./lib/separate-search.cjs');
 const P = require('../shared/ububall-physics.js');
@@ -52,18 +54,43 @@ function kickoff(state) {
 }
 
 const modelCache = new Map();
-function resolveProfileConfig(profile) {
-  if (typeof profile === 'string') return { level: profile };
-  if (!profile || typeof profile !== 'object') return { level: 'medium' };
-  const { weightsPath, ...rest } = profile;
-  if (!weightsPath) return rest;
-  const resolved = require('node:path').resolve(weightsPath);
-  let cached = modelCache.get(resolved);
-  if (cached === undefined) {
-    cached = C.parseWeights(require('node:fs').readFileSync(resolved));
-    modelCache.set(resolved, cached);
+function readModel(file) {
+  const resolved = path.resolve(file);
+  if (!modelCache.has(resolved)) modelCache.set(resolved, C.parseWeights(fs.readFileSync(resolved)));
+  return modelCache.get(resolved);
+}
+
+// Match the browser worker's search order for the built-in modes used by these tools.
+function shippedWeightsPath(rules) {
+  const specialist = M.timedTurns(rules) ? 'ububall-net-pulse.bin' : 'ububall-net-standard.bin';
+  for (const file of [specialist, 'ububall-net.bin', 'ububall-net-custom.bin']) {
+    const candidate = path.join(__dirname, '..', 'web', 'assets', file);
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      if (C.modelSupportsRules(readModel(candidate), rules)) return candidate;
+    } catch (error) {
+      console.error(`Skipping ${file}: ${error.message}`);
+    }
   }
-  return { ...rest, nnModel: cached };
+  throw new Error('No compatible Ballistic weights found in web/assets.');
+}
+
+// Keep the path on the job. A model loaded in the main thread is invisible to workers.
+function withWeights(profile, rules, fallback) {
+  if (profile !== 'ballistic' && profile.level !== 'ballistic' && !profile.nn) return profile;
+  if (profile.weightsPath || profile.nnModel || C.hasWeights()) return profile;
+  const weightsPath = fallback || shippedWeightsPath(rules);
+  return { ...(typeof profile === 'string' ? { level: profile } : profile), weightsPath };
+}
+
+function resolveProfileConfig(profile, rules) {
+  const config = withWeights(profile || 'medium', rules);
+  if (typeof config === 'string') return { level: config };
+  const { weightsPath, ...rest } = config;
+  if (!weightsPath) return rest;
+  const nnModel = readModel(weightsPath);
+  if (!C.modelSupportsRules(nnModel, rules)) throw new Error(`Incompatible neural weights: ${weightsPath}`);
+  return { ...rest, nnModel };
 }
 
 function choose(state, team, profile, seed, history) {
@@ -72,7 +99,10 @@ function choose(state, team, profile, seed, history) {
     const plans = profile === 'legacy' ? C.legacy(state, team, C.randomSource(seed)) : [C.HOLD, C.HOLD, C.HOLD];
     return { plans, diagnostics: { milliseconds: performance.now() - started, simulations: 0 } };
   }
-  return C.plan(state, team, { ...resolveProfileConfig(profile), seed, ...(history?.length ? { history } : {}) });
+  const config = resolveProfileConfig(profile, state.rules);
+  const result = C.plan(state, team, { ...config, seed, ...(history?.length ? { history } : {}) });
+  if (config.level === 'ballistic' && result.diagnostics.level !== 'ballistic') throw new Error('Ballistic fell back to God.');
+  return result;
 }
 
 // initialState's rosters, as DNA codes for the match runner: the same random stream, left team first.
@@ -164,10 +194,12 @@ async function runCli() {
       values[key.slice(2)] = args[++i];
     }
   }
-  const fs = require('node:fs');
-  if (values['nn-weights']) C.loadWeights(fs.readFileSync(values['nn-weights']));
   const config = values.config ? JSON.parse(fs.readFileSync(values.config, 'utf8')) : {};
-  const parseProf = raw => (typeof raw === 'string' && raw.trim().startsWith('{') ? JSON.parse(raw) : raw);
+  const rules = Rules.builtIn(values.scenarios ? 'classic' : values.mode || 'classic');
+  const parseProf = raw => {
+    const p = typeof raw === 'string' && raw.trim().startsWith('{') ? JSON.parse(raw) : raw;
+    return withWeights(p, rules, values['nn-weights']);
+  };
   const profiles = [parseProf(config.a || values.a || 'medium'), parseProf(config.b || values.b || 'legacy')];
   const games = values.games !== undefined ? Number(values.games) : 1;
   const maxTurns = values.turns !== undefined ? Number(values.turns) : 80;
@@ -232,4 +264,4 @@ if (require.main === module && isMainThread) {
   runCli().catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { initialState, kickoff, choose, match, scenarios, scenarioReport };
+module.exports = { initialState, kickoff, choose, match, scenarios, scenarioReport, resolveProfileConfig };

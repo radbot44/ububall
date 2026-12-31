@@ -1548,19 +1548,32 @@ module.exports = function build(K) {
   }
 
   function gemmDense4(x, xOff, inDim, W, out, outOff, H) {
-    const H4 = H & ~3;
-    for (let i = 0; i < inDim; i++) {
-      const xi = x[xOff + i];
-      const row = i * H;
-      let j = 0;
-      for (; j < H4; j += 4) {
-        const o = outOff + j, r = row + j;
-        out[o] += xi * W[r];
-        out[o + 1] += xi * W[r + 1];
-        out[o + 2] += xi * W[r + 2];
-        out[o + 3] += xi * W[r + 3];
+    // Reuse each pair of outputs across four input rows. Round every sum as if it
+    // had been stored in the Float32Array, preserving the original accumulation order.
+    const grouped = H % 2 === 0 ? inDim - inDim % 4 : 0;
+    let i = 0;
+    for (; i < grouped; i += 4) {
+      const x0 = x[xOff + i], x1 = x[xOff + i + 1], x2 = x[xOff + i + 2], x3 = x[xOff + i + 3];
+      const r0 = i * H, r1 = r0 + H, r2 = r1 + H, r3 = r2 + H;
+      for (let j = 0; j < H; j += 2) {
+        const o = outOff + j;
+        let v0 = out[o], v1 = out[o + 1];
+        v0 = Math.fround(v0 + x0 * W[r0 + j]);
+        v1 = Math.fround(v1 + x0 * W[r0 + j + 1]);
+        v0 = Math.fround(v0 + x1 * W[r1 + j]);
+        v1 = Math.fround(v1 + x1 * W[r1 + j + 1]);
+        v0 = Math.fround(v0 + x2 * W[r2 + j]);
+        v1 = Math.fround(v1 + x2 * W[r2 + j + 1]);
+        v0 = Math.fround(v0 + x3 * W[r3 + j]);
+        v1 = Math.fround(v1 + x3 * W[r3 + j + 1]);
+        out[o] = v0;
+        out[o + 1] = v1;
       }
-      for (; j < H; j++) out[outOff + j] += xi * W[row + j];
+    }
+    // Remaining rows, or all rows for an odd output width.
+    for (; i < inDim; i++) {
+      const xi = x[xOff + i], row = i * H;
+      for (let j = 0; j < H; j++) out[outOff + j] += xi * W[row + j];
     }
   }
 

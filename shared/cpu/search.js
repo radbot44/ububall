@@ -9,7 +9,7 @@ module.exports = function build(K) {
     creativityOf, behindBall, getIntent, copy, fitsRole, teamRange, roles
   } = K;
   const { aim, strike, goalStrike } = K;
-  const { canOccupyCrease, goalPocketPoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture } = K;
+  const { canOccupyCrease, goalPocketPoint, bestBankTargetY, assessOpponentThreat, scanGoalAperture, goalieDives } = K;
   const { legacy } = K;
   const { options, jointTeamPlays, superHelpsMove, wobble } = K;
   const { syncSlidesFromBodies, strikeAccess, coneCover, evaluateBodies, planBasinKey } = K;
@@ -318,14 +318,30 @@ module.exports = function build(K) {
     const responses = buildOpponentResponses(state, team, classic, settings.opponents);
     if (settings.learn && config.history) {
       const maxLearn = (state.roundTurns || 0) === 0 || settings.opponents >= 4 ? 2 : 1;
-      const learnedList = learnedOpponentResponses(state, team, classic, config.history, maxLearn);
+      // A repeated shape alone is a weak predictor of the exact shot. Give it
+      // a screening slot only if it beats our provisional defense on this rink.
+      let soloThreat;
+      const learnedList = learnedOpponentResponses(state, team, classic, config.history, maxLearn, solo => {
+        if (!settings.counterBudget || shouldCancel?.()) return false;
+        const turn = resolveRollout(state, team ? [...solo, ...best] : [...best, ...solo], {
+          effects: false, fastSearch: true, fastTick: true, ticks: searchTicks
+        });
+        if (turn.replay.goal !== 1 - team) return false;
+        soloThreat = solo;
+        return true;
+      });
       // Keep the learner's strongest distinct patterns first. Compare the same
       // basins used to rank them, so mirrored zero spin or a wrapped heading
       // doesn't spend two slots on one predicted play.
       for (const learned of learnedList) {
         const lKey = planBasinKey(learned);
         if (!responses.some(r => planBasinKey(r) === lKey)) {
-          if (responses.length >= 5) responses[responses.length - 1] = learned;
+          // The second reply participates in early screening. Keep the searched
+          // reply first, but test a recurring solo rush before pruning the rest.
+          if (learned === soloThreat && config.foreseen) {
+            if (responses.length >= 5) responses.pop();
+            responses.unshift(learned);
+          } else if (responses.length >= 5) responses[responses.length - 1] = learned;
           else responses.push(learned);
         }
         if (responses.length >= 5) break;
@@ -748,6 +764,11 @@ module.exports = function build(K) {
     // 2. Single-skater interleaved option sweep
     const ballBody = state.bodies[tr.ball];
     const choices = Array.from({ length: ownCount }, (_, i) => options(state, team, i, best[i]));
+    const keeper = ownCount === 1 ? 0 : defRoleIdx;
+    if (pulse && settings.counterBudget && keeper >= 0 && !config.fixed?.[keeper] && step4Threat.incoming?.crosses) {
+      const dives = goalieDives(state.bodies[ownStart + keeper], ballBody, step4Threat.incoming, team, fullTurnTicks);
+      choices[keeper].splice(2, 0, ...dives);
+    }
     // Short sweeps can end before the attacker tries a shot. Medium also
     // prioritizes active moves when it has no armed alternatives to compare.
     const activeFirst = level === 'easy' || (level === 'medium' && classic);

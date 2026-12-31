@@ -199,7 +199,7 @@ module.exports = function build(K) {
   }
 
   function sanitizePredictedMove(body, mv, classic) {
-    if (!body || body.stunned) return HOLD;
+    if (!body || body.stunned || body.carded) return HOLD;
     if (!mv) return HOLD;
     const guard = P.option('mechanics.guard.enabled', true) && Boolean(mv.guard);
     const power = guard ? 0 : Math.max(0, Math.min(1, Number(mv.power) || 0));
@@ -213,12 +213,23 @@ module.exports = function build(K) {
     };
   }
 
-  function learnedOpponentResponses(state, team, classic, history, maxLearned = 2) {
+  // In Pulse a familiar position can be a very different race. Convert relative
+  // velocity into separation over a short lead. Older histories only have x/y.
+  function historyGap(previous, current, lead) {
+    const distance = Math.hypot(previous.x - current.x, previous.y - current.y);
+    if (!lead) return distance;
+    const dvx = previous.vx - current.vx, dvy = previous.vy - current.vy;
+    return Number.isFinite(dvx) && Number.isFinite(dvy) ? distance + lead * Math.hypot(dvx, dvy) : distance;
+  }
+
+  function learnedOpponentResponses(state, team, classic, history, maxLearned = 2, testSolo = null) {
     if (!Array.isArray(history) || history.length === 0 || maxLearned <= 0) return [];
     const tr = teamRange(state.bodies, team);
     const oppTeam = 1 - team, oppStart = tr.oppStart, oppCount = tr.oppCount, ownStart = tr.start, ownCount = tr.count;
     const ball = state.bodies[tr.ball];
     const isKickoff = (state.roundTurns || 0) === 0;
+    const lead = !isKickoff && state.rules?.settings?.turn && M.timedTurns(state.rules)
+      ? Math.min(0.18, M.turnTicks(state.rules) * P.DT) : 0;
     const out = [];
 
     const patternMap = new Map();
@@ -233,11 +244,11 @@ module.exports = function build(K) {
         continue;
       }
       const hb = h.bodies[tr.ball];
-      const ballDist = Math.hypot((hb.x ?? ball.x) - ball.x, (hb.y ?? ball.y) - ball.y);
+      const ballDist = historyGap(hb, ball, lead);
       let skaterDist = 0;
       for (let k = 0; k < oppCount; k++) {
         const ho = h.bodies[oppStart + k], co = state.bodies[oppStart + k];
-        skaterDist += Math.hypot((ho.x ?? co.x) - co.x, (ho.y ?? co.y) - co.y);
+        skaterDist += historyGap(ho, co, lead);
       }
       skaterDist /= oppCount;
       const totalDist = ballDist + skaterDist;
@@ -267,7 +278,8 @@ module.exports = function build(K) {
       if (out.length >= maxLearned) return out;
     }
 
-    let moveW = 0, anchorTotalW = 0, anchorGuardW = 0;
+    let moveW = 0, anchorTotalW = 0, anchorGuardW = 0, anchorCoastW = 0;
+    let openW = 0, soloW = 0, soloTurns = 0;
     let launchW = 0, checkW = 0, spinAbsSum = 0;
     let superAvailW = 0, superArmW = 0;
     let topCornerW = 0, botCornerW = 0, midGoalW = 0, bankTopW = 0, bankBotW = 0, passW = 0, shotSampleW = 0;
@@ -276,6 +288,7 @@ module.exports = function build(K) {
     const oppAtkGoal = oppTeam ? RINK_LEFT : RINK_RIGHT;
     const OOG = GOALS[oppTeam], OAG = GOALS[1 - oppTeam];
     const habitScan = Math.min(history.length, 16);
+    const threshold = P.option('supers.meter.threshold', 100);
     for (let age = 0; age < habitScan; age++) {
       const h = history[history.length - 1 - age];
       if (!h || !Array.isArray(h.bodies) || h.bodies.length !== state.bodies.length || !Array.isArray(h.plans) || h.plans.length !== tr.skaters) continue;
@@ -283,7 +296,7 @@ module.exports = function build(K) {
       const w = 0.85 ** age;
       const hb = h.bodies[tr.ball];
       const hbx = hb.x ?? RINK_CX, hby = hb.y ?? RINK_CY;
-      let anchorK = 0, bestAnchorD = Infinity;
+      let anchorK = 0, bestAnchorD = Infinity, launches = 0, coasts = 0;
       for (let k = 0; k < oppCount; k++) {
         const ob = h.bodies[oppStart + k];
         const d = Math.hypot((ob.x ?? RINK_CX) - oppOwnGoal, (ob.y ?? RINK_CY) - OOG.mid);
@@ -294,12 +307,15 @@ module.exports = function build(K) {
         if (!mv || ob.stunned || ob.carded) continue;
         const obx = ob.x ?? RINK_CX, oby = ob.y ?? RINK_CY;
         moveW += w;
-        const isPassive = mv.guard || !(mv.power > 0.04);
+        const isPassive = mv.guard || !mv.power;
+        if (!isPassive) launches++;
+        else if (!mv.guard) coasts++;
         if (k === anchorK) {
           anchorTotalW += w;
-          if (isPassive) anchorGuardW += w;
+          if (mv.guard) anchorGuardW += w;
+          else if (isPassive) anchorCoastW += w;
         }
-        if (!classic && (ob.meter ?? 0) >= 100) {
+        if (!classic && (ob.meter ?? 0) >= threshold) {
           superAvailW += w;
           if (mv.superArm) superArmW += w;
         }
@@ -363,15 +379,45 @@ module.exports = function build(K) {
           }
         }
       }
+      // A forced hold (card/stun) is not evidence that the other skaters
+      // deliberately coast while one teammate plays the ball.
+      if (!isKickoff && h.roundTurns > 0 && oppCount > 1) {
+        openW += w;
+        if (launches === 1 && coasts === oppCount - 1) {
+          soloW += w;
+          soloTurns++;
+        }
+      }
     }
     if (validTurns < 2 || moveW <= 0) return out;
 
-    const anchorGuardRate = anchorTotalW > 0 ? anchorGuardW / anchorTotalW : 0;
     const checkRate = launchW > 0 ? checkW / launchW : 0;
     const superEagerness = superAvailW > 0 ? superArmW / superAvailW : 0.5;
     const avgAbsSpin = launchW > 0 ? spinAbsSum / launchW : 0;
     const totalOffW = shotSampleW + passW;
     const bankW = bankTopW + bankBotW;
+
+    // For repeated solo play, let the carrier or closest available skater
+    // take a fresh shot while the others keep their momentum.
+    if (lead && soloTurns >= 2 && soloW >= openW * 0.5) {
+      let slot = -1, nearest = Infinity;
+      for (let k = 0; k < oppCount; k++) {
+        const b = state.bodies[oppStart + k];
+        if (b.carded || b.stunned) continue;
+        const d = b.holding ? -1 : Math.hypot(b.x - ball.x, b.y - ball.y);
+        if (d < nearest) { slot = k; nearest = d; }
+      }
+      if (slot >= 0) {
+        const b = state.bodies[oppStart + slot];
+        const y = scanGoalAperture(ball, oppAtkGoal, state.bodies.slice(ownStart, ownStart + ownCount)).y;
+        const solo = new Array(oppCount).fill(HOLD);
+        solo[slot] = b.holding ? stickyCarryMove(b, ball, oppAtkGoal, y) : cleanOppShot(b, ball, oppAtkGoal, y, null, 0);
+        if (!testSolo || testSolo(solo)) {
+          out.push(solo);
+          if (out.length >= maxLearned) return out;
+        }
+      }
+    }
 
     const base = legacy(state, oppTeam);
     const oppJobs = roles(state, oppTeam);
@@ -381,7 +427,7 @@ module.exports = function build(K) {
 
     const atkB = atkK >= 0 ? state.bodies[oppStart + atkK] : null;
     if (atkB && !atkB.stunned && !atkB.holding && behindBall(atkB, ball, oppTeam) && totalOffW >= 0.75) {
-      const aKey = !classic && (atkB.meter ?? 0) >= 100 && superEagerness >= 0.4 ? atkB.equippedSuper?.key?.toLowerCase() : null;
+      const aKey = !classic && M.superAvailable(P, atkB) && superEagerness >= 0.4 ? atkB.equippedSuper?.key?.toLowerCase() : null;
       const armAtk = (aKey === 'cannonball' || aKey === 'sticky' || aKey === 'ghost') ? aKey : null;
       if (bankW / totalOffW >= 0.28) {
         const wSide = bankTopW >= bankBotW ? -1 : 1;
@@ -401,8 +447,8 @@ module.exports = function build(K) {
       }
     }
 
-    if (anchorGuardRate > 0.45 && defK >= 0 && !state.bodies[oppStart + defK].stunned) {
-      base[defK] = { ...GUARD };
+    if (defK >= 0 && Math.max(anchorGuardW, anchorCoastW) > anchorTotalW * 0.45) {
+      base[defK] = { ...(anchorGuardW > anchorCoastW ? GUARD : HOLD) };
     }
     if (checkRate > 0.28 && supK >= 0) {
       const supB = state.bodies[oppStart + supK];
@@ -414,7 +460,7 @@ module.exports = function build(K) {
           const d = Math.hypot(eb.x - ball.x, eb.y - ball.y) - (eb.holding ? 300 : 0);
           if (d < bestD) { bestD = d; targetOwn = eb; }
         }
-        const sKey = !classic && (supB.meter ?? 0) >= 100 ? supB.equippedSuper?.key?.toLowerCase() : null;
+        const sKey = !classic && M.superAvailable(P, supB) ? supB.equippedSuper?.key?.toLowerCase() : null;
         const armS = (sKey === 'knockout' || sKey === 'shockwave' || sKey === 'colossus') ? sKey : null;
         const mv = aim(supB, targetOwn.x + (targetOwn.vx || 0) * 0.14, targetOwn.y + (targetOwn.vy || 0) * 0.14, 210, armS, 0);
         if (armS) mv.superArm = true;
@@ -423,8 +469,8 @@ module.exports = function build(K) {
     }
     for (let k = 0; k < oppCount; k++) {
       const ob = state.bodies[oppStart + k];
-      if (ob.stunned) { base[k] = HOLD; continue; }
-      const hasSuper = !classic && (ob.meter ?? 0) >= 100 && Boolean(ob.equippedSuper);
+      if (ob.stunned || ob.carded) { base[k] = HOLD; continue; }
+      const hasSuper = !classic && M.superAvailable(P, ob);
       if (hasSuper && superAvailW > 0) {
         if (superEagerness < 0.25) base[k].superArm = false;
         else if (superEagerness > 0.65 && (base[k].power > 0.2 || ob.equippedSuper?.key?.toLowerCase() === 'stalwart')) {

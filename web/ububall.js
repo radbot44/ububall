@@ -220,6 +220,7 @@
           saved.team.every(entry => entry && typeof entry.key === 'string')) {
         saved.rules = saved.rules ? ububallRules.resolve(saved.rules) : null;
         saved.side = saved.side === 1 ? 1 : 0;
+        if (typeof saved.brawn !== 'string' || !Object.hasOwn(ububallTournament.BRAWN, saved.brawn)) delete saved.brawn;
         const expectedCount = saved.rules ? ububallMatch.rosterLayout(saved.rules).counts[saved.side] : 3;
         if (saved.team.length === expectedCount) return saved;
       }
@@ -3088,7 +3089,7 @@
   function quickSetup(team, previous) {
     const mode = previous?.mode ?? 'standard', level = previous?.level ?? 'easy';
     const rules = previous?.team.length === team.length ? previous.rules : sizedTeamRules(mode, team.length);
-    return { mode, level, rules, side: previous?.side ?? 0, team: team.map(savedEntry) };
+    return { mode, level, rules, side: previous?.side ?? 0, brawn: previous?.brawn, team: team.map(savedEntry) };
   }
   function setQuickSetup(setup) {
     state.lastCpuSetup = setup;
@@ -3537,13 +3538,12 @@
   // Custom edits on top of the Classic, Pulse and Blitz rules turned on beside it.
   const CPU_LEVELS = [{ value: 'easy', label: 'Easy' }, { value: 'medium', label: 'Medium' }, { value: 'hard', label: 'Hard' },
     { value: 'insane', label: 'Insane' }, { value: 'god', label: 'Ububall God' }, { value: 'ballistic', label: 'Ballistic' }];
-  // The ubus a CPU slot could field: one for every slot, so a slot keeps its ubu as others change. Each side's
-  // come from its Brawn (shared/ububall-tournament.js), drawn again when that changes.
+  // Each side draws from its Brawn. The board keeps one ubu per slot until that Brawn changes.
   const boardPools = [null, null];
   let boardRolls = 0;
-  function brawnEntries(side) {
+  function brawnEntries(side, count = ububallRules.MAX_TEAM_SIZE, brawn = board.brawn(side)) {
     const roll = ++boardRolls;
-    return ububallTournament.brawnTeam(ububallRules.MAX_TEAM_SIZE, board.brawn(side)).map((dna, n) =>
+    return ububallTournament.brawnTeam(count, brawn).map((dna, n) =>
       ({ model: ubu.decode(ubu.fromCode(dna)), dna, label: 'CPU ubu', key: `cpu-${side}-${n}-${roll}` }));
   }
   const boardCpuEntry = i => {
@@ -4563,7 +4563,7 @@
       $('pause-menu').close();
       board.remember();
       // A side commanded whole against a CPU side, or a whole side each on one device, is the classic game.
-      if (friend == null && noneAway && whole(home)) startCpuMatch(teams[home], mode, levels[1 - home], custom, teams[1 - home], home);
+      if (friend == null && noneAway && whole(home)) startCpuMatch(teams[home], mode, levels[1 - home], custom, { opponents: teams[1 - home], side: home });
       else if (friend != null && whole(0) && whole(1)) startHotseatMatch(teams[0], teams[1], mode, custom);
       else startMixedMatch(teams, mode, rules, friend != null);
     } finally { button.disabled = false; }
@@ -4619,7 +4619,7 @@
     enterMatch();
     state.online?.contextChanged();
   }
-  function startCpuMatch(team, mode, level, rules = null, opponents = null, side = state.playSide, once = false) {
+  function startCpuMatch(team, mode, level, rules = null, { opponents, side = state.playSide, once = false, brawn = board.brawn(1 - side) } = {}) {
     clearReplayViewer();
     stopDemo();
     state.mixed = null;
@@ -4632,9 +4632,11 @@
     if (!once) {
       rememberTeam();
       oneGame = null;
-      setQuickSetup({ mode, level, rules, side: side ? 1 : 0, team: state.draft.map(savedEntry),
+      setQuickSetup({ mode, level, rules, brawn, side: side ? 1 : 0, team: state.draft.map(savedEntry),
         teamName: state.savedTeams?.teams[activeIndex(state.draft)]?.name });
     } else oneGame.playing = true;
+    // Quick play draws a new opponent at the last Brawn, even under custom rules.
+    opponents ??= brawnEntries(1 - side, ububallMatch.rosterLayout(setupRules({ mode, rules })).counts[1 - side], brawn);
     newMatch(true, state.draft, { opponents, side });
     enterMatch();
     state.online?.contextChanged();
@@ -4750,6 +4752,7 @@
       if (!await ownTeamReady() || !stillValid()) return;
       const saved = state.lastCpuSetup;
       if (!saved) { startCpuMatch(state.roster, 'standard', 'easy'); return; }
+      const play = team => startCpuMatch(team, saved.mode, saved.level, saved.rules, { side: saved.side, brawn: saved.brawn, once: Boolean(oneGame) });
       const inlineSetup = saved.team.some(entry => Boolean(entry.dna) || entry.key?.startsWith('guest-') || entry.key?.startsWith('replay-') || entry.key?.startsWith('custom-'));
       const guestSetup = saved.team.every(entry => Boolean(entry.key?.startsWith('guest-')));
       if (!inlineSetup && signedIn()) {
@@ -4786,7 +4789,7 @@
         }
         setQuickPlayStatus('');
         if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team, saved.rules); return; }
-        startCpuMatch(team, saved.mode, saved.level, saved.rules, null, saved.side, Boolean(oneGame));
+        play(team);
         return;
       }
       const canQuickPlay = saved.level !== 'ballistic' || await checkBallistic(setupRules(saved)).catch(() => false);
@@ -4799,7 +4802,7 @@
         return;
       }
       if (!canQuickPlay) { openSetup('mode', 'cpu', saved.mode, saved.level, team, saved.rules); return; }
-      startCpuMatch(team, saved.mode, saved.level, saved.rules);
+      play(team);
     } catch {
       if (stillValid()) {
         openSetup('team', 'cpu', state.lastCpuSetup?.mode, state.lastCpuSetup?.level);
@@ -5077,7 +5080,7 @@
     const last = team === state.roster ? saved?.team.map(restoredEntry) : null;
     if (last?.every(Boolean) && !(signedIn() && saved.team.every(e => e.key.startsWith('guest-')))) team = last;
     const poolSize = Math.max(3, ...ububallMatch.rosterLayout(setupRules(saved)).counts);
-    demoTeams = [fitRoster(team, poolSize), starterEntries('cpu', 'CPU ubu', poolSize)];
+    demoTeams = [fitRoster(team, poolSize), brawnEntries(1 - side, poolSize, saved?.brawn)];
     if (side) demoTeams.reverse();
     const { rules, teams, levels } = demoSetup(lobby.shown);
     state.demoLevels = levels;

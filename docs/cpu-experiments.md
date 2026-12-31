@@ -20,6 +20,8 @@ Reports contain scores, wins, capped games, turn counts, simulation counts and m
 
 ## Trace the selected play
 
+For a local match, set `localStorage.setItem('ububall-cpu-debug', '1')` in the browser console and reload. The **Ububall CPU request** debug entries include the side, turn, seed, requested and searched level, model, time and failure reason. **Ububall CPU decision** records the level actually adopted or the fallback. These diagnostics omit moves, stay in the local console and do not change replay files. Remove the flag with `localStorage.removeItem('ububall-cpu-debug')` and reload to stop logging.
+
 Pass `traceSearch: true` to `CPU.plan` to read `diagnostics.lineage` for a searched plan. The array starts with the seed, a neural proposal (`policy`), a coordinated play (`joint`) or a fresh team combination (`mix`). Later entries record single-skater changes, super choices, refinement, a second chance after early rejection (`recheck`) and defensive repairs. For example, `['mix', 'refine', 'refine']` credits the team combination that led to the final adjustments. No lineage is returned for idle or cancelled searches. Compare the same seed and public state with tracing off to verify identical plans, simulation counts and physics ticks.
 
 ## Compare rule weights and budgets
@@ -60,7 +62,7 @@ Options: `--pairs`, `--seed`, `--level` (CPU preset, default `easy` for throughp
 
 ## Response time
 
-`node scripts/bench-cpu.cjs` plans eight fixed positions per mode for each difficulty in a single thread and reports the median, 90th percentile and slowest response. Options: `--positions`, `--modes`, `--levels`. Ballistic uses the shipped weights for the mode.
+`node scripts/bench-cpu.cjs` plans eight fixed positions per mode for each difficulty in a single thread and reports the median, 90th percentile and slowest response. Options include `--positions`, `--modes` and `--levels`. The benchmark prints the UBNN format for neural searches. For Ballistic, both the benchmark and `sim:cpu` check the shipped models for compatibility. The simulator passes each selected path to its worker threads. A profile's `weightsPath` takes precedence over `--nn-weights`, followed by the shipped models. The tools stop if a requested Ballistic search would fall back to God.
 
 Baseline before custom games (December 1, 2026, physics v31, Node 22.22, Intel i9-14900KF desktop):
 

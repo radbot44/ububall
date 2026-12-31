@@ -82,7 +82,7 @@ function playSingleMatch({ seed, mode, family, maxTurns, nnTeam, nnModel, nnScal
     const allMoves = [...dec0.plans, ...dec1.plans];
     history.push({
       roundTurns: state.roundTurns || 0,
-      bodies: state.bodies.map(b => ({ x: b.x, y: b.y, meter: b.meter, stunned: b.stunned, carded: b.carded })),
+      bodies: state.bodies.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, meter: b.meter, stunned: b.stunned, carded: b.carded })),
       plans: allMoves
     });
     if (history.length > 24) history.shift();

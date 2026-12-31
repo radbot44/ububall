@@ -155,6 +155,45 @@ module.exports = function build(K) {
     return aim(body, tx, ty, needDrive, superKey, 0);
   }
 
+  // A keeper can reach a shot with the edge of its body even when it cannot
+  // stop on the line. Offer dives to the normal rollout alongside Guard.
+  function goalieDives(body, ball, incoming, team, fullTurnTicks) {
+    if (!incoming?.crosses || incoming.time > fullTurnTicks * P.DT ||
+        ball.stickOffset || body.carded || body.stunned) return [];
+    const speed = P.launchSpeed(body);
+    if (speed <= 0) return [];
+    const goalX = team ? RINK_RIGHT : RINK_LEFT;
+    const dx = goalX - body.x, dy = incoming.y - body.y;
+    const reach = Math.max(body.radius, body.reach) + ball.radius;
+    const fastest = Math.max(speed * P.carveDriveBoost(body, 1), Math.hypot(body.vx, body.vy));
+    if (Math.hypot(dx, dy) > fastest * incoming.time + reach + ball.radius) return [];
+
+    const moves = [];
+    const dive = (angle, spin = 0, power = 1) => moves.push(K.tag({ angle, power, spin, guard: false, superArm: false }, 'cover'));
+    const crossing = Math.atan2(dy, dx);
+    dive(crossing);
+    dive(Math.atan2(incoming.lineY - body.y, incoming.lineX - body.x));
+    for (const side of [1, -1]) {
+      const bracket = crossing + side * (Math.PI / 18);
+      dive(bracket, -side);
+      dive(bracket);
+    }
+
+    // Match the arrival time just outside the goal. Use a point on the
+    // cached trajectory so a rebound or curve changes the launch too.
+    const samples = traceMovingBall(ball);
+    for (let i = (samples?.length || 0) - 1; i >= 0; i--) {
+      const s = samples[i];
+      if (s.t >= incoming.time || Math.abs(s.x - goalX) < body.radius) continue;
+      const x = s.x - body.x, y = s.y - body.y, distance = Math.hypot(x, y);
+      const brake = body.friction * s.t;
+      const arrival = distance < 0.5 * brake * s.t ? Math.sqrt(2 * body.friction * distance) : distance / s.t + 0.5 * brake;
+      if (arrival > 0) dive(Math.atan2(y, x), 0, Math.min(1, arrival / speed));
+      break;
+    }
+    return moves;
+  }
+
   const incomingCache = new WeakMap();
   // Exact canonical 1-body physics trace of an already-moving loose ball (including spin curve, flat walls, curved corners & posts).
   function traceIncomingShot(ball, team, maxHorizon = 1.2) {
@@ -435,7 +474,7 @@ module.exports = function build(K) {
 
   return {
     GOAL_APERTURE_DYS, shotConePoint, canOccupyCrease, goalPocketPoint, bestBankTargetY,
-    timedGoalieIntercept, traceIncomingShot,
+    timedGoalieIntercept, goalieDives, traceIncomingShot,
     guardReachRadius, guardCoversSegment, assessOpponentThreat, scanGoalAperture,
     stickyCarryMove, rimAroundMove
   };
